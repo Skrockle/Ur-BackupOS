@@ -30,25 +30,25 @@
 **Files:** `internal/buildinfo/`, `internal/updates/repository.go`, zugehörige Tests; `cmd/urbackupos-release/`; vorhandene Checker-CLI.
 **Interfaces:** TUF-root/targets/snapshot/timestamp, feste Targetnamen und gemeinsame Buildidentität. Initialisierung erzeugt separaten Offline-Rootkey und Onlinekeybundle in ausschließlich neuen geschützten lokalen Dateien.
 
-- [ ] Tests für vollständigen signierten Plattform-/Komponentensatz und abgewiesene ungültige Eingaben schreiben; RED beobachten.
-- [ ] Native TUF-APIs und gemeinsame Identitätsausgabe implementieren; GREEN, passende Negativtests und Vet.
-- [ ] Publisher-CLI mit begrenzten Dateien und ohne Secretargumente/-ausgaben anbinden; Änderungen committen.
+- [x] Tests für vollständigen signierten Plattform-/Komponentensatz und abgewiesene ungültige Eingaben schreiben; RED beobachten.
+- [x] Native TUF-APIs und gemeinsame Identitätsausgabe implementieren; GREEN, passende Negativtests und Vet.
+- [x] Publisher-CLI mit begrenzten Dateien und ohne Secretargumente/-ausgaben anbinden; Änderungen committen.
 
 ## Task 2: GitHub-Verifikation und native Aktivierung
 
 **Files:** `internal/updates/` GitHubtransport, TUF-Client, lokale Installation/Locks/Tests; `cmd/urbackupos-update/`.
 **Interfaces:** Consumes Task 1 targets/custom identity; produces `sync` und lokalen `rollback` im eigenen Prefix. Kein Dienst-/Backendupdate.
 
-- [ ] Synthetische native TUF-Integration und Sicherheitsnegativtests zuerst RED.
-- [ ] Begrenzten GitHubtransport, persistente Verifikation, gemeinsamen Programmsatz, exklusiven Lock, Healthcheck und atomare Aktivierung implementieren.
-- [ ] Manipulation, Ablauf, Replay, Plattform, Abbruch vor Aktivierung und lokaler Rückfall prüfen; echten lokal gebauten Programmsatz installieren/rücksetzen; committen.
+- [x] Synthetische native TUF-Integration und Sicherheitsnegativtests zuerst RED.
+- [x] Begrenzten GitHubtransport, persistente Verifikation, gemeinsamen Programmsatz, exklusiven Lock, Healthcheck und atomare Aktivierung implementieren.
+- [x] Manipulation, Ablauf, Replay, Plattform, Abbruch vor Aktivierung und lokaler Rückfall prüfen; echten lokal gebauten Programmsatz installieren/rücksetzen; committen.
 
 ## Task 3: Automatischer GitHub-Kanal und Entwicklungsbetrieb
 
 **Files:** `Makefile`, `.github/workflows/development-updates.yml`, `deploy/updates/`, Anleitung und Ergebnisnachweis.
 **Interfaces:** Consumes CI-Artefakte und getrennt eingerichtete Onlinekeys; publishes immutable private prerelease; systemd-User-Timer invokes Task 2.
 
-- [ ] Gemeinsamen Programmsatz für fünf Plattformen bauen, signierten Feed erzeugen und lokale Prüfung ausführen; Workflow mit actionlint prüfen.
-- [ ] Main-only CI-/Signier-/Releasepfad und explizite native User-Timervorlage anbinden. Keine ungeprüfte Produktinstallation.
-- [ ] make check/dist, govulncheck und realen PR-CI-Lauf prüfen; einmal frischer unabhängiger Branchreview, wichtige Befunde mit Regression beheben.
-- [ ] PR anlegen/anhängen, tatsächlichen Aktivierungsstand und verbleibende Betriebsfreigaben dokumentieren. Nicht eingerichtete Secrets und nicht ausgeführte VMtests ausdrücklich nennen.
+- [x] Gemeinsamen Programmsatz für fünf Plattformen bauen, signierten Feed erzeugen und lokale Prüfung ausführen; Workflow mit actionlint prüfen.
+- [x] Main-only CI-/Signier-/Releasepfad und explizite native User-Timervorlage anbinden. Keine ungeprüfte Produktinstallation.
+- [x] make check/dist, govulncheck und realen PR-CI-Lauf prüfen; einmal frischer unabhängiger Branchreview, wichtige Befunde mit Regression beheben.
+- [x] PR anlegen/anhängen, tatsächlichen Aktivierungsstand und verbleibende Betriebsfreigaben dokumentieren. Onlinekeys nach expliziter Freigabe eingerichtet, PRs integriert, Main-Publisher und echter privater GitHub-Download mit nativer Aktivierung geprüft. Rocky-Sandbox mit Ersatzkommando geprüft; echter Rocky-Timer und Produktupdates noch nicht freigegeben. [Nachweise](../../development/2026-10-25-development-updates.md).
