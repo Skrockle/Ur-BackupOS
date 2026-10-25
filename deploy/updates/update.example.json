@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "install_dir": "/home/CHANGE_USER/.local/share/urbackupos-dev",
+  "trusted_root": "/home/CHANGE_USER/.config/urbackupos-dev/development-root.json",
+  "token_file": "/home/CHANGE_USER/.config/urbackupos-dev/github-read-token.key"
+}

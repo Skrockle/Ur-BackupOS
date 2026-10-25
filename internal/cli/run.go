@@ -10,6 +10,7 @@ import (
 	"os"
 
 	"ur-backupos/internal/archives"
+	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/clients"
 	"ur-backupos/internal/storage"
 )
@@ -18,6 +19,13 @@ const maxJSONBytes = 1 << 20
 
 // Run reads explicit JSON input files. It never executes a storage or backup plan.
 func Run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 1 && args[0] == "--version" {
+		if err := json.NewEncoder(stdout).Encode(buildinfo.Current("urbackupos-check")); err != nil {
+			fmt.Fprintln(stderr, "error writing version")
+			return 1
+		}
+		return 0
+	}
 	if len(args) != 2 || (args[0] != "storage-plan" && args[0] != "archive-closure" && args[0] != "client-check") {
 		fmt.Fprintln(stderr, "usage: urbackupos-check {storage-plan|archive-closure|client-check} <input.json>")
 		return 2

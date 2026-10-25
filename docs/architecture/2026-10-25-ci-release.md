@@ -2,6 +2,8 @@
 
 Datum: 25. Oktober 2026. Status: für den Entwicklungsstand entschieden auf ausdrücklichen Auftrag zur GitHub-/CI-Einrichtung. Verantwortlich: Codex; unabhängiges Review vor Erstimport. Bezüge: REQ-OPS-001/004; SEC-001/008/011/018/021.
 
+Ergänzung auf neueren Nutzerauftrag: Der folgende manuelle Draftpfad bleibt bestehen. Für automatische native Entwicklungsupdates gilt zusätzlich die [separate TUF-/Rechteentscheidung](2026-10-25-native-development-updates.md). Deren dedizierter Publisher darf nach main-CI signierte Entwicklungsfeeds liefern; Produktionsupdates bleiben gesperrt.
+
 ## Entscheidung und Alternativen
 
 GitHub-hosted Runner prüfen den gemeinsamen Go-Quellstand. Rein lokale Tests würden den zentralen Nachweis nicht liefern. Selbst gehostete LAN-Runner würden fremdem PR-Code Zugriff auf das Labornetz geben und werden nicht verwendet. Repository zunächst privat; keine Lizenzvergabe oder öffentliche Veröffentlichung ohne separate Entscheidung.
