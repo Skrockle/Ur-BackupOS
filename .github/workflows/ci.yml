@@ -89,6 +89,13 @@ jobs:
       - name: Install pinned scanner
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
       - run: govulncheck ./...
+      - name: Reject the unmaintained OpenPGP package
+        run: |
+          go list -deps ./... > dependency-packages.txt
+          if grep -Eq '^golang.org/x/crypto/openpgp(/|$)' dependency-packages.txt; then
+            echo 'The unsafe legacy OpenPGP package must not enter our binaries.'
+            exit 1
+          fi
 
   build:
     name: Cross-platform builds
