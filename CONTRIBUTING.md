@@ -14,6 +14,8 @@ Windows ohne Make: `go test -count=1 ./...` und `go vet ./...`; Formatierung mit
 
 Pull Requests gegen `main`, kleine nachvollziehbare Änderungen, sinnvolle Negativtests und REQ-/SEC-Bezüge. CI führt Tests auf Linux, Windows und macOS, Race Detector auf Linux/macOS, Fuzz-Smoke, Formatierung, Vet, bekannte Go-Schwachstellen und Cross-Builds aus. `CI gate` sammelt alle Ergebnisse; ein fehlgeschlagener oder abgebrochener Teil darf nicht grün werden. Actionversionen sind per SHA gepinnt, Updates erfolgen als überprüfbare Dependabot-PRs.
 
+Im aktuell verwendeten GitHub-Tarif ist Branchschutz für dieses private Repository nicht verfügbar (API: HTTP 403). Der CI-Gate ist daher noch keine technisch erzwungene Merge-Sperre. Maintainer müssen Ergebnisse vor dem Merge prüfen. Öffentliches Umschalten oder ein Tarifupgrade erfolgen nicht automatisch.
+
 Keine privaten Schlüssel, Zugangsdaten oder echten Backups einchecken. Standortbezogene Prometheus-Sonderkonfigurationen gehören unter ignorierte lokale Pfade; generische Monitoringintegration bleibt optional. GitHub-Runner haben keine Labornetz-Zugänge oder produktiven Deploy-Secrets.
 
 Der manuelle Workflow `Development release` läuft nur von `main`, prüft den gewählten Stand erneut und erzeugt einen **Draft-Prerelease** mit fünf Entwicklungsbinaries und Prüfsummen. Kein automatisches Deployment und keine Backup-Appliance-Freigabe. SHA256SUMS ersetzt kein signiertes Produktmanifest. Vor einem späteren Produktrelease sind REQ-OPS-001/004, echte Restore-/Abbruchnachweise, Signierung, Komponenteninventar/Lizenzen und Update-/Rückfalltests erforderlich.
