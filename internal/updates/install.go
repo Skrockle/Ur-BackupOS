@@ -117,11 +117,8 @@ func syncWithHealth(path string, bootstrap []byte, platform string, source fetch
 		if err = i.verifyRelease(current, health); err != nil {
 			return Result{}, errors.New("current release failed verification; reconcile before replacing")
 		}
-		if err = i.replaceLink("previous", current); err != nil {
-			return Result{}, err
-		}
 	}
-	if err = i.replaceLink("current", rel); err != nil {
+	if err = i.activate(rel); err != nil {
 		return Result{}, err
 	}
 	return Result{Identity: prepared.Identity, Changed: true, Current: rel, CleanupPending: i.pruneInactive() != nil}, nil
@@ -146,7 +143,7 @@ func rollbackWithHealth(path string, health healthCheck) error {
 		return err
 	}
 	// Never rewind/remove metadata or the bootstrap binding during local rollback.
-	return i.replaceLink("current", previous)
+	return i.activate(previous)
 }
 
 func openInstallation(path string) (*installation, error) {
@@ -201,6 +198,10 @@ func openInstallation(path string) (*installation, error) {
 			return nil, err
 		}
 	}
+	if err = i.recoverActivation(); err != nil {
+		i.close()
+		return nil, err
+	}
 	return i, nil
 }
 
@@ -244,7 +245,7 @@ func (i *installation) pruneInactive() error {
 		if !releasePathPattern.MatchString(rel) || !entry.IsDir() {
 			return errors.New("unknown retained update entry")
 		}
-		if err = i.verifyRelease(rel, func(string, string, string) error { return nil }); err != nil {
+		if err = i.safeToRemove(rel); err != nil {
 			return err
 		}
 		if !keep[rel] && !additional {
@@ -261,6 +262,23 @@ func (i *installation) pruneInactive() error {
 		}
 	}
 	return syncDir(filepath.Join(i.path, "releases"))
+}
+
+func (i *installation) safeToRemove(rel string) error {
+	entries, err := i.entries(rel, len(Components())+2)
+	if err != nil || len(entries) != len(Components())+1 {
+		return errors.New("unknown content in retained release")
+	}
+	allowed := map[string]bool{"receipt.json": true}
+	for _, component := range Components() {
+		allowed[component] = true
+	}
+	for _, entry := range entries {
+		if !allowed[entry.Name()] || !entry.Type().IsRegular() {
+			return errors.New("unknown content in retained release")
+		}
+	}
+	return i.verifyRelease(rel, func(string, string, string) error { return nil })
 }
 
 func (i *installation) writeNew(path string, data []byte, mode os.FileMode) error {

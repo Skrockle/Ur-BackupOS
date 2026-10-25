@@ -49,7 +49,7 @@ Prüfung alle 15 Minuten plus bis zu 60 Sekunden zufällige Verzögerung; kein s
 
 ## Fehler und Rückfall
 
-Fehlender/falscher Schlüssel, abgelaufene Metadaten, nicht erreichbares GitHub, unvollständige Veröffentlichung, falsche Plattform, beschädigte Programme oder fehlgeschlagener Healthcheck ersetzen die aktive Installation nicht. Eine zweite Instanz scheitert am nativen Lock; Prozessende gibt diesen automatisch frei. Ein Abbruch hinterlässt gegebenenfalls einen inaktiven Stagingordner. Atomare Zeigeroperationen werden bei Wiederanlauf abgeglichen; ein unbekannter Ausgang wird nicht als Erfolg ausgegeben.
+Fehlender/falscher Schlüssel, abgelaufene Metadaten, nicht erreichbares GitHub, unvollständige Veröffentlichung, falsche Plattform, beschädigte Programme oder fehlgeschlagener Healthcheck ersetzen die aktive Installation nicht. Eine zweite Instanz scheitert am nativen Lock; Prozessende gibt diesen automatisch frei. Ein Abbruch hinterlässt gegebenenfalls einen inaktiven Stagingordner. Das geflushte `activation.json` verbindet beide Zeigeränderungen: Der aktuelle Zeiger entscheidet beim Wiederanlauf, ob der alte Rückfall wiederherzustellen oder der neue Vorgänger beizubehalten ist. Ein unbekannter Ausgang blockiert und erhält das Journal. Ein Fehler beim finalen Flush kann bereits hinter der Commitgrenze liegen; dann wird kein Erfolg behauptet, sondern der tatsächliche Zeiger abgeglichen.
 
 ```sh
 /home/USER/.local/share/urbackupos-dev/current/urbackupos-update rollback --config /home/USER/.config/urbackupos-dev/update.json
