@@ -44,6 +44,6 @@
 - [x] Nur die systemd-Testbasis gebaut; vollständige Paketliste im Probeimage erfasst. Native Pakete unverändert.
 - [x] Mit begrenzten rootless Standardcapabilities, NoNewPrivileges, Seccomp, privaten Namespaces, read-only Root und begrenzten Runtime-tmpfs gestartet. Keine zusätzliche Capability oder Policyänderung.
 - [x] Bootzustand running, keine fehlgeschlagene Unit, eigenes Containerlabel, tatsächliche cgroup-Limits, UID-Mapping, Schreibablehnung auf Root und Shutdown mit Exitcode 0 geprüft. Kein vollständiger Namespace-Hostvergleich behauptet.
-- [ ] Dauerbetrieb nach SSH-Logout separat bestätigen. Aktuell Linger=no, Aktivierung als backupdev scheitert mit Access denied. Konkreter einmaliger Root-Konsolenbefehl beim Nutzer angefragt; keine allgemeine sudo-Freigabe.
-- [ ] Bei Fehler gezielt Logs/zugängliche AVC-Indizien erfassen, Schutzgrenzen erhalten und benötigten nächsten Nachweis benennen. Bei Erfolg erst separaten PBS-Serverbau-/Datastoreteilplan konkretisieren.
+- [x] Linger gezielt für backupdev nach Nutzer-Passworteingabe in der vorbereiteten noVNC-Konsole aktiviert und per SSH bestätigt. Derselbe Container überlebt das Ende der startenden Verbindung und läuft 32 Sekunden später in getrennter SSH-Prüfung ohne fehlgeschlagene Unit. Keine allgemeine sudo-Freigabe.
+- [x] Sitzungsproblem und anfängliches Bus-Readinessrennen ohne Schutzabschwächung geklärt. Der anschließende PBS-Serverbau-/Datastoreteilplan ist getrennt zu konkretisieren.
 - [x] Eigene Testcontainer gestoppt/entfernt, keine globale Enginebereinigung. Resultat und verbleibende Sicherheits-/Freigabegrenzen dokumentiert.

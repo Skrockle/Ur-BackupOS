@@ -47,12 +47,24 @@ Kontrollversuch vollständig innerhalb einer Verbindung, anschließend eigenstä
 
 Alle drei eigenen Boot-/Sicherheitsprobecontainer nach Stop gezielt entfernt. Keine fremden Container, Hostdatenträger oder Sicherheitspolicies verändert. Lokales Probeimage bleibt zur Reproduktion erhalten, nicht veröffentlicht.
 
-## Noch notwendige Benutzersitzungsfreigabe
+## Nachgewiesene Sitzungsunabhängigkeit
 
-`loginctl show-user backupdev` bestätigt `Linger=no`; der Versuch `loginctl enable-linger backupdev` als Laborbenutzer scheitert tatsächlich mit **Access denied**. Dauerhafter rootless Betrieb nach SSH-Logout ist deshalb noch nicht qualifiziert. Nutzer um einmaliges `sudo loginctl enable-linger backupdev` in der VM-Konsole gebeten; kein Passwort, kein Root-SSH und keine NOPASSWD-Regel angefordert. Diese kleine Hoständerung wird nicht durch einen Container-Privilegierungstrick ersetzt. Nach Bestätigung sind tatsächliches `Linger=yes` und Überleben einer getrennten SSH-Sitzung zu testen.
+Aktueller Nachweis: **Linger=yes** und erfolgreicher getrennt geprüfter Betrieb nach Ende der startenden SSH-Sitzung. Marker `/var/lib/systemd/linger/backupdev` vorhanden. Keine allgemeine sudo-Freigabe, kein Root-SSH und keine Passwortübernahme.
+
+Historischer Ausgangsfehler: Zunächst war `Linger=no`; der Versuch als `backupdev` scheiterte mit **Access denied**. Die erste Nutzeraktion nannte `backupdev` nicht ausdrücklich als Ziel und aktivierte die benötigte Einstellung daher nicht. Den vollständigen gezielten Befehl über die freigegebene Chrome-noVNC-Konsole vorbereitet; der Nutzer gab ausschließlich das sudo-Passwort dort ein. Anschließend Einstellung und Marker tatsächlich per SSH bestätigt.
+
+Eigener neuer systemd-Probecontainer am 25. Oktober um 17:46:42 UTC gestartet; nach Ende dieser SSH-Verbindung um 17:47:14 UTC in einer getrennten Verbindung weiterhin **running**, unveränderter Startzeitpunkt, systemd **running** und **0** fehlgeschlagene Units. Die sofortige erste `systemctl`-Abfrage traf zunächst noch vor der Busbereitschaft ein; das war ein Readinessrennen, kein anhaltender Bootfehler. Nach erfolgreicher Nachprüfung nativer Stop mit Exitcode 0, kein OOM; nur diesen eigenen Container entfernt. SELinux bleibt Enforcing. Damit ist der sitzungsunabhängige PID1-Vorlauf nachgewiesen; weiterhin keine PBS-/Restore-/Leerlaufbudgetfreigabe.
 
 ## Quellen und offene Nachweise
 
 Podmans [offizielle systemd-Option](https://docs.podman.io/en/latest/markdown/podman-run.1.html) dokumentiert eigene Runtime-tmpfs und schreibbare cgroup-v2-Einbindung. Die Dokumentation nennt außerdem SELinux-cgroup-Zugriff als Voraussetzung; daraus folgt hier **keine** Autorisierung für eine globale Policyänderung. Ein gezielter Fehlernachweis kommt zuerst.
 
 Proxmox unterstützt die [Installation seiner nativen Serverpakete auf Debian](https://pbs.proxmox.com/docs/installation.html); die hier vorgesehene Rocky-Containerintegration ist unsere unqualifizierte Integrationsvariante. Das offizielle No-Subscription-Repository ist für Tests verfügbar und wird von Upstream nicht als Produktionsrepository empfohlen. PBS-Paketbau, signaturqualifizierte komplette Images, Datastore-/Mount-/Flushverhalten, API, Neustart/Restore und Leerlaufbudget sind noch nicht geprüft.
+
+## Abschlussreview und nächste Schritte
+
+Unabhängiger statischer Review: keine kritischen/wichtigen Befunde an Containerfile, Paketliste und begrenztem Versuchsaufbau. Tatsächliche VM-Tests wurden vom Ausführenden durchgeführt; der Reviewer hat sie nicht selbst wiederholt. Ruling: Den Hinweis auf widersprüchlichen aktuellen Linger-Status als wichtig behandelt, weil sonst nachfolgende Agenten unnötige Root-/Zugangsänderungen wiederholen könnten. Alte Blockeraussage als historisch gekennzeichnet und erfolgreiche Nachprüfung in denselben Abschnitt übernommen; Textprüfung RED→GREEN. Kosten einer falschen Einordnung: nur geänderte Darstellung, keine geänderte Laufzeit oder Berechtigung.
+
+Minor (deferred): vollständige bereinigte Start-/Inspektionskommandos zusätzlich versionieren; die bisherigen Ausführungsnachweise enthalten Optionen und Ergebnisse, noch keine eigenständige wiederverwendbare Testausführung. Das gehört in den folgenden Labor-/Paketierungsvertrag.
+
+Beim anschließenden Metadatenvorlauf trat ein neues unabhängiges Zugangsproblem auf: SSH von 192.168.1.129 nach 192.168.1.173:22 meldet `No route to host`. VM-Konsole bestätigt weiterhin aktive IP 192.168.1.173 und Listener 0.0.0.0:22/[::]:22. Mac-Route, Quelladresse und ARP stimmen; Ursache ist noch nicht nachgewiesen. Lesender Firewallzugriff als admin wurde verweigert. Root-Konsole zur gezielten Diagnose vorbereitet; keine Firewallregel geändert, kein Schutz abgeschaltet. Der bereits bestandene Sitzungsnachweis wird dadurch nicht als ungeschehen oder als weiterhin funktionierender Remotezugang umgedeutet. Serverimagebau noch nicht ausgeführt.
