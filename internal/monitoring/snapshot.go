@@ -155,6 +155,9 @@ func validateSnapshot(s Snapshot) error {
 	series := 4 + 2*len(s.Policies) + 2*len(s.Targets)
 	pairs := make(map[[2]string]bool, len(s.Points))
 	for _, p := range s.Points {
+		if !validID(p.PolicyID) || !validID(p.TargetID) {
+			return errors.New("invalid snapshot pair identifier")
+		}
 		key := [2]string{p.PolicyID, p.TargetID}
 		kind := targets[p.TargetID]
 		if !policies[p.PolicyID] || kind == "" || pairs[key] || p.RPOTarget <= 0 {

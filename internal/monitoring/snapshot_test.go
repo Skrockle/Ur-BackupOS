@@ -178,3 +178,21 @@ func TestConcurrentSnapshotsRemainIndependent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestPairIdentifiersAreBoundedBeforeReferenceResolution(t *testing.T) {
+	for _, field := range []string{"policy", "target"} {
+		s := fixture()
+		oversized := strings.Repeat("x", 1<<20)
+		if field == "policy" {
+			s.Points[0].PolicyID = oversized
+		} else {
+			s.Points[0].TargetID = oversized
+		}
+		// Distinguish the syntax/size boundary from the later unknown-object
+		// lookup: huge identifiers must never be passed to map hashing.
+		err := validateSnapshot(s)
+		if err == nil || err.Error() != "invalid snapshot pair identifier" {
+			t.Fatalf("%s identifier reached reference resolution: %v", field, err)
+		}
+	}
+}

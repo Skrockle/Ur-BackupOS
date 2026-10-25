@@ -21,3 +21,11 @@ HTTP: nur GET /metrics ohne Queryparameter, fixe Fehler ohne Eingabereflexion; k
 `make check dist` mit Go 1.27.3 auf macOS arm64 bestanden: Formatierung, Vet, gesamte Suite mit Race Detector und Coverage; Monitoringpaket 98,5 % Statement-Coverage. CLI weiterhin für Linux amd64/arm64, Windows amd64 und macOS amd64/arm64 gebaut. Zusätzlich Testbinaries des Monitoringpakets für alle fünf Kombinationen mit `CGO_ENABLED=0` erfolgreich kompiliert; fremde Binaries nicht ausgeführt. `govulncheck` v1.9.0 nach Aufnahme der Abhängigkeiten: keine bekannten Schwachstellen gefunden. Workflow-Lint und geänderte Dokumentlinks geprüft.
 
 Integrationsvertrag: [interner Monitoringbaustein](../../development/monitoring-contract.md). Synthetische Zustände frisch, noch nie erfolgreich, alt, ungültig und entfernt sind getrennt. Echte Persistenz, Frische-/RPO-Alarmregeln, mTLS-Listener und Backend-/Restoreprüfungen bleiben offen; kein betrieblicher Nachweis aus diesen Tests.
+
+## Unabhängiger Abschlussreview
+
+Keine kritischen oder wichtigen Funktions-/Sicherheitsdefekte im Review gefunden; zwei Hinweise wurden als Minor eingestuft. Der Reviewer führte die Pakettests mit Race Detector eigenständig erfolgreich aus und prüfte die Semaphore-/Timeout-Reihenfolge der gepinnten Bibliothek.
+
+Final: Ruling: Hinweis zu überlangen Paarreferenzen auf wichtig hochgestuft — SEC-011 verlangt Eingabegrenzen vor proportionaler Verarbeitung; vorheriger Map-Hash skalierte mit der Länge unbekannter Strings. Test `TestPairIdentifiersAreBoundedBeforeReferenceResolution` mit synthetischen 1-MiB-IDs reproduziert zuerst RED (erst allgemeiner Referenzfehler), anschließend frühzeitige feste ID-Prüfung vor Mapzugriff ergänzt. Kosten einer zu strikten Interpretation: nur klarere frühe Ablehnung ohnehin unzulässiger IDs; zulässige Kennungen bleiben unverändert.
+
+Final: minor (deferred): Ein zusätzlicher Expositionstest mit drei verschiedenen nicht null gesetzten Recovery-/Archivabschluss-/Restorezeiten würde spätere Feldverwechslungen stärker absichern. Aktuelle Feldzuordnung wurde unabhängig als korrekt geprüft; der allgemeine Familien-/Zeit-/RPO-Nachweis besteht. Keine derzeitige falsche Backend-/Restoreaussage aus diesem Testhinweis abgeleitet.
