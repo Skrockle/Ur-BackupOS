@@ -34,7 +34,7 @@ make fuzz
 make dist
 ```
 
-CI testet nativ auf Linux, Windows und macOS, einschließlich Race Detector auf Linux/macOS, Formatierung, Vet, Parser-Fuzzing, Workflow-Lint und `govulncheck`. Builds decken Linux amd64/arm64, macOS Intel/Apple Silicon und Windows amd64 ab. Entwicklungsbinaries mit Prüfsummen sind CI-Artefakte; der manuelle Releaseworkflow erzeugt nach bestandener CI einen Draft-Prerelease. Es erfolgt kein automatisches Deployment. Tatsächlicher Prüfstand und Grenzen stehen im [CI-Nachweis](docs/development/2026-10-25-ci-status.md).
+CI testet nativ auf Linux, Windows und macOS, einschließlich Race Detector auf Linux/macOS, Formatierung, Vet, Parser-Fuzzing, Workflow-Lint und `govulncheck`. Builds decken Linux amd64/arm64, macOS Intel/Apple Silicon und Windows amd64 ab. Der manuelle Draft-Prereleasepfad bleibt erhalten. Zusätzlich wird ein signierter nativer Entwicklungskanal vorbereitet: Nach grüner main-CI liefert GitHub einen gemeinsamen Programmsatz; der ausdrücklich aktivierte Go-Updater prüft TUF-Vertrauen und Buildidentität vor dem atomaren lokalen Wechsel. [Einrichtung, Rückfall und tatsächlicher Aktivierungsstand](docs/development/2026-10-25-development-updates.md). Produktive Backup-/Backend-/Schemaupdates sind dadurch nicht freigegeben.
 
 Bei eingeschränkten Schreibrechten können Go-Caches lokal im Projekt liegen:
 
@@ -74,7 +74,7 @@ Die Modelle berücksichtigen Linux/Windows amd64 sowie macOS auf Apple Silicon (
 
 ## Nächste technische Nachweise
 
-PBS im begrenzten Podman-Dienstcontainer auf Rocky, vollständige Leerlaufmessung einschließlich Monitoring, Unraid-Plugin/Inkrementrestore sowie echte verschlüsselte restic-/PBS-Kopien auf USB und S3 bleiben auszuführen. Die Linux-Testumgebung [ur-backupos-dev](docs/development/2026-10-25-rocky-test-environment.md) ist inzwischen mit SSH, Rootless-Podman und einem unprivilegierten mTLS-Node-Exporter eingerichtet. Lokale Transport-/Rechteprüfungen und synthetische Alarmtests sind bestanden; echte Backup-/Restoretests bleiben offen.
+Die Appliance soll native Systemdienste erhalten; der frühere PBS-Containerpfad ist auf Nutzerauftrag gestoppt. Native PBS-Machbarkeit auf Rocky bzw. Backendwahl bleibt zu klären, ohne die Backupengine nach Go neu zu schreiben. Vorrang hat zunächst der gemeinsame native Entwicklungsupdatepfad. Vollständige Leerlaufmessung, Unraid-Plugin/Inkrementrestore und echte verschlüsselte Backup-/Archiv-/Restoretests bleiben offen. Die [Rocky-Testumgebung](docs/development/2026-10-25-rocky-test-environment.md) und der unprivilegierte mTLS-Node-Exporter sind davon getrennte Entwicklungsnachweise.
 
 ## Optionale Betriebsintegration
 

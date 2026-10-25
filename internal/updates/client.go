@@ -108,6 +108,9 @@ func Prepare(cache string, bootstrap []byte, platform string, source fetcher.Fet
 	}
 	cfg.LocalMetadataDir = cache
 	cfg.LocalTargetsDir = filepath.Join(cache, "downloads")
+	if err := privateDir(cfg.LocalTargetsDir); err != nil {
+		return Prepared{}, err
+	}
 	cfg.RemoteTargetsURL = feedBase
 	cfg.Fetcher = boundedFeed{source}
 	cfg.MaxRootRotations = 8
@@ -130,6 +133,9 @@ func Prepare(cache string, bootstrap []byte, platform string, source fetcher.Fet
 	timestamp, err := metadata.Timestamp().FromBytes(timestampBytes)
 	if err != nil || timestamp.Signed.Version < floor {
 		return Prepared{}, errors.New("update version moved backwards")
+	}
+	if named, ok := source.(interface{ expectedVersion() int64 }); ok && named.expectedVersion() != timestamp.Signed.Version {
+		return Prepared{}, errors.New("GitHub release name differs from signed metadata version")
 	}
 	result := Prepared{Programs: map[string]Program{}}
 	for _, component := range Components() {

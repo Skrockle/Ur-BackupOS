@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the explicitly enabled Ur-BackupOS development channel
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60s
+Unit=urbackupos-development-update.service
+
+[Install]
+WantedBy=timers.target

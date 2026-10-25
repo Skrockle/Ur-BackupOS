@@ -25,11 +25,13 @@ dist:
 	@set -eu; for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
 		os=$${target%/*}; arch=$${target#*/}; ext=; \
 		if [ "$$os" = windows ]; then ext=.exe; fi; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -buildvcs=true -o "$(DIST)/urbackupos-check-$$os-$$arch$$ext" ./cmd/urbackupos-check; \
+		for component in urbackupos-check urbackupos-update; do \
+			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -buildvcs=true -o "$(DIST)/$$component-$$os-$$arch$$ext" ./cmd/$$component; \
+		done; \
 	done
 	@$(GO) version > $(DIST)/BUILDINFO.txt
 	@printf '%s\n' 'Development model checker only; no backup appliance or client qualification.' >> $(DIST)/BUILDINFO.txt
-	@cd $(DIST) && shasum -a 256 urbackupos-check-* BUILDINFO.txt > SHA256SUMS
+	@cd $(DIST) && shasum -a 256 urbackupos-check-* urbackupos-update-* BUILDINFO.txt > SHA256SUMS
 
 clean:
 	rm -rf .build

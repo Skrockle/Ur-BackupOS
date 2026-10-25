@@ -90,3 +90,23 @@ func TestGitHubRedirectStripsCredentialsAndRejectsForeignHosts(t *testing.T) {
 		})
 	}
 }
+
+func TestGitHubSelectsHighestSequenceNotPublicationOrder(t *testing.T) {
+	source, _ := NewGitHubSource(context.Background(), "synthetic-token")
+	source.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if strings.HasSuffix(r.URL.Path, "/releases") {
+			release := func(id, seq, asset int64, draft bool) any {
+				return map[string]any{"id": id, "tag_name": fmt.Sprintf("dev-%d-aaaaaaaaaaaa", seq), "prerelease": true, "draft": draft, "assets": []any{map[string]any{"id": asset, "name": "timestamp.json", "size": 2}}}
+			}
+			data, _ := json.Marshal([]any{release(100, 1, 10, false), release(99, 2, 20, false), release(101, 3, 30, true)})
+			return reply(200, string(data)), nil
+		}
+		if !strings.HasSuffix(r.URL.Path, "/20") {
+			t.Fatal("out of order or draft release selected", r.URL.Path)
+		}
+		return reply(200, "ok"), nil
+	})
+	if _, err := source.DownloadFile(feedBase+"timestamp.json", 2, 0); err != nil {
+		t.Fatal(err)
+	}
+}

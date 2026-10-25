@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -36,11 +37,14 @@ type githubRelease struct {
 // GitHubSource is per-update, not shared between concurrent jobs. It freezes the
 // asset inventory for one release before TUF requests any metadata or programs.
 type GitHubSource struct {
-	ctx    context.Context
-	token  string
-	client *http.Client
-	assets map[string]githubAsset
+	ctx      context.Context
+	token    string
+	client   *http.Client
+	assets   map[string]githubAsset
+	sequence int64
 }
+
+func (g *GitHubSource) expectedVersion() int64 { return g.sequence }
 
 func NewGitHubSource(ctx context.Context, token string) (*GitHubSource, error) {
 	if ctx == nil || len(token) == 0 || len(token) > 512 {
@@ -102,10 +106,21 @@ func (g *GitHubSource) loadRelease() error {
 		return errors.New("invalid bounded release inventory")
 	}
 	var selected *githubRelease
+	var highest int64
 	for index := range releases {
 		r := &releases[index]
-		if !r.Draft && r.Prerelease && developmentTag.MatchString(r.Tag) && r.ID > 0 && (selected == nil || r.ID > selected.ID) {
-			selected = r
+		if !r.Draft && r.Prerelease && developmentTag.MatchString(r.Tag) && r.ID > 0 {
+			sequence, err := strconv.ParseInt(strings.Split(r.Tag, "-")[1], 10, 64)
+			if err != nil {
+				return errors.New("invalid development release sequence")
+			}
+			if sequence == highest {
+				return errors.New("ambiguous development release sequence")
+			}
+			if sequence > highest {
+				selected = r
+				highest = sequence
+			}
 		}
 	}
 	if selected == nil {
@@ -125,6 +140,7 @@ func (g *GitHubSource) loadRelease() error {
 		assets[asset.Name] = asset
 	}
 	g.assets = assets
+	g.sequence = highest
 	return nil
 }
 
