@@ -1,0 +1,19 @@
+# Disposable systemd boot probe, NOT a PBS product image or supported appliance.
+FROM docker.io/library/debian@sha256:4876fdea29cac1a33a3195f1eb1952feb1fca7dd6dd00be3e2f1879cf20d34d2
+
+ENV container=podman
+
+# Debian APT verifies signed release/package metadata. The initial official
+# Debian sources use HTTP; no signature bypass or unauthenticated option is used.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+       systemd=257.13-1~deb13u1 systemd-sysv=257.13-1~deb13u1 \
+       ca-certificates=20250419+deb13u1 \
+    && dpkg-query -W -f='${Package}\t${Version}\n' > /usr/share/urbackupos-lab-packages.txt \
+    && rm -rf /var/lib/apt/lists/* \
+    && printf '%s\n' '75942e8440a64abb9b060908aa40e832' > /etc/machine-id
+
+# A fixed SYNTHETIC machine-id avoids unrelated first-boot writes to /etc in
+# this read-only probe. Never reuse this lab image/identity for product services.
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
