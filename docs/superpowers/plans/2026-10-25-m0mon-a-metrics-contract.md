@@ -17,7 +17,7 @@
 - Zeitstempel als Unix-Sekundenwerte, nie als explizite Sampletimestamps. Go-Nullzeit bedeutet „noch nie“ und exportiert 0. Bei ungültigem Zustand nur Snapshotstatus/-zeit exportieren.
 - Scrape verändert weder Snapshotzeit noch Fachzustand. Keine Reparatur, Konsistenzaktion, Jobsteuerung, SQLite-Schreibtransaktion oder externe Probe im Collector.
 - Go-Versionanforderung aus `go.mod` beachten. Bibliotheksversion vor Einführung anhand Primärquelle/Context7 verifizieren, exakt festlegen und im Arbeitsnachweis mit Quelle dokumentieren. Keine unkontrollierte `latest`-Abhängigkeit.
-- Im aktuellen Ordner fehlt Git; ohne tatsächlich vorhandenes Repository keine Commits/Branches behaupten. Fortschritt und Testbelege in `docs/superpowers/plans/2026-10-25-m0mon-a-progress.md` führen.
+- Das Projekt ist inzwischen in Git versioniert. Umsetzung auf `feat/monitoring-contract`; Fortschritt und Testbelege in `docs/superpowers/plans/2026-10-25-m0mon-a-progress.md` führen. Die frühere Aussage „kein Git vorhanden“ ist historisch.
 
 ## Dateiverantwortung und Schnittstellen
 
