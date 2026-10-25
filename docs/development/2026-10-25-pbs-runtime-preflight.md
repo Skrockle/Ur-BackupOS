@@ -26,7 +26,7 @@ Der Containerfile enthält eine ausdrücklich synthetische feste Machine-ID, um 
 
 ## Tatsächlicher Boot-/Shutdown- und Schutztest
 
-Rootless Probeimage erfolgreich gebaut: `2d973cd9f61518187e36b57efdfa2c769ca13b7910c016faa4fbb9826e276d7a`. Nur signaturgeprüfte native Debianpakete, keine PBS-Pakete oder Fremdpatches. Image enthält `/usr/share/urbackupos-lab-packages.txt` mit den tatsächlichen installierten Versionen.
+Rootless Probeimage erfolgreich gebaut: `2d973cd9f61518187e36b57efdfa2c769ca13b7910c016faa4fbb9826e276d7a`. Nur signaturgeprüfte native Debianpakete, keine PBS-Pakete oder Fremdpatches. Image enthält `/usr/share/urbackupos-lab-packages.txt` mit den tatsächlichen installierten Versionen; die [gesicherte öffentliche Paketliste](../../deploy/pbs/lab/systemd-packages.txt) enthält 84 Pakete und wurde aus genau diesem Image mit netzlosem, read-only, capabilityfreiem Cat-Container abgerufen.
 
 Erster Detached-Start war als Dauerdienstnachweis ungeeignet: SSH endete, der Benutzer hatte `Linger=no`, der Container beendete sich etwa zehn Sekunden nach Start mit Exitcode 0. Bei Folgeverbindungen erschienen Podman-Lock-Refreshwarnungen für die eigenen noch verzeichneten Container. Kein falscher Boot-/SELinuxfehler daraus abgeleitet und keine globale Enginebereinigung ausgeführt.
 
