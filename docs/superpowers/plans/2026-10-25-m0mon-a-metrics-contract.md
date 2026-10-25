@@ -1,6 +1,6 @@
 # M0mon-a: Go Metrics Contract Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Einen begrenzten read-only Prometheus-Metrikvertrag mit korrekter Frische-/Fehlersemantik anhand synthetischer Backupzustände implementieren.
 
@@ -17,7 +17,7 @@
 - Zeitstempel als Unix-Sekundenwerte, nie als explizite Sampletimestamps. Go-Nullzeit bedeutet „noch nie“ und exportiert 0. Bei ungültigem Zustand nur Snapshotstatus/-zeit exportieren.
 - Scrape verändert weder Snapshotzeit noch Fachzustand. Keine Reparatur, Konsistenzaktion, Jobsteuerung, SQLite-Schreibtransaktion oder externe Probe im Collector.
 - Go-Versionanforderung aus `go.mod` beachten. Bibliotheksversion vor Einführung anhand Primärquelle/Context7 verifizieren, exakt festlegen und im Arbeitsnachweis mit Quelle dokumentieren. Keine unkontrollierte `latest`-Abhängigkeit.
-- Im aktuellen Ordner fehlt Git; ohne tatsächlich vorhandenes Repository keine Commits/Branches behaupten. Fortschritt und Testbelege in `docs/superpowers/plans/2026-10-25-m0mon-a-progress.md` führen.
+- Das Projekt ist inzwischen in Git versioniert. Umsetzung auf `feat/monitoring-contract`; Fortschritt und Testbelege in `docs/superpowers/plans/2026-10-25-m0mon-a-progress.md` führen. Die frühere Aussage „kein Git vorhanden“ ist historisch.
 
 ## Dateiverantwortung und Schnittstellen
 
@@ -65,11 +65,11 @@ Ein neuer Store beginnt ungültig ohne Fachwerte. `Publish` prüft vor Materiali
 
 **Interfaces:** Produces alle obigen Zustandstypen, `NewStore`, `Publish`, `Snapshot` und `SnapshotSource`. Consumes keine fremden Pakete außer Standardbibliothek.
 
-- [ ] Tests schreiben: initial ungültig; gültiges lokales/USB-/S3-Paar; noch nie erfolgreich; unbekannte/doppelte Referenzen und Prüftypen; leere/zu lange/ungültige IDs; fehlende/unplausible Zeiten; RPO 0; widersprüchliche Pendingwerte; Grenzwert und Überschreitung aller drei Objektlimits. Korrekte Daten bei abgelaufener Zeit nicht eigenmächtig als neu markieren.
-- [ ] `go test ./internal/monitoring` ausführen; erwartetes RED wegen fehlender Typen/Funktionen dokumentieren.
-- [ ] Validierten Store mit atomarer Zustandsübernahme und vollständigen Kopien implementieren. Errors enthalten weder untrusted Objektinhalte noch Secrets.
-- [ ] Tests um Mutation der ursprünglichen/abgeholten Slices, gleichzeitiges Publish/Snapshot und Fehler nach vorher gültigem Zustand ergänzen; bei Fehler ausschließlich ungültigen Zustand/alte Snapshotzeit erwarten.
-- [ ] `go test ./internal/monitoring` und `go test -race ./internal/monitoring` ausführen; erwartetes PASS einschließlich Negativfälle dokumentieren.
+- [x] Tests schreiben: initial ungültig; gültiges lokales/USB-/S3-Paar; noch nie erfolgreich; unbekannte/doppelte Referenzen und Prüftypen; leere/zu lange/ungültige IDs; fehlende/unplausible Zeiten; RPO 0; widersprüchliche Pendingwerte; Grenzwert und Überschreitung aller drei Objektlimits. Korrekte Daten bei abgelaufener Zeit nicht eigenmächtig als neu markieren.
+- [x] `go test ./internal/monitoring` ausführen; erwartetes RED wegen fehlender Typen/Funktionen dokumentieren.
+- [x] Validierten Store mit atomarer Zustandsübernahme und vollständigen Kopien implementieren. Errors enthalten weder untrusted Objektinhalte noch Secrets.
+- [x] Tests um Mutation der ursprünglichen/abgeholten Slices, gleichzeitiges Publish/Snapshot und Fehler nach vorher gültigem Zustand ergänzen; bei Fehler ausschließlich ungültigen Zustand/alte Snapshotzeit erwarten.
+- [x] `go test ./internal/monitoring` und `go test -race ./internal/monitoring` ausführen; erwartetes PASS einschließlich Negativfälle dokumentieren.
 
 ## Task 2: Prometheus-Collector und begrenzter interner Handler
 
@@ -77,13 +77,13 @@ Ein neuer Store beginnt ungültig ohne Fachwerte. `Publish` prüft vor Materiali
 
 **Interfaces:** Consumes `SnapshotSource` aus Task 1. Produces `NewHandler(SnapshotSource) (http.Handler, error)`; Collector bleibt paketintern. Der Konstruktor lehnt eine fehlende Quelle ab.
 
-- [ ] Kompatible offizielle `client_golang`-Version verifizieren, exakt im Go-Modul aufnehmen und Abhängigkeiten mit Quellen-/Versionsbeleg protokollieren. Keine produktive Netz-/TLS-Konfiguration als Nebeneffekt.
-- [ ] Expositionstests mit `GatherAndCompare`/Lint bzw. echter Handlerantwort schreiben: Familien/HELP/TYPE, erlaubte Labels, Sekunden/Nullzeiten, lokale versus Archivfamilien, Snapshot ungültig, entfernte Objekte, maximale Serienanzahl und keine geheimen Markerinhalte.
-- [ ] `go test ./internal/monitoring` ausführen; funktionales RED für fehlenden Collector/Handler dokumentieren.
-- [ ] Eigene Registry und Collector auf konsistentem Snapshot implementieren; keine globale Registry, kein Labelzustand aus vorherigen Scrapes. Die im Architekturpapier aufgeführten Fachfamilien erzeugen, Snapshot nur einmal je Sammlung lesen. Gültigkeits-/Zeitfamilien auch bei initial ungültiger Quelle liefern.
-- [ ] Handler ausschließlich für GET ohne Queryparameter bereitstellen; sonst feste Fehler ohne Eingabereflexion. Maximal zwei gleichzeitige Abfragen, fünf Sekunden Antwortfrist und keine Admin-/Debug-/Proxyroute. Bibliothekslimits mit passenden HTTP-Servergrenzen in M1 kombinieren; Tests dürfen keine unkontrolliert blockierende Quelle einführen.
-- [ ] Testen, dass wiederholte Scrapes Zeiten/Jobs unverändert lassen, fehlgeschlagenes Publish keine grünen Fachwerte liefert und aus HTTP-Parametern keine neuen Targets/Labelwerte entstehen. Parallele Abfragen müssen konsistente Snapshots liefern und Überlast begrenzt ablehnen.
-- [ ] `go test ./internal/monitoring` und `go test -race ./internal/monitoring` ausführen; PASS und Expositions-/Ressourcengrenzen dokumentieren. Fremde Quellenimplementierungen müssen die hier geltenden Objektlimits ebenfalls durchlaufen; keine ungeprüfte Umgehung des Stores.
+- [x] Kompatible offizielle `client_golang`-Version verifizieren, exakt im Go-Modul aufnehmen und Abhängigkeiten mit Quellen-/Versionsbeleg protokollieren. Keine produktive Netz-/TLS-Konfiguration als Nebeneffekt.
+- [x] Expositionstests mit `GatherAndCompare`/Lint bzw. echter Handlerantwort schreiben: Familien/HELP/TYPE, erlaubte Labels, Sekunden/Nullzeiten, lokale versus Archivfamilien, Snapshot ungültig, entfernte Objekte, maximale Serienanzahl und keine geheimen Markerinhalte.
+- [x] `go test ./internal/monitoring` ausführen; funktionales RED für fehlenden Collector/Handler dokumentieren.
+- [x] Eigene Registry und Collector auf konsistentem Snapshot implementieren; keine globale Registry, kein Labelzustand aus vorherigen Scrapes. Die im Architekturpapier aufgeführten Fachfamilien erzeugen, Snapshot nur einmal je Sammlung lesen. Gültigkeits-/Zeitfamilien auch bei initial ungültiger Quelle liefern.
+- [x] Handler ausschließlich für GET ohne Queryparameter bereitstellen; sonst feste Fehler ohne Eingabereflexion. Maximal zwei gleichzeitige Abfragen, fünf Sekunden Antwortfrist und keine Admin-/Debug-/Proxyroute. Bibliothekslimits mit passenden HTTP-Servergrenzen in M1 kombinieren; Tests dürfen keine unkontrolliert blockierende Quelle einführen.
+- [x] Testen, dass wiederholte Scrapes Zeiten/Jobs unverändert lassen, fehlgeschlagenes Publish keine grünen Fachwerte liefert und aus HTTP-Parametern keine neuen Targets/Labelwerte entstehen. Parallele Abfragen müssen konsistente Snapshots liefern und Überlast begrenzt ablehnen.
+- [x] `go test ./internal/monitoring` und `go test -race ./internal/monitoring` ausführen; PASS und Expositions-/Ressourcengrenzen dokumentieren. Fremde Quellenimplementierungen müssen die hier geltenden Objektlimits ebenfalls durchlaufen; keine ungeprüfte Umgehung des Stores.
 
 ## Task 3: Nachweise und Integrationsvertrag
 
@@ -91,11 +91,11 @@ Ein neuer Store beginnt ungültig ohne Fachwerte. `Publish` prüft vor Materiali
 
 **Interfaces:** Consumes fertiges internes Paket und Handler. Produces dokumentierte Aufruf-/Integrationsgrenzen für M0b/M1, keinen produktiven Monitoringdienst.
 
-- [ ] Testfixtures mit synthetischen Kennungen für frisch, noch nie erfolgreich, veraltet und nach Fehler ungültig dokumentieren; `ObservedAt` darf durch HTTP nicht fortgeschrieben werden. Regeltests mit echtem Prometheus/promtool bleiben späterer eigener Integrationsnachweis.
-- [ ] Gesamtsuite `go test ./...`, `go vet ./...`, `gofmt -l cmd internal` sowie Race-Prüfung des neuen Pakets ausführen; Formatprüfung ohne Ausgabe, Tests/Vet PASS erwarten.
-- [ ] Vorhandene CLI für linux/amd64, windows/amd64, darwin/arm64 und darwin/amd64 mit `CGO_ENABLED=0` bauen; neues Paket zusätzlich mittels Cross-Compile der Tests mit `go test -c` für dieselben Ziele prüfen. Fremde Testbinaries nicht als ausgeführte Tests bezeichnen.
-- [ ] Änderung gegen REQ-MON/SEC-022 prüfen und eine unabhängige Codeprüfung nach Ausführungsworkflow durchführen; wesentliche Befunde mit reproduzierenden Tests beheben. Keine Behauptung eines mTLS-/Host-/Backendnachweises.
-- [ ] Ergebnis und offene Grenzen festhalten: M0mon-a nur Modell-/HTTP-Testvertrag; Node Exporter/systemd/SELinux/mTLS/Firewall/echte Collectorlast auf Rocky in M0b. Echte persistente Jobereignisse, Monitoringlistener und Prometheus-Alarme erst in M1, S3-/Unraid-Erweiterung in M2.
+- [x] Testfixtures mit synthetischen Kennungen für frisch, noch nie erfolgreich, veraltet und nach Fehler ungültig dokumentieren; `ObservedAt` darf durch HTTP nicht fortgeschrieben werden. Regeltests mit echtem Prometheus/promtool bleiben späterer eigener Integrationsnachweis.
+- [x] Gesamtsuite `go test ./...`, `go vet ./...`, `gofmt -l cmd internal` sowie Race-Prüfung des neuen Pakets ausführen; Formatprüfung ohne Ausgabe, Tests/Vet PASS erwarten.
+- [x] Vorhandene CLI für linux/amd64, windows/amd64, darwin/arm64 und darwin/amd64 mit `CGO_ENABLED=0` bauen; neues Paket zusätzlich mittels Cross-Compile der Tests mit `go test -c` für dieselben Ziele prüfen. Fremde Testbinaries nicht als ausgeführte Tests bezeichnen.
+- [x] Änderung gegen REQ-MON/SEC-022 prüfen und eine unabhängige Codeprüfung nach Ausführungsworkflow durchführen; wesentliche Befunde mit reproduzierenden Tests beheben. Keine Behauptung eines mTLS-/Host-/Backendnachweises.
+- [x] Ergebnis und offene Grenzen festhalten: M0mon-a nur Modell-/HTTP-Testvertrag; Node Exporter/systemd/SELinux/mTLS/Firewall/echte Collectorlast auf Rocky in M0b. Echte persistente Jobereignisse, Monitoringlistener und Prometheus-Alarme erst in M1, S3-/Unraid-Erweiterung in M2.
 
 ## Anschluss an die Linux-Abnahme
 
