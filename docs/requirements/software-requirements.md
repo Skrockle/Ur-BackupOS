@@ -20,7 +20,7 @@ Aktueller Stand: M0a hat Teilaspekte von Clientqualifikation, Kapazitätsplanung
 | ID | Muss-Anforderung | Abnahmekriterium / Bezug |
 | --- | --- | --- |
 | REQ-ARCH-001 | Rocky-basierte Appliance; PBS als begrenzter Dienstcontainer, keine große Debian-VM. | Boot-/Paket-/Mount-/SELinux-/PBS-Wiederanlauftests auf qualifiziertem Rocky-Host. A01/A12, T05/T12. |
-| REQ-ARCH-002 | Go für alle eigenen Dienste, Agenten, Helper, Adapter und Wartungslogik; gemeinsame Go-Codebasis und versionierte APIs. | [Sprachregel](../architecture/2026-10-25-language-policy.md) einhalten, Plattformadapter und begründete Ausnahmen prüfen; vier Zielplattformen bauen und separat qualifizieren. A13/A15/A16, T12/T16. |
+| REQ-ARCH-002 | Zusammenhängende gemeinsame Go-Codebasis in einem Repository und zunächst einem Modul für alle eigenen Dienste, Agenten, Helper, Adapter und Wartungslogik; gemeinsame Fachmodelle, Zustände, Validierung, Sicherheitsregeln und versionierte APIs. | [Sprachregel](../architecture/2026-10-25-language-policy.md) einhalten; Wiederverwendung in Controller, Clients, CLI und UI sowie gemeinsame Integrations-/Releaseprüfungen nachweisen. Keine kopierte Fachlogik oder eigenständigen Teilprodukte pro Plattform/Backend; Rechte- und Prozessgrenzen beibehalten. Plattformadapter und begründete Ausnahmen prüfen; vier Zielplattformen bauen und separat qualifizieren. A13/A15/A16, T12/T16. |
 | REQ-ARCH-003 | Jede Architekturänderung enthält eine Sicherheitsbewertung; keine eigene Backup-/Krypto-/Dedupengine oder PBS-Protokollkopie. | Entscheidung nach Vorlage mit SEC-001–SEC-003 und konkret begrenzten Restrisiken; native Backend-/Restoretests. A10/A13/A17, T10/T15. |
 
 ## Gemeinsame Oberfläche und Rechte
