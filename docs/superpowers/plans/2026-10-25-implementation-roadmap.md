@@ -2,6 +2,8 @@
 
 Stand: 25. Oktober 2026. Grundlage ist das freigegebene [technische Gesamtkonzept](../specs/2026-10-25-ur-backupos-technical-concept.md), ergänzt um die verbindliche spätere macOS-Unterstützung. Diese Roadmap trennt eigenständig prüfbare Teilpläne; sie ist keine Behauptung, dass die gesamte Appliance bereits implementiert ist.
 
+Aktuelle Prioritäts-/Architekturkorrektur: native Systemdienste und gemeinsame eigene Go-Codebasis; PBS-Containerarbeiten gestoppt. Die bisherigen Containerziele in M0b/M2 sind historische Planung und werden nicht ausgeführt. Native PBS-/Backendentscheidung bleibt offen. Auf Nutzerauftrag wird zuerst der automatische GitHub-Entwicklungsupdatepfad umgesetzt; der vorhandene Draft-Prereleasepfad allein ist noch kein Updater.
+
 Für sämtliche folgenden Teilpläne gilt [Go als gemeinsame Anwendungssprache](../../architecture/2026-10-25-language-policy.md), einschließlich UI-Handlern, Agenten und Wartungslogik. M1 erhält serverseitige Go-Templates und gemeinsame eingebettete Browserassets; die bisherige React-/TypeScript-Planung wird nicht umgesetzt. Plattforminstaller enthalten nur notwendige Integration, keine eigene Fachlogik.
 
 Jeder weitere Teilplan referenziert die betroffenen [REQ-Anforderungen](../../requirements/software-requirements.md) und [SEC-Sicherheitsregeln](../../security/security-requirements.md). Architekturentscheidungen enthalten vor Umsetzung eine Sicherheitsbewertung; offene wesentliche Risiken sperren den betroffenen Pfad. Nachweise werden als Modellprüfung, echte Integration oder Betriebsfreigabe getrennt ausgewiesen.
