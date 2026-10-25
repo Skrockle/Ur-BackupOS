@@ -10,7 +10,7 @@ Ruling: Im vorhandenen Projektordner auf einem eigenen Featurebranch arbeiten; k
 
 - Task 1: complete — zuerst fehlende Typen als RED beobachtet, dann `go test -race ./internal/monitoring` GREEN. Limits, Referenzen, alle Zeitfelder, Pending-/Archivregeln, verschachtelte Kopien und parallele Zugriffe geprüft. Keine produktiven Seiteneffekte.
 - Task 2: complete — fehlende Collector-/Handlerfunktionen als RED beobachtet. Danach Pakettests mit Race Detector GREEN: 13 Gaugefamilien, ausschließlich erlaubte Labels, nie erfolgreiche Werte 0, entfernte Objekte verschwinden, invalide Quellen liefern nur Status/Zeit. Bei maximaler Objektkonfiguration 7.172 Serien, unter der 20.000-Grenze. Fremde Quellen werden erneut geprüft.
-- Task 3: in Arbeit — Gesamtprüfung lokal bestanden, unabhängiger Abschlussreview und GitHub-CI folgen.
+- Task 3: complete — Abschlussreview, lokale Gesamtprüfung und native GitHub-CI einschließlich Referenzhärtung bestanden.
 
 Abhängigkeit für Task 2: `github.com/prometheus/client_golang` v1.25.0 anhand offizieller GitHub-Release-/Go-Modulmetadaten und Context7 verifiziert; benötigt Go 1.26 und passt zur Projektbasis. Eigene Registry, konstante Gauges und HandlerFor verwenden. Primärquelle: https://github.com/prometheus/client_golang/releases/tag/v1.25.0 und zugehöriges `go.mod`. Keine eigene Expositionsformatserialisierung.
 
@@ -29,3 +29,7 @@ Keine kritischen oder wichtigen Funktions-/Sicherheitsdefekte im Review gefunden
 Final: Ruling: Hinweis zu überlangen Paarreferenzen auf wichtig hochgestuft — SEC-011 verlangt Eingabegrenzen vor proportionaler Verarbeitung; vorheriger Map-Hash skalierte mit der Länge unbekannter Strings. Test `TestPairIdentifiersAreBoundedBeforeReferenceResolution` mit synthetischen 1-MiB-IDs reproduziert zuerst RED (erst allgemeiner Referenzfehler), anschließend frühzeitige feste ID-Prüfung vor Mapzugriff ergänzt. Kosten einer zu strikten Interpretation: nur klarere frühe Ablehnung ohnehin unzulässiger IDs; zulässige Kennungen bleiben unverändert.
 
 Final: minor (deferred): Ein zusätzlicher Expositionstest mit drei verschiedenen nicht null gesetzten Recovery-/Archivabschluss-/Restorezeiten würde spätere Feldverwechslungen stärker absichern. Aktuelle Feldzuordnung wurde unabhängig als korrekt geprüft; der allgemeine Familien-/Zeit-/RPO-Nachweis besteht. Keine derzeitige falsche Backend-/Restoreaussage aus diesem Testhinweis abgeleitet.
+
+Final: fixed oversized pair hashing — `TestPairIdentifiersAreBoundedBeforeReferenceResolution` RED→GREEN, anschließend `make check` vollständig grün (Race Detector einschließlich aller Modelle). Kein zweiter Reviewdurchlauf nötig.
+
+GitHub: [PR #5](https://github.com/Skrockle/Ur-BackupOS/pull/5), erster nativer [CI-Lauf 40213222438](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40213222438) vollständig bestanden. [Finale Ressourcenhärtung: CI 40213421322](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40213421322) ebenfalls vollständig grün für Commit `fbea632d3828cda5606fb65316404ff71dc9dcbc`: alle drei nativen Testplattformen, Formatierung/Fuzz/Workflow-Lint, Sicherheitsprüfung, Cross-Builds und CI-Gate.
