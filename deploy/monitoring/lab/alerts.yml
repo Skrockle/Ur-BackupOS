@@ -1,0 +1,53 @@
+groups:
+  - name: urbackupos-host
+    rules:
+      - alert: UrBackupOSNodeExporterUnavailable
+        expr: up{job="urbackupos-node"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ur-BackupOS host metrics cannot be scraped
+          description: Check routing, firewall, mTLS identity, certificate validity and exporter state.
+      - alert: UrBackupOSNodeExporterMissing
+        expr: absent(up{job="urbackupos-node",instance="192.168.1.173:9100"})
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Expected Ur-BackupOS development target is missing
+          description: The configured development VM has no target series; confirm that its scrape job remains configured.
+      - alert: UrBackupOSFilesystemReserveLow
+        expr: node_filesystem_avail_bytes{job="urbackupos-node",fstype!~"tmpfs|devtmpfs|overlay"} / node_filesystem_size_bytes{job="urbackupos-node",fstype!~"tmpfs|devtmpfs|overlay"} < 0.20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Ur-BackupOS filesystem has less than twenty percent available
+          description: Review capacity and protected backup dependencies; this alert never authorizes automatic deletion.
+      - alert: UrBackupOSRAIDDegraded
+        expr: node_md_degraded{job="urbackupos-node"} > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ur-BackupOS software RAID is degraded
+          description: Inspect the array and independent backup copies before any repair.
+      - alert: UrBackupOSHostCollectorsIncomplete
+        # Exactly these twelve mandatory collectors belong to this pinned lab profile.
+        # Bonding and PSI are optional and absent/unsupported on this single-NIC VM.
+        expr: (up{job="urbackupos-node"} == 1) unless on(job,instance) (count by(job,instance) (node_scrape_collector_success{job="urbackupos-node",collector=~"cpu|diskstats|filesystem|loadavg|mdadm|meminfo|netclass|netdev|stat|time|uname|xfs"} == 1) == 12)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ur-BackupOS mandatory host collectors are incomplete
+          description: A successful HTTP scrape is insufficient; inspect mandatory collector success and missing series for this pinned laboratory profile.
+      - alert: UrBackupOSRootFilesystemMetricsMissing
+        expr: absent(node_filesystem_size_bytes{job="urbackupos-node",instance="192.168.1.173:9100",mountpoint="/"}) and on(job,instance) (up{job="urbackupos-node",instance="192.168.1.173:9100"} == 1)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Ur-BackupOS root filesystem metrics are missing
+          description: Do not infer healthy free space from missing filesystem series; inspect collection and mount visibility.

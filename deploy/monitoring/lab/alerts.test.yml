@@ -1,0 +1,170 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: exporter unavailable
+    interval: 1m
+    input_series:
+      - series: 'up{job="urbackupos-node",instance="192.168.1.173:9100"}'
+        values: '0x6'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: UrBackupOSNodeExporterUnavailable
+        exp_alerts:
+          - exp_labels:
+              job: urbackupos-node
+              instance: 192.168.1.173:9100
+              severity: critical
+            exp_annotations:
+              summary: Ur-BackupOS host metrics cannot be scraped
+              description: Check routing, firewall, mTLS identity, certificate validity and exporter state.
+  - name: configured target missing
+    interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: UrBackupOSNodeExporterMissing
+        exp_alerts:
+          - exp_labels:
+              job: urbackupos-node
+              instance: 192.168.1.173:9100
+              severity: critical
+            exp_annotations:
+              summary: Expected Ur-BackupOS development target is missing
+              description: The configured development VM has no target series; confirm that its scrape job remains configured.
+  - name: filesystem reserve low
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="urbackupos-node",instance="192.168.1.173:9100",device="/dev/mapper/rlm-root",mountpoint="/",fstype="xfs"}'
+        values: '10x7'
+      - series: 'node_filesystem_size_bytes{job="urbackupos-node",instance="192.168.1.173:9100",device="/dev/mapper/rlm-root",mountpoint="/",fstype="xfs"}'
+        values: '100x7'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: UrBackupOSFilesystemReserveLow
+        exp_alerts:
+          - exp_labels:
+              job: urbackupos-node
+              instance: 192.168.1.173:9100
+              device: /dev/mapper/rlm-root
+              mountpoint: /
+              fstype: xfs
+              severity: warning
+            exp_annotations:
+              summary: Ur-BackupOS filesystem has less than twenty percent available
+              description: Review capacity and protected backup dependencies; this alert never authorizes automatic deletion.
+  - name: degraded RAID without failed-disk counter
+    interval: 1m
+    input_series:
+      - series: 'node_md_degraded{job="urbackupos-node",instance="192.168.1.173:9100",device="md0"}'
+        values: '1x4'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: UrBackupOSRAIDDegraded
+        exp_alerts:
+          - exp_labels:
+              job: urbackupos-node
+              instance: 192.168.1.173:9100
+              device: md0
+              severity: critical
+            exp_annotations:
+              summary: Ur-BackupOS software RAID is degraded
+              description: Inspect the array and independent backup copies before any repair.
+  - name: healthy target and storage
+    interval: 1m
+    input_series:
+      - series: 'up{job="urbackupos-node",instance="192.168.1.173:9100"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="cpu"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="meminfo"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="loadavg"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="diskstats"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="filesystem"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="netdev"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="netclass"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="mdadm"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="xfs"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="stat"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="time"}'
+        values: '1x8'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="uname"}'
+        values: '1x8'
+      - series: 'node_md_degraded{job="urbackupos-node",instance="192.168.1.173:9100",device="md0"}'
+        values: '0x8'
+      - series: 'node_filesystem_avail_bytes{job="urbackupos-node",instance="192.168.1.173:9100",fstype="xfs",mountpoint="/"}'
+        values: '40x8'
+      - series: 'node_filesystem_size_bytes{job="urbackupos-node",instance="192.168.1.173:9100",fstype="xfs",mountpoint="/"}'
+        values: '100x8'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: UrBackupOSNodeExporterUnavailable
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: UrBackupOSNodeExporterMissing
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: UrBackupOSFilesystemReserveLow
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: UrBackupOSRAIDDegraded
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: UrBackupOSHostCollectorsIncomplete
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: UrBackupOSRootFilesystemMetricsMissing
+        exp_alerts: []
+  - name: brief scrape failure recovers
+    interval: 1m
+    input_series:
+      - series: 'up{job="urbackupos-node",instance="192.168.1.173:9100"}'
+        values: '1 0 1 1 1'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: UrBackupOSNodeExporterUnavailable
+        exp_alerts: []
+  - name: successful HTTP with failed or missing mandatory collectors
+    interval: 1m
+    input_series:
+      - series: 'up{job="urbackupos-node",instance="192.168.1.173:9100"}'
+        values: '1x5'
+      - series: 'node_scrape_collector_success{job="urbackupos-node",instance="192.168.1.173:9100",collector="filesystem"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: UrBackupOSHostCollectorsIncomplete
+        exp_alerts:
+          - exp_labels:
+              job: urbackupos-node
+              instance: 192.168.1.173:9100
+              severity: critical
+            exp_annotations:
+              summary: Ur-BackupOS mandatory host collectors are incomplete
+              description: A successful HTTP scrape is insufficient; inspect mandatory collector success and missing series for this pinned laboratory profile.
+  - name: successful HTTP without root filesystem series
+    interval: 1m
+    input_series:
+      - series: 'up{job="urbackupos-node",instance="192.168.1.173:9100"}'
+        values: '1x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: UrBackupOSRootFilesystemMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              job: urbackupos-node
+              instance: 192.168.1.173:9100
+              mountpoint: /
+              severity: critical
+            exp_annotations:
+              summary: Ur-BackupOS root filesystem metrics are missing
+              description: Do not infer healthy free space from missing filesystem series; inspect collection and mount visibility.

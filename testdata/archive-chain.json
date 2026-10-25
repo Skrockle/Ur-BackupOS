@@ -1,0 +1,9 @@
+{
+  "points": [
+    {"id": "db-target", "committed": true, "depends_on": ["db-wal-002"]},
+    {"id": "db-base", "committed": true, "depends_on": []},
+    {"id": "db-wal-001", "committed": true, "depends_on": ["db-base"]},
+    {"id": "db-wal-002", "committed": true, "depends_on": ["db-wal-001"]}
+  ],
+  "requested": ["db-target"]
+}

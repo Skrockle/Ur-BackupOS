@@ -1,0 +1,55 @@
+name: Development release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Development version, e.g. v0.1.0-dev.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: development-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^v0\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: development-binaries
+          path: dist
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum --check SHA256SUMS
+      - name: Create draft prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          # Atomic creation fails if this version already exists. Never reuse a
+          # tag whose source may differ from the tested commit.
+          gh api --method POST "repos/$GH_REPO/git/refs" \
+            -f "ref=refs/tags/$VERSION" -f "sha=$COMMIT" --silent
+          gh release create "$VERSION" dist/* --verify-tag --draft --prerelease \
+            --title "$VERSION – development model checker" \
+            --notes 'Development model checker only. CI and cross-builds do not qualify backup, restore, clients or appliance updates. SHA256SUMS detects corruption; signed product manifests are not yet implemented.'

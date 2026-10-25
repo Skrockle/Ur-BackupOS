@@ -1,0 +1,27 @@
+# Ur-BackupOS: Umsetzungsfolge
+
+Stand: 25. Oktober 2026. Grundlage ist das freigegebene [technische Gesamtkonzept](../specs/2026-10-25-ur-backupos-technical-concept.md), ergänzt um die verbindliche spätere macOS-Unterstützung. Diese Roadmap trennt eigenständig prüfbare Teilpläne; sie ist keine Behauptung, dass die gesamte Appliance bereits implementiert ist.
+
+Für sämtliche folgenden Teilpläne gilt [Go als gemeinsame Anwendungssprache](../../architecture/2026-10-25-language-policy.md), einschließlich UI-Handlern, Agenten und Wartungslogik. M1 erhält serverseitige Go-Templates und gemeinsame eingebettete Browserassets; die bisherige React-/TypeScript-Planung wird nicht umgesetzt. Plattforminstaller enthalten nur notwendige Integration, keine eigene Fachlogik.
+
+Jeder weitere Teilplan referenziert die betroffenen [REQ-Anforderungen](../../requirements/software-requirements.md) und [SEC-Sicherheitsregeln](../../security/security-requirements.md). Architekturentscheidungen enthalten vor Umsetzung eine Sicherheitsbewertung; offene wesentliche Risiken sperren den betroffenen Pfad. Nachweise werden als Modellprüfung, echte Integration oder Betriebsfreigabe getrennt ausgewiesen.
+
+| Folge | Liefergegenstand | Anforderungen / Nachweis |
+| --- | --- | --- |
+| M0a — abgeschlossen | Reine Go-Modelle für Clientfreigabe, RAID6-Kapazitätsplanung, Archivabhängigkeiten; schreibfreie JSON-Prüfwerkzeuge. | A05/A08/A09/A15, Grundlage für T01/T08/T09/T16. [Ausführbarer Teilplan](2026-10-25-m0a-safety-models.md), [Nachweise und Grenzen](2026-10-25-m0a-progress.md). |
+| M0mon-a — geplant | Begrenzter Go-Metrikvertrag, Status-/Frischesemantik und interner Handler mit synthetischen Zuständen; lokal prüfbar. | REQ-MON-002/003, SEC-022; [Teilplan](2026-10-25-m0mon-a-metrics-contract.md). Kein realer Exporter-/Alarmnachweis. |
+| M0b — Bootstrap teilweise geprüft | Rocky-Test-VM mit SSH, Rootless-Podman und unprivilegiertem mTLS-Node-Exporter eingerichtet. PBS-Dienstcontainer, echte externe Scrapes, weitere Ausfalltests und volle Leerlaufmessung bleiben offen. | A01/A12/A18, T02/T03/T05/T10/T17; [Bootstrapnachweis](2026-10-25-m0b-bootstrap-progress.md), Testhost [ur-backupos-dev](../../development/2026-10-25-rocky-test-environment.md). Keine große Debian-VM als Dienstarchitektur. |
+| M0c | Native restic-/PBS-Zieltests einschließlich Verschlüsselung, Datenreduktion, unabhängiger USB-/S3-Rettung und Zielretention. | A06/A08/A10, T08/T09/T15. Echte Zugangsdaten und Testmedien ausschließlich in isolierter Testumgebung. |
+| M0d | Unraid-Testhost, Pluginlebenszyklus, VM-Basis/Inkremente und tatsächlicher Restore; native DB-Tooltests. | A04/A13, T06/T07; Quelldienste und passende Testversionen erforderlich. |
+| M0e | SQLite-Laufzeit, Online-Backup-/Wiederanlauf- und Updateabbruchtests. | A10/A13, T02/T12. |
+| M1 | Erste vollständige Dateisicherung: Controller, Agentregistrierung, restic, persistente Jobs, eigene UI, USB-Archiv und Restore; echte Fachmetriken, geschützter Monitoringlistener und Prometheus-Alarmtests. | A02/A03/A05/A06/A08/A10/A11/A18, T04/T08/T10/T12/T14/T15/T17. |
+| M2 | PVE, Unraid, Docker/DBs, S3, Netzwerk/Bonding, Retention und gemeinsame Wartung fertig integrieren. | A04/A07/A13, T05–T11/T14. |
+| M2-Mac | Nativer macOS-Dateiclient für Apple Silicon und Intel; Signierung/Notarisierung, Rechte, APFS-/Metadaten- und Restoretests. | A15/T16. Modell-/Buildunterstützung ab M0a ersetzt keine Mac-Clientfreigabe. |
+| M3 | Appliance-Image, Boot-/Rettungs-/Ausfalltests, Release-Manifest und Betriebsdokumentation. | A01/A10/A11/A12/A13, gesamter qualifizierter Kernumfang. |
+| Erweiterungen | Physische Windows-Komplettimages, zusätzliche Clients/Versionen und versiegeltes WORM-Archiv. | A14/T13, separate Freigaben; keine implizite Unterstützung. |
+
+M0a ist abgeschlossen. Die Rocky-Test-VM `ur-backupos-dev` unter `192.168.1.173` hat jetzt den begrenzten [SSH-/Podman-/Exporterbootstrap](2026-10-25-m0b-bootstrap.md); für den externen Prometheus ist auf Nutzerwunsch nur das Integrationspaket vorbereitet. Nächste Arbeit: M0mon-a-Fachmetrikvertrag und der konkrete PBS-Container-/Mountteilplan, anschließend PBS-/Ressourcenabnahme und echte verschlüsselte Backup-/Archiv-/Restoretests. Die übrigen Teilpläne werden vor ihrem jeweiligen Implementierungsbeginn mit Dateien, Schnittstellen und Tests konkretisiert. Gemeinsame Controller-/Agentenverträge enthalten Betriebssystem und Architektur, nicht Linux als stillen Standard. Unterstützte Plattformen und tatsächlich freigegebene Fähigkeiten bleiben getrennt.
+
+Entwicklungsinfrastruktur: Auf Nutzerauftrag wird der vorhandene Go-Projektstand im privaten Repository `Skrockle/Ur-BackupOS` versioniert. Der [CI-/Releaseplan](2026-10-25-github-ci.md) richtet automatisierte Prüfungen und einen Draft-Prereleasepfad ein; [tatsächliche Ergebnisse](../../development/2026-10-25-ci-status.md) bleiben von der Produktfreigabe getrennt. Zu Beginn von M0a existierte noch kein Git-Repository; diese historische Ausgangslage gilt nicht für den aktuellen Infrastrukturstand.
+
+Die konkrete Anbindung an den vorhandenen externen Prometheus ist auf Nutzeranweisung ein zusätzliches Betriebsangebot, kein Arbeitsschwerpunkt oder Freigabevoraussetzung für den GitHub-Projektaufbau. Die Datei wurde laut Nutzer im aktiven Config-Verzeichnis abgelegt und umbenannt; Reload, Schlüsselbereitstellung und echter Scrape sind dadurch nicht belegt.

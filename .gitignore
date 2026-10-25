@@ -1,0 +1,13 @@
+.memsearch/
+.superpowers/
+.build/
+.cache/
+.DS_Store
+coverage.out
+# Standortbezogene Betriebsintegration, kein Produktbestandteil.
+/deploy/monitoring/unraid/
+/local/
+*.key
+*.pem
+.env
+.env.*

@@ -1,0 +1,12 @@
+{
+  "report": {
+    "protocol_version": 1,
+    "os": "darwin",
+    "arch": "arm64",
+    "capabilities": ["encrypted_transport", "encrypted_content", "deduplication", "compression", "file_backup", "source_access", "macos_metadata"]
+  },
+  "qualification": {
+    "approved": false,
+    "required": ["file_backup", "source_access", "macos_metadata"]
+  }
+}

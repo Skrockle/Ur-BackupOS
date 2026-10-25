@@ -1,0 +1,35 @@
+GO ?= go
+DIST := .build/dist
+
+.PHONY: check fmt-check vet test race fuzz dist clean
+
+check: fmt-check vet race
+
+fmt-check:
+	@test -z "$$(gofmt -l cmd internal)" || { echo 'Run gofmt on the Go sources.'; exit 1; }
+
+vet:
+	$(GO) vet ./...
+
+test:
+	$(GO) test -count=1 ./...
+
+race:
+	$(GO) test -race -count=1 -coverprofile=coverage.out ./...
+
+fuzz:
+	$(GO) test ./internal/cli -run='^$$' -fuzz=FuzzValidateFields -fuzztime=10s -parallel=2
+
+dist:
+	@mkdir -p $(DIST)
+	@set -eu; for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do \
+		os=$${target%/*}; arch=$${target#*/}; ext=; \
+		if [ "$$os" = windows ]; then ext=.exe; fi; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch $(GO) build -trimpath -buildvcs=true -o "$(DIST)/urbackupos-check-$$os-$$arch$$ext" ./cmd/urbackupos-check; \
+	done
+	@$(GO) version > $(DIST)/BUILDINFO.txt
+	@printf '%s\n' 'Development model checker only; no backup appliance or client qualification.' >> $(DIST)/BUILDINFO.txt
+	@cd $(DIST) && shasum -a 256 urbackupos-check-* BUILDINFO.txt > SHA256SUMS
+
+clean:
+	rm -rf .build

@@ -1,0 +1,23 @@
+# Merge this job and rule-file entry into the EXISTING Prometheus configuration.
+# Do not replace the existing configuration or its seven current targets.
+rule_files:
+  - /etc/prometheus/urbackupos/alerts.yml
+
+scrape_configs:
+  - job_name: urbackupos-node
+    scheme: https
+    scrape_interval: 30s
+    scrape_timeout: 5s
+    sample_limit: 5000
+    label_limit: 20
+    label_name_length_limit: 100
+    label_value_length_limit: 200
+    static_configs:
+      - targets:
+          - 192.168.1.173:9100
+    tls_config:
+      ca_file: /etc/prometheus/urbackupos/monitoring-ca.crt
+      cert_file: /etc/prometheus/urbackupos/client.crt
+      key_file: /etc/prometheus/urbackupos/client.key
+      server_name: ur-backupos-dev
+      min_version: TLS12

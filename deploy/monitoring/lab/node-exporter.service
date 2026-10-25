@@ -1,0 +1,43 @@
+[Unit]
+Description=Ur-BackupOS laboratory host metrics
+Documentation=https://github.com/prometheus/node_exporter
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=urbackupos-node-exporter
+Group=urbackupos-node-exporter
+ExecStart=/usr/local/libexec/urbackupos/node_exporter \
+  --web.listen-address=192.168.1.173:9100 \
+  --web.config.file=/etc/urbackupos/monitoring/node-exporter-web.yml \
+  --web.max-requests=2 \
+  --collector.disable-defaults \
+  --collector.cpu --collector.meminfo --collector.loadavg \
+  --collector.diskstats --collector.filesystem \
+  --collector.netdev --collector.netclass --collector.bonding \
+  --collector.mdadm --collector.xfs --collector.pressure \
+  --collector.time --collector.stat --collector.uname
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=30
+TimeoutStopSec=15
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+UMask=0077
+TasksMax=64
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target
