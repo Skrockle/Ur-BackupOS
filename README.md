@@ -26,7 +26,7 @@ Jede Architekturentscheidung bewertet Sicherheits- und Restorefolgen vor ihrer U
 
 ## Lokale Prüfung
 
-Das Modul benötigt mindestens Go 1.26; die gemeinsame Build-/CI-Werkzeugkette ist in [.go-version](.go-version) festgelegt. Das Produktmodul nutzt nur die Standardbibliothek. Mit dieser Werkzeugkette auf dem PATH:
+Das Modul benötigt mindestens Go 1.26; die gemeinsame Build-/CI-Werkzeugkette ist in [.go-version](.go-version) festgelegt. Die Sicherheitsmodelle nutzen die Standardbibliothek; das interne Monitoringpaket verwendet die festgelegte offizielle Prometheus-Go-Clientbibliothek samt `go.sum`. Mit dieser Werkzeugkette auf dem PATH:
 
 ```sh
 make check
@@ -63,6 +63,10 @@ Das Speicherbeispiel enthält 40 TiB bereits bereinigte nutzbare Laufwerksbereic
 Das Archivbeispiel muss `db-base`, `db-wal-001`, `db-wal-002` und `db-target` in dieser Reihenfolge liefern. Eine berechnete Abhängigkeitshülle beweist nicht die Existenz oder Integrität echter Backupdaten.
 
 Das Mac-Beispiel wird absichtlich mit Exitcode 1 abgewiesen: Der Agentbericht allein verleiht keine serverseitige Clientfreigabe. Die CLI kann eine hypothetische Qualifikation aus einer lokalen Datei prüfen; sie ist kein Registrierungsdienst und keine Sicherheitsgrenze gegenüber manipulierten Eingabedateien. Exitcode 0 bedeutet nur eine gültige Modellprüfung, 1 einen fachlichen/Datei-/Ausgabefehler und 2 falsche Benutzung.
+
+## Interner Zustands- und Metrikbaustein
+
+`internal/monitoring` validiert begrenzte unveränderliche Snapshots für lokale Backups, USB-/S3-Archive und isolierte Restoretests. Ungültige Updates verwerfen die Fachwerte; Scrapes erneuern keine Erfassungszeit. Ein interner read-only Handler erzeugt 13 Metrikfamilien über eine eigene Prometheus-Registry, ohne Listener, Jobausführung oder Datenbankzugriff. [Vertrag, Grenzen und Integration](docs/development/monitoring-contract.md), [Umsetzungsnachweis](docs/superpowers/plans/2026-10-25-m0mon-a-progress.md). Keine echte Backup-/TLS-/Restorefreigabe aus den Pakettests ableiten.
 
 ## Clientplattformen
 

@@ -10,8 +10,14 @@ Ruling: Im vorhandenen Projektordner auf einem eigenen Featurebranch arbeiten; k
 
 - Task 1: complete — zuerst fehlende Typen als RED beobachtet, dann `go test -race ./internal/monitoring` GREEN. Limits, Referenzen, alle Zeitfelder, Pending-/Archivregeln, verschachtelte Kopien und parallele Zugriffe geprüft. Keine produktiven Seiteneffekte.
 - Task 2: complete — fehlende Collector-/Handlerfunktionen als RED beobachtet. Danach Pakettests mit Race Detector GREEN: 13 Gaugefamilien, ausschließlich erlaubte Labels, nie erfolgreiche Werte 0, entfernte Objekte verschwinden, invalide Quellen liefern nur Status/Zeit. Bei maximaler Objektkonfiguration 7.172 Serien, unter der 20.000-Grenze. Fremde Quellen werden erneut geprüft.
-- Task 3: offen — Gesamtnachweise, unabhängiger Review und CI.
+- Task 3: in Arbeit — Gesamtprüfung lokal bestanden, unabhängiger Abschlussreview und GitHub-CI folgen.
 
 Abhängigkeit für Task 2: `github.com/prometheus/client_golang` v1.25.0 anhand offizieller GitHub-Release-/Go-Modulmetadaten und Context7 verifiziert; benötigt Go 1.26 und passt zur Projektbasis. Eigene Registry, konstante Gauges und HandlerFor verwenden. Primärquelle: https://github.com/prometheus/client_golang/releases/tag/v1.25.0 und zugehöriges `go.mod`. Keine eigene Expositionsformatserialisierung.
 
 HTTP: nur GET /metrics ohne Queryparameter, fixe Fehler ohne Eingabereflexion; keine Default-/Process-/Go-Registry. Bibliotheksseitig zwei aktive Abfragen und fünf Sekunden Antwortfrist; Zeitlimit mit verkürzter privater Testkonfiguration nachgewiesen. Auch nach HTTP-Timeout bleiben die zwei noch arbeitenden Sammlungen in der Parallelitätsgrenze. Testquellen sind immer zeitlich begrenzt und werden freigegeben. SnapshotSource muss weiterhin zeitnah, ohne I/O und mit unabhängigen Slices liefern; ein HTTP-Timeout beendet keine beliebige blockierte Go-Funktion. Das echte Server-/mTLS-/Clientlimit folgt in M1.
+
+## Gesamtprüfung
+
+`make check dist` mit Go 1.27.3 auf macOS arm64 bestanden: Formatierung, Vet, gesamte Suite mit Race Detector und Coverage; Monitoringpaket 98,5 % Statement-Coverage. CLI weiterhin für Linux amd64/arm64, Windows amd64 und macOS amd64/arm64 gebaut. Zusätzlich Testbinaries des Monitoringpakets für alle fünf Kombinationen mit `CGO_ENABLED=0` erfolgreich kompiliert; fremde Binaries nicht ausgeführt. `govulncheck` v1.9.0 nach Aufnahme der Abhängigkeiten: keine bekannten Schwachstellen gefunden. Workflow-Lint und geänderte Dokumentlinks geprüft.
+
+Integrationsvertrag: [interner Monitoringbaustein](../../development/monitoring-contract.md). Synthetische Zustände frisch, noch nie erfolgreich, alt, ungültig und entfernt sind getrennt. Echte Persistenz, Frische-/RPO-Alarmregeln, mTLS-Listener und Backend-/Restoreprüfungen bleiben offen; kein betrieblicher Nachweis aus diesen Tests.
