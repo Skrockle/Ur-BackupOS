@@ -22,7 +22,6 @@ flowchart TB
     UNRAID[Unraid: Dateien / VMs / Apps]
     AGENT[Unser Go-Agent und Helper: geplant<br/>Unraid mit eigenem dünnem Plugin]
     RESTIC[restic und native Quelltools: extern<br/>Produktintegration geplant]
-    PVE[Proxmox VE: extern]
     FILES --> AGENT
     UNRAID --> AGENT
     AGENT --> RESTIC
@@ -33,8 +32,7 @@ flowchart TB
     HELPER[Unser Host-Helper: geplant<br/>eng begrenzte privilegierte Aktionen]
     SQL[SQLite: externe Bibliothek<br/>Persistenzintegration geplant]
     SERVER[rest-server und restic: extern<br/>Dateibackup-Integration geplant]
-    PBS[PBS: externe Engine<br/>nativer Betrieb auf Rocky offen]
-    COPY[Unsere Archivsteuerung: geplant<br/>native restic-Kopie / PBS-Sync]
+    COPY[Unsere Archivsteuerung: geplant<br/>native restic-Kopie]
     METRICS[Unser Go-Metrikbaustein: implementiert<br/>Anbindung an echte Jobs geplant]
     NODE[Node Exporter: extern<br/>im Rocky-Labor eingerichtet]
     STORE[Verschlüsselter Datenpool: geplant<br/>md RAID6 / LUKS2 / LVM / XFS: extern]
@@ -42,14 +40,11 @@ flowchart TB
     CTRL -.-> SQL
     CTRL -.-> HELPER
     CTRL -.-> SERVER
-    CTRL -.-> PBS
     CTRL -.-> COPY
     CTRL -.-> METRICS
     HELPER -.-> STORE
     SERVER --> STORE
-    PBS --> STORE
     SERVER --> COPY
-    PBS --> COPY
   end
   subgraph TARGETS[Unabhängige Archivziele]
     USB[USB A und USB B<br/>eigene verschlüsselte Archive: geplant]
@@ -63,7 +58,6 @@ flowchart TB
   CTRL -. Aufträge und Status über mTLS .-> QAPP
   RESTIC -->|verschlüsselte Backupdaten über TLS| SERVER
   QR -->|verschlüsselte Backupdaten über TLS| SERVER
-  PVE -->|native Sicherung über TLS: geplant| PBS
   COPY --> USB
   COPY --> S3
   PROM -. mTLS-Scrape .-> NODE
@@ -72,11 +66,11 @@ flowchart TB
   classDef external fill:#ffedd5,stroke:#c2410c,color:#111827
   classDef resource fill:#f3f4f6,stroke:#6b7280,color:#111827
   class QAPP,AGENT,UI,CTRL,HELPER,COPY,METRICS own
-  class QR,RESTIC,PVE,SQL,SERVER,PBS,NODE,PROM external
+  class QR,RESTIC,SQL,SERVER,NODE,PROM external
   class BROWSER,QDATA,FILES,UNRAID,STORE,USB,S3 resource
 ```
 
-Der Controller steuert; Nutzdaten laufen durch die nativen Backupwerkzeuge. Eigene Go-Adapter verbinden deren Ergebnisse mit unseren gemeinsamen Jobs und der Oberfläche. restic/PBS übernehmen Backupformat, Verschlüsselung, Deduplizierung und Kompression. Die Fähigkeiten werden je Backend geprüft; wir schreiben diese Engines nicht neu. PBS hat derzeit keine qualifizierte native Rocky-Integration. Der frühere PBS-Containerpfad ist gestoppt.
+Der Controller steuert; Nutzdaten laufen durch die nativen Backupwerkzeuge. Eigene Go-Adapter verbinden deren Ergebnisse mit unseren gemeinsamen Jobs und der Oberfläche. restic übernimmt Backupformat, Verschlüsselung, Deduplizierung und Kompression. Die Fähigkeiten werden je Backend geprüft; wir schreiben diese Engines nicht neu. Proxmox ist aus v1 entfernt und folgt später ausschließlich als Clientteil. Ein PBS-Server gehört nicht zur Appliance.
 
 Restore ist der Rückweg vom Repository oder einem eigenständigen Archiv in ein **neues isoliertes Ziel**. Unsere geplante Restoresteuerung wählt Punkt, Ziel und Rechte; die native Engine liest und prüft die Daten. Original-NAS oder ursprüngliche Appliance dürfen für die Archivrettung nicht zwingend erforderlich sein. Die Grafik stellt diesen Pfad zur Lesbarkeit nicht als zusätzliche rückwärts laufende Pfeile dar.
 
@@ -93,6 +87,7 @@ flowchart LR
   UPDATE[urbackupos-update<br/>implementiert: verifizieren,<br/>aktivieren und lokal zurückfallen]
   TUF[go-tuf / Sigstore: externe Bibliotheken<br/>kryptografische Updateprüfung]
   INST[Installierter Entwicklungssatz<br/>check und update]
+  SV[urbackupos-server<br/>mTLS-Status und Monitoringgrundlage]
   MON[Eigener Monitoringbaustein<br/>implementiert: interner Handler,<br/>bisher synthetische Zustände]
   PC[Prometheus-Go-Client<br/>externe Bibliothek]
   SRC --> CHECK
@@ -100,6 +95,8 @@ flowchart LR
   SRC --> RELEASE
   SRC --> UPDATE
   SRC --> MON
+  SRC --> SV
+  SV --> MON
   CI -. ruft Publisher auf .-> RELEASE
   RELEASE --> GH
   GH --> UPDATE
@@ -110,21 +107,22 @@ flowchart LR
   classDef own fill:#dbeafe,stroke:#1d4ed8,color:#111827
   classDef external fill:#ffedd5,stroke:#c2410c,color:#111827
   classDef resource fill:#f3f4f6,stroke:#6b7280,color:#111827
-  class SRC,CHECK,MODEL,RELEASE,UPDATE,MON own
+  class SRC,CHECK,MODEL,RELEASE,UPDATE,MON,SV own
   class CI,GH,TUF,PC external
   class INST resource
 ```
 
-Der Entwicklungs-Updater verteilt derzeit nur `urbackupos-check` und `urbackupos-update`. Er installiert noch keine Appliance, QNAP-App oder Backupdienste. Der Publisher ist ein eigenes Build-/Releasewerkzeug und gehört nicht zum installierten Entwicklungssatz. Linux-/macOS-Aktivierung ist implementiert; der dokumentierte echte GitHub-Aktivierungsnachweis stammt von macOS. Der echte Rocky-Update-Timer ist laut Projektprotokoll noch nicht aktiviert.
+Der Entwicklungs-Updater verteilt derzeit nur `urbackupos-check` und `urbackupos-update`. `urbackupos-server` ist als separater lokaler Build implementiert und integriert mTLS-Status sowie den read-only Metrikhandler; es gibt noch keine Job-/Backupausführung. Der Updatekanal installiert noch keine Appliance, QNAP-App oder Backupdienste. Der Publisher ist ein eigenes Build-/Releasewerkzeug und gehört nicht zum installierten Entwicklungssatz. Linux-/macOS-Aktivierung ist implementiert; der dokumentierte echte GitHub-Aktivierungsnachweis stammt von macOS. Der echte Rocky-Update-Timer ist laut Projektprotokoll noch nicht aktiviert.
 
 ## Zuordnung und tatsächlicher Stand
 
 | Baustein | Von uns | Von extern | Stand |
 | --- | --- | --- | --- |
+| Servergrundlage | mTLS-Status-API, getrennte Scraperidentität, begrenzter Listener/Shutdown | Go TLS/HTTP; vorhandener Monitoringkern | Implementiert; read-only, Loopback, noch keine Backupbereitschaft. |
 | Oberfläche und Steuerung | Go-UI, Controller, Jobs, Rollen, Adapter | Go-Standardbibliothek, künftig SQLite | Geplant; noch kein nutzbares Appliance-UI. |
 | Dateiquellen und QNAP | Gemeinsamer Go-Agent, Plattformhelper, QPKG-/Pluginintegration | restic; native Snapshot-/Dateisystemfunktionen | Geplant. QNAP als verbindlicher Quelltyp aufgenommen. |
-| Proxmox | Steueradapter, Jobs und gemeinsame UI | PVE und PBS | Native Rocky-Machbarkeit offen. |
-| Backup und Archiv | Auswahl, Rechte, Aufträge, Retentionkoordination | restic/rest-server und PBS | Produktintegration und echte Backup-/Restoretests offen. |
+| Proxmox | Ausschließlich späterer Clientteil | Gegenstelle/Schnittstelle später festzulegen | Außerhalb von v1; keine PBS-Serverkomponenten. |
+| Backup und Archiv | Auswahl, Rechte, Aufträge, Retentionkoordination | restic/rest-server | Produktintegration und echte Backup-/Restoretests offen. |
 | Speicher | Planung, sichere Operationsvorschau und später Helper | Rocky, md, LUKS2, LVM, XFS | RAID6-Kapazitätsmodell implementiert; Poolbetrieb nicht nachgewiesen. |
 | Datenbank-/VM-Konsistenz | Gemeinsame Adapter und Ablaufsteuerung | PostgreSQL-/MariaDB-/MySQL-Werkzeuge, libvirt, Betriebssystemfunktionen | Geplant und pro Version zu qualifizieren. |
 | Monitoring | Go-Snapshotvertrag, Validierung, Metrikhandler, Laborkonfiguration | Prometheus-Go-Client, Node Exporter, Prometheus, optional Grafana | Interner Handler implementiert; Exporterbootstrap dokumentiert; Produktintegration offen. |

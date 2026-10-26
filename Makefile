@@ -1,7 +1,7 @@
 GO ?= go
 DIST := .build/dist
 
-.PHONY: check fmt-check vet test race fuzz dist clean
+.PHONY: check fmt-check vet test race fuzz dist server clean
 
 check: fmt-check vet race
 
@@ -35,3 +35,8 @@ dist:
 
 clean:
 	rm -rf .build
+
+# Kept outside the signed development set until its component contract is expanded.
+server:
+	@mkdir -p .build
+	$(GO) build -trimpath -buildvcs=true -o .build/urbackupos-server ./cmd/urbackupos-server

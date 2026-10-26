@@ -12,6 +12,8 @@ Aktuelle ausdrückliche Nutzeranweisungen und übergeordnete Vorgaben haben Vorr
 
 ## Architektur und Sprache
 
+- v1 enthält keine Proxmox-/PBS-Komponenten. Später ist ausschließlich der Proxmox-Clientteil vorgesehen; kein PBS-Server, PBS-Container oder PBS-Port auf Rocky. Die [Umfangskorrektur vom 26. Oktober](docs/architecture/2026-10-26-v1-server.md) ersetzt ältere PBS-Serverpläne.
+
 - Selbst entwickelte produktive Dienste, Clientkerne, Adapter, Helper, CLI-, Update- und Recoverylogik werden in Go implementiert. Die Regel gilt auch für spätere macOS-Clients.
 - Zunächst ein gemeinsames Go-Modul; gemeinsame Fachlogik wird geteilt. Betriebssystemunterschiede gehören in Go-Plattformadapter. Rechtegetrennte Dienste bleiben getrennte Prozesse.
 - Die gemeinsame Weboberfläche verwendet Go-Handler, `html/template`, eingebettete Assets und gemeinsame HTML-/CSS-Komponenten. Browser-JavaScript bleibt klein und auf Interaktion begrenzt. Fach- und Sicherheitsentscheidungen bleiben in Go.

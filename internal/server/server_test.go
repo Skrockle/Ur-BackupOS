@@ -1,0 +1,355 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+type certificateFixture struct {
+	cert            tls.Certificate
+	der             []byte
+	certPEM, keyPEM []byte
+}
+
+func issue(t *testing.T, parent *certificateFixture, serial int64, usage x509.ExtKeyUsage, expired bool) certificateFixture {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: fmt.Sprint("test-", serial)}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{usage}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}}
+	parentCert, parentKey := tmpl, key
+	if parent == nil {
+		tmpl.IsCA = true
+		tmpl.KeyUsage |= x509.KeyUsageCertSign
+		tmpl.ExtKeyUsage = nil
+	} else {
+		parentCert, err = x509.ParseCertificate(parent.der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		parentKey = parent.cert.PrivateKey.(*ecdsa.PrivateKey)
+	}
+	if expired {
+		tmpl.NotAfter = time.Now().Add(-time.Minute)
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, parentCert, &key.PublicKey, parentKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := certificateFixture{der: der, certPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), keyPEM: pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})}
+	f.cert, err = tls.X509KeyPair(f.certPEM, f.keyPEM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func fingerprint(f certificateFixture) string {
+	sum := sha256.Sum256(f.der)
+	return hex.EncodeToString(sum[:])
+}
+
+func fixture(t *testing.T) (Config, certificateFixture, certificateFixture, certificateFixture) {
+	t.Helper()
+	ca := issue(t, nil, 1, x509.ExtKeyUsageAny, false)
+	serv := issue(t, &ca, 2, x509.ExtKeyUsageServerAuth, false)
+	status := issue(t, &ca, 3, x509.ExtKeyUsageClientAuth, false)
+	metrics := issue(t, &ca, 4, x509.ExtKeyUsageClientAuth, false)
+	dir := t.TempDir()
+	write := func(name string, data []byte) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg := Config{Listen: "127.0.0.1:0", CertificateFile: write("server.crt", serv.certPEM), KeyFile: write("server.key", serv.keyPEM), ClientCAFile: write("clients.crt", ca.certPEM), Clients: []Client{{Fingerprint: fingerprint(status), Role: "status"}, {Fingerprint: fingerprint(metrics), Role: "metrics"}}}
+	return cfg, ca, status, metrics
+}
+
+func TestTLSRoutesAndShutdown(t *testing.T) {
+	cfg, ca, status, metrics := fixture(t)
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, listener) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(6 * time.Second):
+			t.Error("shutdown did not finish")
+		}
+	})
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.certPEM)
+	request := func(cert *certificateFixture, method, path string) (int, string, error) {
+		tlsCfg := &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}
+		if cert != nil {
+			tlsCfg.Certificates = []tls.Certificate{cert.cert}
+		}
+		transport := &http.Transport{TLSClientConfig: tlsCfg}
+		defer transport.CloseIdleConnections()
+		client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
+		req, _ := http.NewRequest(method, "https://"+listener.Addr().String()+path, nil)
+		res, err := client.Do(req)
+		if err != nil {
+			return 0, "", err
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+		return res.StatusCode, string(body), nil
+	}
+	for _, tc := range []struct {
+		cert         *certificateFixture
+		method, path string
+		want         int
+		contains     string
+	}{
+		{&status, "GET", "/healthz", 200, `"alive":true`},
+		{&status, "GET", "/readyz", 503, `"backup_ready":false`},
+		{&status, "GET", "/api/v1/status", 200, `"phase":"development"`},
+		{&metrics, "GET", "/metrics", 200, "urbackupos_metrics_snapshot_valid 0"},
+		{&status, "GET", "/metrics", 403, ""},
+		{&metrics, "GET", "/api/v1/status", 403, ""},
+		{&metrics, "GET", "/healthz", 403, ""},
+		{&status, "POST", "/api/v1/status", 405, ""},
+		{&status, "GET", "/api/v1/status?token=MARKER_SECRET", 400, ""},
+		{&status, "GET", "/api/v1/status?", 400, ""},
+		{&status, "GET", "/unknown", 404, ""},
+	} {
+		t.Run(tc.method+tc.path+fmt.Sprint(tc.want), func(t *testing.T) {
+			code, body, err := request(tc.cert, tc.method, tc.path)
+			if err != nil || code != tc.want || !strings.Contains(body, tc.contains) {
+				t.Fatalf("code=%d body=%s err=%v", code, body, err)
+			}
+			if strings.Contains(body, "MARKER_SECRET") {
+				t.Fatal("reflected request secret")
+			}
+			if tc.path == "/metrics" && tc.want == 200 && strings.Contains(body, "urbackupos_jobs_running") {
+				t.Fatal("invented valid business state")
+			}
+		})
+	}
+	unknown := issue(t, &ca, 5, x509.ExtKeyUsageClientAuth, false)
+	expired := issue(t, &ca, 6, x509.ExtKeyUsageClientAuth, true)
+	wrongUsage := issue(t, &ca, 7, x509.ExtKeyUsageServerAuth, false)
+	foreignCA := issue(t, nil, 8, x509.ExtKeyUsageAny, false)
+	foreign := issue(t, &foreignCA, 9, x509.ExtKeyUsageClientAuth, false)
+	for _, cert := range []*certificateFixture{nil, &unknown, &expired, &wrongUsage, &foreign} {
+		if code, _, err := request(cert, "GET", "/healthz"); err == nil {
+			t.Fatalf("unauthorized TLS identity accepted, status %d", code)
+		}
+	}
+	if code, _, err := request(&status, "GET", "/healthz"); err != nil || code != 200 {
+		t.Fatalf("server unhealthy after negative tests: %d %v", code, err)
+	}
+	httpClient := &http.Client{Timeout: time.Second}
+	res, err := httpClient.Get("http://" + listener.Addr().String() + "/healthz")
+	if err == nil {
+		res.Body.Close()
+		if res.StatusCode == 200 {
+			t.Fatal("plaintext success")
+		}
+	}
+}
+
+func TestConfigurationFailsClosed(t *testing.T) {
+	cfg, _, _, _ := fixture(t)
+	for _, change := range []func(*Config){
+		func(c *Config) { c.Listen = "0.0.0.0:8443" },
+		func(c *Config) { c.Listen = "localhost:8443" },
+		func(c *Config) { c.Clients = nil },
+		func(c *Config) { c.Clients[0].Role = "admin" },
+		func(c *Config) { c.Clients[0].Fingerprint = "unknown" },
+		func(c *Config) { c.Clients = append(c.Clients, c.Clients[0]) },
+		func(c *Config) { c.CertificateFile = "relative.crt" },
+		func(c *Config) { c.KeyFile = c.CertificateFile },
+	} {
+		copy := cfg
+		copy.Clients = append([]Client(nil), cfg.Clients...)
+		change(&copy)
+		if _, err := New(copy); err == nil {
+			t.Fatal("accepted invalid config")
+		}
+	}
+}
+
+func TestHandlerCannotBypassTLS(t *testing.T) {
+	cfg, _, _, _ := fixture(t)
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []*tls.ConnectionState{nil, {PeerCertificates: []*x509.Certificate{{}}}} {
+		req := httptest.NewRequest("GET", "https://localhost/healthz", nil)
+		req.TLS = state
+		w := httptest.NewRecorder()
+		s.http.Handler.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("unverified identity accepted: %d", w.Code)
+		}
+	}
+}
+
+func TestExpiredServerCertificateIsRejectedAtStartup(t *testing.T) {
+	cfg, ca, _, _ := fixture(t)
+	expired := issue(t, &ca, 20, x509.ExtKeyUsageServerAuth, true)
+	if err := os.WriteFile(cfg.CertificateFile, expired.certPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg.KeyFile, expired.keyPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(cfg); err == nil {
+		t.Fatal("expired server certificate accepted at startup")
+	}
+}
+
+func TestCanceledContextClosesListener(t *testing.T) {
+	cfg, _, _, _ := fixture(t)
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.Serve(ctx, l); err != context.Canceled {
+		t.Fatalf("canceled start: %v", err)
+	}
+	if conn, err := net.DialTimeout("tcp", l.Addr().String(), time.Second); err == nil {
+		conn.Close()
+		t.Fatal("listener remained open")
+	}
+}
+
+func TestPrivateKeyPermissionsAndTrustFileBoundaries(t *testing.T) {
+	cfg, _, _, _ := fixture(t)
+	if err := os.Chmod(cfg.KeyFile, 0644); err != nil {
+		t.Fatal(err)
+	}
+	// POSIX mode bits are not the Windows ACL model.
+	if runtime.GOOS != "windows" {
+		if _, err := New(cfg); err == nil {
+			t.Fatal("world-readable private key accepted")
+		}
+	}
+	if err := os.Chmod(cfg.KeyFile, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg.ClientCAFile, []byte("invalid CA"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(cfg); err == nil {
+		t.Fatal("invalid CA accepted")
+	}
+	if err := os.WriteFile(cfg.ClientCAFile, bytes.Repeat([]byte("x"), (64<<10)+1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(cfg); err == nil {
+		t.Fatal("oversized trust input accepted")
+	}
+}
+
+func TestConnectionCapacityIsReleasedOnlyOnce(t *testing.T) {
+	left, right := net.Pipe()
+	defer right.Close()
+	slots := make(chan struct{}, 1)
+	slots <- struct{}{}
+	conn := &limitedConn{Conn: left, release: func() { <-slots }}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if len(slots) != 0 {
+		t.Fatal("capacity not released")
+	}
+	done := make(chan struct{})
+	go func() { _ = conn.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("double close blocked")
+	}
+}
+
+type queuedListener struct{ connections []net.Conn }
+
+func (l *queuedListener) Accept() (net.Conn, error) {
+	if len(l.connections) == 0 {
+		return nil, io.EOF
+	}
+	c := l.connections[0]
+	l.connections = l.connections[1:]
+	return c, nil
+}
+func (l *queuedListener) Close() error   { return nil }
+func (l *queuedListener) Addr() net.Addr { return &net.TCPAddr{} }
+
+func TestConnectionLimitRejectsExcessAndRecovers(t *testing.T) {
+	first, peer1 := net.Pipe()
+	defer peer1.Close()
+	excess, peer2 := net.Pipe()
+	defer peer2.Close()
+	queue := &queuedListener{connections: []net.Conn{first, excess}}
+	l := &limitedListener{Listener: queue, slots: make(chan struct{}, 1)}
+	accepted, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = l.Accept(); err != io.EOF {
+		t.Fatalf("excess accepted: %v", err)
+	}
+	_ = peer2.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err = peer2.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("excess not closed: %v", err)
+	}
+	_ = accepted.Close()
+	next, peer3 := net.Pipe()
+	defer peer3.Close()
+	queue.connections = []net.Conn{next}
+	recovered, err := l.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = recovered.Close()
+}

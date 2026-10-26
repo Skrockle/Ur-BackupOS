@@ -40,9 +40,9 @@
   <text x="72" y="533" class="small">Geplante Integration auf den Quellsystemen</text>
   <path d="M173 431 L173 457" class="line"/>
   <path d="M403 266 L414 266 L414 446 L329 446 L329 457" class="line"/>
-  <rect x="54" y="579" width="349" height="79" rx="10" class="ext"/>
-  <text x="72" y="606" class="label">Proxmox VE</text>
-  <text x="72" y="632" class="body">Native VM- und Containerbackups</text>
+  <rect x="54" y="579" width="349" height="79" rx="10" class="store"/>
+  <text x="72" y="606" class="label">Proxmox: nach v1</text>
+  <text x="72" y="632" class="body">Ausschließlich Clientteil vorgesehen</text>
 
   <rect x="482" y="125" width="476" height="565" rx="20" fill="#fff" stroke="#d5deea"/>
   <text x="505" y="160" class="heading">02  Unsere Appliance</text>
@@ -69,10 +69,9 @@
   <path d="M403 502 L503 502" class="line"/>
   <text x="433" y="491" class="small">TLS</text>
   <path d="M720 322 L720 457" class="control"/>
-  <rect x="505" y="579" width="430" height="79" rx="10" class="ext"/>
-  <text x="523" y="606" class="label">Proxmox Backup Server (PBS)</text>
-  <text x="523" y="632" class="body">Native Rocky-Integration noch offen</text>
-  <path d="M403 619 L503 619" class="line"/>
+  <rect x="505" y="579" width="430" height="79" rx="10" class="own"/>
+  <text x="523" y="606" class="label">urbackupos-server: Basis implementiert</text>
+  <text x="523" y="632" class="body">mTLS · Status-API · Monitoring · Shutdown</text>
 
   <rect x="1015" y="125" width="393" height="565" rx="20" fill="#fff" stroke="#d5deea"/>
   <text x="1038" y="160" class="heading">03  Ablage und Archive</text>
@@ -89,7 +88,6 @@
   <text x="1056" y="466" class="label">S3-Speicher</text>
   <text x="1056" y="492" class="body">Geplant: eigenständiges Cloudarchiv</text>
   <path d="M935 502 L987 502 L987 264 L1036 264" class="line"/>
-  <path d="M935 619 L987 619 L987 502" class="line"/>
   <path d="M1211 321 L1211 335" class="line"/>
   <path d="M1385 264 L1397 264 L1397 480 L1387 480" class="line"/>
   <rect x="1038" y="553" width="347" height="105" rx="10" class="ext"/>
@@ -108,7 +106,7 @@
   <text x="54" y="916" class="label">Implementiert im gemeinsamen Go-Modul</text>
   <text x="54" y="945" class="body">urbackupos-check · lokale Sicherheitsmodelle</text>
   <text x="54" y="971" class="body">urbackupos-release + urbackupos-update · Entwicklungskanal</text>
-  <text x="54" y="997" class="body">Client-, Speicher-, Archivmodelle und interner Metrikhandler</text>
+  <text x="54" y="997" class="body">urbackupos-server · mTLS-Status und Monitoringgrundlage</text>
   <text x="54" y="1023" class="small">Externe Bibliotheken: go-tuf, Sigstore, Prometheus-Go-Client</text>
   <rect x="724" y="885" width="684" height="153" rx="16" fill="#fff" stroke="#d5deea"/>
   <text x="746" y="916" class="label">Noch zu entwickeln und praktisch nachzuweisen</text>

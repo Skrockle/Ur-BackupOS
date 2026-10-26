@@ -2,7 +2,7 @@
 
 Stand: 25. Oktober 2026. Status: ausgearbeitetes technisches Sollkonzept zur fachlichen Freigabe. Keine Implementierung und kein behaupteter Machbarkeits-, Leistungs- oder Produktionsnachweis.
 
-**Vorrangige Nutzerkorrektur vom 25. Oktober:** Eine zusammenhängende eigene Go-Codebasis und native Appliance-Systemdienste sind verbindlich. Der unten noch beschriebene PBS-/Podman-/OCI-Pfad ist überholt und für weitere Implementierung gesperrt; es wird keine zusätzliche Debian-VM als Ersatz eingeführt. PBS nativ auf Rocky ist noch nicht qualifiziert, ein Go-Nachbau der Backupengine ist nicht beauftragt. Eigener Go-Kern und versionierte Fremdengines bleiben getrennte Verantwortlichkeiten. Der [aktuelle Anforderungskatalog](../../requirements/software-requirements.md) hat Vorrang, bis die betroffenen Backend-, Paket- und Recoveryabschnitte gemeinsam überarbeitet sind. Auf neuen Nutzerauftrag hat der native GitHub-Entwicklungsupdater jetzt Vorrang.
+**Verbindliche Releasekorrektur vom 26. Oktober:** v1 enthält ausschließlich den eigenen nativen Server und den restic-Datei-/Archivpfad. Proxmox folgt nach v1 ausschließlich als Clientteil. PBS-Server, Container, Rocky-Portierung, PBS-Datastores und PBS-Sync auf der Appliance entfallen. Diese Festlegung ersetzt alle historischen PBS-Serverpläne. [Umfang und Serverentscheidung](../../architecture/2026-10-26-v1-server.md).
 
 Dieses Dokument ist die maßgebliche Architekturgrundlage. Es ersetzt die offenen Architekturvarianten des [Gesamtentwurfs vom 24. Oktober](2026-10-24-ur-backupos-design.md). Nutzeranforderungen, gewählte technische Entscheidungen und noch auszuführende Freigabetests werden ausdrücklich unterschieden. Technische Entscheidungen sind begründete Festlegungen dieses Konzepts, keine nachträglich behaupteten Nutzerzusagen.
 
@@ -23,7 +23,7 @@ Ein Konzept kann die Architektur festlegen und trotzdem technische Freigaben ver
 | A01 | Rocky Linux als Appliance-Host; kein TrueNAS-Fork. |
 | A02 | Ein uniformes UI für Speicher, Netzwerk, System, Backup, Aufbewahrung und Restore. |
 | A03 | Vorhandene Komponenten dürfen vollständig ersetzt werden, wenn ihre Oberfläche nicht konsistent integrierbar ist. |
-| A04 | Dateisicherung, Proxmox, Unraid-VMs, Docker-Anwendungen und PostgreSQL/MariaDB/MySQL. |
+| A04 | Dateisicherung, Unraid-VMs, Docker-Anwendungen und PostgreSQL/MariaDB/MySQL; Proxmox erst nach v1 ausschließlich als Clientteil. |
 | A05 | Inkrementeller Regelbetrieb; Quelllesen, Übertragung und zusätzliche Speicherung getrennt messen. |
 | A06 | Verbindliche Deduplizierung und Kompression für kleine und große Datenbestände; Ausführung und Deduplizierungsbereich müssen sichtbar sein. |
 | A07 | Überwiegend 2,5-/10-Gbit-LAN; LACP und eine Failover-Option. |
@@ -42,7 +42,7 @@ Ein Konzept kann die Architektur festlegen und trotzdem technische Freigaben ver
 
 ### 1.2 Umfang und Grenzen
 
-Die Appliance speichert und verwaltet Sicherungen anderer Systeme. Sie betreibt keine Benutzer-VMs, Datenbanken oder beliebigen Benutzercontainer. Ein interner PBS-Dienstcontainer ist ein Sicherungsdienst. Optionale SMB3-Dateifreigaben liegen in getrennten Volumes; sie werden nicht als aktiver VM-/Datenbankspeicher angeboten. NFS und weitere NAS-Protokolle sind Erweiterungen.
+Die Appliance speichert und verwaltet Sicherungen anderer Systeme. Sie betreibt keine Benutzer-VMs, Datenbanken oder beliebigen Benutzercontainer. Optionale SMB3-Dateifreigaben liegen in getrennten Volumes; sie werden nicht als aktiver VM-/Datenbankspeicher angeboten. NFS und weitere NAS-Protokolle sind Erweiterungen.
 
 Nicht Bestandteil der ersten Version: eigene RAID-/Dateisystem-/Krypto-/Deduplizierungsengine, eigene PBS-Protokollimplementierung, beliebige Laufwerksentfernung oder Poolverkleinerung, Hardwareunabhängigkeit ohne Testmatrix, echtes Hochverfügbarkeitscluster und universeller Bare-Metal-Restore. Betriebssicherheit hat Vorrang vor einem möglichst großen Funktionsmenü.
 
@@ -55,11 +55,11 @@ Nicht Bestandteil der ersten Version: eigene RAID-/Dateisystem-/Krypto-/Dedupliz
 | Eigene Dienste/Clients | Go für Controller, Agenten, Helper, Adapter, CLI sowie Update-/Recoverylogik; versionierte APIs und persistente Aufträge. | Gemeinsame Codebasis und Wartung einschließlich späterer macOS-Clients. |
 | Verwaltungsdatenbank | SQLite auf lokalem persistentem Speicher, WAL und `synchronous=FULL`. | Eine Appliance, ein koordinierter Schreibdienst, kein zusätzlicher DB-Server. |
 | Dateidaten/Artefakte | restic mit Repositoryformat 2; rest-server als Empfangsdienst. | Vorhandene Deduplizierung, Kompression, Verschlüsselung und native Archivkopien. |
-| Proxmox | PBS 4.2.x in einem von uns gepflegten OCI-Dienstcontainer. | Native Proxmox-Sicherung ohne VM, eigenen Kernel oder Rocky-Portierung der PBS-Pakete. |
+| Proxmox | Nach v1 ausschließlich Clientteil. Kein PBS-Server auf der Appliance. | Separater späterer Schnittstellen- und Restoreplan. |
 | Containerbetrieb | Podman/Quadlet auf der Appliance; systemd verwaltet Start, Ende und Ressourcen. | Kein zusätzlicher Docker-Daemon auf der Appliance nötig. |
 | Unraid | Kleines eigenes Plugin installiert und startet den nativen Host-Agenten samt eng begrenztem Helper. | Hostintegration für libvirt, Docker und Wiederanlauf. |
 | Datenbankwerkzeuge | Passende native Tools in signierten, kurzlebigen OCI-Hilfscontainern. | Versionen an Quellserver binden und Konflikte zwischen Toolversionen vermeiden. |
-| Archive | Native restic-Kopien bzw. native PBS-Syncs in separate Ziele. | Eigenständige Aufbewahrung und Rettung ohne verschachtelte Backupformate. |
+| Archive | Native restic-Kopien in separate Ziele. | Eigenständige Aufbewahrung und Rettung ohne verschachtelte Backupformate. |
 | Monitoring | Offizieller Node Exporter als Hostdienst; eigene Go-Fachmetriken, geschütztes Scraping durch externen Prometheus. | Hostzustand und tatsächliche Backup-/Archiv-/Restorefrische getrennt überwachen, ohne lokalen Monitoringstack als Pflichtdienst. |
 
 Cockpit wird nicht Teil der ausgelieferten Produktoberfläche. Kopia und UrBackup sind keine Pflichtdienste. UrBackup kann später als separater Imageadapter ergänzt werden. Diese Entscheidungen lösen die Varianten des alten Entwurfs ab; es läuft nicht vorsorglich jede diskutierte Engine parallel.
@@ -81,14 +81,9 @@ flowchart LR
   CTRL --> EX[Privilegierter Host-Executor]
   CTRL --> AG[Quellagenten]
   AG --> REST[rest-server / restic-Repositories]
-  PVE[Proxmox VE] --> PBS[PBS-Dienstcontainer]
-  CTRL --> PBS
   REST --> RC[Native restic-Kopie]
-  PBS --> PS[Native PBS-Synchronisierung]
   RC --> USB[USB-Archive]
   RC --> S3[S3-Archive]
-  PS --> USB
-  PS --> S3
 ```
 
 Nutzdaten passieren weder Browser noch Verwaltungsdatenbank. Der Controller sendet Aufträge und sammelt Ergebnisse. Native Backends führen die Datensicherung aus. Fortschritt und Jobidentitäten werden in unsere Begriffe übersetzt; für keinen Standardablauf wird eine fremde Weboberfläche benötigt.
@@ -97,7 +92,7 @@ Nutzdaten passieren weder Browser noch Verwaltungsdatenbank. Der Controller send
 
 ### 3.1 Dauerhafte und bedarfsgesteuerte Komponenten
 
-Dauerhaft laufen nur HTTPS-Einstieg, Controller/Jobdienst, kleiner Host-Executor, rest-server, Node Exporter und bei aktivierter Proxmox-Funktion die notwendigen PBS-Dienste. Der Produktmetriklistener ist Teil des Controllers; Prometheus/Alertmanager und optional Grafana laufen zunächst extern. SQLite läuft innerhalb des Controllers. PBS wird auf Appliances ohne Proxmox-Aufträge nicht gestartet. Sicherung, Verifikation, GC, Restoretests und Datenbank-Hilfscontainer werden gezielt ausgeführt; im Leerlauf gibt es keine dauerhaft gestarteten Testdatenbanken oder Test-VMs.
+Dauerhaft laufen nur HTTPS-Einstieg, Controller/Jobdienst, kleiner Host-Executor, rest-server, Node Exporter für v1. Der Produktmetriklistener ist Teil des Controllers; Prometheus/Alertmanager und optional Grafana laufen zunächst extern. SQLite läuft innerhalb des Controllers. Sicherung, Verifikation, GC, Restoretests und Datenbank-Hilfscontainer werden gezielt ausgeführt; im Leerlauf gibt es keine dauerhaft gestarteten Testdatenbanken oder Test-VMs.
 
 Der Unraid-Agent hält eine ausgehende authentifizierte Verbindung bzw. einen Long-Poll zur Appliance. Ein abgelehnter oder unerreichbarer Server führt zu begrenztem exponentiellem Wiederverbinden. Inventar wird ereignisorientiert oder höchstens minütlich aktualisiert. Fortschrittsmeldungen werden gebündelt; es gibt keinen Datenbankeintrag pro Chunk und keine Vollscans im Leerlauf.
 
@@ -106,7 +101,6 @@ Der Unraid-Agent hält eine ausgehende authentifizierte Verbindung bzw. einen Lo
 | Komponente | Ziel im Leerlauf, ohne Dateisystemcache | Verhalten unter Last |
 | --- | --- | --- |
 | Oberfläche, Controller, Empfangsdienst, Executor und Node Exporter zusammen | höchstens 512 MiB residenter Prozessspeicher | Begrenzte Worker und Warteschlangen; vorgesehene Monitoringabfragen mitmessen. |
-| PBS-Dienstcontainer | höchstens 1 GiB nicht ohne Weiteres zurückgewinnbarer Speicher | Startbudget bis 4 GiB, anhand Datastore-/GC-Größe qualifizieren. |
 | Unraid-Agent einschließlich Helper | höchstens 64 MiB | restic und Hilfswerkzeuge werden separat budgetiert. |
 | Zusatzdienste der Appliance insgesamt | unter 1 % eines CPU-Kerns im Mittel über 10 Minuten ohne offene UI-Sitzung | Wartungsjobs zählen ausdrücklich als Lastbetrieb. |
 
@@ -124,7 +118,7 @@ Fachmetriken unterscheiden Backendabschluss, verfügbaren Quell-Wiederherstellun
 
 ### 4.1 Datenpool
 
-Der Datenpfad lautet: physische Platten → verwaltete GPT-Bereiche → Linux-md-RAID6-Gruppen → LUKS2 pro Gruppe → LVM-VG → begrenzter Thin-Pool → getrennte LVs mit XFS. Ein LV gehört entweder dem restic-, PBS- oder SMB-Bereich. Repositories werden niemals als frei beschreibbare NAS-Freigabe exportiert.
+Der Datenpfad lautet: physische Platten → verwaltete GPT-Bereiche → Linux-md-RAID6-Gruppen → LUKS2 pro Gruppe → LVM-VG → begrenzter Thin-Pool → getrennte LVs mit XFS. Ein LV gehört entweder dem restic- oder SMB-Bereich. Repositories werden niemals als frei beschreibbare NAS-Freigabe exportiert.
 
 Gemischte Plattengrößen werden in Kapazitätsstufen geplant. Eine RAID6-Gruppe enthält mindestens vier Bereiche von vier verschiedenen physischen Platten. Eine Platte zählt pro Gruppe höchstens einmal. Fallen zwei physische Platten aus, verliert deshalb jede betroffene Gruppe höchstens zwei Mitglieder. Über mehrere Gruppen verteilte Partitionen derselben Platte sind keine unabhängigen Fehlerdomänen.
 
@@ -144,7 +138,7 @@ Vorgeschlagene Belegungsgrenzen: Warnung bei 70 %, keine neuen normalen Schreibj
 
 Bootmedium: schreibarmes Rocky-Appliance-Image mit zwei Systemslots, auf USB oder internem Laufwerk. Veränderliche Daten liegen auf einem separaten Dienstebereich, vorzugsweise SSD-RAID1 mit LUKS2/XFS. Die Verwaltung unterstützt einen einzelnen Dienstedatenträger mit sichtbarer geringerer Verfügbarkeit. Die Zwei-Platten-Toleranz bezieht sich auf den Datenpool; Verlust des Dienstebereichs wird über den Rettungsweg beherrscht.
 
-Der Dienstebereich enthält SQLite, Secret-Vault, Identitäten, Konfiguration, Containerimages und Logs. Er ist kein ungekennzeichneter Schreibcache. Erforderlicher Arbeitsbereich und PBS-S3-Cache werden separat reserviert. Booten aus RAM bzw. schreibgeschütztem Root ist Ziel des Imagebaus; Logs und Container-Overlay liegen nicht auf dem USB-Bootstick.
+Der Dienstebereich enthält SQLite, Secret-Vault, Identitäten, Konfiguration, Containerimages und Logs. Er ist kein ungekennzeichneter Schreibcache. Erforderlicher Arbeitsbereich wird separat reserviert. Booten aus RAM bzw. schreibgeschütztem Root ist Ziel des Imagebaus; Logs und Container-Overlay liegen nicht auf dem USB-Bootstick.
 
 Im Bootstrapbereich stehen nur die zum Erreichen der Entsperroberfläche notwendigen, nicht geheimen Netzparameter. DHCP ist der Rettungsstandard. Bei gesperrtem Dienstebereich startet dieselbe UI in begrenztem Entsperrmodus mit lokal an der Konsole bestätigtem Zugriff; der normale Jobdienst bleibt aus. Keine Abhängigkeit der einzigen Entsperrinformation von der noch gesperrten SQLite-Datenbank.
 
@@ -195,18 +189,18 @@ Diese drei Funktionen gehören zum vereinbarten Kernumfang. Der Ausschluss einer
 
 | Ebene | Verbindliche Ausführung |
 | --- | --- |
-| Übertragung | Authentifiziertes TLS für Agenten, restic, PBS und S3; keine automatische unverschlüsselte Ersatzverbindung. |
+| Übertragung | Authentifiziertes TLS für Agenten, restic und S3; keine automatische unverschlüsselte Ersatzverbindung. |
 | Interne Daten und Dienstedaten | LUKS2 für Datenpool und persistenten Dienstebereich einschließlich Metadaten und Secret-Vault. Arbeitsdateien liegen im RAM oder auf einem entsperrten verschlüsselten Bereich; unverschlüsselter Swap ist ausgeschlossen. |
 | Datei-/Anwendungsbackups | Native restic-Inhaltsverschlüsselung bereits auf der Quelle; Chunk-Deduplizierung vor Upload; Kompression im Repositoryformat 2. |
-| Proxmox-Backups | Native PBS-Clientverschlüsselung wird bei Einrichtung aktiviert; native Chunk-Deduplizierung und Kompression auf dem Quellpfad. Der Freigabetest bestätigt den tatsächlich wirksamen Verschlüsselungsstatus. |
+| Proxmox nach v1 | Ausschließlich Clientteil; konkrete Verfahren erhalten einen eigenen späteren Sicherheits-/Restoreplan. |
 | USB-Archive | LUKS2 des Mediums plus native Inhaltsverschlüsselung des jeweiligen Backupformats; eigenständig restaurierbares Repository mit wirksamer Deduplizierung innerhalb des Ziels. |
 | S3-Archive | Native Backupinhaltsverschlüsselung vor dem Upload. S3-Serververschlüsselung darf ergänzen, ersetzt sie aber nicht. Deduplizierung innerhalb des Zielrepositories bleibt erhalten. |
 
 Der konzeptionelle Quellpfad lautet: konsistent lesen → in native Blöcke/Chunks zerlegen → vorhandene Inhalte erkennen → fehlende Inhalte komprimieren → verschlüsseln → per TLS übertragen. Dadurch lassen sich Deduplizierung und Verschlüsselung kombinieren. Ein Server muss nicht versuchen, beliebigen bereits verschlüsselten Datenverkehr nachträglich zu deduplizieren. Die genaue Implementierung folgt dem nativen Backendformat. [restic-Datenformat](https://restic.readthedocs.io/en/stable/100_references.html), [PBS-Architektur](https://pbs.proxmox.com/docs/technical-overview.html).
 
-Deduplizierung wirkt bei restic innerhalb eines Repositories über dessen Sicherungsstände und Dateien. Bei PBS gilt sie innerhalb eines Datastores und des kompatiblen Verschlüsselungskontexts. Gleicher Inhalt in getrennten restic-Repositories oder unter verschiedenen PBS-Schlüsseln wird nicht automatisch gemeinsam abgelegt. Die Vorgabe eines restic-Repositories pro Quellhost begrenzt deshalb bewusst die hostübergreifende Einsparung; sie deaktiviert nicht die Deduplizierung der Backups dieses Hosts. Eine gemeinsame Vertrauensdomäne mit geteiltem Repository wäre eine gesonderte Architekturentscheidung über Zugriff und Schlüssel, kein Schalter ohne Sicherheitswirkung.
+Deduplizierung wirkt bei restic innerhalb eines Repositories über dessen Sicherungsstände und Dateien. Gleicher Inhalt in getrennten restic-Repositories wird nicht automatisch gemeinsam abgelegt. Die Vorgabe eines restic-Repositories pro Quellhost begrenzt deshalb bewusst die hostübergreifende Einsparung; sie deaktiviert nicht die Deduplizierung der Backups dieses Hosts. Eine gemeinsame Vertrauensdomäne mit geteiltem Repository wäre eine gesonderte Architekturentscheidung über Zugriff und Schlüssel, kein Schalter ohne Sicherheitswirkung.
 
-Bei nativer PBS-Replikation bleiben bereits verschlüsselte Sicherungen samt benötigtem Quellschlüsselkontext erhalten; ein unabhängiger Archivzugang erzeugt nicht automatisch einen neuen Inhaltsverschlüsselungsschlüssel. Das Recoverybundle muss die tatsächlich benötigten Schlüssel enthalten. restic-Zielrepositories haben dagegen die in Abschnitt 9.1 festgelegten eigenen Schlüssel. Beide Verfahren bleiben auf USB und S3 verschlüsselt.
+Das Recoverybundle enthält die tatsächlich benötigten Schlüssel. restic-Zielrepositories erhalten die in Abschnitt 9.1 festgelegten eigenen Schlüssel. Primär- und Archivkopien bleiben verschlüsselt.
 
 Die UI zeigt Verschlüsselung aktiv/gesperrt, Schlüsselkontext, Deduplizierungsbereich sowie gemessene Quell-, Netzwerk- und Speicherbytes. Freigabe verlangt Tests mit wiederholten und teilweise geänderten Daten, unlesbaren Sicherungen ohne Schlüssel sowie inhaltlich identischen Restores mit Schlüssel. Eine Kompressionsquote oder ein grünes Konfigurationsfeld allein gilt nicht als Funktionsnachweis.
 
@@ -226,11 +220,9 @@ Docker wird als Anwendungseinheit gesichert: deklarative/ermittelte Konfiguratio
 
 Restore erzeugt zunächst neue Volumes und eine deaktivierte Anwendungskonfiguration. Secrets bleiben geschützt, Mounts und Netzwerkbindungen werden geprüft. Das System führt keine aus dem Backup gelesenen beliebigen Befehle automatisch aus. `docker.img` und Containerexporte sind kein Ersatz für Anwendungsdaten und Definitionen.
 
-### 7.2 Proxmox
+### 7.2 Proxmox nach v1
 
-PVE erstellt über seine native PBS-Integration VM-/Containerbackups. Die Appliance registriert Datastore und eingeschränkte Tokens, steuert Aufgaben über unterstützte APIs und importiert reale Ergebnisse. Quellplattform und native Bitmapfähigkeit bestimmen Quell-I/O; ungültige Bitmaps werden sichtbar neu aufgebaut. Es gibt keinen regelmäßigen Ersatz durch vollständige vzdump-Dateien.
-
-Pro Vertrauensdomäne wird ein separater PBS-Datastore verwendet; Namespaces strukturieren Objekte und Rechte innerhalb dieser Domäne. Dedup zwischen getrennten Datastores wird nicht versprochen. Ein eigenes Backuprecht für PVE erlaubt keine Archivbereinigung. PBS-interne Zeitpläne werden durch den Controller gesetzt; es gibt keinen zweiten unkoordinierten Scheduler mit anderen Regeln.
+Proxmox ist aus v1 entfernt. Ein späterer Release betrachtet ausschließlich den Clientteil. Umfang und Gegenstelle werden im eigenen späteren Teilplan festgelegt; es wird weder ein PBS-Server eingebaut noch ein PBS-Protokoll nachimplementiert. Frühere Pläne für interne Datastores, Tokens und Serverzeitpläne sind ersetzt (REQ-PVE-001/T05).
 
 ### 7.3 Unraid-VMs
 
@@ -266,17 +258,9 @@ Ein qualifizierter Snapshot liefert einen festgehaltenen Dateizustand; ohne Snap
 
 Restore erfolgt zunächst in ein neues isoliertes Ziel, danach auf ein qualifiziertes Ersatz-NAS mit geprüfter Identitäts-/Berechtigungszuordnung. USB-/S3-Archive müssen ohne ursprüngliches NAS restaurierbar sein. Freigabedaten sind der erste Lieferumfang; NAS-Systemkonfiguration, Apps, VMs und iSCSI-LUNs werden als eigene noch zu qualifizierende Fähigkeiten erfasst. Eine vollständige QNAP-Geräterettung ist mit Dateisicherung allein nicht nachgewiesen. Anforderungen: REQ-QNAP-001–003, A19, T18.
 
-## 8. PBS ohne virtuelle Maschine
+## 8. Proxmox-/PBS-Umfang nach Nutzerkorrektur
 
-PBS läuft in einem eigenen minimalen Debian-13-Userspace als OCI-Dienstcontainer auf dem Rocky-Kernel. Darin liegen die unveränderten, fest gepinnten PBS-Pakete und ihre notwendigen Abhängigkeiten. Keine Desktopumgebung, kein Gastkernel, keine KVM-VM, keine von uns gepflegte PBS-RPM-Portierung. Ein kleiner Systemdienstaufbau startet nur erforderliche PBS-Dienste; eine systemd-PID1-Variante wird unter Podman qualifiziert. Quadlet steuert den äußeren Lebenszyklus. [PBS-Installation](https://pbs.proxmox.com/docs/installation.html), [Podman-Systemd-Integration](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
-
-Das ist unsere Integrationsvariante und keine behauptete offizielle PBS-Containerfreigabe. Freigabepflichtig sind Rocky-Kernel, Namespaces, systemd/cgroups, SELinux, Benutzerzuordnung, Zeit-/atime-Verhalten, API, Shutdown und Rettung. Wird der Betrieb nur mit pauschalem `--privileged`, allen Hostgeräten oder deaktiviertem SELinux möglich, besteht er den Test nicht. Eine VM wird nicht still als Ersatz eingeführt; ein nicht lösbarer Containerblocker erfordert eine offen ausgewiesene Konzeptänderung vor Proxmox-Freigabe.
-
-Der Host mountet ein dediziertes XFS-LV und reicht ausschließlich dessen PBS-Verzeichnis in den Container durch. Konfiguration, dauerhafter Dienstzustand und S3-Cache sind separate persistente Mounts. Stabile UID/GID-Zuordnung wird bei Anlage festgelegt; Updates chownen keine kompletten vorhandenen Repositories um. SELinux-Regeln und Labels sind Teil des Pakets. Der Container erhält weder Host-Docker-/Podman-Socket noch Host-/dev oder allgemeine Speicherverwaltung. Nur PBS schreibt sein Datastoreformat; der Host-Executor verwaltet das darunterliegende Gerät.
-
-Backendkommunikation wird über ein internes Containernetz und freigegebene Ports geführt. PVE erreicht den PBS-TLS-Endpunkt; die Verwaltung verwendet einen internen API-Zugang. Der Endpunkt ist eine Protokollschnittstelle und kein zweites Produkt-UI. Konfiguration und Wartung laufen vollständig über Ur-BackupOS.
-
-Die Datastore-Dauerhaftigkeit wird mit allen Mount-/Flushschichten getestet. Für GC notwendige Zugriffszeitsemantik wird erhalten; pauschales `noatime`-Tuning oder deaktivierte Sicherheitsprüfungen sind ausgeschlossen. Neustart des Containers darf weder Datastores neu initialisieren noch alte Daten löschen. Das Image muss mit exportierter Konfiguration und erhaltenen Datastores auf einem Ersatzhost startbar sein.
+In v1 gibt es keine Proxmox-Komponenten. Die frühere PBS-Server-/OCI-Architektur ist aufgehoben, einschließlich nativer Rocky-Portierungsvarianten. Auf der Appliance werden keine PBS-Datastores, PBS-Syncs oder PBS-Caches verwaltet. Die spätere ausschließlich clientseitige Integration erhält einen eigenen Plan und darf den v1-Datei-/Archivpfad nicht blockieren.
 
 ## 9. USB- und S3-Archive
 
@@ -290,21 +274,21 @@ Die Policy-Oberfläche schlägt folgende änderbare Startwerte vor: lokal 30 Tag
 
 restic kopiert ausgewählte native Snapshots samt allen im Ziel benötigten Inhalten in separate Repositories; die Zielanlage berücksichtigt die Chunkerparameter. Jede Quelle und jedes Archiv erhält eigene Schlüssel. Daten werden bei Bedarf entschlüsselt und neu verschlüsselt; Zeit und Bytes werden gemessen. [Native restic-Kopie](https://restic.readthedocs.io/en/stable/045_working_with_repos.html).
 
-PBS nutzt native Syncjobs zwischen getrennten Datastores. Für dieselbe PBS-Instanz wird ein eingeschränkter TLS-Remote auf die eigene API mit getrenntem Quell- und Zielstore verwendet; keine erfundene Dateikopie von `.chunks`. `remove-vanished` bleibt aus. Die erwarteten Punkte werden nach dem Sync am Ziel abgeglichen; ein kopiertes Superset ist zulässig und wird durch Zielretention verwaltet. Schutzflags werden am Ziel ausdrücklich neu gesetzt, weil sie nicht automatisch mitkopiert werden. Lokale Pins und native Locks koordinieren Quellwartung. [PBS-Sync](https://pbs.proxmox.com/docs/managing-remotes.html).
+PBS-Synchronisierung gehört nicht zum v1-Archivpfad; die frühere Datastore-/Remote-/Syncplanung ist aufgehoben.
 
 ### 9.2 Rotierende USB-Medien
 
-Einrichtungsassistent registriert Medien A/B mit eindeutiger Geräte-/Dateisystemkennung. Standardformat für die Appliance: GPT, LUKS2, XFS. Auf demselben Medium dürfen getrennte restic- und PBS-Verzeichnisse liegen; beide enthalten jeweils eigenständige Archive. Die PBS-Verzeichnisse werden bei Bedarf exklusiv an den Dienstcontainer gebunden. Kein Hostprozess bearbeitet dabei native PBS-Dateien direkt.
+Einrichtungsassistent registriert Medien A/B mit eindeutiger Geräte-/Dateisystemkennung. Standardformat für die Appliance: GPT, LUKS2, XFS. Das Medium enthält ein eigenständiges restic-Archiv. Es gibt keine PBS-Mounts oder PBS-Dienstcontainer.
 
 Vor jedem Auftrag: richtige Medienkennung, echtes Mount, richtige Repositoryidentität, Schlüsselzugriff und freie Reserve prüfen. Fehlender Mount bedeutet Warten/Fehler, niemals Schreiben in ein leeres Mountverzeichnis auf dem Systemlaufwerk. Medien werden bei Wiederkehr auf unvollständige native Jobs geprüft. Dauerhaft angeschlossenes USB wird als online ausgewiesen.
 
-Entnahmeablauf: Aufnahme neuer Zieljobs sperren → laufende Jobs beenden → Prüfung abschließen → PBS-Zugriffe und Bind-Mounts beenden → Flush/Unmount → LUKS schließen → UI meldet entnehmbar. Unvermitteltes Abziehen ist ein Fehlerfall mit anschließendem Backend-/Dateisystemcheck. Eine Platte benötigt zum Restore nicht die andere Rotationsplatte. Lesen unter Windows ist nicht Teil dieses Linux-Archivformats; ein dokumentierter Linux-Rettungsweg gehört dazu.
+Entnahmeablauf: Aufnahme neuer Zieljobs sperren → laufende Jobs beenden → Prüfung abschließen → Flush/Unmount → LUKS schließen → UI meldet entnehmbar. Unvermitteltes Abziehen ist ein Fehlerfall mit anschließendem Backend-/Dateisystemcheck. Eine Platte benötigt zum Restore nicht die andere Rotationsplatte. Lesen unter Windows ist nicht Teil dieses Linux-Archivformats; ein dokumentierter Linux-Rettungsweg gehört dazu.
 
 ### 9.3 Laufendes S3-Archiv
 
-Erster konkret zu qualifizierender Anbieter ist AWS S3 mit unmittelbar lesbarer Speicherklasse; S3-kompatible Anbieter folgen nach eigener Fähigkeitsprüfung. restic verwendet sein natives S3-Ziel. PBS verwendet einen separaten S3-Datastore mit persistentem lokalem Cache und nativem Sync vom lokalen Primärdatastore. Bei PBS werden zunächst 128 GiB SSD-Cache reserviert und überwacht. Der Cache ist keine zusätzliche unabhängige Sicherung. [PBS-S3-Speicher](https://pbs.proxmox.com/docs/storage.html#datastores-with-s3-backend).
+Erster konkret zu qualifizierender Anbieter ist AWS S3 mit unmittelbar lesbarer Speicherklasse; S3-kompatible Anbieter folgen nach eigener Fähigkeitsprüfung. restic verwendet sein natives S3-Ziel. Ein PBS-S3-Datastore oder PBS-Cache ist nicht Bestandteil von v1.
 
-Alltägliche Kopierzugänge sind auf ihren Zielbereich begrenzt. Für restic werden Löschrechte auf notwendige temporäre Lockobjekte von Datenlöschrechten unterschieden; eigentliche Wartungsrechte werden getrennt und nur im kontrollierten Wartungslauf verwendet. Ein Backend, das für seinen Normalbetrieb weitere Rechte braucht, erhält diese ausdrücklich im getesteten Rechteprofil. PBS- und restic-Rechteprofile werden nicht pauschal gleichgesetzt. Versionierung wird aktiviert, ersetzt aber keine Unveränderbarkeitsgarantie.
+Alltägliche Kopierzugänge sind auf ihren Zielbereich begrenzt. Für restic werden Löschrechte auf notwendige temporäre Lockobjekte von Datenlöschrechten unterschieden; eigentliche Wartungsrechte werden getrennt und nur im kontrollierten Wartungslauf verwendet. Ein Backend, das für seinen Normalbetrieb weitere Rechte braucht, erhält diese ausdrücklich im getesteten Rechteprofil. Versionierung wird aktiviert, ersetzt aber keine Unveränderbarkeitsgarantie.
 
 Keine Lifecycle-Löschung nach bloßem Objektalter im aktiven deduplizierten Repository. Alte Objekte können noch zu neuen Punkten gehören. Glacier Flexible Retrieval/Deep Archive ist im laufenden Ziel deaktiviert; ein späteres Cold-Archive-Modul benötigt Wiederbereitstellung der benötigten Daten und Indizes, Kostenanzeige und einen eigenen Restoretest. [AWS-Archivrestore](https://docs.aws.amazon.com/AmazonS3/latest/userguide/restoring-objects.html).
 
@@ -322,13 +306,13 @@ Rettung einer versiegelten Generation materialisiert die im Inventar benannten V
 
 ## 10. Retention, Integrität und Wiederherstellung
 
-Der Controller berechnet Policygründe und Abhängigkeitshüllen; die Engines führen Löschung/GC nativ aus. Bei restic werden nur nach vollständigem Abgleich ausgewählte Snapshot-IDs entfernt, anschließend wird im Wartungsfenster `prune` ausgeführt. Bei PBS werden dessen Prune-/Schutzmechanismen verwendet. Clients erhalten keinen Löschauftrag als Teil eines normalen Backups. Selbstschutz einer UI ersetzt keine externe Schutzdomäne.
+Der Controller berechnet Policygründe und Abhängigkeitshüllen; die Engines führen Löschung/GC nativ aus. Bei restic werden nur nach vollständigem Abgleich ausgewählte Snapshot-IDs entfernt, anschließend wird im Wartungsfenster `prune` ausgeführt. Clients erhalten keinen Löschauftrag als Teil eines normalen Backups. Selbstschutz einer UI ersetzt keine externe Schutzdomäne.
 
 Geplante Wartung: tägliche Strukturprüfungen, wöchentlich verteilte Inhaltsprüfung und monatlich vollständiger Lesetest je aktivem Repository, soweit im Wartungsfenster möglich. Nicht abgeschlossene Prüfzyklen erscheinen als überfällig. Offline-USB-Prüfungen laufen bei Anwesenheit mit sichtbarem Rückstand. Lesetests erkennen Fehler; sie reparieren ohne gesunde redundante Kopie keine Nutzdaten.
 
-Wiederherstellungspfade sind konkret getrennt: Dateien in neuen Ordner; Docker in neue Volumes/deaktivierte Definition; Proxmox als neue VM/CT; Unraid aus Basis/Inkrementen in neues Image; Datenbank als isolierte Instanz bis zu einem geprüften Zeitpunkt. Überschreiben ist eine zusätzliche bewusste Aktion. Isolierte Restoretests verwenden keine produktiven Netzwerkidentitäten, Hooks oder Autostarts aus dem Backup.
+Wiederherstellungspfade sind konkret getrennt: Dateien in neuen Ordner; Docker in neue Volumes/deaktivierte Definition; Unraid aus Basis/Inkrementen in neues Image; Datenbank als isolierte Instanz bis zu einem geprüften Zeitpunkt. Überschreiben ist eine zusätzliche bewusste Aktion. Isolierte Restoretests verwenden keine produktiven Netzwerkidentitäten, Hooks oder Autostarts aus dem Backup.
 
-Rettung bei Applianceverlust: Rocky-Rettungsimage starten → Daten-/USB-Medium entsperren oder S3-Zugang einrichten → Recoverybundle/Schlüssel laden → native Engine mit passender Version starten → vorhandene Repositories lesen/prüfen → Daten restaurieren → erst danach Verwaltung neu aufbauen. restic benötigt dafür keinen laufenden Ur-BackupOS-Controller. PBS benötigt seine Dienstumgebung und Konfiguration; diese sind als reproduzierbares Image und Export verfügbar. Ein beschädigtes Primärrepository wird nicht vor Rettung der gesunden Zweitkopie überschrieben.
+Rettung bei Applianceverlust: Rocky-Rettungsimage starten → Daten-/USB-Medium entsperren oder S3-Zugang einrichten → Recoverybundle/Schlüssel laden → native Engine mit passender Version starten → vorhandene Repositories lesen/prüfen → Daten restaurieren → erst danach Verwaltung neu aufbauen. restic benötigt dafür keinen laufenden Ur-BackupOS-Controller. Eine PBS-Dienstumgebung ist nicht Teil des v1-Rettungswegs. Ein beschädigtes Primärrepository wird nicht vor Rettung der gesunden Zweitkopie überschrieben.
 
 ## 11. Netzwerk und Durchsatz
 
@@ -336,7 +320,7 @@ Einzelport mit 2,5 oder 10 Gbit/s ist Standard. Optional: LACP-Bond oder Active-
 
 LACP benötigt eine korrekt konfigurierte Gegenstelle und gleich schnelle Vollduplex-Mitglieder. Ein TCP-Fluss bleibt an einen Port gebunden; mehrere unabhängige Verbindungen können sich verteilen. Eingehende Verteilung bestimmt der Switch, ausgehende die Appliance-Hashpolicy. HTTP/2-Streams in einem TCP-Fluss sind dafür keine getrennten Verbindungen. [Linux-Bonding](https://docs.kernel.org/networking/bonding.html).
 
-Der Agent darf mehrere Übertragungsarbeiter verwenden. Für restic werden zunächst vier Backendverbindungen qualifiziert; der dedizierte HTTPS-Empfangspfad wird für HTTP/1.1 konfiguriert, damit tatsächliche parallele Verbindungen nicht nur multiplexierte Streams sind. PBS behält sein natives Protokoll; Parallelität wird zunächst durch unabhängige Quellobjekte/Jobs und Syncgruppen erzeugt. Es gibt keinen selbst erfundenen Multistream-PBS-Client.
+Der Agent darf mehrere Übertragungsarbeiter verwenden. Für restic werden zunächst vier Backendverbindungen qualifiziert; der dedizierte HTTPS-Empfangspfad wird für HTTP/1.1 konfiguriert, damit tatsächliche parallele Verbindungen nicht nur multiplexierte Streams sind.
 
 Startlimits: zwei aktive große Schreibjobs pro HDD-Pool, einer pro Quellobjekt, maximal ein schwerer GC-/Vollprüflauf je Pool; Restore priorisieren, Logpakete mit reserviertem kleinen Kontingent behandeln. Lastabhängige Anpassung folgt erst gemessenen Grenzen. Mehr HDD-Suchbewegungen oder mehr Worker sind nicht automatisch schneller.
 
@@ -374,13 +358,12 @@ Ein reiner Docker-Dateiclient kann später angeboten werden, deckt aber nicht au
 | --- | --- | --- |
 | Rocky, Kernel, md/LUKS/LVM/XFS | Betriebssystemprojekte und Distribution | Imagebau, Treiber-/Speichertests, sichere Update-/Rettungsabläufe. |
 | restic/rest-server | Native Formate, Engine und Protokoll | Gepinnte Pakete, Adapter, Rechteprofil und Restore-/Archivtests. |
-| PBS | Unveränderte Debian-Pakete und native Verfahren | Debian-OCI-Image, benötigte Dienste, Rocky-/SELinux-/Mountintegration und Upgradetests. |
 | Podman/Quadlet | Laufzeit und systemd-Anbindung | Deklarative Dienste, Mount-/Startabhängigkeiten und Ressourcenbudgets. |
 | Agent/UI/Controller/Executor | Eigene Entwicklung | APIs, Benutzerführung, Sicherheit, Migrationen, Zustandsmodell und Fehlerbehandlung. |
 | Unraid-Plugin | Unraid als Plattform | Dünner Installer, Boot-/Poolereignisse, Pakete, Rollback und Hostversionsmatrix. |
 | DB-Hilfsimages | Native Tools des Datenbankherstellers | Je Version reproduzierbar bauen, minimal halten und gegen Restorefälle testen. |
 
-Wir betreiben keine Patchsammlung für einen PBS-Rocky-Fork. Ein notwendiger Eingriff in PBS selbst ist eine ausdrückliche Architektur-/Pflegeentscheidung. Sicherheits- und Lizenzinformationen einschließlich notwendiger Quellenangebote werden im Releaseprozess verarbeitet; Containerweitergabe hebt Upstreambedingungen nicht auf.
+Wir betreiben weder PBS-Server noch einen PBS-Rocky-Fork. Sicherheits- und Lizenzinformationen einschließlich notwendiger Quellenangebote werden im Releaseprozess verarbeitet; Containerweitergabe hebt Upstreambedingungen nicht auf.
 
 ### 14.2 Ein getestetes Release statt unabhängiger Auto-Updater
 
@@ -397,7 +380,6 @@ Updateablauf: Release verifizieren → Artefakte und Reserve vorladen → aktive
 | Hostimage | Voriger Systemslot; persistente Daten nur mit kompatibler Schema-/Formatversion öffnen. |
 | Controller | Voriges Binary nur bei kompatiblem Schema; sonst getestete Datenrückmigration oder wiederhergestellter Zustand plus vollständiger Backendabgleich. |
 | Agent/Unraid-Plugin | Voriges lokal vorhandenes signiertes Paket samt kompatiblem Zustand; Quellartefakte nicht voreilig entfernen. |
-| PBS-Image | Voriger Digest und Konfigurationssatz nur, wenn Upstream-/Datastoreformate kompatibel bleiben; Major-/Formatmigration separat. |
 | DB-Werkzeugimage | Passenden Digest für bestehenden Backup-/Serverstand wiederverwenden. |
 
 Keine automatische Repositoryformatmigration als Nebeneffekt eines Containerupdates. Formatänderungen erfordern vorherigen unabhängigen Rettungsnachweis und einen eigenen Wartungsplan. Neuere Backups werden vor Freigabe eines alten Controllers erneut entdeckt; ein altes SQLite-Backup allein berechtigt nicht zu Retentionaktionen.
@@ -415,13 +397,13 @@ Keine automatische Repositoryformatmigration als Nebeneffekt eines Containerupda
 
 RPO bezeichnet den letzten tatsächlich nutzbaren Wiederherstellungszeitpunkt, nicht das Startintervall eines fehlgeschlagenen Jobs. Überschrittene Ziele und fehlende Kopien werden gemeldet. Zeitpläne haben eine explizite Zeitzone; Ereignisse werden intern mit UTC und eindeutiger Ausführungs-ID geführt. Bei Zeitumstellung wird ein Tagesauftrag höchstens einmal ausgeführt, übersprungene lokale Zeiten werden nachgeholt.
 
-Fehlende Angaben blockieren die konkrete Betriebsfreigabe der betroffenen Quelle, nicht die Architektur dieses Dokuments. Gemeinsame Go-Oberfläche und -Dienste, SQLite, restic und PBS-Dienstcontainer sind entschieden; die früher diskutierten Varianten erfordern vor der Implementierungsplanung keine erneute Auswahl.
+Fehlende Angaben blockieren die konkrete Betriebsfreigabe der betroffenen Quelle, nicht die Architektur dieses Dokuments. Gemeinsame Go-Oberfläche und -Dienste, SQLite und restic sind für v1 entschieden; die früher diskutierten Varianten erfordern vor der Implementierungsplanung keine erneute Auswahl.
 
 ## 16. Umsetzung und überprüfbare Freigabe
 
 ### M0: kritische technische Nachweise
 
-Noch keine schreibenden Versuche an echten Nutzdatenplatten. In isolierten Testumgebungen werden Speicherplaner, Stromausfall/Wiederanlauf, PBS-Container, Unraid-Inkrementrestore, SQLite-Selbstbackup, unabhängiger USB-/S3-Restore und Updateabbruch geprüft. Das Ergebnis ist eine konkrete kompatible Versions-/Hardwarematrix und gemessene Leerlauflast. Das ist kein neuer Variantenvergleich ohne Ende, sondern Prüfung der gewählten Architektur.
+Noch keine schreibenden Versuche an echten Nutzdatenplatten. In isolierten Testumgebungen werden Speicherplaner, Stromausfall/Wiederanlauf, Unraid-Inkrementrestore, SQLite-Selbstbackup, unabhängiger USB-/S3-Restore und Updateabbruch geprüft. Das Ergebnis ist eine konkrete kompatible Versions-/Hardwarematrix und gemessene Leerlauflast. Das ist kein neuer Variantenvergleich ohne Ende, sondern Prüfung der gewählten Architektur.
 
 ### M1: erste durchgängige Appliance
 
@@ -429,7 +411,7 @@ Rocky-Image, ein gemeinsames UI, Controller/SQLite, Agentregistrierung, restic-D
 
 ### M2: vollständiger vereinbarter Kernumfang
 
-PBS-Container/Proxmox, Unraid-Plugin und VM-Inkremente, Docker-/Datenbankadapter, S3-Archive, LACP/Active-Backup, Schutz-/Prüf-/Benachrichtigungsfunktionen vervollständigen. Alle Abläufe sind über dieselbe UI bedienbar. Physische Windows-Komplettimages bleiben außerhalb dieses Kernumfangs. Der optionale versiegelte Archivmodus hat eine gesonderte Freigabe vor Bewerbung als unveränderbar.
+Unraid-Plugin und VM-Inkremente, Docker-/Datenbankadapter, S3-Archive, LACP/Active-Backup, Schutz-/Prüf-/Benachrichtigungsfunktionen vervollständigen. Alle Abläufe sind über dieselbe UI bedienbar. Physische Windows-Komplettimages bleiben außerhalb dieses Kernumfangs. Der optionale versiegelte Archivmodus hat eine gesonderte Freigabe vor Bewerbung als unveränderbar.
 
 ### M3: Auslieferungsfreigabe
 
@@ -439,9 +421,9 @@ Wiederholte Ausfall-, Update-, Restore- und Dauertests, Rettungsmedien, Offlinep
 | --- | --- |
 | T01 Anforderungen/Planer | Jede Gruppe bleibt bei beliebigen zwei physischen Datenplattenausfällen innerhalb RAID6; falsche Fehlerdomänen werden abgelehnt. |
 | T02 Stromausfall | Native erfolgreiche Punkte bleiben restaurierbar; unbekannte/partielle Versuche werden korrekt abgeglichen. |
-| T03 Ressourcen | Leerlaufbudgets mit/ohne Proxmox sowie RAM-/Spool-/Quotagrenzen unter Last prüfen. |
+| T03 Ressourcen | Leerlaufbudgets des v1-Servers sowie RAM-/Spool-/Quotagrenzen unter Last prüfen. |
 | T04 Dateidaten | Kleine/große Dateien, Metadaten, Quelländerungen, Abbruch und inhaltlicher Restore. |
-| T05 Proxmox/PBS | Native Folgebackups, Wiederanlauf des Containers und Restore auf anderes PVE-Testziel. |
+| T05 Proxmox-Client nach v1 | Vor späterer Umsetzung konkrete Clientschnittstelle und isolierten Restore prüfen; keine PBS-Server-/Containerabnahme in v1. |
 | T06 Unraid | Plugin-/Poolstart, libvirt-Checkpoints, verwaiste Jobs, fehlende Bitmaps und Boot aus rekonstruierter Inkrementkette. |
 | T07 Datenbanken | Für jede Version Basis, Inkremente/Logs, Lücke, PITR und SQL-/Anwendungsprüfung nach Restore. |
 | T08 Archive | USB A und B sowie S3 einzeln ohne Primärspeicher und ursprüngliche SQLite-Datenbank restaurieren. |
@@ -451,7 +433,7 @@ Wiederholte Ausfall-, Update-, Restore- und Dauertests, Rettungsmedien, Offlinep
 | T12 Wartung | Strom-/Netzverlust in Updatephasen, inkompatibles Schema, alter Agent, Ersatzboot und vollständiger Dienstebereichsverlust. |
 | T13 Optionaler Object Lock | Unvollständige Versiegelung, alte referenzierte Daten, Delete Marker, manipulierte aktuelle Versionen und Restore aus fixiertem Inventar. |
 | T14 Einheitliches UI | Ganze Standardabläufe einschließlich Fehler/Wiederaufnahme, Rollen und Archivrestore ohne Wechsel zu fremden UIs. |
-| T15 Verschlüsselung und Datenreduktion | TLS, verschlüsselte lokale/USB-/S3-Ablage, PBS-Clientverschlüsselung, fehlender/falscher Schlüssel, Deduplizierung bei Wiederholung/Teiländerung und inhaltlich geprüfter Restore; Einsparung je Deduplizierungsbereich messen. |
+| T15 Verschlüsselung und Datenreduktion | TLS, verschlüsselte lokale/USB-/S3-Ablage, fehlender/falscher Schlüssel, Deduplizierung bei Wiederholung/Teiländerung und inhaltlich geprüfter Restore; Einsparung je Deduplizierungsbereich messen. |
 | T16 Spätere Clientplattformen | Protokoll-/Modelltests berücksichtigen macOS arm64/amd64 von Anfang an; die spätere Mac-Freigabe verlangt native Dienst-, Datenschutz-, Metadaten- und Restoretests. Cross-Compilation allein gilt nicht als Clientfreigabe. |
 | T17 Monitoring | Echte Prometheus-Scrapes für Host-/Fachmetriken, mTLS-/Firewall-Negativtests, korrekte Alarme bei fehlenden/veralteten Daten, RPO/Archiv-/Prüfalter und Hostfehlern; Controllerausfall lässt Node Exporter erreichbar, Monitoringausfall lässt Backups/Restore weiterlaufen. Last und Labelgrenzen nachweisen. |
 | T18 QNAP-Quellen | QTS und QuTS hero je konkreter Modell-/Firmware-/Zugriffskombination: Erst-/Folgesicherung und Teiländerung, geschützte Identität/Transport, Snapshotbindung bzw. explizites Liveprofil, ACL-/Metadatenrestore, NAS-/Linkausfall und fehlende Freigabe. Isolierter Ersatz-NAS-Restore sowie unabhängiger USB-/S3-Restore ohne Original-NAS; keine pauschale App-/LUN-/Geräterettungszusage aus Dateibackup. |

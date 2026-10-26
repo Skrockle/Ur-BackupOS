@@ -1,6 +1,6 @@
 # Ur-BackupOS
 
-Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, Deduplizierung, Kompression und eigenständigen USB-/S3-Archiven. Der aktuelle Stand enthält das technische Konzept, ausführbare Go-Sicherheitsmodelle und die CI-/Buildgrundlage; eine installierbare oder produktionsreife Backup-Appliance liegt noch nicht vor.
+Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, Deduplizierung, Kompression und eigenständigen USB-/S3-Archiven. Der aktuelle Stand enthält das technische Konzept, Go-Sicherheitsmodelle, Entwicklungsupdates und einen ausführbaren mTLS-Entwicklungsserver; eine installierbare oder produktionsreife Backup-Appliance liegt noch nicht vor.
 
 [GitHub-Projekt](https://github.com/Skrockle/Ur-BackupOS) · [CI](https://github.com/Skrockle/Ur-BackupOS/actions/workflows/ci.yml) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 
@@ -30,6 +30,8 @@ Go ist verbindlich für alle eigenen Dienste, Agenten einschließlich späterer 
 Jede Architekturentscheidung bewertet Sicherheits- und Restorefolgen vor ihrer Umsetzung. Anforderungen tragen stabile `REQ-*`-/`SEC-*`-IDs; Teilpläne und Prüfberichte nennen die tatsächlich nachgewiesene Stufe. Modelltest, echter Backendtest und Betriebsfreigabe sind getrennt. Eine Änderung mit wesentlicher offener Sicherheitsfrage erhält keine betroffene Produktionsfreigabe. Neben den M0a-Modellen sind inzwischen begrenzte M0b-Bootstrap-/Monitoringprüfungen nachgewiesen; eine installierbare Backup-Appliance oder Produktionsfreigabe liegt weiterhin nicht vor.
 
 ## Lokale Prüfung
+
+Der [native Entwicklungsserver](docs/development/2026-10-26-server-foundation.md) lässt sich mit `make server` oder direkt mit `go build -o .build/urbackupos-server ./cmd/urbackupos-server` bauen. Er bietet geschützte read-only Status-/Metrikendpunkte auf Loopback. `/readyz` bleibt HTTP 503, bis echte Backupbereitschaft implementiert und nachgewiesen ist. Konfiguration: [absichtlich ungültiges Beispiel](deploy/server/server.example.json). Die signierte Update-Komponentenliste wird dadurch nicht automatisch erweitert.
 
 Das Modul benötigt mindestens Go 1.26; die gemeinsame Build-/CI-Werkzeugkette ist in [.go-version](.go-version) festgelegt. Die Sicherheitsmodelle nutzen die Standardbibliothek; das interne Monitoringpaket verwendet die festgelegte offizielle Prometheus-Go-Clientbibliothek samt `go.sum`. Mit dieser Werkzeugkette auf dem PATH:
 
@@ -81,7 +83,7 @@ Die Modelle berücksichtigen Linux/Windows amd64 sowie macOS auf Apple Silicon (
 
 QNAP-NAS mit QTS und QuTS hero gehören seit dem 26. Oktober 2026 verbindlich zum Quellumfang (REQ-QNAP-001–003). Geplant sind Freigabensicherung, qualifizierte Konsistenz-/Metadatenprofile und isolierter Restore einschließlich unabhängiger USB-/S3-Kopien. Implementierung und reale QNAP-Backup-/Restorequalifikation stehen aus; konkrete Modelle/Firmware werden vor deren Tests aufgenommen.
 
-Die Appliance soll native Systemdienste erhalten; der frühere PBS-Containerpfad ist auf Nutzerauftrag gestoppt. Native PBS-Machbarkeit auf Rocky bzw. Backendwahl bleibt zu klären, ohne die Backupengine nach Go neu zu schreiben. Vorrang hat zunächst der gemeinsame native Entwicklungsupdatepfad. Vollständige Leerlaufmessung, Unraid-Plugin/Inkrementrestore und echte verschlüsselte Backup-/Archiv-/Restoretests bleiben offen. Die [Rocky-Testumgebung](docs/development/2026-10-25-rocky-test-environment.md) und der unprivilegierte mTLS-Node-Exporter sind davon getrennte Entwicklungsnachweise.
+v1 entwickelt den nativen Ur-BackupOS-Server mit restic/rest-server für Dateien und Archive, einschließlich geplanter QNAP-App. Proxmox kommt erst nach v1 und ausschließlich als Clientteil. PBS-Server, Container oder Rocky-Portierung gehören nicht zum Produktplan. Nächster Schritt ist die [Servergrundlage](docs/superpowers/plans/2026-10-26-server-foundation.md), gefolgt von persistenten Jobs und echten Backup-/Restoretests. Vollständige Leerlaufmessung und weitere Quelladapter bleiben offen. Die [Rocky-Testumgebung](docs/development/2026-10-25-rocky-test-environment.md) und der unprivilegierte mTLS-Node-Exporter sind davon getrennte Entwicklungsnachweise.
 
 ## Optionale Betriebsintegration
 
