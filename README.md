@@ -4,6 +4,8 @@ Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, D
 
 [GitHub-Projekt](https://github.com/Skrockle/Ur-BackupOS) · [CI](https://github.com/Skrockle/Ur-BackupOS/actions/workflows/ci.yml) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 
+**[Grafische Programmübersicht: Was läuft wo, eigene Programme und externe Komponenten](docs/architecture/program-overview.md)**
+
 - [Technisches Gesamtkonzept](docs/superpowers/specs/2026-10-25-ur-backupos-technical-concept.md)
 - [Umsetzungsfolge](docs/superpowers/plans/2026-10-25-implementation-roadmap.md)
 - [M0a-Teilplan](docs/superpowers/plans/2026-10-25-m0a-safety-models.md)
@@ -11,6 +13,7 @@ Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, D
 - [Verbindliche Sprach- und Wartungsentscheidung](docs/architecture/2026-10-25-language-policy.md)
 - [Arbeitsregeln für KI-Agenten](AGENTS.md) und [ausführlicher Agentenleitfaden](docs/development/agent-guide.md)
 - [Softwareanforderungen mit Abnahmekriterien](docs/requirements/software-requirements.md)
+- [QNAP-NAS als Sicherungsquellen: Umfang und Sicherheitsentscheidung](docs/architecture/2026-10-26-qnap-sources.md) und [Qualifikationsplan](docs/superpowers/plans/2026-10-26-qnap-source-qualification.md)
 - [Sicherheitsanforderungen](docs/security/security-requirements.md)
 - [Vorlage für Architekturentscheidungen mit Sicherheitsprüfung](docs/architecture/decision-template.md)
 - [Prometheus-/Node-Exporter-Architektur](docs/architecture/2026-10-25-prometheus-monitoring.md) und [nächster Go-Metrikteilplan](docs/superpowers/plans/2026-10-25-m0mon-a-metrics-contract.md)
@@ -73,6 +76,8 @@ Das Mac-Beispiel wird absichtlich mit Exitcode 1 abgewiesen: Der Agentbericht al
 Die Modelle berücksichtigen Linux/Windows amd64 sowie macOS auf Apple Silicon (`darwin/arm64`) und Intel (`darwin/amd64`). macOS ist eine verbindliche spätere Clientplattform. Native Dienstintegration, Full Disk Access, APFS-Konsistenz, Metadaten und Restore müssen dafür gesondert implementiert und getestet werden. Cross-Compilation allein ist keine Clientfreigabe.
 
 ## Nächste technische Nachweise
+
+QNAP-NAS mit QTS und QuTS hero gehören seit dem 26. Oktober 2026 verbindlich zum Quellumfang (REQ-QNAP-001–003). Geplant sind Freigabensicherung, qualifizierte Konsistenz-/Metadatenprofile und isolierter Restore einschließlich unabhängiger USB-/S3-Kopien. Implementierung und reale QNAP-Backup-/Restorequalifikation stehen aus; konkrete Modelle/Firmware werden vor deren Tests aufgenommen.
 
 Die Appliance soll native Systemdienste erhalten; der frühere PBS-Containerpfad ist auf Nutzerauftrag gestoppt. Native PBS-Machbarkeit auf Rocky bzw. Backendwahl bleibt zu klären, ohne die Backupengine nach Go neu zu schreiben. Vorrang hat zunächst der gemeinsame native Entwicklungsupdatepfad. Vollständige Leerlaufmessung, Unraid-Plugin/Inkrementrestore und echte verschlüsselte Backup-/Archiv-/Restoretests bleiben offen. Die [Rocky-Testumgebung](docs/development/2026-10-25-rocky-test-environment.md) und der unprivilegierte mTLS-Node-Exporter sind davon getrennte Entwicklungsnachweise.
 

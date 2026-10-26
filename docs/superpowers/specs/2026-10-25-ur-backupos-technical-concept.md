@@ -38,6 +38,7 @@ Ein Konzept kann die Architektur festlegen und trotzdem technische Freigaben ver
 | A16 | Eine gemeinsame Programmiersprache und ein einheitliches Wartungsmodell für selbst entwickelte Komponenten; Go ist verbindlich, Plattform- und Browserausnahmen sind eng begrenzt. |
 | A17 | Sicherheit muss bei jeder Architekturentscheidung und Implementierung bewertet werden; Datenerhalt, Vertraulichkeit und geprüfte Wiederherstellbarkeit sind verbindliche Kriterien. |
 | A18 | Prometheus-Monitoring mit offiziellem Node Exporter für das System und ergänzenden Backup-/Archiv-/Restoremetriken von Anfang an einplanen. |
+| A19 | Ergänzung vom 26. Oktober 2026: QNAP-NAS müssen als Sicherungsquellen unterstützt werden; QTS und QuTS hero erhalten eigene qualifizierte Backup-/Restoreprofile. |
 
 ### 1.2 Umfang und Grenzen
 
@@ -255,6 +256,16 @@ Logs werden in unveränderliche, begrenzte Pakete übernommen. Erst das bestäti
 
 Die geführte Einrichtung erkennt Typ/Version, erstellt eine passende Anleitung für einen dedizierten Backupbenutzer, erklärt Rechte und Logging, prüft Zugriff und führt eine Testsicherung mit Restore durch. Zugriff der Hilfscontainer auf Quelldaten erfolgt über validierte Volumes; ihnen wird kein allgemeiner Docker-Socket gegeben. Datenbank und externe Anwendungsdateien sind nur dann gemeinsam konsistent, wenn der Anwendungsadapter die Transaktion/Stilllegung koordiniert. Der Restorebericht nennt sonst getrennte Zeitgrenzen.
 
+### 7.4 QNAP-NAS als Sicherungsquelle
+
+QNAP ist verbindlicher Quellumfang, kein optionales Archivziel als Ersatz für die Quellsicherung. QTS und QuTS hero werden mit konkretem Modell, CPU-Architektur und Firmware getrennt qualifiziert. Freigaben, Auswahl/Ausschlüsse, Zeitpläne, Zustände, Restore und USB-/S3-Kopien verwenden denselben Controller, dieselbe Go-Fachlogik und native restic-Repositories wie andere Dateiquellen. Eigene NAS-Oberfläche oder Backupengine entstehen dadurch nicht.
+
+Die [QNAP-Sicherheitsentscheidung](../../architecture/2026-10-26-qnap-sources.md) und der [QNAP-Teilplan](../plans/2026-10-26-qnap-source-qualification.md) legen die weitere Qualifikation fest. Gewählt ist eine eigene dünne QPKG-App mit dem gemeinsamen Go-Agenten, quellseitigem restic und authentifiziertem TLS; Paketierbarkeit, Minimalrechte und Snapshotzugriff auf QNAP sind noch nachzuweisen. Die App erhält denselben Release-/Wartungsvertrag wie die anderen Plattformintegrationen. Ein alternativ untersuchter Pullzugriff über verschlüsselte SMB3-Freigaben benötigt eine eigene Transport-/Metadatenprüfung. SMB ist kein TLS; die bestehenden TLS-Regeln werden durch diese Planung nicht geändert. Beim Pull können NAS-Lesedaten trotz geringer Repositoryübertragung umfangreich sein.
+
+Ein qualifizierter Snapshot liefert einen festgehaltenen Dateizustand; ohne Snapshot wird nur ein ausdrücklich gewähltes Live-Dateiprofil angeboten. Laufende Datenbanken, Apps und VMs benötigen weiterhin ihre jeweiligen Konsistenzadapter. ACLs, Eigentümer/SIDs, xattrs, Links und Namen werden nur im nachgewiesenen Umfang zugesagt. Verschwindet der gewählte Snapshot oder fehlt eine Freigabe, wird kein leeres Ersatzverzeichnis als erfolgreiche Sicherung übernommen.
+
+Restore erfolgt zunächst in ein neues isoliertes Ziel, danach auf ein qualifiziertes Ersatz-NAS mit geprüfter Identitäts-/Berechtigungszuordnung. USB-/S3-Archive müssen ohne ursprüngliches NAS restaurierbar sein. Freigabedaten sind der erste Lieferumfang; NAS-Systemkonfiguration, Apps, VMs und iSCSI-LUNs werden als eigene noch zu qualifizierende Fähigkeiten erfasst. Eine vollständige QNAP-Geräterettung ist mit Dateisicherung allein nicht nachgewiesen. Anforderungen: REQ-QNAP-001–003, A19, T18.
+
 ## 8. PBS ohne virtuelle Maschine
 
 PBS läuft in einem eigenen minimalen Debian-13-Userspace als OCI-Dienstcontainer auf dem Rocky-Kernel. Darin liegen die unveränderten, fest gepinnten PBS-Pakete und ihre notwendigen Abhängigkeiten. Keine Desktopumgebung, kein Gastkernel, keine KVM-VM, keine von uns gepflegte PBS-RPM-Portierung. Ein kleiner Systemdienstaufbau startet nur erforderliche PBS-Dienste; eine systemd-PID1-Variante wird unter Podman qualifiziert. Quadlet steuert den äußeren Lebenszyklus. [PBS-Installation](https://pbs.proxmox.com/docs/installation.html), [Podman-Systemd-Integration](https://docs.podman.io/en/latest/markdown/podman-systemd.unit.5.html).
@@ -443,6 +454,7 @@ Wiederholte Ausfall-, Update-, Restore- und Dauertests, Rettungsmedien, Offlinep
 | T15 Verschlüsselung und Datenreduktion | TLS, verschlüsselte lokale/USB-/S3-Ablage, PBS-Clientverschlüsselung, fehlender/falscher Schlüssel, Deduplizierung bei Wiederholung/Teiländerung und inhaltlich geprüfter Restore; Einsparung je Deduplizierungsbereich messen. |
 | T16 Spätere Clientplattformen | Protokoll-/Modelltests berücksichtigen macOS arm64/amd64 von Anfang an; die spätere Mac-Freigabe verlangt native Dienst-, Datenschutz-, Metadaten- und Restoretests. Cross-Compilation allein gilt nicht als Clientfreigabe. |
 | T17 Monitoring | Echte Prometheus-Scrapes für Host-/Fachmetriken, mTLS-/Firewall-Negativtests, korrekte Alarme bei fehlenden/veralteten Daten, RPO/Archiv-/Prüfalter und Hostfehlern; Controllerausfall lässt Node Exporter erreichbar, Monitoringausfall lässt Backups/Restore weiterlaufen. Last und Labelgrenzen nachweisen. |
+| T18 QNAP-Quellen | QTS und QuTS hero je konkreter Modell-/Firmware-/Zugriffskombination: Erst-/Folgesicherung und Teiländerung, geschützte Identität/Transport, Snapshotbindung bzw. explizites Liveprofil, ACL-/Metadatenrestore, NAS-/Linkausfall und fehlende Freigabe. Isolierter Ersatz-NAS-Restore sowie unabhängiger USB-/S3-Restore ohne Original-NAS; keine pauschale App-/LUN-/Geräterettungszusage aus Dateibackup. |
 
 Scheitert ein Muss-Nachweis, wird der betroffene Adapter bzw. Release nicht freigegeben. Leistungszahlen werden gemessen und veröffentlicht; technische Tatsachen werden nicht durch alternative Beschriftung ersetzt.
 
