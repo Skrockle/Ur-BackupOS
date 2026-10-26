@@ -5,8 +5,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"ur-backupos/internal/state"
 )
 
 func TestVersionAndInvalidArguments(t *testing.T) {
@@ -17,6 +20,50 @@ func TestVersionAndInvalidArguments(t *testing.T) {
 	for _, args := range [][]string{nil, {"serve"}, {"serve", "--config", "relative.json"}, {"serve", "--unknown"}, {"--version", "serve"}} {
 		if err := run(context.Background(), args, &out); err == nil {
 			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
+func TestStateCommandsRequireExplicitNewTargets(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
+	ctx := context.Background()
+	var output bytes.Buffer
+	dir := filepath.Join(t.TempDir(), "state")
+	if err := run(ctx, []string{"state-init", "--dir", dir}, &output); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), `"initialized":true`) {
+		t.Fatal("missing init result")
+	}
+	if err := run(ctx, []string{"state-init", "--dir", dir}, &output); err == nil {
+		t.Fatal("reinitialized existing state")
+	}
+	s, err := state.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.CreateSource(ctx, state.Source{ID: "test", Kind: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	dest := filepath.Join(t.TempDir(), "backup")
+	if err := run(ctx, []string{"state-backup", "--dir", dir, "--out", dest}, &output); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := state.Open(ctx, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	got, err := restored.Snapshot(ctx)
+	if err != nil || len(got.Sources) != 1 {
+		t.Fatal("CLI backup did not restore state", err)
+	}
+	for _, args := range [][]string{{"state-init", "--dir", "relative"}, {"state-backup", "--dir", dir}, {"state-backup", "--dir", dir, "--out", dest}} {
+		if err := run(ctx, args, &output); err == nil {
+			t.Fatalf("accepted invalid state command %v", args)
 		}
 	}
 }

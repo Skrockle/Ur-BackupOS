@@ -33,6 +33,8 @@ Jede Architekturentscheidung bewertet Sicherheits- und Restorefolgen vor ihrer U
 
 Der [native Entwicklungsserver](docs/development/2026-10-26-server-foundation.md) lässt sich mit `make server` oder direkt mit `go build -o .build/urbackupos-server ./cmd/urbackupos-server` bauen. Er bietet geschützte read-only Status-/Metrikendpunkte auf Loopback. `/readyz` bleibt HTTP 503, bis echte Backupbereitschaft implementiert und nachgewiesen ist. Konfiguration: [absichtlich ungültiges Beispiel](deploy/server/server.example.json). Die signierte Update-Komponentenliste wird dadurch nicht automatisch erweitert.
 
+Die [SQLite-Zustandsbasis aus AP01/#11](docs/development/2026-10-26-sqlite-state.md) persistiert erste Quellen-/Ziel-/Policy-/Jobmetadaten mit WAL/FULL, Schema-/Fremdschlüsselprüfung und exklusivem Controllerlock. `state-init` initialisiert explizit einen neuen privaten Bestand; `state-backup` verwendet die native Online-Backup-API. Jobausführung und verschlüsseltes Recoverybundle folgen gesondert. [GitHub-Arbeitspakete](https://github.com/Skrockle/Ur-BackupOS/issues/37) sind der verbindliche Entwicklungseinstieg.
+
 Das Modul benötigt mindestens Go 1.26; die gemeinsame Build-/CI-Werkzeugkette ist in [.go-version](.go-version) festgelegt. Die Sicherheitsmodelle nutzen die Standardbibliothek; das interne Monitoringpaket verwendet die festgelegte offizielle Prometheus-Go-Clientbibliothek samt `go.sum`. Mit dieser Werkzeugkette auf dem PATH:
 
 ```sh

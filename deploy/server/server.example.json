@@ -1,5 +1,6 @@
 {
   "listen": "127.0.0.1:8443",
+  "state_dir": "/absolute/private/previously-initialized-state",
   "certificate_file": "/absolute/private/server.crt",
   "key_file": "/absolute/private/server.key",
   "client_ca_file": "/absolute/private/clients-ca.crt",

@@ -1,0 +1,373 @@
+// Package state owns bounded persistent controller metadata. It never runs jobs.
+package state
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Source struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+}
+type Target struct {
+	ID   string `json:"id"`
+	Kind string `json:"kind"`
+}
+type Policy struct {
+	ID       string `json:"id"`
+	SourceID string `json:"source_id"`
+	TargetID string `json:"target_id"`
+}
+type Job struct {
+	ID       string `json:"id"`
+	PolicyID string `json:"policy_id"`
+	State    string `json:"state"`
+}
+type Snapshot struct {
+	Sources  []Source `json:"sources"`
+	Targets  []Target `json:"targets"`
+	Policies []Policy `json:"policies"`
+	Jobs     []Job    `json:"jobs"`
+}
+
+type Store struct {
+	db     *sql.DB
+	lock   *os.File
+	gate   chan struct{}
+	closed bool
+}
+
+func Initialize(ctx context.Context, dir string) (*Store, error) { return open(ctx, dir, true) }
+func Open(ctx context.Context, dir string) (*Store, error)       { return open(ctx, dir, false) }
+
+func open(ctx context.Context, dir string, create bool) (result *Store, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	if !nativeSupported() {
+		return nil, errors.New("state storage requires qualified Linux or macOS permissions and locks")
+	}
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return nil, errors.New("state directory must be an absolute clean path")
+	}
+	if create {
+		if err = os.Mkdir(dir, 0700); err != nil {
+			return nil, errors.New("state initialization requires a new directory")
+		}
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || !privateOwned(info) {
+		return nil, errors.New("state directory must be private and owned")
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, errors.New("resolve state directory")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errors.New("open state directory")
+	}
+	defer root.Close()
+	lock, err := lockState(root)
+	if err != nil {
+		return nil, err
+	}
+	s := &Store{lock: lock, gate: make(chan struct{}, 1)}
+	defer func() {
+		if err != nil {
+			if s.db != nil {
+				_ = s.db.Close()
+			}
+			_ = lock.Close()
+		}
+	}()
+	if create {
+		f, e := root.OpenFile("state.db", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		if e != nil {
+			return nil, errors.New("create private state file")
+		}
+		if e = f.Close(); e != nil {
+			return nil, errors.New("close initial state file")
+		}
+	}
+	for _, name := range []string{"state.db", "state.db-wal", "state.db-shm"} {
+		st, e := root.Lstat(name)
+		if os.IsNotExist(e) && name != "state.db" {
+			continue
+		}
+		if e != nil || !st.Mode().IsRegular() || !privateOwned(st) || st.Size() > maxDatabaseBytes {
+			return nil, errors.New("invalid private state file")
+		}
+	}
+	path := filepath.Join(dir, "state.db")
+	if !create {
+		check, e := connect(path, true)
+		if e != nil {
+			return nil, errors.New("open existing state for validation")
+		}
+		e = validateSchema(ctx, check)
+		closeErr := check.Close()
+		if e != nil || closeErr != nil {
+			return nil, errors.New("existing state schema or integrity rejected")
+		}
+	}
+	s.db, err = connect(path, false)
+	if err != nil {
+		return nil, errors.New("open state database")
+	}
+	if err = s.db.PingContext(ctx); err != nil {
+		return nil, errors.New("initialize state connection")
+	}
+	if create {
+		if err = migrateInitial(ctx, s.db); err != nil {
+			return nil, errors.New("initialize state schema")
+		}
+	}
+	if err = validateSchema(ctx, s.db); err != nil {
+		return nil, errors.New("state schema or integrity rejected")
+	}
+	var mode string
+	var synchronous, foreignKeys int
+	if err = s.db.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err != nil {
+		return nil, err
+	}
+	if err = s.db.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous); err != nil {
+		return nil, err
+	}
+	if err = s.db.QueryRowContext(ctx, "PRAGMA foreign_keys").Scan(&foreignKeys); err != nil {
+		return nil, err
+	}
+	if mode != "wal" || synchronous != 2 || foreignKeys != 1 {
+		return nil, errors.New("required state durability settings unavailable")
+	}
+	if create {
+		if err = syncDirectory(dir); err != nil {
+			return nil, err
+		}
+		if err = syncDirectory(filepath.Dir(dir)); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+func connect(path string, readonly bool) (*sql.DB, error) {
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
+	q := url.Values{}
+	q.Set("mode", "rw")
+	pragmas := []string{"busy_timeout(1000)", "foreign_keys(ON)", "trusted_schema(OFF)"}
+	if readonly {
+		q.Set("mode", "ro")
+		pragmas = append(pragmas, "query_only(ON)")
+	} else {
+		pragmas = append(pragmas, "journal_mode(WAL)", "synchronous(FULL)", "max_page_count(16384)")
+		q.Set("_txlock", "immediate")
+	}
+	for _, pragma := range pragmas {
+		q.Add("_pragma", pragma)
+	}
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	return db, nil
+}
+
+func pageLimitPragma(pages int) string { return fmt.Sprintf("max_page_count(%d)", pages) }
+
+func (s *Store) acquire(ctx context.Context) error {
+	select {
+	case s.gate <- struct{}{}:
+		if s.closed {
+			<-s.gate
+			return errors.New("state is closed")
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (s *Store) release() { <-s.gate }
+func (s *Store) Close() error {
+	s.gate <- struct{}{}
+	defer s.release()
+	if s.closed {
+		return nil
+	}
+	s.closed = true
+	err := s.db.Close()
+	lockErr := s.lock.Close()
+	if err != nil {
+		return errors.New("close state database")
+	}
+	if lockErr != nil {
+		return errors.New("release state lock not confirmed")
+	}
+	return nil
+}
+
+func validID(id string) bool {
+	if len(id) < 1 || len(id) > 64 {
+		return false
+	}
+	for i, ch := range []byte(id) {
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
+			continue
+		}
+		if i == 0 || (ch != '-' && ch != '_') {
+			return false
+		}
+	}
+	return true
+}
+func (s *Store) CreateSource(ctx context.Context, v Source) error {
+	if !validID(v.ID) || (v.Kind != "linux" && v.Kind != "windows" && v.Kind != "qnap" && v.Kind != "unraid" && v.Kind != "macos") {
+		return errors.New("invalid source metadata")
+	}
+	return s.insert(ctx, "sources", "INSERT INTO sources(id,kind) VALUES(?,?)", v.ID, v.Kind)
+}
+func (s *Store) CreateTarget(ctx context.Context, v Target) error {
+	if !validID(v.ID) || (v.Kind != "local" && v.Kind != "usb" && v.Kind != "s3") {
+		return errors.New("invalid target metadata")
+	}
+	return s.insert(ctx, "targets", "INSERT INTO targets(id,kind) VALUES(?,?)", v.ID, v.Kind)
+}
+func (s *Store) CreatePolicy(ctx context.Context, v Policy) error {
+	if !validID(v.ID) || !validID(v.SourceID) || !validID(v.TargetID) {
+		return errors.New("invalid policy metadata")
+	}
+	return s.insert(ctx, "policies", "INSERT INTO policies(id,source_id,target_id) VALUES(?,?,?)", v.ID, v.SourceID, v.TargetID)
+}
+func (s *Store) Enqueue(ctx context.Context, v Job) error {
+	if !validID(v.ID) || !validID(v.PolicyID) || (v.State != "" && v.State != "queued") {
+		return errors.New("invalid queued job")
+	}
+	return s.insert(ctx, "jobs", "INSERT INTO jobs(id,policy_id,state) VALUES(?,?,'queued')", v.ID, v.PolicyID)
+}
+func (s *Store) insert(ctx context.Context, table, query string, args ...any) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := s.acquire(ctx); err != nil {
+		return err
+	}
+	defer s.release()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errors.New("begin state transaction")
+	}
+	defer tx.Rollback()
+	var count int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count >= maxObjects {
+		return errors.New("state object limit reached")
+	}
+	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
+		return errors.New("state mutation rejected")
+	}
+	if err = tx.Commit(); err != nil {
+		return errors.New("state commit not confirmed")
+	}
+	return nil
+}
+
+func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := s.acquire(ctx); err != nil {
+		return Snapshot{}, err
+	}
+	defer s.release()
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return Snapshot{}, errors.New("begin state snapshot")
+	}
+	defer tx.Rollback()
+	result := Snapshot{Sources: []Source{}, Targets: []Target{}, Policies: []Policy{}, Jobs: []Job{}}
+	read := func(query string, scan func(*sql.Rows) error) error {
+		rows, err := tx.QueryContext(ctx, query)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			count++
+			if count > maxObjects {
+				return errors.New("state snapshot too large")
+			}
+			if err = scan(rows); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	}
+	if err = read("SELECT id,kind FROM sources ORDER BY id", func(r *sql.Rows) error {
+		var v Source
+		if err := r.Scan(&v.ID, &v.Kind); err != nil {
+			return err
+		}
+		result.Sources = append(result.Sources, v)
+		return nil
+	}); err != nil {
+		return Snapshot{}, errors.New("read source state")
+	}
+	if err = read("SELECT id,kind FROM targets ORDER BY id", func(r *sql.Rows) error {
+		var v Target
+		if err := r.Scan(&v.ID, &v.Kind); err != nil {
+			return err
+		}
+		result.Targets = append(result.Targets, v)
+		return nil
+	}); err != nil {
+		return Snapshot{}, errors.New("read target state")
+	}
+	if err = read("SELECT id,source_id,target_id FROM policies ORDER BY id", func(r *sql.Rows) error {
+		var v Policy
+		if err := r.Scan(&v.ID, &v.SourceID, &v.TargetID); err != nil {
+			return err
+		}
+		result.Policies = append(result.Policies, v)
+		return nil
+	}); err != nil {
+		return Snapshot{}, errors.New("read policy state")
+	}
+	if err = read("SELECT id,policy_id,state FROM jobs ORDER BY id", func(r *sql.Rows) error {
+		var v Job
+		if err := r.Scan(&v.ID, &v.PolicyID, &v.State); err != nil {
+			return err
+		}
+		result.Jobs = append(result.Jobs, v)
+		return nil
+	}); err != nil {
+		return Snapshot{}, errors.New("read job state")
+	}
+	if err = tx.Commit(); err != nil {
+		return Snapshot{}, errors.New("state snapshot not confirmed")
+	}
+	return result, nil
+}
+
+func syncDirectory(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return errors.New("open state directory for flush")
+	}
+	defer f.Close()
+	if err = f.Sync(); err != nil {
+		return errors.New("state directory flush not confirmed")
+	}
+	return nil
+}

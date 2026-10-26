@@ -24,12 +24,77 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ur-backupos/internal/state"
 )
 
 type certificateFixture struct {
 	cert            tls.Certificate
 	der             []byte
 	certPEM, keyPEM []byte
+}
+
+func TestPersistentStateStartupIsExplicitAndReadOnly(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
+	cfg, ca, status, _ := fixture(t)
+	cfg.StateDir = filepath.Join(t.TempDir(), "state")
+	if _, err := New(cfg); err == nil {
+		t.Fatal("missing state initialized by server")
+	}
+	store, err := state.Initialize(context.Background(), cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.CreateSource(context.Background(), state.Source{ID: "sensitive-source-name", Kind: "qnap"}); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	s, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	l, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, l) }()
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.certPEM)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{status.cert}, MinVersion: tls.VersionTLS13}}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 2 * time.Second}
+	res, err := client.Get("https://" + l.Addr().String() + "/api/v1/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(body), `"state_available":true`) || !strings.Contains(string(body), `"sources":1`) || strings.Contains(string(body), "sensitive-source-name") {
+		t.Fatalf("unexpected state status %s", body)
+	}
+	if !strings.Contains(string(body), `"backup_ready":false`) {
+		t.Fatal("state availability implies backup readiness")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("state server shutdown hangs")
+	}
+	store, err = state.Open(context.Background(), cfg.StateDir)
+	if err != nil {
+		t.Fatal("shutdown retained state lock", err)
+	}
+	store.Close()
 }
 
 func issue(t *testing.T, parent *certificateFixture, serial int64, usage x509.ExtKeyUsage, expired bool) certificateFixture {

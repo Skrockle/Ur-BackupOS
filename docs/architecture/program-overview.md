@@ -30,7 +30,7 @@ flowchart TB
     UI[Unser gemeinsames Web-UI: geplant<br/>Go-Templates, HTML und CSS]
     CTRL[Unser Controller und Jobdienst: geplant<br/>Zeitpläne, Rechte, Zustände, Retention]
     HELPER[Unser Host-Helper: geplant<br/>eng begrenzte privilegierte Aktionen]
-    SQL[SQLite: externe Bibliothek<br/>Persistenzintegration geplant]
+    SQL[SQLite: externe Engine<br/>Metadaten und Onlinekopie implementiert]
     SERVER[rest-server und restic: extern<br/>Dateibackup-Integration geplant]
     COPY[Unsere Archivsteuerung: geplant<br/>native restic-Kopie]
     METRICS[Unser Go-Metrikbaustein: implementiert<br/>Anbindung an echte Jobs geplant]
@@ -119,7 +119,8 @@ Der Entwicklungs-Updater verteilt derzeit nur `urbackupos-check` und `urbackupos
 | Baustein | Von uns | Von extern | Stand |
 | --- | --- | --- | --- |
 | Servergrundlage | mTLS-Status-API, getrennte Scraperidentität, begrenzter Listener/Shutdown | Go TLS/HTTP; vorhandener Monitoringkern | Implementiert; read-only, Loopback, noch keine Backupbereitschaft. |
-| Oberfläche und Steuerung | Go-UI, Controller, Jobs, Rollen, Adapter | Go-Standardbibliothek, künftig SQLite | Geplant; noch kein nutzbares Appliance-UI. |
+| Zustand | Eigene Schema-/Referenz-/Lock-/Backupintegration | SQLite über modernc.org/sqlite | AP01: begrenzte Metadatenpersistenz und Onlinekopie implementiert; Jobausführung folgt. |
+| Oberfläche und Steuerung | Go-UI, Controller, Jobs, Rollen, Adapter | Go-Standardbibliothek, SQLite | Geplant; noch kein nutzbares Appliance-UI. |
 | Dateiquellen und QNAP | Gemeinsamer Go-Agent, Plattformhelper, QPKG-/Pluginintegration | restic; native Snapshot-/Dateisystemfunktionen | Geplant. QNAP als verbindlicher Quelltyp aufgenommen. |
 | Proxmox | Ausschließlich späterer Clientteil | Gegenstelle/Schnittstelle später festzulegen | Außerhalb von v1; keine PBS-Serverkomponenten. |
 | Backup und Archiv | Auswahl, Rechte, Aufträge, Retentionkoordination | restic/rest-server | Produktintegration und echte Backup-/Restoretests offen. |

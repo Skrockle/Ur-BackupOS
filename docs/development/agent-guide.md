@@ -4,6 +4,8 @@ Stand: 25. Oktober 2026. Gilt zusammen mit der zentralen [AGENTS.md](../../AGENT
 
 ## 1. Auftrag und Quellen klären
 
+- [GitHub-Gesamtübersicht #37](https://github.com/Skrockle/Ur-BackupOS/issues/37) und das aktuelle Arbeitspaket lesen. Abhängigkeiten, Meilenstein, Abnahme und `priority:next` gegen den Code prüfen. Fortschritt im Issue dokumentieren; Commitnachweise und CI verlinken. Erst bei belegter Paketabnahme schließen, sonst offenen Rest sichtbar lassen. Den nächsten freigegebenen Schritt ohne unnötige Rückfrage weiterführen.
+
 - Den aktuellen Nutzerauftrag und die bereits erteilte Autorisierung feststellen. Vorhandene Entscheidungen berücksichtigen: gemeinsames UI, Go, Verschlüsselung/Deduplizierung/Kompression, USB/S3, geringer Leerlaufverbrauch und spätere Mac-Clients.
 - Anforderungen und Freigabeumfang identifizieren. Erst mit `rg` nach betroffenen Dateien, Funktionen, Aufrufern und Tests suchen, dann relevante Bereiche lesen. Keine großflächige Änderung auf Basis eines unvollständigen Ausschnitts.
 - Konflikte zwischen Anforderung, Architektur und Code offenlegen. Anforderungen nicht still herabsetzen, um einen Test grün zu bekommen. Reine Präzisierungen im gleichen Auftrag dokumentieren; Änderungen an Schutzgrenzen als Architekturentscheidung behandeln.

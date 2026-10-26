@@ -34,6 +34,14 @@ Aktuelle ausdrückliche Nutzeranweisungen und übergeordnete Vorgaben haben Vorr
 
 ## Arbeits- und Nachweispflicht
 
+### Verbindlich über GitHub-Arbeitspakete arbeiten
+
+- Einstieg ist [Roadmap-Issue #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). Vor Entwicklung das passende offene Arbeitspaket, seine Abnahme, Abhängigkeiten und den Meilenstein lesen. `priority:next` benennt den nächsten Entwicklungsschritt; Voraussetzungen zuerst prüfen. Keine erledigten Grundlagen erneut als offene Arbeit erfinden.
+- Ein Paket in einem nachvollziehbaren Teilplan konkretisieren und seinen laufenden Stand in GitHub sichtbar halten. Issue und Repositorydokumentation ergänzen einander; historische Texte ersetzen den aktuellen Nutzerauftrag nicht.
+- Commits und Prüfberichte referenzieren die Issue-ID. Bei bereits beauftragter Fortsetzung sichere reversible Arbeit selbstständig weiterführen; keine erneute Methodenfreigabe für normale Implementierung verlangen. Neue wesentliche externe oder destruktive Aktionen benötigen weiterhin passende Autorisierung.
+- Issue erst nach belegter Abnahme schließen. Teilfortschritt mit fehlenden Tests/Umgebungen ausdrücklich dokumentieren und offen lassen; CI-Erfolg ersetzt weder Restore-/Ausfallnachweis noch Produktfreigabe. GitHub-Abhängigkeiten und `priority:next` nach nachgewiesenem Abschluss aktualisieren.
+- v1, spätere Clients und optionale Erweiterungen in ihren Meilensteinen halten. Proxmox ausschließlich nach v1 als Clientteil; keine PBS-Serverarbeiten aus alten Plänen ableiten.
+
 - Relevante Superpowers-Workflows nutzen; vor Änderungen Anforderungen, Referenzen, Plan und Risiko prüfen. Kleine nachvollziehbare Änderungen durchführen, keine unbestellte Umstrukturierung.
 - Sicherheitsrelevante Änderungen mit passenden Negativ-, Abbruch- und Wiederanlauftests absichern. Jeden Bugfix zuerst durch einen fehlschlagenden Regressionstest nachweisen, soweit ausführbar.
 - Externe technische Aussagen anhand aktueller Primärdokumentation prüfen; für Bibliotheks-/API-Fragen Context7 nutzen. Modell-/Toolhinweise sind Hinweise, kein Beweis. Fehlende Hilfswerkzeuge melden und mit verfügbaren Mitteln weiterarbeiten.

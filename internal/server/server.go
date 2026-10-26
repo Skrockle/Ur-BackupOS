@@ -21,6 +21,7 @@ import (
 
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/monitoring"
+	"ur-backupos/internal/state"
 	"ur-backupos/internal/updates"
 )
 
@@ -35,10 +36,12 @@ type Config struct {
 	KeyFile         string   `json:"key_file"`
 	ClientCAFile    string   `json:"client_ca_file"`
 	Clients         []Client `json:"clients"`
+	StateDir        string   `json:"state_dir,omitempty"`
 }
 
 type Server struct {
-	http *http.Server
+	http  *http.Server
+	state *state.Store
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -114,6 +117,13 @@ func New(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	var persistent *state.Store
+	if cfg.StateDir != "" {
+		persistent, err = state.Open(context.Background(), cfg.StateDir)
+		if err != nil {
+			return nil, errors.New("configured persistent state unavailable")
+		}
+	}
 	inflight := make(chan struct{}, 8)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -159,11 +169,22 @@ func New(cfg Config) (*Server, error) {
 				BackupReady bool `json:"backup_ready"`
 			}{false})
 		case "/api/v1/status":
+			var counts *stateCounts
+			if persistent != nil {
+				snapshot, err := persistent.Snapshot(r.Context())
+				if err != nil {
+					http.Error(w, "persistent state unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				counts = &stateCounts{Sources: len(snapshot.Sources), Targets: len(snapshot.Targets), Policies: len(snapshot.Policies), Jobs: len(snapshot.Jobs)}
+			}
 			_ = json.NewEncoder(w).Encode(struct {
-				Build       buildinfo.Info `json:"build"`
-				Phase       string         `json:"phase"`
-				BackupReady bool           `json:"backup_ready"`
-			}{buildinfo.Current("urbackupos-server"), "development", false})
+				Build          buildinfo.Info `json:"build"`
+				Phase          string         `json:"phase"`
+				BackupReady    bool           `json:"backup_ready"`
+				StateAvailable bool           `json:"state_available"`
+				ObjectCounts   *stateCounts   `json:"object_counts,omitempty"`
+			}{buildinfo.Current("urbackupos-server"), "development", false, persistent != nil, counts})
 		default:
 			http.Error(w, "route not found", http.StatusNotFound)
 		}
@@ -171,12 +192,32 @@ func New(cfg Config) (*Server, error) {
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true,
 		VerifyConnection: func(state tls.ConnectionState) error { _, err := authorize(&state); return err },
 	}
-	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}}, nil
+	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent}, nil
+}
+
+type stateCounts struct {
+	Sources  int `json:"sources"`
+	Targets  int `json:"targets"`
+	Policies int `json:"policies"`
+	Jobs     int `json:"jobs"`
+}
+
+func (s *Server) Close() error {
+	err := s.http.Close()
+	if s.state != nil {
+		err = errors.Join(err, s.state.Close())
+	}
+	return err
 }
 
 // Serve owns the supplied listener and closes it on context cancellation.
 // Shutdown does not install a service or persist any business state.
-func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
+func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr error) {
+	defer func() {
+		if closeErr := s.Close(); closeErr != nil {
+			serveErr = errors.Join(serveErr, closeErr)
+		}
+	}()
 	if ctx.Err() != nil {
 		_ = listener.Close()
 		return ctx.Err()
@@ -210,7 +251,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) error {
 func (s *Server) Run(ctx context.Context) error {
 	listener, err := net.Listen("tcp", s.http.Addr)
 	if err != nil {
-		return errors.New("server listener unavailable")
+		return errors.Join(errors.New("server listener unavailable"), s.Close())
 	}
 	return s.Serve(ctx, listener)
 }

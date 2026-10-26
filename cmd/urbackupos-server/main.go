@@ -15,6 +15,7 @@ import (
 
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/server"
+	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
 	"ur-backupos/internal/updates"
 )
@@ -31,6 +32,9 @@ func main() {
 func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && args[0] == "--version" {
 		return json.NewEncoder(out).Encode(buildinfo.Current("urbackupos-server"))
+	}
+	if len(args) > 0 && (args[0] == "state-init" || args[0] == "state-backup") {
+		return runState(ctx, args, out)
 	}
 	if len(args) == 0 || args[0] != "serve" {
 		return errors.New("usage: urbackupos-server serve --config <absolute-private-config.json>")
@@ -54,4 +58,51 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	return s.Run(ctx)
+}
+
+func runState(ctx context.Context, args []string, out io.Writer) (result error) {
+	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	dir := flags.String("dir", "", "absolute private state directory")
+	var destination *string
+	if args[0] == "state-backup" {
+		destination = flags.String("out", "", "absolute new backup directory")
+	}
+	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || !filepath.IsAbs(*dir) || (destination != nil && !filepath.IsAbs(*destination)) {
+		return errors.New("invalid state command arguments")
+	}
+	var store *state.Store
+	var err error
+	if args[0] == "state-init" {
+		store, err = state.Initialize(ctx, *dir)
+	} else {
+		store, err = state.Open(ctx, *dir)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if store != nil {
+			result = errors.Join(result, store.Close())
+		}
+	}()
+	if destination != nil {
+		if err = store.Backup(ctx, *destination); err != nil {
+			return err
+		}
+		if err = store.Close(); err != nil {
+			return err
+		}
+		store = nil
+		return json.NewEncoder(out).Encode(struct {
+			Verified bool `json:"backup_verified"`
+		}{true})
+	}
+	if err = store.Close(); err != nil {
+		return err
+	}
+	store = nil
+	return json.NewEncoder(out).Encode(struct {
+		Initialized bool `json:"initialized"`
+	}{true})
 }
