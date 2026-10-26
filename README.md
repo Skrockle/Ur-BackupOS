@@ -6,6 +6,8 @@ Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, D
 
 **[Grafische Programmübersicht: Was läuft wo, eigene Programme und externe Komponenten](docs/architecture/program-overview.md)**
 
+![Ur-BackupOS: grafische Übersicht der eigenen Programme, externen Komponenten, Datenwege und des Entwicklungsstands](docs/architecture/program-overview.svg)
+
 - [Technisches Gesamtkonzept](docs/superpowers/specs/2026-10-25-ur-backupos-technical-concept.md)
 - [Umsetzungsfolge](docs/superpowers/plans/2026-10-25-implementation-roadmap.md)
 - [M0a-Teilplan](docs/superpowers/plans/2026-10-25-m0a-safety-models.md)

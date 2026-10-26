@@ -1,5 +1,7 @@
 # Ur-BackupOS: Was läuft wo und wer entwickelt es?
 
+![Architektur und tatsächlicher Entwicklungsstand](program-overview.svg)
+
 Stand: 26. Oktober 2026. Die Grafiken werden direkt von GitHub gerendert. **Blau = unsere Entwicklung**, **Orange = externe Software**, **Grau = Geräte, Speicher oder Quellsysteme**. Der Text in jedem Kasten nennt den Stand. Durchgezogene Pfeile zeigen Nutzdatenwege, gestrichelte Pfeile Steuerung, Status oder Monitoring. Die erste Grafik zeigt die Zielarchitektur; vorhandene Programme sind in der zweiten Grafik getrennt dargestellt.
 
 ## Zielarchitektur der Backup-Appliance
