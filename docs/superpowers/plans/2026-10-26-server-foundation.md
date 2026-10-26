@@ -14,7 +14,7 @@ Anforderungen: REQ-ARCH-001–003, REQ-MON-002/003 teilweise, REQ-OPS-003; SEC-0
 - [x] `internal/server` mit Konfigurationsprüfung, autorisierten Handlern, TLS und Shutdown; Negativtests zuerst fehlschlagend ausführen.
 - [x] `cmd/urbackupos-server` an gemeinsame Buildidentität und striktes JSON anbinden; Beispiel unter `deploy/server/`, Startanleitung und lokales Buildziel. Entwicklungskanal nicht ungeprüft erweitern.
 - [x] Echte synthetische Loopback-mTLS-Anfragen, Rollen-/Zertifikats-/Methoden-/Parameterfehler, Konfigurationsgrenzen und Shutdown prüfen; Gesamt-Go-Tests, Vet, Formatierung, Grafik und Dokumentlinks prüfen. Lokaler Race-Versuch wegen fehlendem C-Compiler/CGO nicht ausführbar; GitHub-CI separat auswerten.
-- [ ] Ergebnis/Limitierungen dokumentieren, committen und GitHub-Stand aktualisieren.
+- [x] Ergebnis/Limitierungen dokumentieren, committen und GitHub-Stand aktualisieren. Implementierungscommit `67fdc25496003d1460e9fa69a91ee887395cd0f5` auf main; vollständige CI erfolgreich.
 
 ## Wiederanlauf und Rückfall
 
@@ -29,3 +29,5 @@ Linux amd64, Go 1.27.3 aus offiziellem Archiv; SHA256 `65efbc80fdc1fa2cd2631cad5
 `make` und ein C-Compiler sind in dieser Entwicklungsumgebung nicht installiert; direkte Go-Befehle ersetzen hier `make server`. `go test -race` meldet fehlendes CGO und wurde lokal nicht als bestanden gewertet. Die bestehende CI prüft native Linux-/macOS-Races und Windows-Tests nach Veröffentlichung. Alle geänderten Markdownverweise/Codeblöcke und SVG-XML geprüft; SVG mit `rsvg-convert` gerendert und visuell geprüft. Keine neue Modulabhängigkeit, kein Hostdienst installiert.
 
 Nachweisstufe: begrenzte Server-/TLS-Integration mit synthetischen Identitäten. Persistente Jobs, produktive Zertifikatsverwaltung/Audit, unabhängiger Sicherheitsreview und echte Backup-/Restorefreigabe bleiben offen. Nächster Serverausbau: SQLite-Zustand/Jobs nach M0e und ein tatsächlicher restic-Backup-/Restorepfad nach M0c/M1, auf derselben Servergrundlage.
+
+GitHub-Nachweis für exakt den Implementierungscommit: [CI 40407767493](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40407767493), alle acht Jobs erfolgreich: native Tests/Vet auf Linux, Windows und macOS, Race Detector auf Linux/macOS, native bestehende Update-/Rückfalltests, Formatierung/Fuzzing, Advisoryscan, bestehende Cross-Builds, Gate und Entwicklungspublisher. Der Publisher verteilt weiterhin nur Checker/Updater. Der neue Server wurde zusätzlich lokal für Windows amd64 und macOS arm64 crossgebaut; diese lokalen Builds sind keine fremden Laufzeitnachweise. Nach dem Commit meldet der native Server exakt `67fdc25496003d1460e9fa69a91ee887395cd0f5` und `modified=false`.
