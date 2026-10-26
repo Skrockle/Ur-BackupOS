@@ -105,6 +105,29 @@ func TestDirectoryNamesCannotInjectSQLiteURIParameters(t *testing.T) {
 	}
 }
 
+func TestUntrustedWritableAncestorsAreRejectedBeforeCreation(t *testing.T) {
+	s, _ := testStore(t)
+	shared := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(shared, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0777); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	dest := filepath.Join(shared, "state")
+	if created, err := Initialize(ctx, dest); err == nil {
+		created.Close()
+		t.Fatal("state created under writable untrusted ancestor")
+	}
+	if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("rejected initial state created files")
+	}
+	if err := s.Backup(ctx, filepath.Join(shared, "backup")); err == nil {
+		t.Fatal("backup allowed unsafe ancestor")
+	}
+}
+
 type cancelDuringBackup struct {
 	*sqlite.Backup
 	cancel   context.CancelFunc

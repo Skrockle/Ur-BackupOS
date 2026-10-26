@@ -58,8 +58,9 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 	if !nativeSupported() {
 		return nil, errors.New("state storage requires qualified Linux or macOS permissions and locks")
 	}
-	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
-		return nil, errors.New("state directory must be an absolute clean path")
+	dir, err = canonicalDestination(dir)
+	if err != nil {
+		return nil, err
 	}
 	if create {
 		if err = os.Mkdir(dir, 0700); err != nil {
@@ -69,10 +70,6 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || !privateOwned(info) {
 		return nil, errors.New("state directory must be private and owned")
-	}
-	dir, err = filepath.EvalSymlinks(dir)
-	if err != nil {
-		return nil, errors.New("resolve state directory")
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -160,6 +157,28 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 		}
 	}
 	return s, nil
+}
+
+// Resolve parents once and reject ancestors writable by untrusted principals.
+// Root/user-owned sticky directories such as /tmp preserve child ownership.
+func canonicalDestination(path string) (string, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return "", errors.New("state path must be absolute and clean")
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
+	if err != nil {
+		return "", errors.New("state parent unavailable")
+	}
+	for current := parent; ; current = filepath.Dir(current) {
+		info, err := os.Lstat(current)
+		if err != nil || !trustedDirectory(info) {
+			return "", errors.New("state ancestor is not trusted")
+		}
+		if filepath.Dir(current) == current {
+			break
+		}
+	}
+	return filepath.Join(parent, filepath.Base(path)), nil
 }
 
 func connect(path string, readonly bool) (*sql.DB, error) {

@@ -25,8 +25,9 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !filepath.IsAbs(destination) || filepath.Clean(destination) != destination {
-		return errors.New("backup requires an absolute new directory")
+	destination, err := canonicalDestination(destination)
+	if err != nil {
+		return err
 	}
 	if err := s.acquire(ctx); err != nil {
 		return err
@@ -34,10 +35,6 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	defer s.release()
 	if err := os.Mkdir(destination, 0700); err != nil {
 		return errors.New("backup destination must be new")
-	}
-	destination, err := filepath.EvalSymlinks(destination)
-	if err != nil {
-		return errors.New("resolve private backup destination")
 	}
 	stage := filepath.Join(destination, "state.db.partial")
 	f, err := os.OpenFile(stage, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)

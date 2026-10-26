@@ -27,7 +27,7 @@ Mit dem lokal gebauten `urbackupos-server` und selbst gewählten neuen Testpfade
 .build/urbackupos-server state-init --dir /absolute/private/new-state
 ```
 
-Der übergeordnete Ordner muss bereits existieren. Die Initialisierung erzeugt 0700/0600; fremde bestehende Bestände werden nicht umberechtigt. Für den Produktbetrieb ist lokales qualifiziertes verschlüsseltes Storage erforderlich. Keine Netzwerkdateisystemfreigabe aus diesen Tests ableiten.
+Der übergeordnete Ordner muss bereits existieren. Elternpfade werden kanonisiert und bis zur Wurzel auf vertrauenswürdigen Besitz und fehlende Schreibrechte anderer Benutzer geprüft; vertrauenswürdig besessene Sticky-Verzeichnisse wie `/tmp` sind zulässig. Die Initialisierung erzeugt 0700/0600; fremde bestehende Bestände werden nicht umberechtigt. Für den Produktbetrieb ist lokales qualifiziertes verschlüsseltes Storage erforderlich. Keine Netzwerkdateisystemfreigabe aus diesen Tests ableiten.
 
 In der vorhandenen privaten Serverkonfiguration optional `state_dir` auf dieses Verzeichnis setzen. Der Server öffnet es nach TLS-Prüfung und vor dem Listener. Fehlt es oder hält ein anderer Controller den Lock, scheitert der Start. Ohne `state_dir` bleibt der bisherige read-only Entwicklungsserver nutzbar. `/api/v1/status` meldet bei erfolgreicher Zustandsabfrage `state_available=true` und reine Objektsummen; Objektkennungen und Inhalte werden nicht ausgegeben. `/readyz` bleibt 503 und `backup_ready=false`.
 
