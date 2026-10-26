@@ -14,7 +14,7 @@ Dauerhafte typisierte Metadaten für Quellen/Ziele/Policies/wartende Jobs sowie 
 - [x] `internal/state` mit Schema v1, privaten Pfaden/Lock und begrenzten typisierten Operationen implementieren; GREEN nachweisen.
 - [x] Onlinekopie zuerst mit positiven und negativen Tests absichern: laufende Quelle, Restorevergleich, Abbruch und fehlerhaftes Ziel; keine vorhandene Ausgabe ersetzen.
 - [x] CLI/Server anbinden und Status-/Konfigurations-/Wiederanlauftests ergänzen; read-only Server ohne State kompatibel halten.
-- [ ] Gesamt-Go-Tests, Vet, Race auf verfügbarer Plattform, Formatierung, Advisoryscan und CI prüfen; Nachweise/Restgrenzen im Issue verlinken und nach tatsächlicher AP01-Abnahme schließen oder offenen Rest ausweisen.
+- [x] Gesamt-Go-Tests, Vet, Race auf verfügbarer Plattform, Formatierung, Advisoryscan und CI prüfen; Nachweise/Restgrenzen im Issue verlinken. AP01-Abnahme auf der dokumentierten Integrationsstufe bestanden; Produkt-/XFS-/Stromausfallfreigabe bleibt getrennt offen.
 
 ## Schnittstellen und Grenzen
 
@@ -35,3 +35,5 @@ Lokaler Stand Linux amd64, Go 1.27.3: `internal/state` zuerst RED wegen fehlende
 `go test -count=1 ./...`, `go vet ./...`, Formatierung und Diffprüfung lokal bestanden. Native CLI-/TLS-Serverintegration mit optionalem Zustand bestanden; Zustand wird nur als Objektsummen sichtbar und macht `/readyz` nicht grün. Server für Windows amd64 und macOS arm64 crossgebaut; Statebetrieb unter Windows bleibt ausdrücklich gesperrt. Lokaler Advisoryscan mit gepinntem `govulncheck v1.9.0`: 0 betroffene aufgerufene Funktionen und 0 importierte Pakete; ein bereits bekannter Hinweis in einem nicht importierten Modulteil bleibt getrennt ausgewiesen.
 
 Auf dieser VM fehlen weiterhin `make` und C-Compiler/CGO; direkte Go-Befehle verwendet, Raceprüfung erfolgt in GitHub-CI. Geänderte Markdownverweise, SVG-XML und BSD-Lizenz gegen das gepinnte Modul geprüft. Reale Stromausfall-/XFS-/Produktfreigabe, vollständiges verschlüsseltes Recoverybundle und unabhängiger Sicherheitsreview sind Folgeabnahmen AP20/AP21, keine behaupteten AP01-Testresultate.
+
+Finaler Codenachweis: Implementierung `2e34d7e21aa032dc577c6ddb404a0ded1bd77deb`, Elternpfadregression und finaler Stand `91f5c7c3dda8074a65c6fa4d9fcd35a58f77e0b1`. [CI 40412112685](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40412112685) bestätigt exakt diesen finalen Commit: alle acht Jobs erfolgreich, einschließlich Linux-/macOS-Race, nativer Tests auf Linux/macOS/Windows, Fuzz-/Format-/Advisoryprüfung, bestehender Cross-Builds, Gate und Entwicklungspublisher. Stateintegration wurde nativ auf Linux/macOS geprüft; unter Windows bleibt Statebetrieb gesperrt und die betreffenden Tests übersprungen. Der lokale Server meldet den finalen Commit und `modified=false`; auch Servercrossbuilds für Windows amd64 und macOS arm64 bestehen. Der veröffentlichte Entwicklungssatz bleibt Checker/Updater und enthält den Server weiterhin nicht.
