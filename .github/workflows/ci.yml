@@ -40,6 +40,35 @@ jobs:
         run: go test -count=1 ./...
       - name: Vet
         run: go vet ./...
+      - name: Native browser administration with synthetic mTLS
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        shell: bash
+        run: |
+          npm install --prefix .build/browser-tools --ignore-scripts --no-audit --no-fund playwright@1.62.1 axe-core@4.10.3
+          node .build/browser-tools/node_modules/playwright/cli.js install --with-deps chromium
+          fixture_dir=$(mktemp -d)
+          export URBACKUPOS_BROWSER_FIXTURE="$fixture_dir/fixture.json"
+          go test ./internal/server -run '^TestBrowserLiveFixture$' -count=1 -timeout=3m > .build/browser-fixture.log 2>&1 &
+          fixture_pid=$!
+          trap 'touch "$URBACKUPOS_BROWSER_FIXTURE.stop"; wait "$fixture_pid"' EXIT
+          for attempt in {1..100}; do
+            test -f "$URBACKUPOS_BROWSER_FIXTURE" && break
+            kill -0 "$fixture_pid" || { cat .build/browser-fixture.log; exit 1; }
+            sleep 0.1
+          done
+          test -f "$URBACKUPOS_BROWSER_FIXTURE"
+          export NODE_EXTRA_CA_CERTS
+          NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_FIXTURE,"utf8")).ca)')
+          export NODE_PATH="$PWD/.build/browser-tools/node_modules"
+          node tools/browser-check.cjs "$URBACKUPOS_BROWSER_FIXTURE" "$PWD/.build/ui"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: runner.os == 'Linux' && success()
+        with:
+          name: browser-administration-proof
+          path: .build/ui/
+          if-no-files-found: error
+          retention-days: 14
       - name: Native development update and rollback
         if: runner.os != 'Windows'
         env:

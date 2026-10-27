@@ -2,6 +2,10 @@
 
 Entwicklungsstand vom 27. Oktober 2026, [Arbeitspaket #13](https://github.com/Skrockle/Ur-BackupOS/issues/13), [Sicherheitsentscheidung](../architecture/2026-10-27-offline-pki.md). SEC-003/004/008/009/010/011/019/020/021; REQ-CLIENT-001 und REQ-OPS-003. Begrenzter lokaler Provisionierungsweg auf Linux/macOS, keine Produktfreigabe und noch kein vollständiger Secret-Vault.
 
+## Aktuelle Fortschreibung
+
+Seit dem [Browser-/Ausstellerauditblock vom 28. Oktober](2026-10-28-browser-and-issuer-audit.md) verlangen CA-Erzeugung und Ausstellung `--audit-dir` mit initialisiertem Schema-6-State. Die folgenden Bedienbefehle wurden entsprechend ergänzt; die Erstnachweise unten bleiben historisch. Der versionierte Vault und die unabhängige Auditsicherung sind inzwischen in den verlinkten Folgeberichten implementiert.
+
 ## Gemeinsamer Ablauf
 
 `internal/privatefs` teilt Eigentümer-, Rechte-, Link- und Ancestorregeln mit SQLite. Neue Bundleverzeichnisse erhalten 0700, Mitglieder 0600. Bestehende Ausgaben werden abgewiesen. Jeder Dateiabschluss und Verzeichnis-Flush wird vor der positiven CLI-Antwort geprüft. Der zuletzt geschriebene `.complete`-Marker kennzeichnet den Bundletyp; beim Laden werden zusätzlich alle benötigten Dateien und ihre kryptografischen Bindungen geprüft. Der Marker allein beweist keine Integrität. Nach fehlgeschlagenem Schreiben/Flush bleibt das eigene Verzeichnis erhalten; es wird nicht überschrieben oder automatisch als CA aktiviert. Bei unbekanntem Ergebnis erst prüfen, nicht dieselbe Ausgabe ersetzen.
@@ -21,14 +25,15 @@ Nur absolute Pfade in zuvor gewählten isolierten Entwicklungsverzeichnissen ver
 ```sh
 # Auf dem unabhängigen Aussteller: separates geschütztes Schlüsselmedium.
 urbackupos-server secret-key-init --out /ABS/issuer-key
-urbackupos-server pki-ca-init --recipient /ABS/issuer-key/recipient.txt --out /ABS/offline-ca
+urbackupos-server state-init --dir /ABS/issuer-state
+urbackupos-server pki-ca-init --audit-dir /ABS/issuer-state --recipient /ABS/issuer-key/recipient.txt --out /ABS/offline-ca
 
 # Auf dem jeweiligen Client, mit eigener age-Identity.
 urbackupos-server secret-key-init --out /ABS/client-key
 urbackupos-server pki-request --recipient /ABS/client-key/recipient.txt --out /ABS/client-request
 
 # Nur request.pem kontrolliert zum Aussteller übertragen, dort als 0600-Datei.
-urbackupos-server pki-issue --authority /ABS/offline-ca --identity /ABS/issuer-key/identity.txt --request /ABS/incoming/request.pem --out /ABS/issued-client
+urbackupos-server pki-issue --audit-dir /ABS/issuer-state --authority /ABS/offline-ca --identity /ABS/issuer-key/identity.txt --request /ABS/incoming/request.pem --out /ABS/issued-client
 ```
 
 Bundledateien:
@@ -42,7 +47,7 @@ Bundledateien:
 
 Nur `certificate.pem` zum Client zurückgeben; `ca.pem` über einen vertrauenswürdigen Kanal verteilen und ausdrücklich als Client-CA des Servers konfigurieren. Private age-Identity und verschlüsselte CA-Datei gehören nicht in Clientpakete, Quellcode, Supportexporte oder Netzwerkanfragen. Einzelne Identity-/Empfängerdateien können unabhängig vom ursprünglichen Bundle an einen geschützten Ort kopiert werden; der Dateileser verlangt native Eigentums-/Rechte-/Linkschutzregeln, nicht einen danebenliegenden Marker.
 
-Rollen und Bereiche werden anschließend ausschließlich durch den bestehenden [Einladungs-/Rotationsvertrag](2026-10-27-managed-identities.md) vergeben. Weder CSR noch ausgestelltes Zertifikat gewähren automatisch Agenten- oder Administratorrechte. Der Netzwerkserver lädt keine private CA und erhält keinen neuen Online-CSR-Endpunkt. Server-TLS-Zertifikate werden von diesem Client-CA-Pfad nicht ausgestellt. SQLite bleibt auf Schema 3.
+Rollen und Bereiche werden anschließend ausschließlich durch den bestehenden [Einladungs-/Rotationsvertrag](2026-10-27-managed-identities.md) vergeben. Weder CSR noch ausgestelltes Zertifikat gewähren automatisch Agenten- oder Administratorrechte. Der Netzwerkserver lädt keine private CA und erhält keinen neuen Online-CSR-Endpunkt. Server-TLS-Zertifikate werden von diesem Client-CA-Pfad nicht ausgestellt. Die ursprüngliche PKI-Stufe änderte Schema 3 nicht; der aktuelle Auditpfad benötigt Schema 6.
 
 `state-backup` sichert weiterhin ausschließlich den SQLite-Zustand. Es übernimmt weder CA-/Clientbundles noch age-Identities. Deren unabhängige geschützte Aufbewahrung ist zusätzlich erforderlich; eine SQLite-Kopie ersetzt keine Schlüsselrettung.
 

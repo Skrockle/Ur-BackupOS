@@ -10,6 +10,7 @@ import (
 
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/state"
 )
 
 func runPKI(ctx context.Context, args []string, out io.Writer) error {
@@ -19,7 +20,10 @@ func runPKI(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	destination := flags.String("out", "", "new absolute private bundle directory")
-	var recipient, authority, identity, request string
+	var recipient, authority, identity, request, auditDir string
+	if args[0] == "pki-ca-init" || args[0] == "pki-issue" {
+		flags.StringVar(&auditDir, "audit-dir", "", "absolute initialized issuer audit state directory")
+	}
 	if args[0] == "pki-ca-init" || args[0] == "pki-request" {
 		flags.StringVar(&recipient, "recipient", "", "absolute X25519 recipient file")
 	}
@@ -40,7 +44,7 @@ func runPKI(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New("recipient file must be absolute")
 		}
 		if args[0] == "pki-ca-init" {
-			err = pki.InitializeAuthority(*destination, recipient)
+			err = auditedPKI(ctx, auditDir, "ca", authority, identity, request, *destination, recipient)
 		} else {
 			err = pki.CreateRequest(*destination, recipient)
 		}
@@ -48,7 +52,7 @@ func runPKI(ctx context.Context, args []string, out io.Writer) error {
 		if !filepath.IsAbs(authority) || !filepath.IsAbs(identity) || !filepath.IsAbs(request) {
 			return errors.New("offline issuance paths must be absolute")
 		}
-		err = pki.Issue(authority, identity, request, *destination)
+		err = auditedPKI(ctx, auditDir, "issue", authority, identity, request, *destination, recipient)
 	default:
 		return errors.New("invalid offline key command")
 	}
@@ -59,4 +63,16 @@ func runPKI(ctx context.Context, args []string, out io.Writer) error {
 		Created bool   `json:"created"`
 		Kind    string `json:"kind"`
 	}{true, args[0]})
+}
+
+func auditedPKI(ctx context.Context, dir, kind, authority, identity, request, destination, recipient string) (result error) {
+	if !filepath.IsAbs(dir) {
+		return errors.New("explicit initialized issuer --audit-dir required")
+	}
+	s, err := state.Open(ctx, dir)
+	if err != nil {
+		return errors.New("issuer audit state unavailable")
+	}
+	defer func() { result = errors.Join(result, s.Close()) }()
+	return s.AuditedPKI(ctx, kind, authority, identity, request, destination, recipient)
 }

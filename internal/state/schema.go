@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 const applicationID = 0x55524231
 const maxObjects = 4096
 const maxDatabaseBytes = 64 << 20
@@ -59,7 +59,7 @@ var tablesV4 = func() map[string]string {
 	return result
 }()
 
-var tables = func() map[string]string {
+var tablesV5 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV4 {
 		r[k] = v
@@ -69,6 +69,24 @@ var tables = func() map[string]string {
 	}
 	return r
 }()
+
+var tables = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV5 {
+		r[k] = v
+	}
+	r["vault_events"] = strings.Replace(tablesV5["vault_events"], "'recovery.staged'", "'recovery.staged','browser.login','browser.logout','pki.ca-prepared','pki.ca-completed','pki.issue-prepared','pki.issue-completed'", 1)
+	return r
+}()
+
+func migrateSecurityTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO previous_vault_events", tables["vault_events"], "INSERT INTO vault_events SELECT * FROM previous_vault_events", "DROP TABLE previous_vault_events", "PRAGMA user_version=6"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func migrateInitial(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -124,6 +142,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV3
 	} else if expected == 4 {
 		definitions = tablesV4
+	} else if expected == 5 {
+		definitions = tablesV5
 	}
 	var app, version int
 	var pageSize int

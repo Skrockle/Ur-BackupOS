@@ -47,6 +47,7 @@ type Config struct {
 	StateDir          string   `json:"state_dir,omitempty"`
 	ManagedIdentities bool     `json:"managed_identities,omitempty"`
 	AuditWitnessFile  string   `json:"audit_witness_file,omitempty"`
+	BrowserOrigin     string   `json:"browser_origin,omitempty"`
 }
 
 type Server struct {
@@ -209,6 +210,16 @@ func New(cfg Config) (result *Server, err error) {
 	if err != nil {
 		return nil, err
 	}
+	var browser *browserUI
+	if cfg.BrowserOrigin != "" {
+		if cfg.BrowserOrigin != "https://"+cfg.Listen || persistent == nil || addr.Port() == 0 {
+			return nil, errors.New("browser requires explicit listen origin and persistent state")
+		}
+		browser, err = newBrowserUI(cfg.BrowserOrigin, persistent, recoveryAdmin, cfg.ManagedIdentities)
+		if err != nil {
+			return nil, err
+		}
+	}
 	inflight := make(chan struct{}, 8)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -222,7 +233,7 @@ func New(cfg Config) (result *Server, err error) {
 		}
 		if recoveryAdmin {
 			fp, peerErr := verifyPeer(r.TLS)
-			if peerErr != nil || fp != recoveryFingerprint || r.Method != http.MethodGet {
+			if peerErr != nil || fp != recoveryFingerprint || (r.Method != http.MethodGet && !(browser != nil && r.Method == http.MethodPost && (r.URL.Path == "/admin/login" || r.URL.Path == "/admin/logout"))) {
 				http.Error(w, "recovery administration is read-only", http.StatusForbidden)
 				return
 			}
@@ -247,6 +258,11 @@ func New(cfg Config) (result *Server, err error) {
 		principal, err := authorize(r.Context(), r.TLS)
 		if err != nil {
 			http.Error(w, "client authentication required", http.StatusUnauthorized)
+			return
+		}
+		if browser != nil && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/admin/")) {
+			fp, _ := verifyPeer(r.TLS)
+			browser.serve(w, r, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})
 			return
 		}
 		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/revoke" {

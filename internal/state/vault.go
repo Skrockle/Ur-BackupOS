@@ -75,7 +75,7 @@ func canonicalRecipient(text string) bool {
 }
 func migrateVaultTx(ctx context.Context, tx *sql.Tx) error {
 	for _, name := range vaultTables {
-		if _, err := tx.ExecContext(ctx, tables[name]); err != nil {
+		if _, err := tx.ExecContext(ctx, tablesV4[name]); err != nil {
 			return err
 		}
 	}
@@ -347,7 +347,10 @@ func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, er
 			if !validVaultEvent(e) {
 				return errVault
 			}
-			if p.Role == access.Administrator || metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo}) {
+			// Global event subjects may coincide with secret IDs. Only actual
+			// secret actions inherit the referenced secret scope.
+			scoped := e.Action == "secret.stored" || e.Action == "secret.released" || e.Action == "metadata.read"
+			if p.Role == access.Administrator || (scoped && metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo})) {
 				out = append(out, e)
 			}
 		}

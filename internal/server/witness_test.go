@@ -183,13 +183,16 @@ func TestIndependentWitnessAndFreshReadOnlyRecoveryAdministration(t *testing.T) 
 	cfg.StateDir = restored
 	cfg.AuditWitnessFile = clientFile
 	cfg.Clients = []Client{{ID: "recovery-admin", Role: "administrator", Fingerprint: fingerprint(certificateFixture{der: der})}}
-	controller, err := New(cfg)
-	if err != nil {
-		t.Fatal("fresh read-only administrator server", err)
-	}
 	serverListener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		t.Fatal(err)
+	}
+	cfg.Listen = serverListener.Addr().String()
+	cfg.BrowserOrigin = "https://" + cfg.Listen
+	controller, err := New(cfg)
+	if err != nil {
+		serverListener.Close()
+		t.Fatal("fresh read-only administrator server", err)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -213,11 +216,56 @@ func TestIndependentWitnessAndFreshReadOnlyRecoveryAdministration(t *testing.T) 
 	}
 	call("GET", 200)
 	call("POST", 403)
+	beforeBrowser, err := controller.state.AuditStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	browserClient := *client
+	browserClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	loginRequest, _ := http.NewRequest("POST", cfg.BrowserOrigin+"/admin/login", nil)
+	loginRequest.Header.Set("Origin", cfg.BrowserOrigin)
+	loginRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginResponse, err := browserClient.Do(loginRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := loginResponse.Cookies()
+	loginResponse.Body.Close()
+	if loginResponse.StatusCode != 303 || len(cookies) != 2 {
+		t.Fatal("recovery browser authentication failed", loginResponse.StatusCode)
+	}
+	browserCall := func(path string, want int) {
+		t.Helper()
+		r, _ := http.NewRequest("GET", cfg.BrowserOrigin+path, nil)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		res, err := browserClient.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatal("recovery browser status", res.StatusCode, want)
+		}
+		if want == 200 && !strings.Contains(string(body), "Recoverybetrieb") {
+			t.Fatal("missing read-only recovery banner")
+		}
+	}
+	browserCall("/admin/overview", 200)
+	browserCall("/admin/identities/revoke?id=old-agent", 403)
+	afterBrowser, err := controller.state.AuditStatus(ctx)
+	if err != nil || afterBrowser.VaultLocal != beforeBrowser.VaultLocal || afterBrowser.IdentityLocal != beforeBrowser.IdentityLocal {
+		t.Fatal("recovery browser mutated domain audit", err)
+	}
+
 	newer := auditwire.RecoveryRequest{Instance: status.Instance, SourceEpoch: 2, RestoreID: auditwire.NewID(), Snapshot: strings.Repeat("d", 64), Admin: strings.Repeat("e", 64), Writer: strings.Repeat("f", 64)}
 	if _, err = authority.Recover(ctx, newer); err != nil {
 		t.Fatal(err)
 	}
 	call("GET", 503)
+	browserCall("/admin/overview", 503)
 	cancel()
 	if err = <-done; err != nil {
 		t.Fatal(err)

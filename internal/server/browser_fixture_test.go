@@ -1,0 +1,165 @@
+package server
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+	"ur-backupos/internal/access"
+	"ur-backupos/internal/state"
+)
+
+type browserFixture struct {
+	URL          string               `json:"url"`
+	CA           string               `json:"ca"`
+	Certificates map[string][2]string `json:"certificates"`
+	server       *Server
+	ca           certificateFixture
+	peers        map[string]certificateFixture
+	stop         func()
+}
+
+func liveBrowserFixture(t *testing.T, large ...bool) *browserFixture {
+	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("native state unsupported")
+	}
+	cfg, ca, admin, _ := fixture(t)
+	root := t.TempDir()
+	ctx := context.Background()
+	cfg.StateDir = filepath.Join(root, "state")
+	cfg.ManagedIdentities = true
+	cfg.Clients = []Client{{ID: "bootstrap-admin", Fingerprint: fingerprint(admin), Role: "administrator"}}
+	st, err := state.Initialize(ctx, cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"alpha", "hidden"} {
+		for _, err := range []error{st.CreateSource(ctx, state.Source{ID: id, Kind: "qnap"}), st.CreateTarget(ctx, state.Target{ID: id, Kind: "local"}), st.CreatePolicy(ctx, state.Policy{ID: id, SourceID: id, TargetID: id}), st.Enqueue(ctx, state.Job{ID: id, PolicyID: id})} {
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if len(large) > 0 && large[0] {
+		for i := 0; i < 26; i++ {
+			if err := st.Enqueue(ctx, state.Job{ID: fmt.Sprintf("alpha-%02d", i), PolicyID: "alpha"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	f := &browserFixture{Certificates: map[string][2]string{}, ca: ca, peers: map[string]certificateFixture{"admin": admin}}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(ca.certPEM)
+	for i, binding := range []struct {
+		name string
+		role access.Role
+	}{{"operator", access.BackupOperator}, {"auditor", access.Auditor}, {"agent", access.Agent}} {
+		peer := issue(t, &ca, int64(20+i), x509.ExtKeyUsageClientAuth, false)
+		f.peers[binding.name] = peer
+		cert, err := access.VerifyClientPEM(peer.certPEM, roots, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := access.Principal{ID: binding.name, Role: binding.role, SourceIDs: []string{"alpha"}, RepositoryIDs: []string{"alpha"}}
+		token, err := st.InviteIdentity(ctx, p, cert, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = st.EnrollIdentity(ctx, token, cert, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.Close()
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Listen = listener.Addr().String()
+	cfg.BrowserOrigin = "https://" + cfg.Listen
+	f.URL = cfg.BrowserOrigin
+	s, err := New(cfg)
+	if err != nil {
+		listener.Close()
+		t.Fatal(err)
+	}
+	f.server = s
+	run, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(run, listener) }()
+	f.stop = func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(f.stop)
+	write := func(name string, data []byte) string {
+		p := filepath.Join(root, name)
+		if err := os.WriteFile(p, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	f.CA = write("ca.pem", ca.certPEM)
+	for name, peer := range f.peers {
+		f.Certificates[name] = [2]string{write(name+".pem", peer.certPEM), write(name+".key", peer.keyPEM)}
+	}
+	return f
+}
+func (f *browserFixture) client(t *testing.T, name string) *http.Client {
+	t.Helper()
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(f.ca.certPEM)
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{f.peers[name].cert}, MinVersion: tls.VersionTLS13}}
+	t.Cleanup(tr.CloseIdleConnections)
+	return &http.Client{Transport: tr, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+// Explicit isolated development harness. Only synthetic credentials are written
+// to temporary private files; output contains no private key or token values.
+func TestBrowserLiveFixture(t *testing.T) {
+	manifest := os.Getenv("URBACKUPOS_BROWSER_FIXTURE")
+	if manifest == "" {
+		t.Skip("explicit browser fixture not selected")
+	}
+	if !filepath.IsAbs(manifest) {
+		t.Fatal("absolute manifest path required")
+	}
+	f := liveBrowserFixture(t, true)
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.OpenFile(manifest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = file.Write(data); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	file.Close()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(30 * time.Minute)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-deadline.C:
+			t.Fatal("browser fixture timeout")
+		case <-ticker.C:
+			if _, err := os.Stat(manifest + ".stop"); err == nil {
+				return
+			}
+		}
+	}
+}

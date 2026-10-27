@@ -7,20 +7,30 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/secrets"
 )
 
-func TestLegacyFourRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing.T) {
+func TestLegacyRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing.T) {
+	for _, version := range []int{4, 5} {
+		t.Run(strconv.Itoa(version), func(t *testing.T) { testLegacyRecoveryArchive(t, version) })
+	}
+}
+func testLegacyRecoveryArchive(t *testing.T, version int) {
 	source, dir, keyFile := vaultFixture(t)
 	ctx := context.Background()
 	if err := source.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic-legacy-four")); err != nil {
 		t.Fatal(err)
 	}
-	dropAuditTables(t, source.db)
-	if _, err := source.db.Exec("PRAGMA user_version=4"); err != nil {
-		t.Fatal(err)
+	if version == 4 {
+		dropAuditTables(t, source.db)
+		if _, err := source.db.Exec("PRAGMA user_version=4"); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		makeSchemaFive(t, source)
 	}
 	if err := source.Close(); err != nil {
 		t.Fatal(err)
@@ -34,7 +44,7 @@ func TestLegacyFourRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing
 		t.Fatal(err)
 	}
 	defer clear(identity)
-	manifest, _ := json.Marshal(vaultManifest{Format: 1, Schema: 4, ExportID: randomID()})
+	manifest, _ := json.Marshal(vaultManifest{Format: 1, Schema: version, ExportID: randomID()})
 	var body bytes.Buffer
 	defer func() { clear(body.Bytes()) }()
 	writer := tar.NewWriter(&body)
@@ -85,7 +95,7 @@ func TestLegacyFourRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing
 	if err != nil || !pending {
 		t.Fatal("legacy archive bypassed quarantine", err)
 	}
-	original, err := openVersion(ctx, dir, false, 4)
+	original, err := openVersion(ctx, dir, false, version)
 	if err != nil {
 		t.Fatal("original schema changed", err)
 	}

@@ -3,11 +3,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"ur-backupos/internal/state"
 )
 
 func TestOfflinePKICommands(t *testing.T) {
@@ -15,12 +19,18 @@ func TestOfflinePKICommands(t *testing.T) {
 		t.Skip("native private file protection unqualified")
 	}
 	root := t.TempDir()
+	auditDir := filepath.Join(root, "issuer-state")
+	st, e := state.Initialize(context.Background(), auditDir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	st.Close()
 	keys, ca, request, issued := filepath.Join(root, "keys"), filepath.Join(root, "ca"), filepath.Join(root, "request"), filepath.Join(root, "issued")
 	commands := [][]string{
 		{"secret-key-init", "--out", keys},
-		{"pki-ca-init", "--recipient", filepath.Join(keys, "recipient.txt"), "--out", ca},
+		{"pki-ca-init", "--audit-dir", auditDir, "--recipient", filepath.Join(keys, "recipient.txt"), "--out", ca},
 		{"pki-request", "--recipient", filepath.Join(keys, "recipient.txt"), "--out", request},
-		{"pki-issue", "--authority", ca, "--identity", filepath.Join(keys, "identity.txt"), "--request", filepath.Join(request, "request.pem"), "--out", issued},
+		{"pki-issue", "--audit-dir", auditDir, "--authority", ca, "--identity", filepath.Join(keys, "identity.txt"), "--request", filepath.Join(request, "request.pem"), "--out", issued},
 	}
 	var output bytes.Buffer
 	for _, args := range commands {
@@ -30,6 +40,37 @@ func TestOfflinePKICommands(t *testing.T) {
 	}
 	if strings.Count(output.String(), `"created":true`) != 4 {
 		t.Fatal("missing completion")
+	}
+	st, e = state.Open(context.Background(), auditDir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	events, e := st.VaultAudit(context.Background(), state.LocalVaultCaller())
+	st.Close()
+	if e != nil || len(events) != 4 {
+		t.Fatal("issuer audit incomplete", e)
+	}
+	for i, certificatePath := range []string{filepath.Join(ca, "ca.pem"), filepath.Join(issued, "certificate.pem")} {
+		data, e := os.ReadFile(certificatePath)
+		if e != nil {
+			t.Fatal(e)
+		}
+		block, _ := pem.Decode(data)
+		if block == nil {
+			t.Fatal("certificate missing")
+		}
+		sum := sha256.Sum256(block.Bytes)
+		prepared, completed := events[i*2], events[i*2+1]
+		if !prepared.Accepted || !completed.Accepted || completed.Subject != hex.EncodeToString(sum[:]) || completed.JobID != prepared.Subject {
+			t.Fatal("issuer audit is not linked to actual public result")
+		}
+	}
+	output.Reset()
+	if err := run(context.Background(), []string{"pki-ca-init", "--recipient", filepath.Join(keys, "recipient.txt"), "--out", filepath.Join(root, "unaudited")}, &output); err == nil || output.Len() != 0 {
+		t.Fatal("unaudited CA permitted")
+	}
+	if _, err := os.Stat(filepath.Join(root, "unaudited")); !os.IsNotExist(err) {
+		t.Fatal("unaudited operation accessed output")
 	}
 	identity, err := os.ReadFile(filepath.Join(keys, "identity.txt"))
 	if err != nil {

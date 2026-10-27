@@ -1,0 +1,16 @@
+{
+  "profile": "product-admin",
+  "sourceRoots": ["internal/server/web"],
+  "canonicalMap": "UX-CONTRACT.md",
+  "requiredCapabilities": ["Form", "Scrollbar", "Toast", "CRUD"],
+  "ownership": {},
+  "requiredCommands": ["browser", "accessibility"],
+  "commands": {
+    "browser": "node tools/browser-check.cjs /ABS/private-fixture.json /ABS/output-directory",
+    "accessibility": "node tools/browser-check.cjs /ABS/private-fixture.json /ABS/output-directory"
+  },
+  "evidence": {
+    "crudFullFlow": "docs/development/2026-10-28-browser-and-issuer-audit.md",
+    "failurePaths": "internal/server/browser_test.go"
+  }
+}

@@ -30,7 +30,7 @@ type browserSession struct {
 // Sessions is the bounded browser contract, not an independent authenticator.
 // Callers MUST first recheck the current trusted identity, CA and revocation.
 // credential is that verified certificate fingerprint, never request input.
-// The production server does not enable browser write endpoints yet.
+// Browser routes reuse this contract after current certificate authorization.
 type Sessions struct {
 	mu           sync.Mutex
 	origin, host string
