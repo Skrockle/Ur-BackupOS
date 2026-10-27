@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"ur-backupos/internal/privatefs"
 )
 
 // Migrate is deliberately separate from Open. The old database is copied and
@@ -26,7 +27,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 3)
+	s, err := openVersion(ctx, canonical, false, 4)
+	if err != nil {
+		s, err = openVersion(ctx, canonical, false, 3)
+	}
 	if err != nil {
 		s, err = openVersion(ctx, canonical, false, 2)
 	}
@@ -55,8 +59,17 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("identity schema migration rejected")
 		}
 	}
-	if err = migrateVaultTx(ctx, tx); err != nil {
-		return errors.New("vault schema migration rejected")
+	if s.schema <= 3 {
+		if err = migrateVaultTx(ctx, tx); err != nil {
+			return errors.New("vault schema migration rejected")
+		}
+	}
+	data, readErr := privatefs.ReadPrivate(filepath.Join(dest, "state.db"), maxDatabaseBytes)
+	if readErr != nil {
+		return readErr
+	}
+	if err = migrateAuditTx(ctx, tx, snapshotHash(data)); err != nil {
+		return errors.New("audit schema migration rejected")
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")

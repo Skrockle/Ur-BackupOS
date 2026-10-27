@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/auditwire"
 )
 
 const maxIdentities = 256
@@ -380,13 +381,8 @@ func revokeIdentityTx(ctx context.Context, tx *sql.Tx, id, actor string, now tim
 	return addIdentityEvent(ctx, tx, actor, id, "identity.revoked", now, true)
 }
 
-type IdentityEvent struct {
-	Sequence int64  `json:"sequence"`
-	Occurred int64  `json:"occurred"`
-	Actor    string `json:"actor"`
-	Subject  string `json:"subject"`
-	Action   string `json:"action"`
-}
+type IdentityEvent = auditwire.IdentityEvent
+
 type IdentityRevocation struct {
 	ID    string `json:"id"`
 	At    int64  `json:"at"`

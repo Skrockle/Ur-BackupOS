@@ -29,6 +29,7 @@ func schemaThreeState(t *testing.T) (string, Claim, string) {
 	if err = s.RevokeIdentity(context.Background(), p.ID, now); err != nil {
 		t.Fatal(err)
 	}
+	dropAuditTables(t, s.db)
 	for i := len(vaultTables) - 1; i >= 0; i-- {
 		if _, err = s.db.Exec("DROP TABLE " + vaultTables[i]); err != nil {
 			t.Fatal(err)

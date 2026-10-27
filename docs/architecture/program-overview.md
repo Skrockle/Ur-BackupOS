@@ -76,6 +76,9 @@ Restore ist der Rückweg vom Repository oder einem eigenständigen Archiv in ein
 
 ## Bereits vorhandene eigene Programme und Bibliotheken
 
+Zusätzlich ist `urbackupos-witness` als eigener nativer Go-Auditdienst implementiert: [Datenfluss, unabhängige Hostgrenze und Entwicklungsnachweise](../development/2026-10-27-audit-witness.md). SQLite/TLS bleiben Fremdengine bzw. Standardbibliothek. Der Dienst gehört außerhalb der Appliance-Backupgrenze; auf derselben VM sind nur isolierte Entwicklungstests nachgewiesen. Kein automatisches Deployment oder Backendfreigabe.
+
+
 ```mermaid
 flowchart LR
   SRC[Gemeinsames Go-Modul<br/>Ur-BackupOS-Quellcode]

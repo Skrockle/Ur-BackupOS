@@ -189,7 +189,7 @@ func parseVaultArchive(plain []byte) (map[string][]byte, error) {
 		return nil, errVaultRecovery
 	}
 	var manifest vaultManifest
-	if strictjson.Decode(files["manifest.json"], &manifest) != nil || manifest.Format != 1 || manifest.Schema != schemaVersion || !validRandomID(manifest.ExportID) || !bytes.HasPrefix(files["state.db"], []byte("SQLite format 3\x00")) {
+	if strictjson.Decode(files["manifest.json"], &manifest) != nil || manifest.Format != 1 || (manifest.Schema != schemaVersion && manifest.Schema != 4) || !validRandomID(manifest.ExportID) || !bytes.HasPrefix(files["state.db"], []byte("SQLite format 3\x00")) {
 		return nil, errVaultRecovery
 	}
 	if _, err := age.ParseX25519Identity(strings.TrimSpace(string(files["vault-identity.txt"]))); err != nil {
@@ -248,11 +248,15 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 		return errVaultRecovery
 	}
 	stage := filepath.Join(stateOut, "state.db.partial")
+	var manifest vaultManifest
+	if strictjson.Decode(contents["manifest.json"], &manifest) != nil {
+		return errVaultRecovery
+	}
 	check, err := connect(stage, true)
 	if err != nil {
 		return errVaultRecovery
 	}
-	err = validateVersion(ctx, check, schemaVersion)
+	err = validateVersion(ctx, check, manifest.Schema)
 	if err == nil {
 		err = verifyVaultIdentity(ctx, check, identity, true)
 	}
@@ -270,6 +274,11 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 		return errVaultRecovery
 	}
 	defer tx.Rollback()
+	if manifest.Schema == 4 {
+		if err = migrateAuditTx(ctx, tx, snapshotHash(contents["state.db"])); err != nil {
+			return errVaultRecovery
+		}
+	}
 	result, err := tx.ExecContext(ctx, "UPDATE vault_config SET recovery_pending=1 WHERE id=1")
 	if err != nil {
 		return errVaultRecovery
@@ -278,11 +287,22 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 	if err != nil || count != 1 {
 		return errVaultRecovery
 	}
-	var manifest vaultManifest
+	if _, err = tx.ExecContext(ctx, "UPDATE audit_control SET restore_id=?,snapshot=?,admin_key='',grant=X'' WHERE id=1", randomID(), snapshotHash(contents["state.db"])); err != nil {
+		return errVaultRecovery
+	}
 	if strictjson.Decode(contents["manifest.json"], &manifest) != nil {
 		return errVaultRecovery
 	}
-	if err = vaultEvent(ctx, tx, "local-admin", manifest.ExportID, "", "recovery.staged", true, time.Now().UTC()); err != nil {
+	var events int
+	if tx.QueryRowContext(ctx, "SELECT count(*) FROM vault_events").Scan(&events) != nil {
+		return errVaultRecovery
+	}
+	if events < maxVaultEvents {
+		if err = vaultEvent(ctx, tx, "local-admin", manifest.ExportID, "", "recovery.staged", true, time.Now().UTC()); err != nil {
+			return errVaultRecovery
+		}
+	}
+	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errVaultRecovery
 	}
 	if err = tx.Commit(); err != nil {

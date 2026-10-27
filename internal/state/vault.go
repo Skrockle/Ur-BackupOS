@@ -12,6 +12,7 @@ import (
 	"filippo.io/age"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/auditwire"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/strictjson"
 )
@@ -57,15 +58,8 @@ type VaultReference struct {
 	ID      string
 	Version int
 }
-type VaultEvent struct {
-	Sequence int       `json:"sequence"`
-	Occurred time.Time `json:"occurred"`
-	Actor    string    `json:"actor"`
-	Subject  string    `json:"subject"`
-	JobID    string    `json:"job_id,omitempty"`
-	Action   string    `json:"action"`
-	Accepted bool      `json:"accepted"`
-}
+type VaultEvent = auditwire.VaultEvent
+
 type vaultEnvelope struct {
 	Format int         `json:"format"`
 	Secret VaultSecret `json:"secret"`
@@ -436,16 +430,8 @@ func (s *Store) VaultRecoveryPending(ctx context.Context) (bool, error) {
 	return pending, err
 }
 
-func validVaultEvent(e VaultEvent) bool {
-	if e.Sequence < 1 || !validTime(e.Occurred) || !validID(e.Actor) || (e.Subject != "" && !validID(e.Subject)) || (e.JobID != "" && !validID(e.JobID)) {
-		return false
-	}
-	switch e.Action {
-	case "vault.initialized", "vault.rekeyed", "secret.stored", "metadata.read", "audit.read", "secret.released", "recovery.prepared", "recovery.completed", "recovery.staged":
-		return true
-	}
-	return false
-}
+func validVaultEvent(e VaultEvent) bool { return auditwire.VaultValid(e) }
+
 func validateVault(ctx context.Context, db schemaReader) error {
 	for _, limit := range []struct {
 		name string

@@ -18,13 +18,14 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
+	"ur-backupos/internal/netguard"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/updates"
 )
@@ -45,11 +46,14 @@ type Config struct {
 	Clients           []Client `json:"clients"`
 	StateDir          string   `json:"state_dir,omitempty"`
 	ManagedIdentities bool     `json:"managed_identities,omitempty"`
+	AuditWitnessFile  string   `json:"audit_witness_file,omitempty"`
 }
 
 type Server struct {
-	http  *http.Server
-	state *state.Store
+	http          *http.Server
+	state         *state.Store
+	witness       *auditnet.Client
+	recoveryAdmin bool
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -117,10 +121,60 @@ func New(cfg Config) (result *Server, err error) {
 			return nil, err
 		}
 	}
+	var witnessClient *auditnet.Client
+	if cfg.AuditWitnessFile != "" {
+		if persistent == nil {
+			return nil, errors.New("audit witness requires persistent state")
+		}
+		witnessClient, err = auditnet.LoadClient(cfg.AuditWitnessFile)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if persistent != nil {
+		info, e := persistent.AuditStatus(context.Background())
+		if e != nil || (info.WitnessRequired && witnessClient == nil) {
+			return nil, errors.New("bound independent audit witness configuration required")
+		}
+	}
+	recoveryAdmin := false
+	recoveryFingerprint := ""
 	if persistent != nil {
 		pending, checkErr := persistent.VaultRecoveryPending(context.Background())
-		if checkErr != nil || pending {
+		if checkErr != nil {
 			return nil, errors.New("recovered state requires independent security reconciliation")
+		}
+		if pending {
+			if witnessClient == nil || persistent.CheckRecoveryAdministration(context.Background(), witnessClient) != nil {
+				return nil, errors.New("recovered state requires fresh independent administration grant")
+			}
+			info, checkErr := persistent.AuditStatus(context.Background())
+			if checkErr != nil || info.Grant == nil || len(cfg.Clients) != 1 || cfg.Clients[0].Fingerprint != info.Grant.Admin || cfg.Clients[0].Role != "administrator" {
+				return nil, errors.New("recovery requires the single newly authorized administrator")
+			}
+			recoveryAdmin = true
+			recoveryFingerprint = info.Grant.Admin
+		}
+	}
+	if witnessClient != nil && !recoveryAdmin {
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		complete := false
+		for n := 0; n < 8; n++ {
+			if persistent.PublishAudit(ctx, witnessClient) != nil {
+				return nil, errors.New("independent audit startup reconciliation failed")
+			}
+			info, e := persistent.AuditStatus(ctx)
+			if e != nil {
+				return nil, e
+			}
+			if info.VaultArchived >= info.VaultLocal && info.IdentityArchived >= info.IdentityLocal {
+				complete = true
+				break
+			}
+		}
+		if !complete {
+			return nil, errors.New("independent audit startup remains incomplete")
 		}
 	}
 	verifyPeer := func(peer *tls.ConnectionState) (string, error) {
@@ -165,6 +219,17 @@ func New(cfg Config) (result *Server, err error) {
 		default:
 			http.Error(w, "server busy", http.StatusServiceUnavailable)
 			return
+		}
+		if recoveryAdmin {
+			fp, peerErr := verifyPeer(r.TLS)
+			if peerErr != nil || fp != recoveryFingerprint || r.Method != http.MethodGet {
+				http.Error(w, "recovery administration is read-only", http.StatusForbidden)
+				return
+			}
+			if persistent.CheckRecoveryAdministration(r.Context(), witnessClient) != nil {
+				http.Error(w, "fresh recovery confirmation unavailable", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/enroll" {
 			fp, err := verifyPeer(r.TLS)
@@ -255,6 +320,15 @@ func New(cfg Config) (result *Server, err error) {
 			}{false})
 		case "/api/v1/status":
 			var counts *stateCounts
+			var progress *auditProgress
+			if witnessClient != nil {
+				info, err := persistent.AuditStatus(r.Context())
+				if err != nil {
+					http.Error(w, "audit progress unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				progress = &auditProgress{Epoch: info.Epoch, VaultArchived: info.VaultArchived, IdentityArchived: info.IdentityArchived, VaultLocal: info.VaultLocal, IdentityLocal: info.IdentityLocal, Pending: info.PublicationPending}
+			}
 			if persistent != nil {
 				snapshot, err := persistent.Snapshot(r.Context())
 				if err != nil {
@@ -270,18 +344,28 @@ func New(cfg Config) (result *Server, err error) {
 				}
 			}
 			_ = json.NewEncoder(w).Encode(struct {
-				Build          buildinfo.Info `json:"build"`
-				Phase          string         `json:"phase"`
-				BackupReady    bool           `json:"backup_ready"`
-				StateAvailable bool           `json:"state_available"`
-				ObjectCounts   *stateCounts   `json:"object_counts,omitempty"`
-			}{buildinfo.Current("urbackupos-server"), "development", false, persistent != nil, counts})
+				Build                  buildinfo.Info `json:"build"`
+				Phase                  string         `json:"phase"`
+				BackupReady            bool           `json:"backup_ready"`
+				StateAvailable         bool           `json:"state_available"`
+				ObjectCounts           *stateCounts   `json:"object_counts,omitempty"`
+				AuditWitness           bool           `json:"audit_witness_configured,omitempty"`
+				RecoveryAdministration bool           `json:"recovery_administration_only,omitempty"`
+				AuditProgress          *auditProgress `json:"audit_progress,omitempty"`
+			}{buildinfo.Current("urbackupos-server"), "development", false, persistent != nil, counts, witnessClient != nil, recoveryAdmin, progress})
 		default:
 			http.Error(w, "route not found", http.StatusNotFound)
 		}
 	})
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true,
 		VerifyConnection: func(peer tls.ConnectionState) error {
+			if recoveryAdmin {
+				fp, err := verifyPeer(&peer)
+				if err != nil || fp != recoveryFingerprint {
+					return errors.New("fresh recovery administrator required")
+				}
+				return nil
+			}
 			if cfg.ManagedIdentities {
 				_, err := verifyPeer(&peer)
 				return err
@@ -290,7 +374,7 @@ func New(cfg Config) (result *Server, err error) {
 			return err
 		},
 	}
-	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent}, nil
+	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -343,6 +427,15 @@ type stateCounts struct {
 	JobStates map[string]int `json:"job_states"`
 }
 
+type auditProgress struct {
+	Epoch            int64 `json:"epoch"`
+	VaultArchived    int64 `json:"vault_archived"`
+	IdentityArchived int64 `json:"identity_archived"`
+	VaultLocal       int64 `json:"vault_local"`
+	IdentityLocal    int64 `json:"identity_local"`
+	Pending          bool  `json:"publication_pending"`
+}
+
 func (s *Server) Close() error {
 	err := s.http.Close()
 	if s.state != nil {
@@ -359,6 +452,37 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			serveErr = errors.Join(serveErr, closeErr)
 		}
 	}()
+	if s.witness != nil {
+		workerCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				if workerCtx.Err() != nil {
+					return
+				}
+				cycle, cancelCycle := context.WithTimeout(workerCtx, 25*time.Second)
+				for attempt := 0; attempt < 8; attempt++ {
+					if s.state.PublishAudit(cycle, s.witness) != nil {
+						break
+					}
+					info, e := s.state.AuditStatus(cycle)
+					if e != nil || (info.VaultArchived >= info.VaultLocal && info.IdentityArchived >= info.IdentityLocal) {
+						break
+					}
+				}
+				cancelCycle()
+				select {
+				case <-workerCtx.Done():
+					return
+				case <-ticker.C:
+				}
+			}
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	if ctx.Err() != nil {
 		_ = listener.Close()
 		return ctx.Err()
@@ -379,7 +503,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			shutdown <- nil
 		}
 	}()
-	bounded := &limitedListener{Listener: listener, slots: make(chan struct{}, 64)}
+	bounded := &limitedListener{Listener: listener, Slots: make(chan struct{}, 64)}
 	err := s.http.Serve(tls.NewListener(bounded, s.http.TLSConfig))
 	close(stopped)
 	shutdownErr := <-shutdown
@@ -397,30 +521,5 @@ func (s *Server) Run(ctx context.Context) error {
 	return s.Serve(ctx, listener)
 }
 
-type limitedListener struct {
-	net.Listener
-	slots chan struct{}
-}
-
-func (l *limitedListener) Accept() (net.Conn, error) {
-	for {
-		conn, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case l.slots <- struct{}{}:
-			return &limitedConn{Conn: conn, release: func() { <-l.slots }}, nil
-		default:
-			_ = conn.Close()
-		}
-	}
-}
-
-type limitedConn struct {
-	net.Conn
-	once    sync.Once
-	release func()
-}
-
-func (c *limitedConn) Close() error { err := c.Conn.Close(); c.once.Do(c.release); return err }
+type limitedListener = netguard.Listener
+type limitedConn = netguard.Conn

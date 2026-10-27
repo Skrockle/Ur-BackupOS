@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 const applicationID = 0x55524231
 const maxObjects = 4096
 const maxDatabaseBytes = 64 << 20
@@ -48,7 +48,7 @@ var tablesV3 = func() map[string]string {
 	return result
 }()
 
-var tables = func() map[string]string {
+var tablesV4 = func() map[string]string {
 	result := map[string]string{}
 	for k, v := range tablesV3 {
 		result[k] = v
@@ -57,6 +57,17 @@ var tables = func() map[string]string {
 		result[k] = v
 	}
 	return result
+}()
+
+var tables = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV4 {
+		r[k] = v
+	}
+	for k, v := range auditSchema {
+		r[k] = v
+	}
+	return r
 }()
 
 func migrateInitial(ctx context.Context, db *sql.DB) error {
@@ -83,6 +94,9 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 			return err
 		}
 	}
+	if err = migrateAuditTx(ctx, tx, ""); err != nil {
+		return err
+	}
 	for _, query := range []string{fmt.Sprintf("PRAGMA application_id=%d", applicationID), fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)} {
 		if _, err = tx.ExecContext(ctx, query); err != nil {
 			return err
@@ -108,6 +122,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV2
 	} else if expected == 3 {
 		definitions = tablesV3
+	} else if expected == 4 {
+		definitions = tablesV4
 	}
 	var app, version int
 	var pageSize int
@@ -181,7 +197,12 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		}
 	}
 	if expected >= 4 {
-		return validateVault(ctx, db)
+		if err = validateVault(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 5 {
+		return validateAudit(ctx, db)
 	}
 	return nil
 }

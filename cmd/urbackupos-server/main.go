@@ -43,6 +43,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && isVaultCommand(args[0]) {
 		return runVault(ctx, args, out)
 	}
+	if len(args) > 0 && isAuditCommand(args[0]) {
+		return runAudit(ctx, args, out)
+	}
 	if len(args) == 0 || args[0] != "serve" {
 		return errors.New("usage: urbackupos-server serve --config <absolute-private-config.json>")
 	}
@@ -84,7 +87,7 @@ func runState(ctx context.Context, args []string, out io.Writer) (result error) 
 		return json.NewEncoder(out).Encode(struct {
 			Migrated bool `json:"migrated"`
 			Schema   int  `json:"schema"`
-		}{true, 4})
+		}{true, 5})
 	}
 	var store *state.Store
 	var err error

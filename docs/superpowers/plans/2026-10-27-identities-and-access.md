@@ -1,5 +1,9 @@
 # AP03 / #13: Identitäts- und Berechtigungsarbeit
 
+## Fünfter Abschnitt: externe Auditsicherung und Recoveryadministration
+
+[Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-audit-witness.md). Zusammenhängend implementieren: Schema 5, vorbereitete idempotente Publikation, unabhängiger nativer mTLS-Auditdienst, bestätigte Rotation mit Sequenzanker, begrenzter Serverworker, frische extern gebundene Recoveryadministration. Alte Identitäten vollständig widerrufen; ausschließlich neuer lesender Administrator, weiterhin gesperrte Backendjobs/Secrets. Native Negativ-/Verbindungsverlust-/Prozessverlust-/Wiederanlauf-/Recoverytests und CI vor Teilabnahme. Keine allgemeine Produkt-/Backendfreigabe.
+
 ## Vierter Abschnitt: Vault, Jobübergabe und isoliertes Recovery
 
 [Arbeitsvertrag und Sicherheitsentscheidung](../../architecture/2026-10-27-vault.md). Zusammenhängend umsetzen: Schema 4 mit geprüfter Migration, versionierte verschlüsselte Secrets, Rollen-/Scopeprüfung und Audit, aktuelle Jobclaims als Freigabegrenze, native CLI ohne Klartextausgabe, unabhängiger age/tar-Export und Wiederherstellung mit dauerhaftem Sicherheitsgate. Danach passende Gesamttests, native CI, Commit und GitHub-Nachweise. Keine zusätzliche Methodenfreigabe zwischen diesen Schritten; AP03 bleibt bis zur vollständigen Paketabnahme offen.

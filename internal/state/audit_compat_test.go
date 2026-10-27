@@ -1,0 +1,97 @@
+package state
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/secrets"
+)
+
+func TestLegacyFourRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing.T) {
+	source, dir, keyFile := vaultFixture(t)
+	ctx := context.Background()
+	if err := source.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic-legacy-four")); err != nil {
+		t.Fatal(err)
+	}
+	dropAuditTables(t, source.db)
+	if _, err := source.db.Exec("PRAGMA user_version=4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	database, err := privatefs.ReadPrivate(filepath.Join(dir, "state.db"), maxDatabaseBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := privatefs.ReadPrivate(keyFile, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(identity)
+	manifest, _ := json.Marshal(vaultManifest{Format: 1, Schema: 4, ExportID: randomID()})
+	var body bytes.Buffer
+	defer func() { clear(body.Bytes()) }()
+	writer := tar.NewWriter(&body)
+	for _, entry := range []struct {
+		name string
+		data []byte
+	}{{"manifest.json", manifest}, {"state.db", database}, {"vault-identity.txt", identity}} {
+		if err = writer.WriteHeader(&tar.Header{Name: entry.name, Size: int64(len(entry.data)), Mode: 0600, Typeflag: tar.TypeReg, Format: tar.FormatUSTAR}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = writer.Write(entry.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	keys := filepath.Join(t.TempDir(), "recovery-key")
+	if err = secrets.InitializeIdentity(keys); err != nil {
+		t.Fatal(err)
+	}
+	recipient, err := secrets.ReadRecipient(filepath.Join(keys, "recipient.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, err := secrets.SealRecovery(body.Bytes(), recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "archive")
+	if err = privatefs.CreateBoundedBundle(bundle, "vault-recovery-v1", map[string][]byte{"recovery.age": ciphertext}, secrets.MaxRecoveryCiphertext); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(t.TempDir(), "restored")
+	if err = RestoreVaultRecovery(ctx, bundle, filepath.Join(keys, "identity.txt"), target, filepath.Join(t.TempDir(), "new-key")); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := Open(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	status, err := restored.AuditStatus(ctx)
+	if err != nil || status.RestoreID == "" || status.Snapshot != snapshotHash(database) {
+		t.Fatal("missing new recovery binding", err)
+	}
+	pending, err := restored.VaultRecoveryPending(ctx)
+	if err != nil || !pending {
+		t.Fatal("legacy archive bypassed quarantine", err)
+	}
+	original, err := openVersion(ctx, dir, false, 4)
+	if err != nil {
+		t.Fatal("original schema changed", err)
+	}
+	original.Close()
+	actual, err := os.ReadFile(filepath.Join(dir, "state.db"))
+	if err != nil || !bytes.Equal(database, actual) {
+		t.Fatal("original database bytes changed", err)
+	}
+}

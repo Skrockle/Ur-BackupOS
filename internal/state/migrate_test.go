@@ -13,6 +13,7 @@ import (
 
 func dropIdentityTables(t *testing.T, db *sql.DB) {
 	t.Helper()
+	dropAuditTables(t, db)
 	for i := len(vaultTables) - 1; i >= 0; i-- {
 		if _, err := db.Exec("DROP TABLE " + vaultTables[i]); err != nil {
 			t.Fatal(err)
@@ -118,10 +119,20 @@ func TestIdentityMigrationProcessLossKeepsSchemaTwo(t *testing.T) {
 	}
 }
 
+func dropAuditTables(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for i := len(auditTables) - 1; i >= 0; i-- {
+		if _, err := db.Exec("DROP TABLE " + auditTables[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func legacyState(t *testing.T) string {
 	t.Helper()
 	s, dir := testStore(t)
 	seed(t, s)
+	dropAuditTables(t, s.db)
 	for i := len(vaultTables) - 1; i >= 0; i-- {
 		if _, err := s.db.Exec("DROP TABLE " + vaultTables[i]); err != nil {
 			t.Fatal(err)

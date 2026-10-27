@@ -372,7 +372,7 @@ func TestConnectionCapacityIsReleasedOnlyOnce(t *testing.T) {
 	defer right.Close()
 	slots := make(chan struct{}, 1)
 	slots <- struct{}{}
-	conn := &limitedConn{Conn: left, release: func() { <-slots }}
+	conn := &limitedConn{Conn: left, Release: func() { <-slots }}
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestConnectionLimitRejectsExcessAndRecovers(t *testing.T) {
 	excess, peer2 := net.Pipe()
 	defer peer2.Close()
 	queue := &queuedListener{connections: []net.Conn{first, excess}}
-	l := &limitedListener{Listener: queue, slots: make(chan struct{}, 1)}
+	l := &limitedListener{Listener: queue, Slots: make(chan struct{}, 1)}
 	accepted, err := l.Accept()
 	if err != nil {
 		t.Fatal(err)
