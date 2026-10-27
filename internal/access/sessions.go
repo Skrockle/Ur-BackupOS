@@ -92,15 +92,21 @@ func (v browserSession) expired(now time.Time) bool {
 
 // Issue always uses the server process clock, preserving its monotonic reading.
 func (s *Sessions) Issue(r *http.Request, credential string) (http.Cookie, string, error) {
-	return s.issue(r, credential, time.Now())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.issueLocked(r, credential, time.Now())
 }
 
 func (s *Sessions) issue(r *http.Request, credential string, now time.Time) (http.Cookie, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.issueLocked(r, credential, now)
+}
+
+func (s *Sessions) issueLocked(r *http.Request, credential string, now time.Time) (http.Cookie, string, error) {
 	if r.Method != http.MethodPost || !s.binding(r, credential, now) || !s.safeWrite(r) {
 		return http.Cookie{}, "", errSession
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for id, v := range s.sessions {
 		if v.expired(now) {
 			delete(s.sessions, id)
@@ -151,10 +157,18 @@ func requestSession(r *http.Request) ([sha256.Size]byte, bool) {
 // Check never interprets role, source or repository request headers. A successful
 // session check must still be followed by the shared Principal.Allows decision.
 func (s *Sessions) Check(r *http.Request, credential string, write bool) error {
-	return s.check(r, credential, time.Now(), write)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkLocked(r, credential, time.Now(), write)
 }
 
 func (s *Sessions) check(r *http.Request, credential string, now time.Time, write bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.checkLocked(r, credential, now, write)
+}
+
+func (s *Sessions) checkLocked(r *http.Request, credential string, now time.Time, write bool) error {
 	if !s.binding(r, credential, now) {
 		return errSession
 	}
@@ -168,8 +182,6 @@ func (s *Sessions) check(r *http.Request, credential string, now time.Time, writ
 	if !ok {
 		return errSession
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	v, ok := s.sessions[id]
 	if !ok || v.credential != credential {
 		return errSession
@@ -198,19 +210,25 @@ func (s *Sessions) check(r *http.Request, credential string, now time.Time, writ
 }
 
 func (s *Sessions) End(r *http.Request, credential string) (http.Cookie, error) {
-	return s.end(r, credential, time.Now())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.endLocked(r, credential, time.Now())
 }
 
 func (s *Sessions) end(r *http.Request, credential string, now time.Time) (http.Cookie, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.endLocked(r, credential, now)
+}
+
+func (s *Sessions) endLocked(r *http.Request, credential string, now time.Time) (http.Cookie, error) {
 	if r.Method != http.MethodPost {
 		return http.Cookie{}, errSession
 	}
-	if err := s.check(r, credential, now, true); err != nil {
+	if err := s.checkLocked(r, credential, now, true); err != nil {
 		return http.Cookie{}, err
 	}
 	id, _ := requestSession(r)
-	s.mu.Lock()
 	delete(s.sessions, id)
-	s.mu.Unlock()
 	return http.Cookie{Name: sessionCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()}, nil
 }

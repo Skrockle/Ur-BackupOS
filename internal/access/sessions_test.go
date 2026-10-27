@@ -279,3 +279,34 @@ func TestPublicSessionBoundaryUsesServerClockUnderConcurrentRequests(t *testing.
 		t.Fatal("ended public session accepted")
 	}
 }
+
+func TestPublicLoginCapturesClockAfterAcquiringSessionLock(t *testing.T) {
+	now := time.Now()
+	r, credential := sessionRequest(now, http.MethodPost)
+	s, err := NewSessions("https://localhost:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		cookie http.Cookie
+		err    error
+	}
+	done := make(chan result, 1)
+	started := make(chan struct{})
+	s.mu.Lock()
+	go func() { close(started); cookie, _, err := s.Issue(r, credential); done <- result{cookie, err} }()
+	<-started
+	time.Sleep(20 * time.Millisecond) // The sole runnable caller waits on our lock.
+	released := time.Now()
+	s.mu.Unlock()
+	issued := <-done
+	if issued.err != nil {
+		t.Fatal(issued.err)
+	}
+	s.mu.Lock()
+	record := s.sessions[sha256.Sum256([]byte(issued.cookie.Value))]
+	s.mu.Unlock()
+	if record.issued.Before(released) {
+		t.Fatal("login used a timestamp captured before serialization")
+	}
+}
