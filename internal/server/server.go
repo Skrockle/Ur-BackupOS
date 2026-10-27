@@ -16,18 +16,25 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"ur-backupos/internal/access"
 	"ur-backupos/internal/buildinfo"
+	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/updates"
 )
 
 type Client struct {
-	Fingerprint string `json:"fingerprint_sha256"`
-	Role        string `json:"role"`
+	Fingerprint   string   `json:"fingerprint_sha256"`
+	Role          string   `json:"role"`
+	ID            string   `json:"id,omitempty"`
+	SourceIDs     []string `json:"source_ids,omitempty"`
+	RepositoryIDs []string `json:"repository_ids,omitempty"`
 }
 
 type Config struct {
@@ -51,13 +58,22 @@ func New(cfg Config) (*Server, error) {
 	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")
 	}
-	roles := make(map[string]string, len(cfg.Clients))
+	principals := make(map[string]access.Principal, len(cfg.Clients))
+	identityIDs := make(map[string]bool, len(cfg.Clients))
 	for _, c := range cfg.Clients {
 		raw, err := hex.DecodeString(c.Fingerprint)
-		if err != nil || len(raw) != sha256.Size || hex.EncodeToString(raw) != c.Fingerprint || roles[c.Fingerprint] != "" || (c.Role != "status" && c.Role != "metrics") {
+		if err != nil || len(raw) != sha256.Size || hex.EncodeToString(raw) != c.Fingerprint || principals[c.Fingerprint].ID != "" {
 			return nil, errors.New("invalid server client identity")
 		}
-		roles[c.Fingerprint] = c.Role
+		if c.ID == "" && (c.Role == string(access.DevelopmentStatus) || c.Role == string(access.Scraper)) {
+			c.ID = c.Fingerprint
+		}
+		principal := access.Principal{ID: c.ID, Role: access.Role(c.Role), SourceIDs: slices.Clone(c.SourceIDs), RepositoryIDs: slices.Clone(c.RepositoryIDs)}
+		if principal.Validate() != nil || identityIDs[principal.ID] {
+			return nil, errors.New("invalid server identity binding")
+		}
+		identityIDs[principal.ID] = true
+		principals[c.Fingerprint] = principal
 	}
 	read := func(path string, private bool) ([]byte, error) {
 		if !filepath.IsAbs(path) {
@@ -93,15 +109,15 @@ func New(cfg Config) (*Server, error) {
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("invalid server client CA")
 	}
-	authorize := func(state *tls.ConnectionState) (string, error) {
+	authorize := func(state *tls.ConnectionState) (access.Principal, error) {
 		if state == nil || len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 {
-			return "", errors.New("verified client certificate required")
+			return access.Principal{}, errors.New("verified client certificate required")
 		}
 		leaf := state.PeerCertificates[0]
 		sum := sha256.Sum256(leaf.Raw)
-		role := roles[hex.EncodeToString(sum[:])]
-		if role == "" {
-			return "", errors.New("client identity not allowed")
+		principal := principals[hex.EncodeToString(sum[:])]
+		if principal.ID == "" {
+			return access.Principal{}, errors.New("client identity not allowed")
 		}
 		intermediates := x509.NewCertPool()
 		for _, cert := range state.PeerCertificates[1:] {
@@ -109,9 +125,9 @@ func New(cfg Config) (*Server, error) {
 		}
 		// Recheck expiry on keep-alive requests, not just during the handshake.
 		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
-			return "", errors.New("client certificate no longer valid")
+			return access.Principal{}, errors.New("client certificate no longer valid")
 		}
-		return role, nil
+		return principal, nil
 	}
 	metrics, err := monitoring.NewHandler(monitoring.NewStore())
 	if err != nil {
@@ -135,7 +151,7 @@ func New(cfg Config) (*Server, error) {
 			http.Error(w, "server busy", http.StatusServiceUnavailable)
 			return
 		}
-		role, err := authorize(r.TLS)
+		principal, err := authorize(r.TLS)
 		if err != nil {
 			http.Error(w, "client authentication required", http.StatusUnauthorized)
 			return
@@ -149,15 +165,19 @@ func New(cfg Config) (*Server, error) {
 			http.Error(w, "parameters and bodies not allowed", http.StatusBadRequest)
 			return
 		}
-		if (role == "metrics") != (r.URL.Path == "/metrics") {
+		if principal.Allows(access.ReadMetrics, access.Scope{}) != (r.URL.Path == "/metrics") {
 			http.Error(w, "access denied", http.StatusForbidden)
 			return
 		}
-		if role == "metrics" {
+		if principal.Allows(access.ReadMetrics, access.Scope{}) {
 			metrics.ServeHTTP(w, r)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if strings.HasPrefix(r.URL.Path, "/api/v1/jobs/") {
+			serveJob(w, r, persistent, principal)
+			return
+		}
 		switch r.URL.Path {
 		case "/healthz":
 			_ = json.NewEncoder(w).Encode(struct {
@@ -199,6 +219,48 @@ func New(cfg Config) (*Server, error) {
 		VerifyConnection: func(state tls.ConnectionState) error { _, err := authorize(&state); return err },
 	}
 	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent}, nil
+}
+
+// The policy and repositories come from a single durable snapshot, never
+// from caller-provided source/repository headers or query parameters.
+func serveJob(w http.ResponseWriter, r *http.Request, persistent *state.Store, principal access.Principal) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/v1/jobs/")
+	deny := func() { http.Error(w, "job not found", http.StatusNotFound) }
+	if !identifiers.Valid(id) || r.URL.RawPath != "" {
+		deny()
+		return
+	}
+	if persistent == nil {
+		http.Error(w, "persistent state unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	snapshot, err := persistent.Snapshot(r.Context())
+	if err != nil {
+		http.Error(w, "persistent state unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	for _, job := range snapshot.Jobs {
+		if job.ID != id {
+			continue
+		}
+		for _, policy := range snapshot.Policies {
+			if policy.ID != job.PolicyID {
+				continue
+			}
+			scope := access.Scope{SourceID: policy.SourceID, RepositoryIDs: []string{policy.TargetID}}
+			if job.ArchiveTargetID != "" {
+				scope.RepositoryIDs = append(scope.RepositoryIDs, job.ArchiveTargetID)
+			}
+			if !principal.Allows(access.ReadObject, scope) {
+				deny()
+				return
+			}
+			_ = json.NewEncoder(w).Encode(job)
+			return
+		}
+		break
+	}
+	deny()
 }
 
 type stateCounts struct {

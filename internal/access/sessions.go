@@ -1,0 +1,193 @@
+package access
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/url"
+	"sync"
+	"time"
+)
+
+const sessionCookie = "__Host-urbackupos-session"
+const maxSessions = 128
+const maxSessionsPerCredential = 4
+const sessionLifetime = 30 * time.Minute
+const sessionIdle = 5 * time.Minute
+
+var errSession = errors.New("session or request protection invalid")
+
+type browserSession struct {
+	credential            string
+	csrf                  [sha256.Size]byte
+	issued, last, expires time.Time
+}
+
+// Sessions is the bounded browser contract, not an independent authenticator.
+// Callers MUST first recheck the current trusted identity, CA and revocation.
+// credential is that verified certificate fingerprint, never request input.
+// The production server does not enable browser write endpoints yet.
+type Sessions struct {
+	mu           sync.Mutex
+	origin, host string
+	crossOrigin  *http.CrossOriginProtection
+	sessions     map[[sha256.Size]byte]browserSession
+}
+
+func NewSessions(origin string) (*Sessions, error) {
+	if len(origin) > 512 {
+		return nil, errors.New("invalid browser origin")
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.String() != origin {
+		return nil, errors.New("invalid browser origin")
+	}
+	return &Sessions{origin: origin, host: u.Host, crossOrigin: http.NewCrossOriginProtection(), sessions: make(map[[sha256.Size]byte]browserSession)}, nil
+}
+
+func token() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+func validToken(value string) bool {
+	if len(value) != 43 {
+		return false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(value)
+	return err == nil && len(b) == 32 && base64.RawURLEncoding.EncodeToString(b) == value
+}
+
+func (s *Sessions) binding(r *http.Request, credential string, now time.Time) bool {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || r.Host != s.host || now.IsZero() {
+		return false
+	}
+	leaf := r.TLS.PeerCertificates[0]
+	if leaf == nil || now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		return false
+	}
+	sum := sha256.Sum256(leaf.Raw)
+	return credential == hex.EncodeToString(sum[:])
+}
+
+func (s *Sessions) safeWrite(r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		return false
+	}
+	origins := r.Header.Values("Origin")
+	return len(origins) == 1 && origins[0] == s.origin && len(r.Header.Values("Sec-Fetch-Site")) <= 1 && s.crossOrigin.Check(r) == nil
+}
+
+func (v browserSession) expired(now time.Time) bool {
+	return now.Before(v.issued) || now.Before(v.last) || !now.Before(v.expires) || now.Sub(v.last) >= sessionIdle
+}
+
+func (s *Sessions) Issue(r *http.Request, credential string, now time.Time) (http.Cookie, string, error) {
+	if r.Method != http.MethodPost || !s.binding(r, credential, now) || !s.safeWrite(r) {
+		return http.Cookie{}, "", errSession
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, v := range s.sessions {
+		if v.expired(now) {
+			delete(s.sessions, id)
+		}
+	}
+	if len(s.sessions) >= maxSessions {
+		return http.Cookie{}, "", errors.New("browser session capacity reached")
+	}
+	owned := 0
+	for _, v := range s.sessions {
+		if v.credential == credential {
+			owned++
+		}
+	}
+	if owned >= maxSessionsPerCredential {
+		return http.Cookie{}, "", errors.New("identity session capacity reached")
+	}
+	raw, csrf := token(), token()
+	expires := now.Add(sessionLifetime)
+	if end := r.TLS.PeerCertificates[0].NotAfter; end.Before(expires) {
+		expires = end
+	}
+	age := int(expires.Sub(now) / time.Second)
+	if age < 1 {
+		return http.Cookie{}, "", errSession
+	}
+	s.sessions[sha256.Sum256([]byte(raw))] = browserSession{credential: credential, csrf: sha256.Sum256([]byte(csrf)), issued: now, last: now, expires: expires}
+	return http.Cookie{Name: sessionCookie, Value: raw, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires.UTC(), MaxAge: age}, csrf, nil
+}
+
+func requestSession(r *http.Request) ([sha256.Size]byte, bool) {
+	value := ""
+	count := 0
+	for _, cookie := range r.Cookies() {
+		if cookie.Name == sessionCookie {
+			count++
+			value = cookie.Value
+		}
+	}
+	if count != 1 || !validToken(value) {
+		return [sha256.Size]byte{}, false
+	}
+	return sha256.Sum256([]byte(value)), true
+}
+
+// Check never interprets role, source or repository request headers. A successful
+// session check must still be followed by the shared Principal.Allows decision.
+func (s *Sessions) Check(r *http.Request, credential string, now time.Time, write bool) error {
+	if !s.binding(r, credential, now) {
+		return errSession
+	}
+	if write && !s.safeWrite(r) {
+		return errSession
+	}
+	if !write && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+		return errSession
+	}
+	id, ok := requestSession(r)
+	if !ok {
+		return errSession
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v, ok := s.sessions[id]
+	if !ok || v.credential != credential {
+		return errSession
+	}
+	if v.expired(now) {
+		delete(s.sessions, id)
+		return errSession
+	}
+	if write {
+		headers := r.Header.Values("X-CSRF-Token")
+		if len(headers) != 1 || !validToken(headers[0]) {
+			return errSession
+		}
+		actual := sha256.Sum256([]byte(headers[0]))
+		if subtle.ConstantTimeCompare(actual[:], v.csrf[:]) != 1 {
+			return errSession
+		}
+	}
+	v.last = now
+	s.sessions[id] = v
+	return nil
+}
+
+func (s *Sessions) End(r *http.Request, credential string, now time.Time) (http.Cookie, error) {
+	if r.Method != http.MethodPost {
+		return http.Cookie{}, errSession
+	}
+	if err := s.Check(r, credential, now, true); err != nil {
+		return http.Cookie{}, err
+	}
+	id, _ := requestSession(r)
+	s.mu.Lock()
+	delete(s.sessions, id)
+	s.mu.Unlock()
+	return http.Cookie{Name: sessionCookie, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1, Expires: time.Unix(1, 0).UTC()}, nil
+}

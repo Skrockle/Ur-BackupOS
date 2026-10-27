@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+	"ur-backupos/internal/identifiers"
 
 	_ "modernc.org/sqlite"
 )
@@ -253,18 +254,7 @@ func (s *Store) Close() error {
 }
 
 func validID(id string) bool {
-	if len(id) < 1 || len(id) > 64 {
-		return false
-	}
-	for i, ch := range []byte(id) {
-		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
-			continue
-		}
-		if i == 0 || (ch != '-' && ch != '_') {
-			return false
-		}
-	}
-	return true
+	return identifiers.Valid(id)
 }
 func (s *Store) CreateSource(ctx context.Context, v Source) error {
 	if !validID(v.ID) || (v.Kind != "linux" && v.Kind != "windows" && v.Kind != "qnap" && v.Kind != "unraid" && v.Kind != "macos") {
