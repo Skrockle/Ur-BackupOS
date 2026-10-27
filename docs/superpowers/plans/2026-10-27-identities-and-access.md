@@ -4,6 +4,15 @@
 
 [Arbeitsvertrag und Sicherheitsentscheidung](../../architecture/2026-10-27-vault.md). Zusammenhängend umsetzen: Schema 4 mit geprüfter Migration, versionierte verschlüsselte Secrets, Rollen-/Scopeprüfung und Audit, aktuelle Jobclaims als Freigabegrenze, native CLI ohne Klartextausgabe, unabhängiger age/tar-Export und Wiederherstellung mit dauerhaftem Sicherheitsgate. Danach passende Gesamttests, native CI, Commit und GitHub-Nachweise. Keine zusätzliche Methodenfreigabe zwischen diesen Schritten; AP03 bleibt bis zur vollständigen Paketabnahme offen.
 
+- [x] Schema 4 einschließlich geprüfter nativer Migration 1/2/3→4; Widerrufe/Jobs/Locks und Prozessverlust geprüft.
+- [x] Versionierter age-Vault, erwartete Vorgängerversion, Rollen-/Objektgrenzen, bereinigtes Audit, Quoten und atomare Hauptschlüsselrotation einschließlich Rollback.
+- [x] Aktuelle echte Claims/Locks vor synchroner Secretübergabe, native Pipe-Prozessprobe, CLI ohne Klartextausgabe und lesende mTLS-Metadaten-/Auditendpunkte mit direkten Rollen-/Scope-/Headernegativen.
+- [x] Unabhängiger age/USTAR-Export, Prüfung sämtlicher Wertversionen und isoliertes Recovery bei fehlendem Original; bleibende Sperre vor Serverstart/Jobclaims/Secretfreigabe. Negative Archive und vollständiger tar-Abschluss geprüft.
+- [x] [Code 198cf32](https://github.com/Skrockle/Ur-BackupOS/commit/198cf32511667bffe50d0e1a98fd39bce79204e8), [alle acht CI-Jobs bestanden](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40551527850), nativer Build mit `modified=false`. [Bedienung und Grenzen](../../development/2026-10-27-vault.md).
+- [ ] Geschützte externe Auditrotation/-ankopplung, aktueller externer Widerrufs-/Recoverykontext und kontrollierte Recoveryfreigabe; Aussteller-/PKI-Audit und öffentliche Browseradministration. LUKS-/Swap-/Medien-/Ersatzhost-/Sicherheitsabnahme bleiben Freigabegates.
+
+Der in AGENTS.md festgehaltene Arbeitsmodus schließt größere zusammenhängende Abschnitte einschließlich Commit/CI/Nachweisen ab, ohne nach jedem Teilschritt ein erneutes „Weiter“ anzufordern. Nächster offener AP03-Abschnitt ist der externe Audit-/Widerrufs-/Recoveryvertrag. Reale native Backup-/Restoreadapter folgen gemäß den GitHub-Abhängigkeiten in #14/#17; kein Paketabschluss aus dem Vault-Teilstand.
+
 ## Dritter Abschnitt: Offline-PKI und verschlüsselte Schlüsseldateien
 
 [Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-offline-pki.md). Gemeinsame Go-Pakete `privatefs`, `secrets`, `pki`; bestehende POSIX-Schutzregeln und Clientzertifikatsprofile werden geteilt. Standard-age-Dateien und PKCS#8/PKCS#10/X.509; keine Online-CA und kein Datenbankschemawechsel. Neue lokale CLI-Kommandos erzeugen ausschließlich neue private Bundles. Falsche Schlüssel, Manipulation, Abbruch, Dateilinks, unvollständige Bundles und CSR-Eskalation zuerst RED prüfen, danach echte Aufnahme über die vorhandene mTLS-/SQLite-Grenze. Go-Gesamttests, Vet und native CI nachweisen. Vollständiger Vault, externe Audit-/Recoveryqualifikation und Browseradministration bleiben eigene offene Schritte.
@@ -12,7 +21,7 @@
 - [x] Eigene Zertifikate über echte mTLS-/SQLite-Aufnahme, Rotation und Widerruf geprüft; Parserregression RED→GREEN, Negativ-/Flush-/Wiederanlauf-/Nebenläufigkeitsfälle bestanden.
 - [x] [Finaler Code e363d10](https://github.com/Skrockle/Ur-BackupOS/commit/e363d104b51b144009cbf13983de20d0d903ebd7), [alle acht CI-Jobs bestanden](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40541831518), nativer Build mit `modified=false`. [Bedienung und vollständige Grenzen](../../development/2026-10-27-offline-pki.md).
 
-Nächster offener Abschnitt in #13: vollständiger Secret-Vault mit rollengetrennter Übergabe, Aussteller-/Schlüssel-Audit und geprüftem Export-/Recoveryvertrag; danach öffentliche Browseradministration. Keine Paket- oder Produktfreigabe aus dem Offline-PKI-Teilstand.
+Der vierte Abschnitt ergänzt inzwischen den nativen Vault, die Jobübergabe und einen isolierten Recoveryexport. Externe Audit-/Widerrufssicherung, kontrollierte Recoveryfreigabe, Aussteller-Audit und Browseradministration bleiben offen. Keine Paket- oder Produktfreigabe aus dem Offline-PKI-Teilstand.
 
 [Sicherheitsentscheidung](../../architecture/2026-10-27-access-control.md), [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13). Gemeinsame Go-Codebasis, vorhandene mTLS-Serverbasis und SQLite/Jobsteuerung. Keine realen Nutzdaten, Schlüssel oder Geräte für Tests. SEC-004–008/019/022; REQ-CLIENT-001, REQ-UI-002, REQ-OPS-003.
 
