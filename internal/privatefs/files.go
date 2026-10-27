@@ -103,9 +103,10 @@ func validKind(kind string) bool {
 	return true
 }
 
-// CreateBundle never replaces an existing path. An interrupted directory is
-// retained, without a usable completion marker. The marker is metadata only;
-// cryptographic authentication is always performed by the higher-level loader.
+// CreateBundle never replaces an existing path. An interruption before marker
+// publication leaves an incomplete directory. A failed final flush may leave a
+// complete bundle whose durability was not confirmed; neither case is success.
+// The marker is metadata only; loaders still authenticate the complete contents.
 func CreateBundle(path, kind string, files map[string][]byte) error {
 	return createBundle(path, kind, files, SyncDirectory)
 }

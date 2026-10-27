@@ -1,14 +1,20 @@
 # AP03 / #13: Identitäts- und Berechtigungsarbeit
 
-## Nächster Abschnitt: Offline-PKI und verschlüsselte Schlüsseldateien
+## Dritter Abschnitt: Offline-PKI und verschlüsselte Schlüsseldateien
 
 [Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-offline-pki.md). Gemeinsame Go-Pakete `privatefs`, `secrets`, `pki`; bestehende POSIX-Schutzregeln und Clientzertifikatsprofile werden geteilt. Standard-age-Dateien und PKCS#8/PKCS#10/X.509; keine Online-CA und kein Datenbankschemawechsel. Neue lokale CLI-Kommandos erzeugen ausschließlich neue private Bundles. Falsche Schlüssel, Manipulation, Abbruch, Dateilinks, unvollständige Bundles und CSR-Eskalation zuerst RED prüfen, danach echte Aufnahme über die vorhandene mTLS-/SQLite-Grenze. Go-Gesamttests, Vet und native CI nachweisen. Vollständiger Vault, externe Audit-/Recoveryqualifikation und Browseradministration bleiben eigene offene Schritte.
+
+- [x] Offline-Ausstellung, verschlüsselte Standarddateien, gemeinsame Schutz-/Profilregeln und CLI implementiert.
+- [x] Eigene Zertifikate über echte mTLS-/SQLite-Aufnahme, Rotation und Widerruf geprüft; Parserregression RED→GREEN, Negativ-/Flush-/Wiederanlauf-/Nebenläufigkeitsfälle bestanden.
+- [x] [Finaler Code e363d10](https://github.com/Skrockle/Ur-BackupOS/commit/e363d104b51b144009cbf13983de20d0d903ebd7), [alle acht CI-Jobs bestanden](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40541831518), nativer Build mit `modified=false`. [Bedienung und vollständige Grenzen](../../development/2026-10-27-offline-pki.md).
+
+Nächster offener Abschnitt in #13: vollständiger Secret-Vault mit rollengetrennter Übergabe, Aussteller-/Schlüssel-Audit und geprüftem Export-/Recoveryvertrag; danach öffentliche Browseradministration. Keine Paket- oder Produktfreigabe aus dem Offline-PKI-Teilstand.
 
 [Sicherheitsentscheidung](../../architecture/2026-10-27-access-control.md), [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13). Gemeinsame Go-Codebasis, vorhandene mTLS-Serverbasis und SQLite/Jobsteuerung. Keine realen Nutzdaten, Schlüssel oder Geräte für Tests. SEC-004–008/019/022; REQ-CLIENT-001, REQ-UI-002, REQ-OPS-003.
 
 - [x] Gemeinsame Rollen-/Objektentscheidung und begrenzte private Bindungen implementieren; alle Ressourcen eines Archivjobs prüfen. Lesenden Jobstatus an echte mTLS-/SQLite-API anbinden. Bestehende Status-/Scrapergrenzen erhalten.
 - [x] Internen Browser-Sitzungs-/CSRF-Vertrag mit direkter Request-Negativmatrix und begrenzten Ressourcen implementieren; bis zum Audit-/Lifecycleanschluss keine Schreibendpunkte freigeben. Noch kein öffentlicher Login-/Logoutendpunkt.
-- [x] Persistente Enrollment-/Identitäts-/Rotation-/Entzugsverwaltung mit ausdrücklicher geprüfter Migration konkretisieren und implementieren. Abbruch und bestehende TLS-Verbindungen prüfen. Begrenzter nativer Pfad für bereits ausgestellte Client-CA-Zertifikate; eigene CA-/CSR-Ausstellung bleibt zusätzlich offen.
+- [x] Persistente Enrollment-/Identitäts-/Rotation-/Entzugsverwaltung mit ausdrücklicher geprüfter Migration konkretisieren und implementieren. Abbruch und bestehende TLS-Verbindungen prüfen. Eigene lokale CA-/CSR-Ausstellung im dritten Abschnitt ergänzt.
 - [ ] Geschützte Secretübergabe und bereinigtes geschütztes Audit inklusive Marker-/Export-/Recoverytests umsetzen; Verschlüsselungsfreigabe an tatsächlich qualifizierten Dienstebereich binden.
 - [ ] Gesamttests, Vet, Race/CI, Dokumentation und Issueabnahme. #13 bleibt bis zum vollständigen Nachweis offen.
 
@@ -34,6 +40,6 @@ Persistentes Enrollment, Rotation und Entzug auf bestehenden TLS-Verbindungen, g
 
 Lokale Gesamttests und Vet bestanden; neue APIs zunächst RED → GREEN. Echte mTLS-Verbindungen wiederverwendet und nach Rotation/Widerruf erneut geprüft. Parallelität/Replay/Expiry, volle Auditbereiche, Transaktionsabbruch, bereinigte CLI-Tokenausgabe, Migration 1/2→3 mit unabhängiger Vorherkopie, erhaltenen Jobs/Locks und abruptem Migrationsprozess geprüft. Der native CI-Nachweis ist unten dokumentiert.
 
-#13 bleibt offen: eigene CA-/CSR-Ausstellung und sichere Provisionierung, Secretablage/-übergabe, externe Widerrufs-/Audit-/Recoveryqualifikation, vollständiger Auditvertrag und öffentliche Browserintegration. Bereits ausgestellte Zertifikate aus dem vorhandenen Provisionierungsweg sind eine ausdrücklich begrenzte Zwischenstufe.
+Dieser zweite Abschnitt verwendete bereits ausgestellte Zertifikate als ausdrücklich begrenzte Zwischenstufe. Der dritte Abschnitt ergänzt lokale CA-/CSR-Ausstellung und verschlüsselte Schlüsseldateien. #13 bleibt für vollständigen Vault/Secretübergabe, Aussteller-/Schlüssel-Audit, externe Widerrufs-/Audit-/Recoveryqualifikation und öffentliche Browserintegration offen.
 
 [Implementierung 30a9f55](https://github.com/Skrockle/Ur-BackupOS/commit/30a9f55e0b711ba6655d221b146582ddf98b220a), [CI 40526562199](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40526562199): alle acht Jobs erfolgreich, einschließlich Unit-Tests/Vet auf Linux/Windows/macOS, Race auf Linux/macOS, Format/Fuzz, Advisoryscan, Cross-Builds, Gate und bestehendem Entwicklungspublisher. Windows-Stateintegration bleibt übersprungen/unqualifiziert. Der native Serverbuild meldet diesen Commit mit `modified=false`. Der Publisher verteilt weiterhin nur Checker/Updater.
