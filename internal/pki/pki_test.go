@@ -231,6 +231,15 @@ func TestInvalidCSRInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	public := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: der})
+	// encoding/pem can skip a malformed first block and decode a later valid
+	// block. Our single-document input contract must reject that ambiguity.
+	ambiguous := append([]byte("-----BEGIN CERTIFICATE REQUEST-----\n!\n-----END CERTIFICATE REQUEST-----\n"), public...)
+	if err := os.WriteFile(filepath.Join(base, "ambiguous.pem"), ambiguous, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Issue(ca, identity, filepath.Join(base, "ambiguous.pem"), filepath.Join(base, "ambiguous-output")); err == nil {
+		t.Fatal("skipped malformed first CSR block")
+	}
 	for i, input := range [][]byte{pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: weakCSR}), append(bytes.Clone(public), public...), append([]byte("unexpected prefix\n"), public...), append(bytes.Clone(public), []byte("garbage")...), bytes.Repeat([]byte("x"), (16<<10)+1), []byte("invalid CSR")} {
 		path := filepath.Join(base, "csr")
 		if err := os.WriteFile(path, input, 0600); err != nil {

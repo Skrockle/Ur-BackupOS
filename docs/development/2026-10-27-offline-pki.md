@@ -50,6 +50,8 @@ Neue Komponenten zunächst mit fehlschlagenden Tests nachgewiesen, anschließend
 
 PKI-Negativfälle: CA-/Clientschlüsselmismatch, CA-Fristen, durch CA-Ablauf gekappte Blattgültigkeit, beschädigte verschlüsselte CA, ungültige/unsignierte/schwache/überlange oder mehrdeutige CSRs, zusätzliche PEM-Inhalte und CSR-Eskalation. Native CLI-Tests prüfen getrennte Dateien, unterdrückte Secrets, bestehende Ausgaben, ungültige Argumente und Abbruch vor Start. Testartefakte enthalten nur synthetische Schlüssel in neuen temporären Verzeichnissen.
 
+Die Schlussprüfung ergänzt einen funktionalen RED→GREEN-Regressionstest: `encoding/pem.Decode` kann einen beschädigten ersten Block überspringen und einen nachfolgenden gültigen Block lesen. Der gemeinsame CA-/CSR-Decoder verlangt deshalb vorab genau einen BEGIN-/END-Umschlag und verweigert diese Mehrdeutigkeit.
+
 Die bestehende echte mTLS-/SQLite-Lifecycleprüfung läuft zusätzlich mit selbst ausgestellten Zertifikaten, getrennten Aussteller-/Client-age-Identities und unabhängigem Server-TLS-Vertrauen. Sie prüft Einladung, Replay, Objekt-/Rollengrenzen, Rotation, Widerruf und die weitere Verwendung derselben TCP/TLS-Verbindungen. Bereinigter Auditexport enthält weder Aufnahme- noch Rotationstoken.
 
 Lokal Go 1.27.3/Linux amd64: `go test -count=1 ./...`, `go vet ./...`, `gofmt`, `go mod tidy` und `git diff --check`. Native CI/Race und endgültiger Commitbeleg werden nach dem Lauf ergänzt. Lokal fehlen C-Compiler/CGO für Race; Windows-Schlüssel-/State-Dateipfade bleiben ausdrücklich gesperrt, plattformunabhängige age-Tests laufen auch dort.

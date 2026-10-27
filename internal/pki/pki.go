@@ -70,6 +70,11 @@ func encode(kind string, der []byte) []byte {
 
 func decode(data []byte, kind string) ([]byte, error) {
 	data = bytes.TrimSpace(data)
+	// pem.Decode searches past malformed blocks. Require exactly one envelope
+	// before decoding so invalid-prefix + valid-document inputs cannot pass.
+	if bytes.Count(data, []byte("-----BEGIN ")) != 1 || bytes.Count(data, []byte("-----END ")) != 1 {
+		return nil, errors.New("public key document rejected")
+	}
 	if len(data) == 0 || len(data) > 16<<10 || (!bytes.HasPrefix(data, []byte("-----BEGIN "+kind+"-----\n")) && !bytes.HasPrefix(data, []byte("-----BEGIN "+kind+"-----\r\n"))) {
 		return nil, errors.New("public key document rejected")
 	}
