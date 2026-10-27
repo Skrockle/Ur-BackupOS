@@ -32,7 +32,7 @@ func TestBoundSessionAndCSRFAgainstDirectRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	login, credential := sessionRequest(now, http.MethodPost)
-	cookie, csrf, err := s.Issue(login, credential, now)
+	cookie, csrf, err := s.issue(login, credential, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestBoundSessionAndCSRFAgainstDirectRequests(t *testing.T) {
 			r.AddCookie(&cookie)
 			r.Header.Set("X-CSRF-Token", csrf)
 			tc.mutate(r)
-			if got := s.Check(r, credential, now, true) == nil; got != tc.want {
+			if got := s.check(r, credential, now, true) == nil; got != tc.want {
 				t.Fatal("unexpected session decision", got)
 			}
 		})
@@ -78,20 +78,20 @@ func TestBoundSessionAndCSRFAgainstDirectRequests(t *testing.T) {
 	read, _ := sessionRequest(now, http.MethodGet)
 	read.Header.Del("Origin")
 	read.AddCookie(&cookie)
-	if err = s.Check(read, credential, now, false); err != nil {
+	if err = s.check(read, credential, now, false); err != nil {
 		t.Fatal("read failed", err)
 	}
-	if err = s.Check(read, strings.Repeat("0", 64), now, false); err == nil {
+	if err = s.check(read, strings.Repeat("0", 64), now, false); err == nil {
 		t.Fatal("foreign credential used session")
 	}
 	logout, _ := sessionRequest(now, http.MethodPost)
 	logout.AddCookie(&cookie)
 	logout.Header.Set("X-CSRF-Token", csrf)
-	expired, err := s.End(logout, credential, now)
+	expired, err := s.end(logout, credential, now)
 	if err != nil || expired.MaxAge >= 0 {
 		t.Fatal("logout failed")
 	}
-	if err = s.Check(read, credential, now, false); err == nil {
+	if err = s.check(read, credential, now, false); err == nil {
 		t.Fatal("logged-out session remained valid")
 	}
 }
@@ -107,48 +107,48 @@ func TestSessionExpiryCapacityAndLoginOrigin(t *testing.T) {
 		r.TLS.PeerCertificates[0].Raw = []byte(fmt.Sprint("synthetic-credential-", n))
 		sum := sha256.Sum256(r.TLS.PeerCertificates[0].Raw)
 		credential = hex.EncodeToString(sum[:])
-		if _, _, err = s.Issue(r, credential, now); err != nil {
+		if _, _, err = s.issue(r, credential, now); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r, credential := sessionRequest(now, http.MethodPost)
-	if _, _, err = s.Issue(r, credential, now); err == nil {
+	if _, _, err = s.issue(r, credential, now); err == nil {
 		t.Fatal("unbounded sessions")
 	}
-	cookie, _, err := s.Issue(r, credential, now.Add(6*time.Minute))
+	cookie, _, err := s.issue(r, credential, now.Add(6*time.Minute))
 	if err != nil {
 		t.Fatal("expired sessions not reclaimed", err)
 	}
 	read, _ := sessionRequest(now, http.MethodGet)
 	read.AddCookie(&cookie)
-	if err = s.Check(read, credential, now.Add(5*time.Minute), false); err == nil {
+	if err = s.check(read, credential, now.Add(5*time.Minute), false); err == nil {
 		t.Fatal("clock rollback accepted")
 	}
-	cookie, _, err = s.Issue(r, credential, now.Add(7*time.Minute))
+	cookie, _, err = s.issue(r, credential, now.Add(7*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	read.Header.Del("Cookie")
 	read.AddCookie(&cookie)
-	if err = s.Check(read, credential, now.Add(13*time.Minute), false); err == nil {
+	if err = s.check(read, credential, now.Add(13*time.Minute), false); err == nil {
 		t.Fatal("idle deadline not enforced")
 	}
-	cookie, _, err = s.Issue(r, credential, now.Add(14*time.Minute))
+	cookie, _, err = s.issue(r, credential, now.Add(14*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	read.Header.Del("Cookie")
 	read.AddCookie(&cookie)
 	for minute := 15; minute < 44; minute++ {
-		if err = s.Check(read, credential, now.Add(time.Duration(minute)*time.Minute), false); err != nil {
+		if err = s.check(read, credential, now.Add(time.Duration(minute)*time.Minute), false); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err = s.Check(read, credential, now.Add(44*time.Minute), false); err == nil {
+	if err = s.check(read, credential, now.Add(44*time.Minute), false); err == nil {
 		t.Fatal("activity extended absolute deadline")
 	}
 	r.Header.Set("Origin", "https://evil.invalid")
-	if _, _, err = s.Issue(r, credential, now); err == nil {
+	if _, _, err = s.issue(r, credential, now); err == nil {
 		t.Fatal("cross-origin login accepted")
 	}
 	for _, origin := range []string{"http://localhost:8443", "https://localhost:8443/path", "https://user:pass@localhost:8443", "https://localhost:8443?token=secret", "null"} {
@@ -166,11 +166,11 @@ func TestSessionPerCredentialQuotaAndAmbiguousFetchMetadata(t *testing.T) {
 	}
 	r, credential := sessionRequest(now, http.MethodPost)
 	for n := 0; n < 4; n++ {
-		if _, _, err = s.Issue(r, credential, now); err != nil {
+		if _, _, err = s.issue(r, credential, now); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, _, err = s.Issue(r, credential, now); err == nil {
+	if _, _, err = s.issue(r, credential, now); err == nil {
 		t.Fatal("one credential exhausted global session budget")
 	}
 	other, otherCredential := sessionRequest(now, http.MethodPost)
@@ -178,7 +178,7 @@ func TestSessionPerCredentialQuotaAndAmbiguousFetchMetadata(t *testing.T) {
 	sum := sha256.Sum256(other.TLS.PeerCertificates[0].Raw)
 	otherCredential = hex.EncodeToString(sum[:])
 	other.Header.Add("Sec-Fetch-Site", "cross-site")
-	if _, _, err = s.Issue(other, otherCredential, now); err == nil {
+	if _, _, err = s.issue(other, otherCredential, now); err == nil {
 		t.Fatal("ambiguous fetch metadata accepted")
 	}
 }
@@ -196,14 +196,14 @@ func TestConcurrentSessionCreationCannotExceedIdentityQuota(t *testing.T) {
 		go func() {
 			defer workers.Done()
 			r, credential := sessionRequest(now, http.MethodPost)
-			cookie, csrf, err := s.Issue(r, credential, now)
+			cookie, csrf, err := s.issue(r, credential, now)
 			if err != nil {
 				return
 			}
 			granted.Add(1)
 			r.AddCookie(&cookie)
 			r.Header.Set("X-CSRF-Token", csrf)
-			if err = s.Check(r, credential, now, true); err != nil {
+			if err = s.check(r, credential, now, true); err != nil {
 				t.Error("new session failed protection check")
 			}
 		}()
@@ -221,5 +221,61 @@ func TestAbsoluteSessionLimitIndependentOfCertificateWallDeadline(t *testing.T) 
 	v := browserSession{issued: now, last: now.Add(31 * time.Minute), expires: now.Add(time.Hour).Round(0)}
 	if !v.expired(now.Add(31 * time.Minute)) {
 		t.Fatal("certificate deadline extended the absolute session lifetime")
+	}
+}
+
+func TestReorderedConcurrentRequestsCannotRewindOrInvalidateIdleClock(t *testing.T) {
+	now := time.Now()
+	s, err := NewSessions("https://localhost:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, credential := sessionRequest(now, http.MethodPost)
+	cookie, _, err := s.issue(r, credential, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, _ := sessionRequest(now, http.MethodGet)
+	read.AddCookie(&cookie)
+	if err = s.check(read, credential, now.Add(time.Second), false); err != nil {
+		t.Fatal(err)
+	}
+	// Captured earlier, but scheduled after the other request acquired the lock.
+	if err = s.check(read, credential, now.Add(500*time.Millisecond), false); err != nil {
+		t.Fatal("reordered request invalidated valid session")
+	}
+	if err = s.check(read, credential, now.Add(5*time.Minute+500*time.Millisecond), false); err != nil {
+		t.Fatal("last activity was moved backwards")
+	}
+}
+
+func TestPublicSessionBoundaryUsesServerClockUnderConcurrentRequests(t *testing.T) {
+	r, credential := sessionRequest(time.Now(), http.MethodPost)
+	s, err := NewSessions("https://localhost:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie, csrf, err := s.Issue(r, credential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.AddCookie(&cookie)
+	r.Header.Set("X-CSRF-Token", csrf)
+	var workers sync.WaitGroup
+	for n := 0; n < 32; n++ {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			if err := s.Check(r, credential, true); err != nil {
+				t.Error("concurrent session request rejected")
+			}
+		}()
+	}
+	workers.Wait()
+	if _, err = s.End(r, credential); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Check(r, credential, true); err == nil {
+		t.Fatal("ended public session accepted")
 	}
 }

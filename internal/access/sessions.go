@@ -87,10 +87,15 @@ func (v browserSession) expired(now time.Time) bool {
 	// extend a session, and a monotonic clock paused in suspend cannot hide idle.
 	elapsed, idle := now.Sub(v.issued), now.Sub(v.last)
 	wallElapsed, wallIdle := now.UTC().Sub(v.issued.UTC()), now.UTC().Sub(v.last.UTC())
-	return elapsed < 0 || wallElapsed < 0 || idle < 0 || wallIdle < 0 || elapsed >= sessionLifetime || wallElapsed >= sessionLifetime || idle >= sessionIdle || wallIdle >= sessionIdle || !now.Before(v.expires) || !now.UTC().Before(v.expires.UTC())
+	return elapsed < 0 || wallElapsed < 0 || elapsed >= sessionLifetime || wallElapsed >= sessionLifetime || idle >= sessionIdle || wallIdle >= sessionIdle || !now.Before(v.expires) || !now.UTC().Before(v.expires.UTC())
 }
 
-func (s *Sessions) Issue(r *http.Request, credential string, now time.Time) (http.Cookie, string, error) {
+// Issue always uses the server process clock, preserving its monotonic reading.
+func (s *Sessions) Issue(r *http.Request, credential string) (http.Cookie, string, error) {
+	return s.issue(r, credential, time.Now())
+}
+
+func (s *Sessions) issue(r *http.Request, credential string, now time.Time) (http.Cookie, string, error) {
 	if r.Method != http.MethodPost || !s.binding(r, credential, now) || !s.safeWrite(r) {
 		return http.Cookie{}, "", errSession
 	}
@@ -145,7 +150,11 @@ func requestSession(r *http.Request) ([sha256.Size]byte, bool) {
 
 // Check never interprets role, source or repository request headers. A successful
 // session check must still be followed by the shared Principal.Allows decision.
-func (s *Sessions) Check(r *http.Request, credential string, now time.Time, write bool) error {
+func (s *Sessions) Check(r *http.Request, credential string, write bool) error {
+	return s.check(r, credential, time.Now(), write)
+}
+
+func (s *Sessions) check(r *http.Request, credential string, now time.Time, write bool) error {
 	if !s.binding(r, credential, now) {
 		return errSession
 	}
@@ -179,16 +188,24 @@ func (s *Sessions) Check(r *http.Request, credential string, now time.Time, writ
 			return errSession
 		}
 	}
-	v.last = now
+	// Requests may capture time in a different order from lock acquisition.
+	// Older in-flight requests must neither rewind activity nor log users out.
+	if now.After(v.last) {
+		v.last = now
+	}
 	s.sessions[id] = v
 	return nil
 }
 
-func (s *Sessions) End(r *http.Request, credential string, now time.Time) (http.Cookie, error) {
+func (s *Sessions) End(r *http.Request, credential string) (http.Cookie, error) {
+	return s.end(r, credential, time.Now())
+}
+
+func (s *Sessions) end(r *http.Request, credential string, now time.Time) (http.Cookie, error) {
 	if r.Method != http.MethodPost {
 		return http.Cookie{}, errSession
 	}
-	if err := s.Check(r, credential, now, true); err != nil {
+	if err := s.check(r, credential, now, true); err != nil {
 		return http.Cookie{}, err
 	}
 	id, _ := requestSession(r)
