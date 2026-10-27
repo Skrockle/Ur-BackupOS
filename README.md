@@ -35,6 +35,8 @@ Der [native Entwicklungsserver](docs/development/2026-10-26-server-foundation.md
 
 Die [SQLite-Zustandsbasis aus AP01/#11](docs/development/2026-10-26-sqlite-state.md) persistiert Quellen-/Ziel-/Policy-/Jobmetadaten mit WAL/FULL, Schema-/Fremdschlüsselprüfung und exklusivem Controllerlock. [AP02/#12](docs/development/2026-10-27-persistent-jobs.md) ergänzt dauerhafte Jobs, Ressourcenlocks, Wiederanlauf, begrenzte interne Worker und tägliche Zeitpläne. Schema 1 wird ausschließlich mit `state-migrate` nach geprüfter Vorherkopie auf Schema 2 gehoben. Der Server meldet Zustandssummen; native Backends und verschlüsseltes Recoverybundle folgen gesondert. [GitHub-Arbeitspakete](https://github.com/Skrockle/Ur-BackupOS/issues/37) sind der verbindliche Entwicklungseinstieg.
 
+Der [AP03-Teilstand](docs/development/2026-10-27-access-control.md) ergänzt serverseitige Rollen-/Objektgrenzen und den lesenden Jobstatus über mTLS. Der interne Sitzungs-/CSRF-Vertrag ist getestet; persistente Registrierung, Rotation/Entzug, Secretablage, Audit und öffentliche Browseranbindung bleiben in #13 offen.
+
 Das Modul benötigt mindestens Go 1.26; die gemeinsame Build-/CI-Werkzeugkette ist in [.go-version](.go-version) festgelegt. Die Sicherheitsmodelle nutzen die Standardbibliothek; das interne Monitoringpaket verwendet die festgelegte offizielle Prometheus-Go-Clientbibliothek samt `go.sum`. Mit dieser Werkzeugkette auf dem PATH:
 
 ```sh
