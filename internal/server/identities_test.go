@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -18,10 +19,17 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/pki"
+	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
 )
 
 func TestManagedEnrollmentRotationAndLiveConnectionRevocation(t *testing.T) {
+	t.Run("external-certificates", func(t *testing.T) { testManagedLifecycle(t, false) })
+	t.Run("offline-encrypted-pki", func(t *testing.T) { testManagedLifecycle(t, true) })
+}
+
+func testManagedLifecycle(t *testing.T, offline bool) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("state platform unqualified")
 	}
@@ -35,6 +43,50 @@ func TestManagedEnrollmentRotationAndLiveConnectionRevocation(t *testing.T) {
 	second := issue(t, &ca, 11, x509.ExtKeyUsageClientAuth, false)
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(ca.certPEM)
+	if offline {
+		// Server TLS and client issuance have independent trust roots. CA and
+		// client encryption identities are deliberately different as in deployment.
+		base := t.TempDir()
+		issuerKeys := filepath.Join(base, "issuer-keys")
+		clientKeys := filepath.Join(base, "client-keys")
+		authority := filepath.Join(base, "authority")
+		for _, dir := range []string{issuerKeys, clientKeys} {
+			if err := secrets.InitializeIdentity(dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := pki.InitializeAuthority(authority, filepath.Join(issuerKeys, "recipient.txt")); err != nil {
+			t.Fatal(err)
+		}
+		cfg.ClientCAFile = filepath.Join(authority, "ca.pem")
+		caPEM, err := os.ReadFile(cfg.ClientCAFile)
+		if err != nil || !roots.AppendCertsFromPEM(caPEM) {
+			t.Fatal("offline CA", err)
+		}
+		generate := func(name string) certificateFixture {
+			t.Helper()
+			request := filepath.Join(base, name+"-request")
+			issued := filepath.Join(base, name+"-issued")
+			if err := pki.CreateRequest(request, filepath.Join(clientKeys, "recipient.txt")); err != nil {
+				t.Fatal(err)
+			}
+			if err := pki.Issue(authority, filepath.Join(issuerKeys, "identity.txt"), filepath.Join(request, "request.pem"), issued); err != nil {
+				t.Fatal(err)
+			}
+			certFile := filepath.Join(issued, "certificate.pem")
+			client, err := pki.LoadClient(request, filepath.Join(clientKeys, "identity.txt"), certFile, roots)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(certFile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return certificateFixture{cert: client, der: client.Certificate[0], certPEM: data}
+		}
+		first, second, bootstrap = generate("first"), generate("second"), generate("admin")
+		cfg.Clients = []Client{{ID: "admin", Role: "administrator", Fingerprint: fingerprint(bootstrap)}}
+	}
 	leaf, err := x509.ParseCertificate(first.der)
 	if err != nil {
 		t.Fatal(err)

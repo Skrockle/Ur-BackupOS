@@ -1,5 +1,9 @@
 # AP03 / #13: Identitäts- und Berechtigungsarbeit
 
+## Nächster Abschnitt: Offline-PKI und verschlüsselte Schlüsseldateien
+
+[Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-offline-pki.md). Gemeinsame Go-Pakete `privatefs`, `secrets`, `pki`; bestehende POSIX-Schutzregeln und Clientzertifikatsprofile werden geteilt. Standard-age-Dateien und PKCS#8/PKCS#10/X.509; keine Online-CA und kein Datenbankschemawechsel. Neue lokale CLI-Kommandos erzeugen ausschließlich neue private Bundles. Falsche Schlüssel, Manipulation, Abbruch, Dateilinks, unvollständige Bundles und CSR-Eskalation zuerst RED prüfen, danach echte Aufnahme über die vorhandene mTLS-/SQLite-Grenze. Go-Gesamttests, Vet und native CI nachweisen. Vollständiger Vault, externe Audit-/Recoveryqualifikation und Browseradministration bleiben eigene offene Schritte.
+
 [Sicherheitsentscheidung](../../architecture/2026-10-27-access-control.md), [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13). Gemeinsame Go-Codebasis, vorhandene mTLS-Serverbasis und SQLite/Jobsteuerung. Keine realen Nutzdaten, Schlüssel oder Geräte für Tests. SEC-004–008/019/022; REQ-CLIENT-001, REQ-UI-002, REQ-OPS-003.
 
 - [x] Gemeinsame Rollen-/Objektentscheidung und begrenzte private Bindungen implementieren; alle Ressourcen eines Archivjobs prüfen. Lesenden Jobstatus an echte mTLS-/SQLite-API anbinden. Bestehende Status-/Scrapergrenzen erhalten.

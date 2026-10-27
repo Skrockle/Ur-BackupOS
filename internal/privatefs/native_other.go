@@ -1,0 +1,15 @@
+//go:build !linux && !darwin
+
+package privatefs
+
+import (
+	"errors"
+	"os"
+)
+
+func Supported() bool                   { return false }
+func TrustedDirectory(os.FileInfo) bool { return false }
+func PrivateOwned(os.FileInfo) bool     { return false }
+func openFile(*os.Root, string, int) (*os.File, error) {
+	return nil, errors.New("native private files unqualified")
+}

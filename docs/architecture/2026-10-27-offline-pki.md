@@ -1,0 +1,32 @@
+# AP03: Offline-Zertifikatsausstellung und verschlüsselte Schlüsseldateien
+
+Status: begrenzte Entwicklungsentscheidung, keine Produktfreigabe. Verantwortlich: Projektentwicklung, unabhängige Sicherheitsabnahme bleibt Folgegate. [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13); SEC-001–010/011/019/020/021 und REQ-CLIENT-001/REQ-OPS-003. Ergänzt [verwaltete Zertifikatsbindungen](2026-10-27-persistent-identities.md).
+
+## Entscheidung und Integration
+
+Die gemeinsame Go-Codebasis ergänzt lokale CLI-/Bibliotheksfunktionen für einen separaten Entschlüsselungsschlüssel, eine Client-CA, lokale Clientschlüssel/CSRs und die kontrollierte Ausstellung kurzlebiger Clientzertifikate. Ausschließlich Standardformate: age v1 für verschlüsselte Dateien, PKCS#8 für private Signaturschlüssel und PKCS#10/X.509 für Anfragen/Zertifikate. Neue direkte Abhängigkeit `filippo.io/age v1.3.2`, nach [Upstreamrelease](https://github.com/FiloSottile/age/releases/tag/v1.3.2) und Bibliotheksvertrag geprüft. Keine eigenen Verschlüsselungs-, KDF-, Signatur- oder Archivformate.
+
+CA- und Clientschlüssel werden nur im Speicher erzeugt/verwendet und unmittelbar als age-Dateien abgelegt. Der Client erzeugt seinen privaten Schlüssel selbst; zum Aussteller geht ausschließlich die CSR. Ausstellung und TLS-Laden entschlüsseln nur im Speicher, ohne unverschlüsselte temporäre Schlüsseldateien. Verschlüsselung verwendet ausdrücklich genau einen nativen X25519-Empfänger; keine Passphrase-/SSH-/Pluginidentitäten, kein Fallback auf Klartext. Größen und vollständige Authentifizierung bis EOF werden vor Nutzung geprüft.
+
+Der Entschlüsselungsschlüssel ist selbst ein privates age-Identityfile. Er muss getrennt geschützt und für die CA unabhängig offline aufbewahrt werden; er darf nicht im CA-/Clientpaket oder Supportexport landen. Dateirechte schützen ihn vor anderen normalen lokalen Benutzern, nicht vor Root. Produktbetrieb verlangt weiterhin qualifizierten LUKS-Dienstebereich, geschützten Swap und getestete externe Schlüsselrettung. Diese Arbeit ist eine wiederverwendbare verschlüsselte Schlüsseldatei-Grundlage, noch kein kompletter Secret-Vault mit Rollen-/Recoveryverwaltung.
+
+Die CA wird nur auf ausdrücklichen lokalen Aufruf geöffnet. Der Netzwerkserver lädt weder CA-Signaturschlüssel noch Entschlüsselungsidentity. Er behält seinen bisherigen öffentlichen Client-CA-Vertrauensanker. Keine automatische Änderung vorhandener CA-Konfiguration, keine neue TLS-Ausnahme und kein Online-CSR-Endpunkt. Die erzeugten Zertifikate werden über den vorhandenen gehashten Einladungs-/Rotationsvertrag gebunden.
+
+Die Ausstellung verlangt eine vollständig gelesene, begrenzte CSR mit gültiger Signatur und erlaubtem öffentlichen Schlüssel. Ausgestellte Zertifikate sind reine ClientAuth-Blätter mit zwölf Stunden Laufzeit (durch CA-Ablauf begrenzt), fester unprivilegierter Benennung und zufälliger Seriennummer. CSR-Subjects, Rollenbehauptungen, SANs, Attribute und CA-/Usage-Erweiterungen werden nicht als Vertrauensentscheidung übernommen. Rollen/Bereiche kommen ausschließlich aus dem vorhandenen Store. CA-Zertifikat und entschlüsselter privater Schlüssel müssen zusammenpassen und aktuell/gültig sein.
+
+Schreibpfade verwenden neue private Verzeichnisse und Dateien, Eigentums-/Link-/Ancestorprüfungen und Flush. Bestehende Ziele werden nie ersetzt. Veröffentlichung mehrerer Dateien wird durch einen zuletzt geschriebenen, festen Fertigmarker und vollständige Prüfung des Bundles erkennbar; Loader verweigern unvollständige Verzeichnisse. Abbruch kann ein eigenes unvollständiges Verzeichnis hinterlassen; es gilt nicht als erfolgreich und wird nicht automatisch zur CA. Kein Schemawechsel und keine neuen Backendrechte.
+
+## Sicherheitsbewertung
+
+1. Schutzgüter: Signatur-/Clients-/Entschlüsselungsschlüssel, CA-Vertrauen, Rollenisolierung und bestehende Zustands-/Backupdaten.
+2. Grenzen: Clientgerät, unabhängiger lokaler Aussteller, Offline-Recoveryzugang, private Dateien und öffentlicher CSR-/Zertifikatstransport. Geteilte Pakete ersetzen keine Prozess-/Rechtegrenzen.
+3. Fehler/Angriffe: manipulierte CSR/age-Datei, falsche Identity, riesige/spezielle Stanzas, gekürzte Ciphertexte, Rechte-/Symlink-/Hardlinkwechsel, falsches CA-Paar, unbeabsichtigtes Überschreiben und Abbruch zwischen Dateien.
+4. Minimalrechte: keine Netzwerk-CA, keine Secrets in Argumenten/Logs/Standardausgabe, nur explizite Dateipfade. Native POSIX-Dateischutzqualifikation zunächst Linux/macOS; Windows-Datei-/ACLpfade bleiben gesperrt.
+5. Datenerhalt: bestehende Dateien bleiben erhalten; Schlüssel-/Zertifikatszuordnung und vollständige age-Authentifizierung werden vor Verwendung geprüft. Kein Erfolg bei unklarer Veröffentlichung. Kein Löschen alter Schlüssel oder vorhandener Recoveryzugänge.
+6. Recovery: verschlüsselte CA-Datei und öffentliches CA-Zertifikat können mit unabhängig aufbewahrter passender Identity erneut geladen werden; falscher/fehlender Schlüssel blockiert. Neue CA ist kein Ersatz für die verlorene alte CA. Reale Medien-/Totalausfallabnahme bleibt AP20/AP21.
+7. Alternativen: unverschlüsseltes PKCS#8 und veraltete PEM-Passwortverschlüsselung verworfen. Ein kompletter externer Vault wäre eine neue Betriebsabhängigkeit. age bietet eine versionierbare Standardbibliothek/-formatgrenze; unsere Go-Logik beschränkt Eingaben und Speicher-/Dateipfade.
+8. Restrisiken: Entschlüsselungsidentity im laufenden Speicher, Rootzugriff, Speicher-/Swapreste (keine garantierte Go-Zeroisierung), unabhängige Offlineaufbewahrung, vollständiger Rollen-Vault, externe Audit-/Widerrufssicherung und kompromittierter Aussteller. Keine allgemeine Produktions- oder Restorefreigabe.
+
+## Nachweise und Arbeitsvertrag
+
+Erst RED → GREEN für neue Komponenten. Tests ausschließlich neue temporäre Verzeichnisse und synthetische Schlüssel: falsche Identity/Empfänger, Manipulation/Trunkierung, übergroße Eingaben, fehlender Fertigmarker, Rechte/Symlinks/Hardlinks, bestehende Ausgaben, Abbruch, Schlüssel-/CA-Mismatch und CSR-Eskalation. End-to-end: eigene CSR → eigene Ausstellung → bestehende SQLite-Einladung → echte mTLS-Anfrage/Rotation/Widerruf. CLI-Ausgaben und öffentliche Bundles auf Schlüsselmarker prüfen. Go-Gesamttests/Vet/Format, native CI/Race und Lizenznotiz. Code in `internal/privatefs`, `internal/secrets`, `internal/pki` und bestehender Server-CLI; bestehende Sicherheitsregeln werden gemeinsam wiederverwendet.

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/privatefs"
 
 	_ "modernc.org/sqlite"
 )
@@ -176,23 +177,7 @@ func openVersion(ctx context.Context, dir string, create bool, version int) (res
 // Resolve parents once and reject ancestors writable by untrusted principals.
 // Root/user-owned sticky directories such as /tmp preserve child ownership.
 func canonicalDestination(path string) (string, error) {
-	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return "", errors.New("state path must be absolute and clean")
-	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
-	if err != nil {
-		return "", errors.New("state parent unavailable")
-	}
-	for current := parent; ; current = filepath.Dir(current) {
-		info, err := os.Lstat(current)
-		if err != nil || !trustedDirectory(info) {
-			return "", errors.New("state ancestor is not trusted")
-		}
-		if filepath.Dir(current) == current {
-			break
-		}
-	}
-	return filepath.Join(parent, filepath.Base(path)), nil
+	return privatefs.Destination(path)
 }
 
 func connect(path string, readonly bool) (*sql.DB, error) {
@@ -383,13 +368,5 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 }
 
 func syncDirectory(path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return errors.New("open state directory for flush")
-	}
-	defer f.Close()
-	if err = f.Sync(); err != nil {
-		return errors.New("state directory flush not confirmed")
-	}
-	return nil
+	return privatefs.SyncDirectory(path)
 }

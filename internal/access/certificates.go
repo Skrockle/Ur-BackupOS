@@ -72,20 +72,7 @@ func VerifyClientCertificate(leaf *x509.Certificate, roots, intermediates *x509.
 	if leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(leaf.ExtKeyUsage) != 1 || leaf.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth || len(leaf.UnknownExtKeyUsage) != 0 || leaf.NotAfter.Sub(leaf.NotBefore) > 24*time.Hour {
 		return Certificate{}, reject
 	}
-	switch key := leaf.PublicKey.(type) {
-	case *ecdsa.PublicKey:
-		if key.Curve != elliptic.P256() && key.Curve != elliptic.P384() {
-			return Certificate{}, reject
-		}
-	case ed25519.PublicKey:
-		if len(key) != ed25519.PublicKeySize {
-			return Certificate{}, reject
-		}
-	case *rsa.PublicKey:
-		if key.N.BitLen() < 2048 || key.N.BitLen() > 4096 {
-			return Certificate{}, reject
-		}
-	default:
+	if !AllowedPublicKey(leaf.PublicKey) {
 		return Certificate{}, reject
 	}
 	if _, err = leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
@@ -93,4 +80,26 @@ func VerifyClientCertificate(leaf *x509.Certificate, roots, intermediates *x509.
 	}
 	sum := sha256.Sum256(leaf.Raw)
 	return Certificate{fingerprint: hex.EncodeToString(sum[:]), notBefore: leaf.NotBefore.UTC(), notAfter: leaf.NotAfter.UTC()}, nil
+}
+
+// AllowedPublicKey is shared by signed certificate verification and offline CSR
+// issuance. Callers must parse DER and verify proof of possession before use.
+func AllowedPublicKey(public any) bool {
+	switch key := public.(type) {
+	case *ecdsa.PublicKey:
+		if key == nil || (key.Curve != elliptic.P256() && key.Curve != elliptic.P384()) {
+			return false
+		}
+	case ed25519.PublicKey:
+		if len(key) != ed25519.PublicKeySize {
+			return false
+		}
+	case *rsa.PublicKey:
+		if key == nil || key.N == nil || key.N.BitLen() < 2048 || key.N.BitLen() > 4096 {
+			return false
+		}
+	default:
+		return false
+	}
+	return true
 }
