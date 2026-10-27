@@ -1,0 +1,424 @@
+package state
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"sort"
+	"time"
+)
+
+var ErrNoJob = errors.New("no eligible job")
+
+type Claim struct {
+	Job
+	Attempt     int
+	ExecutionID string
+	Token       string
+	Epoch       string
+	LeaseUntil  time.Time
+	Reconciling bool
+	Reference   string
+}
+
+type OutcomeStatus string
+
+const (
+	Unknown   OutcomeStatus = "unknown"
+	Absent    OutcomeStatus = "absent"
+	Committed OutcomeStatus = "committed"
+)
+
+// Outcome is an INTERNAL trusted adapter observation, never a wire report.
+// Quiescent means the native operation cannot still change the resource.
+type Outcome struct {
+	JobID       string
+	ExecutionID string
+	Status      OutcomeStatus
+	Reference   string
+	Quiescent   bool
+}
+
+func randomID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
+func validRandomID(v string) bool {
+	b, err := hex.DecodeString(v)
+	return err == nil && len(b) == 16 && hex.EncodeToString(b) == v
+}
+func validTime(t time.Time) bool {
+	return !t.Before(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) && t.Before(time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC))
+}
+
+func (s *Store) transaction(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.acquire(ctx); err != nil {
+		return err
+	}
+	defer s.release()
+	if s.schema != schemaVersion {
+		return errors.New("job schema unavailable")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errors.New("begin job transaction")
+	}
+	defer tx.Rollback()
+	if err = fn(ctx, tx); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return errors.New("job commit not confirmed")
+	}
+	return nil
+}
+
+func normalizeJob(v Job) (Job, error) {
+	if v.Kind == "" {
+		v.Kind = "backup"
+	}
+	if !validID(v.ID) || !validID(v.PolicyID) || (v.State != "" && v.State != "queued") {
+		return v, errors.New("invalid queued job")
+	}
+	switch v.Kind {
+	case "backup", "restore", "prune":
+		if v.ArchiveTargetID != "" {
+			return v, errors.New("unexpected archive target")
+		}
+	case "archive":
+		if !validID(v.ArchiveTargetID) {
+			return v, errors.New("missing archive target")
+		}
+	default:
+		return v, errors.New("unsupported job kind")
+	}
+	v.State = "queued"
+	return v, nil
+}
+
+func (s *Store) submit(ctx context.Context, v Job) error {
+	v, err := normalizeJob(v)
+	if err != nil {
+		return err
+	}
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error { return enqueueTx(ctx, tx, v) })
+}
+
+func enqueueTx(ctx context.Context, tx *sql.Tx, v Job) error {
+	var policy, kind, target string
+	err := tx.QueryRowContext(ctx, "SELECT j.policy_id,r.kind,coalesce(r.archive_target_id,'') FROM jobs j JOIN job_runs r ON j.id=r.job_id WHERE j.id=?", v.ID).Scan(&policy, &kind, &target)
+	if err == nil {
+		if policy == v.PolicyID && kind == v.Kind && target == v.ArchiveTargetID {
+			return nil
+		}
+		return errors.New("job ID already has different meaning")
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return errors.New("read existing job")
+	}
+	var count int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs").Scan(&count); err != nil || count >= maxObjects {
+		return errors.New("job capacity reached")
+	}
+	var primary string
+	if err = tx.QueryRowContext(ctx, "SELECT target_id FROM policies WHERE id=?", v.PolicyID).Scan(&primary); err != nil {
+		return errors.New("job policy unavailable")
+	}
+	if v.Kind == "archive" && primary == v.ArchiveTargetID {
+		return errors.New("archive repositories must differ")
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO jobs(id,policy_id,state) VALUES(?,?,'queued')", v.ID, v.PolicyID); err != nil {
+		return errors.New("job insertion rejected")
+	}
+	var archive any
+	if v.ArchiveTargetID != "" {
+		archive = v.ArchiveTargetID
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO job_runs(job_id,kind,archive_target_id,state) VALUES(?,?,?,'queued')", v.ID, v.Kind, archive); err != nil {
+		return errors.New("execution insertion rejected")
+	}
+	return nil
+}
+
+const claimColumns = `j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),r.attempt,r.execution_id,r.claim_token,r.owner_epoch,r.lease_until,r.backend_ref`
+
+type rowScanner interface{ Scan(...any) error }
+
+func scanClaim(row rowScanner) (Claim, error) {
+	var c Claim
+	var lease int64
+	err := row.Scan(&c.ID, &c.PolicyID, &c.State, &c.Kind, &c.ArchiveTargetID, &c.Attempt, &c.ExecutionID, &c.Token, &c.Epoch, &lease, &c.Reference)
+	c.Reconciling = c.State == "reconciling"
+	c.LeaseUntil = time.Unix(0, lease).UTC()
+	return c, err
+}
+
+func resources(ctx context.Context, db schemaReader, c Claim) ([]string, error) {
+	var source, target string
+	if err := db.QueryRowContext(ctx, "SELECT source_id,target_id FROM policies WHERE id=?", c.PolicyID).Scan(&source, &target); err != nil {
+		return nil, err
+	}
+	result := []string{"source:" + source, "target:" + target}
+	if c.ArchiveTargetID != "" {
+		if target == c.ArchiveTargetID {
+			return nil, errors.New("archive repository equals primary")
+		}
+		result = append(result, "target:"+c.ArchiveTargetID)
+	}
+	sort.Strings(result)
+	return result, nil
+}
+
+// ClaimNext grants inspection rights to unknown executions, not permission to
+// repeat them. Only queued claims may execute after a trusted absence check.
+func (s *Store) ClaimNext(ctx context.Context, now time.Time, workers int, lease time.Duration) (Claim, error) {
+	if !validTime(now) || workers < 1 || workers > 8 || lease < time.Second || lease > 10*time.Minute {
+		return Claim{}, errors.New("invalid claim limits")
+	}
+	var result Claim
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',lease_until=0,next_run=0 WHERE state IN ('running','reconciling') AND claim_token!='' AND lease_until<=?", now.UnixNano()); err != nil {
+			return err
+		}
+		var active int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&active); err != nil {
+			return err
+		}
+		if active >= workers {
+			return nil
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE r.state IN ('queued','reconciling') AND r.claim_token='' AND r.next_run<=? ORDER BY (r.state='reconciling') DESC,(r.kind='restore') DESC,j.id LIMIT 4096", now.UnixNano())
+		if err != nil {
+			return err
+		}
+		var candidates []Claim
+		for rows.Next() {
+			c, e := scanClaim(rows)
+			if e != nil {
+				rows.Close()
+				return e
+			}
+			candidates = append(candidates, c)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		for _, c := range candidates {
+			locks, e := resources(ctx, tx, c)
+			if e != nil {
+				return e
+			}
+			blocked := false
+			for _, resource := range locks {
+				var owner string
+				e = tx.QueryRowContext(ctx, "SELECT job_id FROM job_locks WHERE resource=?", resource).Scan(&owner)
+				if e != nil && !errors.Is(e, sql.ErrNoRows) {
+					return e
+				}
+				if e == nil && owner != c.ID {
+					blocked = true
+					break
+				}
+			}
+			if blocked {
+				continue
+			}
+			if !c.Reconciling {
+				c.ExecutionID = randomID()
+				c.Attempt++
+				c.State = "running"
+				for _, resource := range locks {
+					if _, e = tx.ExecContext(ctx, "INSERT INTO job_locks(resource,job_id,execution_id) VALUES(?,?,?)", resource, c.ID, c.ExecutionID); e != nil {
+						return e
+					}
+				}
+			}
+			c.Token = randomID()
+			c.Epoch = s.epoch
+			c.LeaseUntil = now.Add(lease)
+			if _, e = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,attempt=?,execution_id=?,claim_token=?,owner_epoch=?,lease_until=? WHERE job_id=?", c.State, c.Attempt, c.ExecutionID, c.Token, c.Epoch, c.LeaseUntil.UnixNano(), c.ID); e != nil {
+				return e
+			}
+			result = c
+			return nil
+		}
+		return nil
+	})
+	if err != nil {
+		return Claim{}, err
+	}
+	if result.ID == "" {
+		return Claim{}, ErrNoJob
+	}
+	return result, nil
+}
+
+// Resolve cannot infer success from an exit code or unlock on a lost lease.
+func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) error {
+	if !validTime(now) || !validID(c.ID) || o.JobID != c.ID || o.ExecutionID != c.ExecutionID {
+		return errors.New("invalid outcome identity")
+	}
+	if o.Status != Unknown && o.Status != Absent && o.Status != Committed {
+		return errors.New("invalid backend observation")
+	}
+	if o.Status == Committed && !validID(o.Reference) {
+		return errors.New("invalid committed reference")
+	}
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		current, err := scanClaim(tx.QueryRowContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.id=?", c.ID))
+		if err != nil {
+			return errors.New("job unavailable")
+		}
+		if c.Epoch != s.epoch || c.Epoch != current.Epoch || !validRandomID(c.Token) || c.Token != current.Token || c.ExecutionID != current.ExecutionID || !now.Before(current.LeaseUntil) || (current.State != "running" && current.State != "reconciling") {
+			return errors.New("stale job claim")
+		}
+		if current.Reference != "" && (o.Status == Absent || (o.Status == Committed && o.Reference != current.Reference)) {
+			return errors.New("backend observation contradicts known commit; reconciliation blocked")
+		}
+		state := "reconciling"
+		next := now.Add(5 * time.Second).UnixNano()
+		execution := current.ExecutionID
+		epoch := s.epoch
+		ref := current.Reference
+		if o.Status == Committed {
+			ref = o.Reference
+		}
+		if o.Quiescent && o.Status != Unknown {
+			if o.Status == Committed {
+				state = "succeeded"
+				ref = o.Reference
+			} else if current.Attempt >= 3 {
+				state = "failed"
+			} else {
+				state = "queued"
+			}
+			if _, err = tx.ExecContext(ctx, "DELETE FROM job_locks WHERE job_id=? AND execution_id=?", c.ID, execution); err != nil {
+				return err
+			}
+			if state == "queued" {
+				execution = ""
+			}
+			epoch = ""
+			next = 0
+			if state == "queued" {
+				next = now.Add(time.Duration(1<<uint(current.Attempt-1)) * time.Second).UnixNano()
+			}
+		}
+		_, err = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,execution_id=?,claim_token='',owner_epoch=?,lease_until=0,next_run=?,backend_ref=? WHERE job_id=?", state, execution, epoch, next, ref, c.ID)
+		return err
+	})
+}
+
+func validateJobs(ctx context.Context, db schemaReader) error {
+	var count, jobs int
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM job_runs").Scan(&count); err != nil {
+		return err
+	}
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM jobs").Scan(&jobs); err != nil || count != jobs {
+		return errors.New("incomplete job execution state")
+	}
+	rows, err := db.QueryContext(ctx, "SELECT "+claimColumns+",r.next_run FROM jobs j JOIN job_runs r ON r.job_id=j.id")
+	if err != nil {
+		return err
+	}
+	var claims []Claim
+	expected := map[string]string{}
+	for rows.Next() {
+		var c Claim
+		var lease, next int64
+		var ref string
+		err = rows.Scan(&c.ID, &c.PolicyID, &c.State, &c.Kind, &c.ArchiveTargetID, &c.Attempt, &c.ExecutionID, &c.Token, &c.Epoch, &lease, &ref, &next)
+		if err != nil {
+			break
+		}
+		active := c.State == "running" || c.State == "reconciling"
+		if active {
+			if c.Attempt < 1 || !validRandomID(c.ExecutionID) || !validRandomID(c.Epoch) || ((c.Token == "") != (lease == 0)) || (c.Token != "" && !validRandomID(c.Token)) || (c.State == "running" && c.Token == "") || (ref != "" && !validID(ref)) {
+				err = errors.New("invalid active job state")
+				break
+			}
+			claims = append(claims, c)
+		} else if (c.State == "queued" && c.ExecutionID != "") || (c.State != "queued" && !validRandomID(c.ExecutionID)) || c.Token != "" || c.Epoch != "" || lease != 0 || (c.State == "succeeded" && !validID(ref)) || (c.State != "succeeded" && ref != "") || (c.State == "queued" && c.Attempt >= 3) || ((c.State == "failed" || c.State == "succeeded") && (c.Attempt == 0 || next != 0)) {
+			err = errors.New("invalid inactive job state")
+			break
+		}
+	}
+	rowErr := rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if rowErr != nil {
+		return rowErr
+	}
+	for _, c := range claims {
+		locks, e := resources(ctx, db, c)
+		if e != nil {
+			return e
+		}
+		for _, resource := range locks {
+			if _, exists := expected[resource]; exists {
+				return errors.New("overlapping active jobs")
+			}
+			expected[resource] = c.ID + ":" + c.ExecutionID
+		}
+	}
+	rows, err = db.QueryContext(ctx, "SELECT resource,job_id,execution_id FROM job_locks LIMIT 12289")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var resource, job, execution string
+		if err = rows.Scan(&resource, &job, &execution); err != nil {
+			break
+		}
+		if expected[resource] != job+":"+execution {
+			err = errors.New("unrecognized job lock")
+			break
+		}
+		delete(expected, resource)
+	}
+	rowErr = rows.Err()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	if rowErr != nil {
+		return rowErr
+	}
+	if len(expected) != 0 {
+		return errors.New("missing active resource lock")
+	}
+	return validateSchedules(ctx, db)
+}
+
+// Inventory supplies persisted identities to the trusted startup reconciler.
+// It conveys no authority to run an operation or delete backend content.
+func (s *Store) Inventory(ctx context.Context) ([]Claim, error) {
+	var result []Claim
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON j.id=r.job_id ORDER BY j.id LIMIT 4096")
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var c Claim
+			var lease int64
+			if err = rows.Scan(&c.ID, &c.PolicyID, &c.State, &c.Kind, &c.ArchiveTargetID, &c.Attempt, &c.ExecutionID, &c.Token, &c.Epoch, &lease, &c.Reference); err != nil {
+				return err
+			}
+			c.LeaseUntil = time.Unix(0, lease).UTC()
+			c.Reconciling = c.State == "reconciling"
+			result = append(result, c)
+		}
+		return rows.Err()
+	})
+	return result, err
+}

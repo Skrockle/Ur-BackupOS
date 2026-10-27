@@ -64,7 +64,7 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	if err != nil {
 		return errors.New("open backup for verification")
 	}
-	err = validateSchema(ctx, check)
+	err = validateVersion(ctx, check, s.schema)
 	closeErr := check.Close()
 	if err != nil || closeErr != nil {
 		return errors.New("backup verification failed")

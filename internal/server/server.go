@@ -177,6 +177,12 @@ func New(cfg Config) (*Server, error) {
 					return
 				}
 				counts = &stateCounts{Sources: len(snapshot.Sources), Targets: len(snapshot.Targets), Policies: len(snapshot.Policies), Jobs: len(snapshot.Jobs)}
+				counts.JobStates = map[string]int{"queued": 0, "running": 0, "reconciling": 0, "succeeded": 0, "failed": 0}
+				for _, job := range snapshot.Jobs {
+					if _, known := counts.JobStates[job.State]; known {
+						counts.JobStates[job.State]++
+					}
+				}
 			}
 			_ = json.NewEncoder(w).Encode(struct {
 				Build          buildinfo.Info `json:"build"`
@@ -196,10 +202,11 @@ func New(cfg Config) (*Server, error) {
 }
 
 type stateCounts struct {
-	Sources  int `json:"sources"`
-	Targets  int `json:"targets"`
-	Policies int `json:"policies"`
-	Jobs     int `json:"jobs"`
+	Sources   int            `json:"sources"`
+	Targets   int            `json:"targets"`
+	Policies  int            `json:"policies"`
+	Jobs      int            `json:"jobs"`
+	JobStates map[string]int `json:"job_states"`
 }
 
 func (s *Server) Close() error {

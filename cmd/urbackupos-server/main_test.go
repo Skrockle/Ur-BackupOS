@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -11,6 +12,50 @@ import (
 
 	"ur-backupos/internal/state"
 )
+
+func TestExplicitMigrationCLI(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "legacy")
+	s, err := state.Initialize(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
+		if _, err = db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), "before")
+	var out bytes.Buffer
+	if err = run(ctx, []string{"state-migrate", "--dir", dir}, &out); err == nil {
+		t.Fatal("missing backup accepted")
+	}
+	if out.Len() != 0 {
+		t.Fatal("failure printed success")
+	}
+	if err = run(ctx, []string{"state-migrate", "--dir", dir, "--backup", backup}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), `"migrated":true`) {
+		t.Fatal("missing migration result")
+	}
+	opened, err := state.Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened.Close()
+}
 
 func TestVersionAndInvalidArguments(t *testing.T) {
 	var out bytes.Buffer

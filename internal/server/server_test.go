@@ -50,6 +50,14 @@ func TestPersistentStateStartupIsExplicitAndReadOnly(t *testing.T) {
 	if err = store.CreateSource(context.Background(), state.Source{ID: "sensitive-source-name", Kind: "qnap"}); err != nil {
 		t.Fatal(err)
 	}
+	for _, err := range []error{store.CreateTarget(context.Background(), state.Target{ID: "target", Kind: "local"}), store.CreatePolicy(context.Background(), state.Policy{ID: "policy", SourceID: "sensitive-source-name", TargetID: "target"}), store.Enqueue(context.Background(), state.Job{ID: "sensitive-job", PolicyID: "policy"})} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = store.ClaimNext(context.Background(), time.Now(), 1, time.Minute); err != nil {
+		t.Fatal(err)
+	}
 	store.Close()
 	s, err := New(cfg)
 	if err != nil {
@@ -80,6 +88,9 @@ func TestPersistentStateStartupIsExplicitAndReadOnly(t *testing.T) {
 	}
 	if !strings.Contains(string(body), `"backup_ready":false`) {
 		t.Fatal("state availability implies backup readiness")
+	}
+	if !strings.Contains(string(body), `"reconciling":1`) || strings.Contains(string(body), "sensitive-job") {
+		t.Fatal("missing private aggregate job status", string(body))
 	}
 	cancel()
 	select {

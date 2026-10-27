@@ -33,7 +33,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && args[0] == "--version" {
 		return json.NewEncoder(out).Encode(buildinfo.Current("urbackupos-server"))
 	}
-	if len(args) > 0 && (args[0] == "state-init" || args[0] == "state-backup") {
+	if len(args) > 0 && (args[0] == "state-init" || args[0] == "state-backup" || args[0] == "state-migrate") {
 		return runState(ctx, args, out)
 	}
 	if len(args) == 0 || args[0] != "serve" {
@@ -68,8 +68,20 @@ func runState(ctx context.Context, args []string, out io.Writer) (result error) 
 	if args[0] == "state-backup" {
 		destination = flags.String("out", "", "absolute new backup directory")
 	}
+	if args[0] == "state-migrate" {
+		destination = flags.String("backup", "", "absolute new pre-migration backup directory")
+	}
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || !filepath.IsAbs(*dir) || (destination != nil && !filepath.IsAbs(*destination)) {
 		return errors.New("invalid state command arguments")
+	}
+	if args[0] == "state-migrate" {
+		if err := state.Migrate(ctx, *dir, *destination); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(struct {
+			Migrated bool `json:"migrated"`
+			Schema   int  `json:"schema"`
+		}{true, 2})
 	}
 	var store *state.Store
 	var err error

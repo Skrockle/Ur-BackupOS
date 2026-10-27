@@ -28,9 +28,11 @@ type Policy struct {
 	TargetID string `json:"target_id"`
 }
 type Job struct {
-	ID       string `json:"id"`
-	PolicyID string `json:"policy_id"`
-	State    string `json:"state"`
+	ID              string `json:"id"`
+	PolicyID        string `json:"policy_id"`
+	State           string `json:"state"`
+	Kind            string `json:"kind"`
+	ArchiveTargetID string `json:"archive_target_id,omitempty"`
 }
 type Snapshot struct {
 	Sources  []Source `json:"sources"`
@@ -44,12 +46,18 @@ type Store struct {
 	lock   *os.File
 	gate   chan struct{}
 	closed bool
+	schema int
+	epoch  string
 }
 
 func Initialize(ctx context.Context, dir string) (*Store, error) { return open(ctx, dir, true) }
 func Open(ctx context.Context, dir string) (*Store, error)       { return open(ctx, dir, false) }
 
 func open(ctx context.Context, dir string, create bool) (result *Store, err error) {
+	return openVersion(ctx, dir, create, schemaVersion)
+}
+
+func openVersion(ctx context.Context, dir string, create bool, version int) (result *Store, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err = ctx.Err(); err != nil {
@@ -80,7 +88,7 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{lock: lock, gate: make(chan struct{}, 1)}
+	s := &Store{lock: lock, gate: make(chan struct{}, 1), schema: version, epoch: randomID()}
 	defer func() {
 		if err != nil {
 			if s.db != nil {
@@ -113,7 +121,7 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 		if e != nil {
 			return nil, errors.New("open existing state for validation")
 		}
-		e = validateSchema(ctx, check)
+		e = validateVersion(ctx, check, version)
 		closeErr := check.Close()
 		if e != nil || closeErr != nil {
 			return nil, errors.New("existing state schema or integrity rejected")
@@ -131,7 +139,7 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 			return nil, errors.New("initialize state schema")
 		}
 	}
-	if err = validateSchema(ctx, s.db); err != nil {
+	if err = validateVersion(ctx, s.db, version); err != nil {
 		return nil, errors.New("state schema or integrity rejected")
 	}
 	var mode string
@@ -147,6 +155,11 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 	}
 	if mode != "wal" || synchronous != 2 || foreignKeys != 1 {
 		return nil, errors.New("required state durability settings unavailable")
+	}
+	if version == 2 {
+		if _, err = s.db.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',owner_epoch=?,lease_until=0,next_run=0 WHERE state IN ('running','reconciling')", s.epoch); err != nil {
+			return nil, errors.New("fence previous controller executions")
+		}
 	}
 	if create {
 		if err = syncDirectory(dir); err != nil {
@@ -275,7 +288,7 @@ func (s *Store) Enqueue(ctx context.Context, v Job) error {
 	if !validID(v.ID) || !validID(v.PolicyID) || (v.State != "" && v.State != "queued") {
 		return errors.New("invalid queued job")
 	}
-	return s.insert(ctx, "jobs", "INSERT INTO jobs(id,policy_id,state) VALUES(?,?,'queued')", v.ID, v.PolicyID)
+	return s.submit(ctx, v)
 }
 func (s *Store) insert(ctx context.Context, table, query string, args ...any) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -363,9 +376,9 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	}); err != nil {
 		return Snapshot{}, errors.New("read policy state")
 	}
-	if err = read("SELECT id,policy_id,state FROM jobs ORDER BY id", func(r *sql.Rows) error {
+	if err = read("SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,'') FROM jobs j JOIN job_runs r ON r.job_id=j.id ORDER BY j.id", func(r *sql.Rows) error {
 		var v Job
-		if err := r.Scan(&v.ID, &v.PolicyID, &v.State); err != nil {
+		if err := r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID); err != nil {
 			return err
 		}
 		result.Jobs = append(result.Jobs, v)
