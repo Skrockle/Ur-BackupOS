@@ -4,6 +4,16 @@
 
 [Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-audit-witness.md). Zusammenhängend implementieren: Schema 5, vorbereitete idempotente Publikation, unabhängiger nativer mTLS-Auditdienst, bestätigte Rotation mit Sequenzanker, begrenzter Serverworker, frische extern gebundene Recoveryadministration. Alte Identitäten vollständig widerrufen; ausschließlich neuer lesender Administrator, weiterhin gesperrte Backendjobs/Secrets. Native Negativ-/Verbindungsverlust-/Prozessverlust-/Wiederanlauf-/Recoverytests und CI vor Teilabnahme. Keine allgemeine Produkt-/Backendfreigabe.
 
+- [x] Schema 5, geprüfte Migration und Prozessverlust; ältere Schema-4-Recoveryarchive nur im neuen isolierten Ziel anheben.
+- [x] Eigener nativer unabhängiger Auditdienst, mTLS-Rollen und dauerhaft idempotente Annahme; echte Autorisierungsidentität in externen Datensätzen/Freigaben.
+- [x] Dauerhaftes Pending, Abgleich mit Originalereignissen, bestätigte Präfixrotation, erhaltene Sequenzanker und begrenzte Chargen auch bei beiden vollen langen Ledgern.
+- [x] Gebundene Witnesskonfiguration und Startabgleich, sichtbarer lokaler/bestätigter Fortschritt, begrenzter Hintergrundworker; alter leerer Puffer wird nicht als aktuell akzeptiert.
+- [x] Neue CSR, unabhängige Recoveryautorität, andere Writeridentität und frische Bestätigung; sämtliche alten verwalteten Identitäten widerrufen. Nur neuer lesender Administrator, weiterhin gesperrte Jobs/Secrets; spätere Epochenänderung sperrt bestehende Verbindungen bei weiteren Requests.
+- [x] [Code e5fd603](https://github.com/Skrockle/Ur-BackupOS/commit/e5fd60372ee1f87b43845744af67f948462a43ec), [alle acht CI-Jobs bestanden](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40597470033). Beide nativen Builds mit identischem Commit und `modified=false`; [Bedienung, Nachweise und Grenzen](../../development/2026-10-27-audit-witness.md).
+- [ ] Aussteller-/PKI-Audit und öffentliche Browseradministration. Infrastrukturzertifikatsbetrieb/-rotation, tatsächliche unabhängige Host-/Dateirechte-/LUKS-Trennung, Quoten-/Historienbetrieb und unabhängige Sicherheitsabnahme bleiben vor Produktbetrieb offen. Reale Backendfencing-/Abgleich-/Recoveryfreigabe bleibt #14/#17/AP20.
+
+Nächster AP03-Abschnitt: Aussteller-/PKI-Audit an die gemeinsame sichere Auditsicherung anbinden und danach die vorbereitete Sitzungs-/CSRF-Verwaltung in die Browseradministration integrieren. Kein Paketabschluss oder Produktfreigabe aus dem begrenzten Administrations-Recoveryweg.
+
 ## Vierter Abschnitt: Vault, Jobübergabe und isoliertes Recovery
 
 [Arbeitsvertrag und Sicherheitsentscheidung](../../architecture/2026-10-27-vault.md). Zusammenhängend umsetzen: Schema 4 mit geprüfter Migration, versionierte verschlüsselte Secrets, Rollen-/Scopeprüfung und Audit, aktuelle Jobclaims als Freigabegrenze, native CLI ohne Klartextausgabe, unabhängiger age/tar-Export und Wiederherstellung mit dauerhaftem Sicherheitsgate. Danach passende Gesamttests, native CI, Commit und GitHub-Nachweise. Keine zusätzliche Methodenfreigabe zwischen diesen Schritten; AP03 bleibt bis zur vollständigen Paketabnahme offen.
@@ -15,7 +25,7 @@
 - [x] [Code 198cf32](https://github.com/Skrockle/Ur-BackupOS/commit/198cf32511667bffe50d0e1a98fd39bce79204e8), [alle acht CI-Jobs bestanden](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40551527850), nativer Build mit `modified=false`. [Bedienung und Grenzen](../../development/2026-10-27-vault.md).
 - [ ] Geschützte externe Auditrotation/-ankopplung, aktueller externer Widerrufs-/Recoverykontext und kontrollierte Recoveryfreigabe; Aussteller-/PKI-Audit und öffentliche Browseradministration. LUKS-/Swap-/Medien-/Ersatzhost-/Sicherheitsabnahme bleiben Freigabegates.
 
-Der in AGENTS.md festgehaltene Arbeitsmodus schließt größere zusammenhängende Abschnitte einschließlich Commit/CI/Nachweisen ab, ohne nach jedem Teilschritt ein erneutes „Weiter“ anzufordern. Nächster offener AP03-Abschnitt ist der externe Audit-/Widerrufs-/Recoveryvertrag. Reale native Backup-/Restoreadapter folgen gemäß den GitHub-Abhängigkeiten in #14/#17; kein Paketabschluss aus dem Vault-Teilstand.
+Der in AGENTS.md festgehaltene Arbeitsmodus schließt größere zusammenhängende Abschnitte einschließlich Commit/CI/Nachweisen ab, ohne nach jedem Teilschritt ein erneutes „Weiter“ anzufordern. Der fünfte Abschnitt ergänzt den externen Audit-/Administrations-Recoveryvertrag. Reale native Backup-/Restoreadapter folgen gemäß den GitHub-Abhängigkeiten in #14/#17; kein Paketabschluss aus dem Vault-Teilstand.
 
 ## Dritter Abschnitt: Offline-PKI und verschlüsselte Schlüsseldateien
 
