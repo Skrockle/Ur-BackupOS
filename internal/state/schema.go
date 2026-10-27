@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const schemaVersion = 3
+const schemaVersion = 4
 const applicationID = 0x55524231
 const maxObjects = 4096
 const maxDatabaseBytes = 64 << 20
@@ -33,7 +33,7 @@ var tablesV2 = func() map[string]string {
 }()
 
 var identityTables = []string{"identities", "identity_sources", "identity_repositories", "identity_credentials", "identity_invitations", "identity_events", "identity_denials"}
-var tables = func() map[string]string {
+var tablesV3 = func() map[string]string {
 	result := map[string]string{}
 	for k, v := range tablesV2 {
 		result[k] = v
@@ -45,6 +45,17 @@ var tables = func() map[string]string {
 	result["identity_invitations"] = `CREATE TABLE identity_invitations (token_hash TEXT PRIMARY KEY NOT NULL CHECK(length(token_hash)=64 AND token_hash NOT GLOB '*[^a-f0-9]*'), identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64 AND fingerprint NOT GLOB '*[^a-f0-9]*'), not_before INTEGER NOT NULL, not_after INTEGER NOT NULL CHECK(not_after > not_before), issued INTEGER NOT NULL CHECK(issued > 0), expires INTEGER NOT NULL CHECK(expires > issued), consumed INTEGER NOT NULL DEFAULT 0 CHECK(consumed IN (0,1)), old_fingerprint TEXT REFERENCES identity_credentials(fingerprint) ON DELETE RESTRICT) STRICT`
 	result["identity_events"] = `CREATE TABLE identity_events (seq INTEGER PRIMARY KEY NOT NULL, occurred INTEGER NOT NULL CHECK(occurred > 0), actor TEXT NOT NULL CHECK(length(actor) BETWEEN 1 AND 64), subject TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, action TEXT NOT NULL CHECK(action IN ('identity.invited','identity.enrolled','credential.rotation-prepared','credential.rotated','identity.revoked'))) STRICT`
 	result["identity_denials"] = `CREATE TABLE identity_denials (id INTEGER PRIMARY KEY NOT NULL CHECK(id=1), count INTEGER NOT NULL CHECK(count BETWEEN 0 AND 9223372036854775806), last_at INTEGER NOT NULL CHECK(last_at >= 0)) STRICT`
+	return result
+}()
+
+var tables = func() map[string]string {
+	result := map[string]string{}
+	for k, v := range tablesV3 {
+		result[k] = v
+	}
+	for k, v := range vaultSchema {
+		result[k] = v
+	}
 	return result
 }()
 
@@ -66,6 +77,11 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO identity_denials VALUES(1,0,0)"); err != nil {
 		return err
+	}
+	for _, name := range vaultTables {
+		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
+			return err
+		}
 	}
 	for _, query := range []string{fmt.Sprintf("PRAGMA application_id=%d", applicationID), fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)} {
 		if _, err = tx.ExecContext(ctx, query); err != nil {
@@ -90,6 +106,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV1
 	} else if expected == 2 {
 		definitions = tablesV2
+	} else if expected == 3 {
+		definitions = tablesV3
 	}
 	var app, version int
 	var pageSize int
@@ -157,8 +175,13 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 			return err
 		}
 	}
-	if expected == 3 {
-		return validateIdentities(ctx, db)
+	if expected >= 3 {
+		if err = validateIdentities(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 4 {
+		return validateVault(ctx, db)
 	}
 	return nil
 }

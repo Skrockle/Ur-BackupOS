@@ -1,5 +1,9 @@
 # AP03 / #13: Identitäts- und Berechtigungsarbeit
 
+## Vierter Abschnitt: Vault, Jobübergabe und isoliertes Recovery
+
+[Arbeitsvertrag und Sicherheitsentscheidung](../../architecture/2026-10-27-vault.md). Zusammenhängend umsetzen: Schema 4 mit geprüfter Migration, versionierte verschlüsselte Secrets, Rollen-/Scopeprüfung und Audit, aktuelle Jobclaims als Freigabegrenze, native CLI ohne Klartextausgabe, unabhängiger age/tar-Export und Wiederherstellung mit dauerhaftem Sicherheitsgate. Danach passende Gesamttests, native CI, Commit und GitHub-Nachweise. Keine zusätzliche Methodenfreigabe zwischen diesen Schritten; AP03 bleibt bis zur vollständigen Paketabnahme offen.
+
 ## Dritter Abschnitt: Offline-PKI und verschlüsselte Schlüsseldateien
 
 [Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-offline-pki.md). Gemeinsame Go-Pakete `privatefs`, `secrets`, `pki`; bestehende POSIX-Schutzregeln und Clientzertifikatsprofile werden geteilt. Standard-age-Dateien und PKCS#8/PKCS#10/X.509; keine Online-CA und kein Datenbankschemawechsel. Neue lokale CLI-Kommandos erzeugen ausschließlich neue private Bundles. Falsche Schlüssel, Manipulation, Abbruch, Dateilinks, unvollständige Bundles und CSR-Eskalation zuerst RED prüfen, danach echte Aufnahme über die vorhandene mTLS-/SQLite-Grenze. Go-Gesamttests, Vet und native CI nachweisen. Vollständiger Vault, externe Audit-/Recoveryqualifikation und Browseradministration bleiben eigene offene Schritte.

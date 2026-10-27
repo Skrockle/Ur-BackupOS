@@ -40,6 +40,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "secret-key-init" || args[0] == "pki-ca-init" || args[0] == "pki-request" || args[0] == "pki-issue") {
 		return runPKI(ctx, args, out)
 	}
+	if len(args) > 0 && isVaultCommand(args[0]) {
+		return runVault(ctx, args, out)
+	}
 	if len(args) == 0 || args[0] != "serve" {
 		return errors.New("usage: urbackupos-server serve --config <absolute-private-config.json>")
 	}
@@ -81,7 +84,7 @@ func runState(ctx context.Context, args []string, out io.Writer) (result error) 
 		return json.NewEncoder(out).Encode(struct {
 			Migrated bool `json:"migrated"`
 			Schema   int  `json:"schema"`
-		}{true, 3})
+		}{true, 4})
 	}
 	var store *state.Store
 	var err error

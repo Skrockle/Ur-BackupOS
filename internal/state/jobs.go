@@ -181,6 +181,10 @@ func (s *Store) ClaimNext(ctx context.Context, now time.Time, workers int, lease
 	}
 	var result Claim
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var pending int
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending); err != nil || pending != 0 {
+			return errors.New("recovered jobs require independent security reconciliation")
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',lease_until=0,next_run=0 WHERE state IN ('running','reconciling') AND claim_token!='' AND lease_until<=?", now.UnixNano()); err != nil {
 			return err
 		}
@@ -271,12 +275,9 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 		return errors.New("invalid committed reference")
 	}
 	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		current, err := scanClaim(tx.QueryRowContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.id=?", c.ID))
+		current, err := s.checkedClaim(ctx, tx, c, now)
 		if err != nil {
-			return errors.New("job unavailable")
-		}
-		if c.Epoch != s.epoch || c.Epoch != current.Epoch || !validRandomID(c.Token) || c.Token != current.Token || c.ExecutionID != current.ExecutionID || !now.Before(current.LeaseUntil) || (current.State != "running" && current.State != "reconciling") {
-			return errors.New("stale job claim")
+			return err
 		}
 		if current.Reference != "" && (o.Status == Absent || (o.Status == Committed && o.Reference != current.Reference)) {
 			return errors.New("backend observation contradicts known commit; reconciliation blocked")
@@ -313,6 +314,24 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 		_, err = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,execution_id=?,claim_token='',owner_epoch=?,lease_until=0,next_run=?,backend_ref=? WHERE job_id=?", state, execution, epoch, next, ref, c.ID)
 		return err
 	})
+}
+
+func (s *Store) checkedClaim(ctx context.Context, db schemaReader, c Claim, now time.Time) (Claim, error) {
+	current, err := scanClaim(db.QueryRowContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.id=?", c.ID))
+	if err != nil || c.Epoch != s.epoch || c.Epoch != current.Epoch || !validRandomID(c.Token) || c.Token != current.Token || c.ExecutionID != current.ExecutionID || !now.Before(current.LeaseUntil) || (current.State != "running" && current.State != "reconciling") {
+		return Claim{}, errors.New("stale job claim")
+	}
+	locks, err := resources(ctx, db, current)
+	if err != nil {
+		return Claim{}, err
+	}
+	for _, resource := range locks {
+		var job, execution string
+		if err = db.QueryRowContext(ctx, "SELECT job_id,execution_id FROM job_locks WHERE resource=?", resource).Scan(&job, &execution); err != nil || job != current.ID || execution != current.ExecutionID {
+			return Claim{}, errors.New("job protection unavailable")
+		}
+	}
+	return current, nil
 }
 
 func validateJobs(ctx context.Context, db schemaReader) error {

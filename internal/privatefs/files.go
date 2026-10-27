@@ -13,6 +13,7 @@ import (
 )
 
 const maxFile = 64 << 10
+const maxBoundedFile = 80 << 20
 
 // Destination resolves a trusted parent without following the destination leaf.
 func Destination(path string) (string, error) {
@@ -72,7 +73,7 @@ func read(root *os.Root, name string, limit int) ([]byte, error) {
 
 // ReadPrivate accepts bounded regular files owned only by the current user.
 func ReadPrivate(path string, limit int) ([]byte, error) {
-	if limit < 1 || limit > maxFile {
+	if limit < 1 || limit > maxBoundedFile {
 		return nil, errors.New("invalid private file limit")
 	}
 	path, err := Destination(path)
@@ -112,12 +113,25 @@ func CreateBundle(path, kind string, files map[string][]byte) error {
 }
 
 func createBundle(path, kind string, files map[string][]byte, flush func(string) error) error {
+	return createBoundedBundle(path, kind, files, maxFile, flush)
+}
+
+// CreateBoundedBundle is reserved for explicit local recovery operations. Every
+// caller supplies its own bound; normal key bundles keep the 64-KiB limit.
+func CreateBoundedBundle(path, kind string, files map[string][]byte, limit int) error {
+	return createBoundedBundle(path, kind, files, limit, SyncDirectory)
+}
+
+func createBoundedBundle(path, kind string, files map[string][]byte, limit int, flush func(string) error) error {
+	if limit < 1 || limit > maxBoundedFile {
+		return errors.New("invalid bundle size limit")
+	}
 	if !validKind(kind) || len(files) < 1 || len(files) > 8 {
 		return errors.New("invalid private bundle")
 	}
 	names := make([]string, 0, len(files))
 	for name, data := range files {
-		if !validName(name) || len(data) < 1 || len(data) > maxFile {
+		if !validName(name) || len(data) < 1 || len(data) > limit {
 			return errors.New("invalid private bundle member")
 		}
 		names = append(names, name)
@@ -184,6 +198,13 @@ func openBundle(path string) (*os.Root, error) {
 }
 
 func ReadBundle(path, kind string, names []string) (map[string][]byte, error) {
+	return ReadBoundedBundle(path, kind, names, maxFile)
+}
+
+func ReadBoundedBundle(path, kind string, names []string, limit int) (map[string][]byte, error) {
+	if limit < 1 || limit > maxBoundedFile {
+		return nil, errors.New("invalid bundle size limit")
+	}
 	if !validKind(kind) || len(names) < 1 || len(names) > 8 {
 		return nil, errors.New("invalid private bundle request")
 	}
@@ -205,7 +226,7 @@ func ReadBundle(path, kind string, names []string) (map[string][]byte, error) {
 		if !validName(name) || result[name] != nil {
 			return nil, errors.New("invalid private bundle member request")
 		}
-		data, err := read(root, name, maxFile)
+		data, err := read(root, name, limit)
 		if err != nil {
 			return nil, err
 		}

@@ -28,7 +28,7 @@ func TestExplicitMigrationCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"DROP TABLE identity_denials", "DROP TABLE identity_events", "DROP TABLE identity_invitations", "DROP TABLE identity_credentials", "DROP TABLE identity_repositories", "DROP TABLE identity_sources", "DROP TABLE identities", "DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
+	for _, query := range []string{"DROP TABLE vault_events", "DROP TABLE vault_versions", "DROP TABLE vault_secrets", "DROP TABLE vault_config", "DROP TABLE identity_denials", "DROP TABLE identity_events", "DROP TABLE identity_invitations", "DROP TABLE identity_credentials", "DROP TABLE identity_repositories", "DROP TABLE identity_sources", "DROP TABLE identities", "DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
 		if _, err = db.Exec(query); err != nil {
 			t.Fatal(err)
 		}

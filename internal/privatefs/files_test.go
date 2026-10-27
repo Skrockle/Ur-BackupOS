@@ -176,3 +176,24 @@ func TestFailedFlushRetainsIncompleteBundle(t *testing.T) {
 		t.Fatal("retry overwrote uncertain output")
 	}
 }
+
+func TestRecoveryBoundsDoNotRelaxOrdinaryKeyBundles(t *testing.T) {
+	native(t)
+	data := bytes.Repeat([]byte("x"), 96<<10)
+	path := filepath.Join(t.TempDir(), "large")
+	if err := CreateBundle(path, "test-v1", map[string][]byte{"large": data}); err == nil {
+		t.Fatal("normal bundle size relaxed")
+	}
+	if err := CreateBoundedBundle(path, "test-v1", map[string][]byte{"large": data}, 128<<10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadBundle(path, "test-v1", []string{"large"}); err == nil {
+		t.Fatal("normal key loader accepted recovery size")
+	}
+	if got, err := ReadBoundedBundle(path, "test-v1", []string{"large"}, 128<<10); err != nil || !bytes.Equal(got["large"], data) {
+		t.Fatal("explicit bounded recovery read", err)
+	}
+	if _, err := ReadPrivate(filepath.Join(path, "large"), maxBoundedFile+1); err == nil {
+		t.Fatal("unbounded private file read")
+	}
+}

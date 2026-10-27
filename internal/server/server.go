@@ -117,6 +117,12 @@ func New(cfg Config) (result *Server, err error) {
 			return nil, err
 		}
 	}
+	if persistent != nil {
+		pending, checkErr := persistent.VaultRecoveryPending(context.Background())
+		if checkErr != nil || pending {
+			return nil, errors.New("recovered state requires independent security reconciliation")
+		}
+	}
 	verifyPeer := func(peer *tls.ConnectionState) (string, error) {
 		if peer == nil || len(peer.VerifiedChains) == 0 || len(peer.PeerCertificates) == 0 || len(peer.PeerCertificates) > 8 {
 			return "", errors.New("verified client certificate required")
@@ -213,6 +219,11 @@ func New(cfg Config) (result *Server, err error) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/v1/vault" || r.URL.Path == "/api/v1/vault/audit" {
+			fp, _ := verifyPeer(r.TLS)
+			serveVaultMetadata(w, r, persistent, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/v1/jobs/") {
 			serveJob(w, r, persistent, principal)
 			return

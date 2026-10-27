@@ -1,5 +1,7 @@
 # AP03: Persistente Aufnahme, Rotation und Widerruf
 
+Dieser Abschnitt dokumentiert die Identitätsbasis ab Schema 3. Der aktuelle [Vault-Abschnitt](2026-10-27-vault.md) erweitert den gemeinsamen Zustand ausdrücklich auf Schema 4; vorhandene Zustände benötigen die geprüfte Migration.
+
 [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13), [Entscheidung mit Sicherheitsprüfung](../architecture/2026-10-27-persistent-identities.md), [Arbeitsplan](../superpowers/plans/2026-10-27-identities-and-access.md). Dies ist eine begrenzte Entwicklungsintegration, keine Freigabe eines produktiven Identitäts-/Backupdiensts.
 
 ## Schema und Vertrauensgrenze

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
 )
 
@@ -34,6 +35,18 @@ func TestDirectJobAPIEnforcesCertificateRoleAndEveryRepository(t *testing.T) {
 		s.Enqueue(ctx, state.Job{ID: "owned", PolicyID: "owned"}), s.Enqueue(ctx, state.Job{ID: "archive", PolicyID: "owned", Kind: "archive", ArchiveTargetID: "usb"}), s.Enqueue(ctx, state.Job{ID: "foreign-source", PolicyID: "foreign-source"}), s.Enqueue(ctx, state.Job{ID: "foreign-repository", PolicyID: "foreign-repository"}),
 	} {
 		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys := filepath.Join(t.TempDir(), "vault-key")
+	if err = secrets.InitializeIdentity(keys); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(keys, "recipient.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []state.VaultSecret{{ID: "owned-password", SourceID: "owned", RepositoryID: "local", Purpose: "restic-password"}, {ID: "foreign-password", SourceID: "foreign", RepositoryID: "foreign", Purpose: "restic-password"}} {
+		if err = s.PutVaultSecret(ctx, state.LocalVaultCaller(), m, 0, []byte("synthetic-network-vault-marker")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -85,6 +98,32 @@ func TestDirectJobAPIEnforcesCertificateRoleAndEveryRepository(t *testing.T) {
 		transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{identity.cert.cert}, MinVersion: tls.VersionTLS13}}
 		defer transport.CloseIdleConnections()
 		client := &http.Client{Transport: transport, Timeout: time.Second}
+		for _, path := range []string{"/api/v1/vault", "/api/v1/vault/audit"} {
+			req, _ := http.NewRequest(http.MethodGet, "https://"+listener.Addr().String()+path, nil)
+			req.Header.Set("X-Role", "administrator")
+			response, err := client.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, readErr := io.ReadAll(response.Body)
+			response.Body.Close()
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			want := 403
+			if n >= 2 && (path == "/api/v1/vault" || n == 2 || n == 5) {
+				want = 200
+			}
+			if response.StatusCode != want {
+				t.Fatalf("vault identity %d path %s: got %d want %d", n, path, response.StatusCode, want)
+			}
+			if strings.Contains(string(body), "synthetic-network-vault-marker") || strings.Contains(string(body), "AGE-SECRET-KEY") || strings.Contains(string(body), "ciphertext") {
+				t.Fatal("network exposed secret")
+			}
+			if want == 200 && n != 2 && strings.Contains(string(body), "foreign-password") {
+				t.Fatal("network exposed foreign vault scope")
+			}
+		}
 		for i, job := range []string{"owned", "archive", "foreign-source", "foreign-repository", "absent"} {
 			req, _ := http.NewRequest(http.MethodGet, "https://"+listener.Addr().String()+"/api/v1/jobs/"+job, nil)
 			req.Header.Set("X-Role", "administrator")

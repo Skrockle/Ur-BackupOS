@@ -19,8 +19,24 @@ const (
 )
 
 func Seal(plaintext []byte, recipient string) ([]byte, error) {
+	return seal(plaintext, recipient, MaxPlaintext, MaxCiphertext)
+}
+
+const MaxRecoveryPlaintext = 66 << 20
+const MaxRecoveryCiphertext = 67 << 20
+
+// Recovery uses a separately bounded standard tar payload. Ordinary secret and
+// PKI limits remain unchanged; these larger limits are for explicit local CLI.
+func SealRecovery(plaintext []byte, recipient string) ([]byte, error) {
+	return seal(plaintext, recipient, MaxRecoveryPlaintext, MaxRecoveryCiphertext)
+}
+func UnsealRecovery(ciphertext []byte, identity string) ([]byte, error) {
+	return unseal(ciphertext, identity, MaxRecoveryPlaintext, MaxRecoveryCiphertext)
+}
+
+func seal(plaintext []byte, recipient string, maxPlain, maxCipher int) ([]byte, error) {
 	reject := errors.New("secret encryption rejected")
-	if len(plaintext) == 0 || len(plaintext) > MaxPlaintext || len(recipient) > 128 {
+	if len(plaintext) == 0 || len(plaintext) > maxPlain || len(recipient) > 128 {
 		return nil, reject
 	}
 	key, err := age.ParseX25519Recipient(recipient)
@@ -35,15 +51,19 @@ func Seal(plaintext []byte, recipient string) ([]byte, error) {
 	if _, err = writer.Write(plaintext); err != nil {
 		return nil, reject
 	}
-	if err = writer.Close(); err != nil || output.Len() > MaxCiphertext {
+	if err = writer.Close(); err != nil || output.Len() > maxCipher {
 		return nil, reject
 	}
 	return output.Bytes(), nil
 }
 
 func Unseal(ciphertext []byte, identity string) ([]byte, error) {
+	return unseal(ciphertext, identity, MaxPlaintext, MaxCiphertext)
+}
+
+func unseal(ciphertext []byte, identity string, maxPlain, maxCipher int) ([]byte, error) {
 	reject := errors.New("secret decryption rejected")
-	if len(ciphertext) == 0 || len(ciphertext) > MaxCiphertext || len(identity) > 128 {
+	if len(ciphertext) == 0 || len(ciphertext) > maxCipher || len(identity) > 128 {
 		return nil, reject
 	}
 	key, err := age.ParseX25519Identity(identity)
@@ -56,8 +76,8 @@ func Unseal(ciphertext []byte, identity string) ([]byte, error) {
 	}
 	// Decrypt authenticates individual chunks while reading. Never return a prefix
 	// before final EOF: truncation or a corrupt final chunk must yield no secret.
-	plaintext, err := io.ReadAll(io.LimitReader(reader, MaxPlaintext+1))
-	if err != nil || len(plaintext) == 0 || len(plaintext) > MaxPlaintext {
+	plaintext, err := io.ReadAll(io.LimitReader(reader, int64(maxPlain)+1))
+	if err != nil || len(plaintext) == 0 || len(plaintext) > maxPlain {
 		return nil, reject
 	}
 	return plaintext, nil

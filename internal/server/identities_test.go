@@ -261,3 +261,45 @@ func TestManagedBootstrapCollisionRejectsStartupAndReleasesStore(t *testing.T) {
 	}
 	store.Close()
 }
+
+func TestRecoveredVaultStateCannotStartNetworkServer(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("native state protection unqualified")
+	}
+	cfg, _, _, _ := fixture(t)
+	ctx := context.Background()
+	base := t.TempDir()
+	keys, recovery := filepath.Join(base, "key"), filepath.Join(base, "recovery-key")
+	for _, path := range []string{keys, recovery} {
+		if err := secrets.InitializeIdentity(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source, err := state.Initialize(ctx, filepath.Join(base, "source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = source.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(keys, "recipient.txt")); err != nil {
+		t.Fatal(err)
+	}
+	archive := filepath.Join(base, "archive")
+	if err = source.ExportVaultRecovery(ctx, state.LocalVaultCaller(), filepath.Join(keys, "identity.txt"), filepath.Join(recovery, "recipient.txt"), filepath.Join(base, "stage"), archive); err != nil {
+		t.Fatal(err)
+	}
+	if err = source.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.StateDir = filepath.Join(base, "restored")
+	if err = state.RestoreVaultRecovery(ctx, archive, filepath.Join(recovery, "identity.txt"), cfg.StateDir, filepath.Join(base, "restored-key")); err != nil {
+		t.Fatal(err)
+	}
+	if server, err := New(cfg); err == nil {
+		server.Close()
+		t.Fatal("restored snapshot started network authorization")
+	}
+	reopened, err := state.Open(ctx, cfg.StateDir)
+	if err != nil {
+		t.Fatal("failed server retained state lock", err)
+	}
+	reopened.Close()
+}

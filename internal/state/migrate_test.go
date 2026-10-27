@@ -13,6 +13,11 @@ import (
 
 func dropIdentityTables(t *testing.T, db *sql.DB) {
 	t.Helper()
+	for i := len(vaultTables) - 1; i >= 0; i-- {
+		if _, err := db.Exec("DROP TABLE " + vaultTables[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for i := len(identityTables) - 1; i >= 0; i-- {
 		if _, err := db.Exec("DROP TABLE " + identityTables[i]); err != nil {
 			t.Fatal(err)
@@ -117,6 +122,11 @@ func legacyState(t *testing.T) string {
 	t.Helper()
 	s, dir := testStore(t)
 	seed(t, s)
+	for i := len(vaultTables) - 1; i >= 0; i-- {
+		if _, err := s.db.Exec("DROP TABLE " + vaultTables[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, q := range []string{"DROP TABLE identity_denials", "DROP TABLE identity_events", "DROP TABLE identity_invitations", "DROP TABLE identity_credentials", "DROP TABLE identity_repositories", "DROP TABLE identity_sources", "DROP TABLE identities", "DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
 		if _, err := s.db.Exec(q); err != nil {
 			t.Fatal(err)
