@@ -213,3 +213,13 @@ func TestConcurrentSessionCreationCannotExceedIdentityQuota(t *testing.T) {
 		t.Fatal("concurrent quota failed", granted.Load())
 	}
 }
+
+func TestAbsoluteSessionLimitIndependentOfCertificateWallDeadline(t *testing.T) {
+	now := time.Now()
+	// Certificate dates have no monotonic component. An absolute session cap
+	// must additionally use its own issued time, not only that wall deadline.
+	v := browserSession{issued: now, last: now.Add(31 * time.Minute), expires: now.Add(time.Hour).Round(0)}
+	if !v.expired(now.Add(31 * time.Minute)) {
+		t.Fatal("certificate deadline extended the absolute session lifetime")
+	}
+}

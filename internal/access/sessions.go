@@ -83,7 +83,11 @@ func (s *Sessions) safeWrite(r *http.Request) bool {
 }
 
 func (v browserSession) expired(now time.Time) bool {
-	return now.Before(v.issued) || now.Before(v.last) || !now.Before(v.expires) || now.Sub(v.last) >= sessionIdle
+	// Enforce elapsed-process AND wall-clock bounds: clock corrections cannot
+	// extend a session, and a monotonic clock paused in suspend cannot hide idle.
+	elapsed, idle := now.Sub(v.issued), now.Sub(v.last)
+	wallElapsed, wallIdle := now.UTC().Sub(v.issued.UTC()), now.UTC().Sub(v.last.UTC())
+	return elapsed < 0 || wallElapsed < 0 || idle < 0 || wallIdle < 0 || elapsed >= sessionLifetime || wallElapsed >= sessionLifetime || idle >= sessionIdle || wallIdle >= sessionIdle || !now.Before(v.expires) || !now.UTC().Before(v.expires.UTC())
 }
 
 func (s *Sessions) Issue(r *http.Request, credential string, now time.Time) (http.Cookie, string, error) {
@@ -112,7 +116,9 @@ func (s *Sessions) Issue(r *http.Request, credential string, now time.Time) (htt
 	raw, csrf := token(), token()
 	expires := now.Add(sessionLifetime)
 	if end := r.TLS.PeerCertificates[0].NotAfter; end.Before(expires) {
-		expires = end
+		// Parsed certificate dates lack a monotonic reading. Preserve the
+		// issuing process clock while retaining the same certificate deadline.
+		expires = now.Add(end.Sub(now))
 	}
 	age := int(expires.Sub(now) / time.Second)
 	if age < 1 {
