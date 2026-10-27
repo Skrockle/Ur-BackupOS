@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,11 +11,113 @@ import (
 	"time"
 )
 
+func dropIdentityTables(t *testing.T, db *sql.DB) {
+	t.Helper()
+	for i := len(identityTables) - 1; i >= 0; i-- {
+		if _, err := db.Exec("DROP TABLE " + identityTables[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func v2State(t *testing.T) (string, Claim) {
+	t.Helper()
+	s, dir := testStore(t)
+	seed(t, s)
+	claim := mustClaim(t, s, time.Now().UTC())
+	dropIdentityTables(t, s.db)
+	if _, err := s.db.Exec("PRAGMA user_version=2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return dir, claim
+}
+
+func TestSchemaTwoMigrationPreservesJobsLocksAndOriginalBackup(t *testing.T) {
+	dir, old := v2State(t)
+	ctx := context.Background()
+	backup := filepath.Join(t.TempDir(), "before-v3")
+	if err := Migrate(ctx, dir, backup); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := openVersion(ctx, backup, false, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = validateVersion(ctx, previous.db, 2); err != nil {
+		t.Fatal(err)
+	}
+	previous.Close()
+	current, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer current.Close()
+	c := mustClaim(t, current, time.Now().UTC())
+	if !c.Reconciling || c.ExecutionID != old.ExecutionID {
+		t.Fatal("migration lost active execution/locks")
+	}
+	if err = current.Enqueue(ctx, Job{ID: "prune", PolicyID: "daily", Kind: "prune"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = current.ClaimNext(ctx, time.Now().UTC(), 8, time.Minute); err == nil {
+		t.Fatal("migration released protection")
+	}
+}
+
+func TestIdentityMigrationCrashHelper(t *testing.T) {
+	dir := os.Getenv("URBACKUPOS_TEST_IDENTITY_MIGRATION_CRASH")
+	if dir == "" {
+		return
+	}
+	ctx := context.Background()
+	s, err := openVersion(ctx, dir, false, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateIdentityTx(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = validateVersion(ctx, tx, 3); err != nil {
+		t.Fatal(err)
+	}
+	os.Exit(0)
+}
+
+func TestIdentityMigrationProcessLossKeepsSchemaTwo(t *testing.T) {
+	dir, _ := v2State(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, exe, "-test.run=^TestIdentityMigrationCrashHelper$")
+	command.Env = append(os.Environ(), "URBACKUPOS_TEST_IDENTITY_MIGRATION_CRASH="+dir)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("identity migration crash: %v %s", err, output)
+	}
+	old, err := openVersion(ctx, dir, false, 2)
+	if err != nil {
+		t.Fatal("partial identity schema survived crash", err)
+	}
+	old.Close()
+	if err = Migrate(ctx, dir, filepath.Join(t.TempDir(), "resume")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func legacyState(t *testing.T) string {
 	t.Helper()
 	s, dir := testStore(t)
 	seed(t, s)
-	for _, q := range []string{"DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
+	for _, q := range []string{"DROP TABLE identity_denials", "DROP TABLE identity_events", "DROP TABLE identity_invitations", "DROP TABLE identity_credentials", "DROP TABLE identity_repositories", "DROP TABLE identity_sources", "DROP TABLE identities", "DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
 		if _, err := s.db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

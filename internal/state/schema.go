@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 const applicationID = 0x55524231
 const maxObjects = 4096
 const maxDatabaseBytes = 64 << 20
@@ -21,7 +21,7 @@ var tablesV1 = map[string]string{
 	"jobs":     `CREATE TABLE jobs (id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 64 AND id GLOB '[a-z0-9]*' AND id NOT GLOB '*[^a-z0-9_-]*'), policy_id TEXT NOT NULL REFERENCES policies(id) ON DELETE RESTRICT, state TEXT NOT NULL CHECK(state = 'queued')) STRICT`,
 }
 
-var tables = func() map[string]string {
+var tablesV2 = func() map[string]string {
 	result := map[string]string{}
 	for name, sql := range tablesV1 {
 		result[name] = sql
@@ -29,6 +29,22 @@ var tables = func() map[string]string {
 	result["job_runs"] = `CREATE TABLE job_runs (job_id TEXT PRIMARY KEY NOT NULL REFERENCES jobs(id) ON DELETE RESTRICT, kind TEXT NOT NULL CHECK(kind IN ('backup','archive','restore','prune')), archive_target_id TEXT REFERENCES targets(id) ON DELETE RESTRICT, state TEXT NOT NULL CHECK(state IN ('queued','running','reconciling','succeeded','failed')), attempt INTEGER NOT NULL DEFAULT 0 CHECK(attempt BETWEEN 0 AND 3), execution_id TEXT NOT NULL DEFAULT '', claim_token TEXT NOT NULL DEFAULT '', owner_epoch TEXT NOT NULL DEFAULT '', lease_until INTEGER NOT NULL DEFAULT 0 CHECK(lease_until >= 0), next_run INTEGER NOT NULL DEFAULT 0 CHECK(next_run >= 0), backend_ref TEXT NOT NULL DEFAULT '' CHECK(length(backend_ref) <= 64), CHECK((kind = 'archive' AND archive_target_id IS NOT NULL) OR (kind != 'archive' AND archive_target_id IS NULL))) STRICT`
 	result["job_locks"] = `CREATE TABLE job_locks (resource TEXT PRIMARY KEY NOT NULL CHECK(length(resource) BETWEEN 1 AND 72), job_id TEXT NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT, execution_id TEXT NOT NULL CHECK(length(execution_id) = 32)) STRICT`
 	result["schedules"] = `CREATE TABLE schedules (id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 64 AND id GLOB '[a-z0-9]*' AND id NOT GLOB '*[^a-z0-9_-]*'), policy_id TEXT NOT NULL REFERENCES policies(id) ON DELETE RESTRICT, zone TEXT NOT NULL CHECK(length(zone) BETWEEN 1 AND 128), hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23), minute INTEGER NOT NULL CHECK(minute BETWEEN 0 AND 59), last_date TEXT NOT NULL DEFAULT '' CHECK(length(last_date) IN (0,10))) STRICT`
+	return result
+}()
+
+var identityTables = []string{"identities", "identity_sources", "identity_repositories", "identity_credentials", "identity_invitations", "identity_events", "identity_denials"}
+var tables = func() map[string]string {
+	result := map[string]string{}
+	for k, v := range tablesV2 {
+		result[k] = v
+	}
+	result["identities"] = `CREATE TABLE identities (id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 64 AND id GLOB '[a-z0-9]*' AND id NOT GLOB '*[^a-z0-9_-]*'), role TEXT NOT NULL CHECK(role IN ('administrator','backupoperator','auditor','agent')), state TEXT NOT NULL CHECK(state IN ('pending','active','revoked')), revoked_at INTEGER NOT NULL DEFAULT 0 CHECK(revoked_at >= 0), revoked_by TEXT NOT NULL DEFAULT '') STRICT`
+	result["identity_sources"] = `CREATE TABLE identity_sources (identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE RESTRICT, PRIMARY KEY(identity_id,source_id)) STRICT`
+	result["identity_repositories"] = `CREATE TABLE identity_repositories (identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, repository_id TEXT NOT NULL REFERENCES targets(id) ON DELETE RESTRICT, PRIMARY KEY(identity_id,repository_id)) STRICT`
+	result["identity_credentials"] = `CREATE TABLE identity_credentials (fingerprint TEXT PRIMARY KEY NOT NULL CHECK(length(fingerprint)=64 AND fingerprint NOT GLOB '*[^a-f0-9]*'), identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, not_before INTEGER NOT NULL, not_after INTEGER NOT NULL CHECK(not_after > not_before), revoked_at INTEGER NOT NULL DEFAULT 0 CHECK(revoked_at >= 0)) STRICT`
+	result["identity_invitations"] = `CREATE TABLE identity_invitations (token_hash TEXT PRIMARY KEY NOT NULL CHECK(length(token_hash)=64 AND token_hash NOT GLOB '*[^a-f0-9]*'), identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, fingerprint TEXT NOT NULL CHECK(length(fingerprint)=64 AND fingerprint NOT GLOB '*[^a-f0-9]*'), not_before INTEGER NOT NULL, not_after INTEGER NOT NULL CHECK(not_after > not_before), issued INTEGER NOT NULL CHECK(issued > 0), expires INTEGER NOT NULL CHECK(expires > issued), consumed INTEGER NOT NULL DEFAULT 0 CHECK(consumed IN (0,1)), old_fingerprint TEXT REFERENCES identity_credentials(fingerprint) ON DELETE RESTRICT) STRICT`
+	result["identity_events"] = `CREATE TABLE identity_events (seq INTEGER PRIMARY KEY NOT NULL, occurred INTEGER NOT NULL CHECK(occurred > 0), actor TEXT NOT NULL CHECK(length(actor) BETWEEN 1 AND 64), subject TEXT NOT NULL REFERENCES identities(id) ON DELETE RESTRICT, action TEXT NOT NULL CHECK(action IN ('identity.invited','identity.enrolled','credential.rotation-prepared','credential.rotated','identity.revoked'))) STRICT`
+	result["identity_denials"] = `CREATE TABLE identity_denials (id INTEGER PRIMARY KEY NOT NULL CHECK(id=1), count INTEGER NOT NULL CHECK(count BETWEEN 0 AND 9223372036854775806), last_at INTEGER NOT NULL CHECK(last_at >= 0)) STRICT`
 	return result
 }()
 
@@ -42,6 +58,14 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
+	}
+	for _, name := range identityTables {
+		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "INSERT INTO identity_denials VALUES(1,0,0)"); err != nil {
+		return err
 	}
 	for _, query := range []string{fmt.Sprintf("PRAGMA application_id=%d", applicationID), fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)} {
 		if _, err = tx.ExecContext(ctx, query); err != nil {
@@ -64,6 +88,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	definitions := tables
 	if expected == 1 {
 		definitions = tablesV1
+	} else if expected == 2 {
+		definitions = tablesV2
 	}
 	var app, version int
 	var pageSize int
@@ -126,8 +152,13 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 			return errors.New("state object limit exceeded")
 		}
 	}
-	if expected == 2 {
-		return validateJobs(ctx, db)
+	if expected >= 2 {
+		if err = validateJobs(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected == 3 {
+		return validateIdentities(ctx, db)
 	}
 	return nil
 }

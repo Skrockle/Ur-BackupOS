@@ -16,6 +16,7 @@ const (
 	Auditor           Role = "auditor"
 	DevelopmentStatus Role = "status"
 	Scraper           Role = "metrics"
+	Agent             Role = "agent"
 )
 
 type Action string
@@ -71,6 +72,10 @@ func (p Principal) Validate() error {
 		if len(p.SourceIDs) == 0 || len(p.RepositoryIDs) == 0 {
 			return errors.New("identity requires explicit object scopes")
 		}
+	case Agent:
+		if len(p.SourceIDs) != 1 || len(p.RepositoryIDs) != 1 {
+			return errors.New("agent requires one source and repository")
+		}
 	default:
 		return errors.New("unknown identity role")
 	}
@@ -86,7 +91,7 @@ func (p Principal) Allows(action Action, scope Scope) bool {
 	global := scope.SourceID == "" && len(scope.RepositoryIDs) == 0
 	switch action {
 	case ReadStatus:
-		return global && p.Role != Scraper
+		return global && (p.Role == Administrator || p.Role == BackupOperator || p.Role == Auditor || p.Role == DevelopmentStatus)
 	case ReadMetrics:
 		return global && p.Role == Scraper
 	case ManageIdentities, ManageStorage:
@@ -104,10 +109,10 @@ func (p Principal) Allows(action Action, scope Scope) bool {
 	if p.Role == Administrator {
 		return true
 	}
-	if p.Role != BackupOperator && p.Role != Auditor {
+	if p.Role != BackupOperator && p.Role != Auditor && p.Role != Agent {
 		return false
 	}
-	if action != ReadObject && (p.Role == Auditor || (action != StartBackup && action != StartArchive && action != RestoreNew)) {
+	if action != ReadObject && (p.Role == Auditor || p.Role == Agent || (action != StartBackup && action != StartArchive && action != RestoreNew)) {
 		return false
 	}
 	if !slices.Contains(p.SourceIDs, scope.SourceID) {

@@ -1,4 +1,5 @@
-// Package server provides the read-only, authenticated native server foundation.
+// Package server provides the authenticated native development server, with an
+// optional managed-identity protocol and read-only backup/status APIs.
 // It does not execute backup jobs or claim that a running process protects data.
 package server
 
@@ -16,7 +17,6 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,12 +38,13 @@ type Client struct {
 }
 
 type Config struct {
-	Listen          string   `json:"listen"`
-	CertificateFile string   `json:"certificate_file"`
-	KeyFile         string   `json:"key_file"`
-	ClientCAFile    string   `json:"client_ca_file"`
-	Clients         []Client `json:"clients"`
-	StateDir        string   `json:"state_dir,omitempty"`
+	Listen            string   `json:"listen"`
+	CertificateFile   string   `json:"certificate_file"`
+	KeyFile           string   `json:"key_file"`
+	ClientCAFile      string   `json:"client_ca_file"`
+	Clients           []Client `json:"clients"`
+	StateDir          string   `json:"state_dir,omitempty"`
+	ManagedIdentities bool     `json:"managed_identities,omitempty"`
 }
 
 type Server struct {
@@ -53,27 +54,14 @@ type Server struct {
 
 // New validates all trust inputs before opening any socket. The initial
 // development server deliberately accepts only explicit loopback IP addresses.
-func New(cfg Config) (*Server, error) {
+func New(cfg Config) (result *Server, err error) {
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")
 	}
-	principals := make(map[string]access.Principal, len(cfg.Clients))
-	identityIDs := make(map[string]bool, len(cfg.Clients))
-	for _, c := range cfg.Clients {
-		raw, err := hex.DecodeString(c.Fingerprint)
-		if err != nil || len(raw) != sha256.Size || hex.EncodeToString(raw) != c.Fingerprint || principals[c.Fingerprint].ID != "" {
-			return nil, errors.New("invalid server client identity")
-		}
-		if c.ID == "" && (c.Role == string(access.DevelopmentStatus) || c.Role == string(access.Scraper)) {
-			c.ID = c.Fingerprint
-		}
-		principal := access.Principal{ID: c.ID, Role: access.Role(c.Role), SourceIDs: slices.Clone(c.SourceIDs), RepositoryIDs: slices.Clone(c.RepositoryIDs)}
-		if principal.Validate() != nil || identityIDs[principal.ID] {
-			return nil, errors.New("invalid server identity binding")
-		}
-		identityIDs[principal.ID] = true
-		principals[c.Fingerprint] = principal
+	principals, err := cfg.BootstrapBindings()
+	if err != nil {
+		return nil, err
 	}
 	read := func(path string, private bool) ([]byte, error) {
 		if !filepath.IsAbs(path) {
@@ -109,36 +97,57 @@ func New(cfg Config) (*Server, error) {
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("invalid server client CA")
 	}
-	authorize := func(state *tls.ConnectionState) (access.Principal, error) {
-		if state == nil || len(state.VerifiedChains) == 0 || len(state.PeerCertificates) == 0 {
-			return access.Principal{}, errors.New("verified client certificate required")
-		}
-		leaf := state.PeerCertificates[0]
-		sum := sha256.Sum256(leaf.Raw)
-		principal := principals[hex.EncodeToString(sum[:])]
-		if principal.ID == "" {
-			return access.Principal{}, errors.New("client identity not allowed")
-		}
-		intermediates := x509.NewCertPool()
-		for _, cert := range state.PeerCertificates[1:] {
-			intermediates.AddCert(cert)
-		}
-		// Recheck expiry on keep-alive requests, not just during the handshake.
-		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
-			return access.Principal{}, errors.New("client certificate no longer valid")
-		}
-		return principal, nil
-	}
-	metrics, err := monitoring.NewHandler(monitoring.NewStore())
-	if err != nil {
-		return nil, err
-	}
 	var persistent *state.Store
 	if cfg.StateDir != "" {
 		persistent, err = state.Open(context.Background(), cfg.StateDir)
 		if err != nil {
 			return nil, errors.New("configured persistent state unavailable")
 		}
+	}
+	defer func() {
+		if err != nil && persistent != nil {
+			err = errors.Join(err, persistent.Close())
+		}
+	}()
+	if cfg.ManagedIdentities {
+		if persistent == nil {
+			return nil, errors.New("managed identities require explicit persistent state")
+		}
+		if err = persistent.CheckBootstrapBindings(context.Background(), principals); err != nil {
+			return nil, err
+		}
+	}
+	verifyPeer := func(peer *tls.ConnectionState) (string, error) {
+		if peer == nil || len(peer.VerifiedChains) == 0 || len(peer.PeerCertificates) == 0 || len(peer.PeerCertificates) > 8 {
+			return "", errors.New("verified client certificate required")
+		}
+		leaf := peer.PeerCertificates[0]
+		intermediates := x509.NewCertPool()
+		for _, cert := range peer.PeerCertificates[1:] {
+			intermediates.AddCert(cert)
+		}
+		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+			return "", errors.New("client certificate no longer valid")
+		}
+		sum := sha256.Sum256(leaf.Raw)
+		return hex.EncodeToString(sum[:]), nil
+	}
+	authorize := func(ctx context.Context, peer *tls.ConnectionState) (access.Principal, error) {
+		fp, err := verifyPeer(peer)
+		if err != nil {
+			return access.Principal{}, err
+		}
+		if principal := principals[fp]; principal.ID != "" {
+			return principal, nil
+		}
+		if cfg.ManagedIdentities {
+			return persistent.AuthenticateIdentity(ctx, fp, time.Now())
+		}
+		return access.Principal{}, errors.New("client identity not allowed")
+	}
+	metrics, err := monitoring.NewHandler(monitoring.NewStore())
+	if err != nil {
+		return nil, err
 	}
 	inflight := make(chan struct{}, 8)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -151,9 +160,39 @@ func New(cfg Config) (*Server, error) {
 			http.Error(w, "server busy", http.StatusServiceUnavailable)
 			return
 		}
-		principal, err := authorize(r.TLS)
+		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/enroll" {
+			fp, err := verifyPeer(r.TLS)
+			if err != nil {
+				http.Error(w, "client authentication required", http.StatusUnauthorized)
+				return
+			}
+			if principals[fp].ID != "" {
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			}
+			serveEnrollment(w, r, persistent, roots)
+			return
+		}
+		principal, err := authorize(r.Context(), r.TLS)
 		if err != nil {
 			http.Error(w, "client authentication required", http.StatusUnauthorized)
+			return
+		}
+		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/revoke" {
+			if !principal.Allows(access.ManageIdentities, access.Scope{}) {
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			}
+			fp, _ := verifyPeer(r.TLS)
+			serveRevocation(w, r, persistent, principal, fp, principals[fp].ID != "")
+			return
+		}
+		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/rotate" {
+			if principal.Role != access.Agent {
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			}
+			serveRotation(w, r, persistent, roots, principals)
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -176,6 +215,21 @@ func New(cfg Config) (*Server, error) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.HasPrefix(r.URL.Path, "/api/v1/jobs/") {
 			serveJob(w, r, persistent, principal)
+			return
+		}
+		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identity" {
+			if principal.Role != access.DevelopmentStatus {
+				_ = json.NewEncoder(w).Encode(struct {
+					ID   string      `json:"id"`
+					Role access.Role `json:"role"`
+				}{principal.ID, principal.Role})
+				return
+			}
+			http.Error(w, "access denied", http.StatusForbidden)
+			return
+		}
+		if !principal.Allows(access.ReadStatus, access.Scope{}) {
+			http.Error(w, "access denied", http.StatusForbidden)
 			return
 		}
 		switch r.URL.Path {
@@ -216,7 +270,14 @@ func New(cfg Config) (*Server, error) {
 		}
 	})
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true,
-		VerifyConnection: func(state tls.ConnectionState) error { _, err := authorize(&state); return err },
+		VerifyConnection: func(peer tls.ConnectionState) error {
+			if cfg.ManagedIdentities {
+				_, err := verifyPeer(&peer)
+				return err
+			}
+			_, err := authorize(context.Background(), &peer)
+			return err
+		},
 	}
 	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent}, nil
 }

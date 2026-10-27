@@ -54,3 +54,20 @@ func TestAllResourcesAndMalformedBindingsFailClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentHasOnlyAssignedObjectReads(t *testing.T) {
+	p := Principal{ID: "agent", Role: Agent, SourceIDs: []string{"source"}, RepositoryIDs: []string{"repo"}}
+	own := Scope{SourceID: "source", RepositoryIDs: []string{"repo"}}
+	if p.Validate() != nil || !p.Allows(ReadObject, own) {
+		t.Fatal("agent cannot read own object")
+	}
+	for _, action := range []Action{ReadStatus, ReadMetrics, ManageIdentities, ManageStorage, StartBackup, StartArchive, RestoreNew, RestoreOverwrite, Prune} {
+		if p.Allows(action, Scope{}) || p.Allows(action, own) {
+			t.Fatal("agent received unrelated authority", action)
+		}
+	}
+	p.SourceIDs = append(p.SourceIDs, "other")
+	if p.Validate() == nil {
+		t.Fatal("multi-source agent allowed")
+	}
+}

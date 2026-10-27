@@ -1,6 +1,6 @@
 # AP01: Dauerhafter Serverzustand
 
-Fortschreibung vom 27. Oktober: [AP02](2026-10-27-persistent-jobs.md) ergänzt Schema 2 und interne Jobsteuerung. Die folgenden Schema-1-Angaben dokumentieren den ursprünglichen AP01-Stand. Neue Bestände verwenden jetzt Schema 2; vorhandenes Schema 1 benötigt ausdrücklich `state-migrate` mit geprüfter Vorherkopie. Periodische Selbstsicherung und vollständiges Recoverybundle bleiben Folgearbeit AP20.
+Fortschreibung vom 27. Oktober: [AP02](2026-10-27-persistent-jobs.md) ergänzt Schema 2 und interne Jobsteuerung. Die folgenden Schema-1-Angaben dokumentieren den ursprünglichen AP01-Stand. [AP03](2026-10-27-managed-identities.md) verwendet inzwischen Schema 3; vorhandenes Schema 1 oder 2 benötigt ausdrücklich `state-migrate` mit geprüfter Vorherkopie. Periodische Selbstsicherung und vollständiges Recoverybundle bleiben Folgearbeit AP20.
 
 [Issue #11](https://github.com/Skrockle/Ur-BackupOS/issues/11), [Sicherheitsentscheidung](../architecture/2026-10-26-sqlite-state.md), [Arbeitsplan](../superpowers/plans/2026-10-26-sqlite-state.md). Dies ist die erste persistente Verwaltungsbasis; noch keine Auftragsausführung oder vollständige verschlüsselte Selbstsicherung.
 

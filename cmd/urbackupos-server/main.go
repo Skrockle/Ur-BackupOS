@@ -1,4 +1,4 @@
-// urbackupos-server runs the authenticated read-only development server.
+// urbackupos-server runs the authenticated native development server.
 package main
 
 import (
@@ -16,8 +16,6 @@ import (
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/server"
 	"ur-backupos/internal/state"
-	"ur-backupos/internal/strictjson"
-	"ur-backupos/internal/updates"
 )
 
 func main() {
@@ -36,6 +34,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "state-init" || args[0] == "state-backup" || args[0] == "state-migrate") {
 		return runState(ctx, args, out)
 	}
+	if len(args) > 0 && (args[0] == "identity-invite" || args[0] == "identity-revoke" || args[0] == "identity-audit") {
+		return runIdentity(ctx, args, out)
+	}
 	if len(args) == 0 || args[0] != "serve" {
 		return errors.New("usage: urbackupos-server serve --config <absolute-private-config.json>")
 	}
@@ -45,13 +46,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || !filepath.IsAbs(*path) {
 		return errors.New("invalid server arguments")
 	}
-	data, err := updates.ReadLocal(*path, 16<<10, true)
+	cfg, err := readServerConfig(*path)
 	if err != nil {
-		return errors.New("invalid private server configuration file")
-	}
-	var cfg server.Config
-	if strictjson.Decode(data, &cfg) != nil {
-		return errors.New("invalid server configuration")
+		return err
 	}
 	s, err := server.New(cfg)
 	if err != nil {
@@ -81,7 +78,7 @@ func runState(ctx context.Context, args []string, out io.Writer) (result error) 
 		return json.NewEncoder(out).Encode(struct {
 			Migrated bool `json:"migrated"`
 			Schema   int  `json:"schema"`
-		}{true, 2})
+		}{true, 3})
 	}
 	var store *state.Store
 	var err error

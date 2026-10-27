@@ -4,7 +4,7 @@
 
 - [x] Gemeinsame Rollen-/Objektentscheidung und begrenzte private Bindungen implementieren; alle Ressourcen eines Archivjobs prüfen. Lesenden Jobstatus an echte mTLS-/SQLite-API anbinden. Bestehende Status-/Scrapergrenzen erhalten.
 - [x] Internen Browser-Sitzungs-/CSRF-Vertrag mit direkter Request-Negativmatrix und begrenzten Ressourcen implementieren; bis zum Audit-/Lifecycleanschluss keine Schreibendpunkte freigeben. Noch kein öffentlicher Login-/Logoutendpunkt.
-- [ ] Persistente Enrollment-/Identitäts-/Rotation-/Entzugsverwaltung mit ausdrücklicher geprüfter Migration konkretisieren und implementieren. Abbruch und bestehende TLS-Verbindungen prüfen.
+- [x] Persistente Enrollment-/Identitäts-/Rotation-/Entzugsverwaltung mit ausdrücklicher geprüfter Migration konkretisieren und implementieren. Abbruch und bestehende TLS-Verbindungen prüfen. Begrenzter nativer Pfad für bereits ausgestellte Client-CA-Zertifikate; eigene CA-/CSR-Ausstellung bleibt zusätzlich offen.
 - [ ] Geschützte Secretübergabe und bereinigtes geschütztes Audit inklusive Marker-/Export-/Recoverytests umsetzen; Verschlüsselungsfreigabe an tatsächlich qualifizierten Dienstebereich binden.
 - [ ] Gesamttests, Vet, Race/CI, Dokumentation und Issueabnahme. #13 bleibt bis zum vollständigen Nachweis offen.
 
@@ -20,6 +20,14 @@ Sitzungs-/CSRF-Requesttests verwenden synthetischen verifizierten TLS-Zustand: F
 
 Lokal Go 1.27.3/Linux amd64: vollständige Suite `go test -count=1 ./...`, `go vet ./...`, `gofmt` und `git diff --check` bestanden. [Bedienung und verbleibende Grenzen](../../development/2026-10-27-access-control.md).
 
-Finaler Code: [590d9d2](https://github.com/Skrockle/Ur-BackupOS/commit/590d9d2a6c171f6e8a020826da2eb2fd3223a3ab), [CI 40491060368](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40491060368). Alle acht Jobs sind erfolgreich: Unit-Tests/Vet auf Linux/Windows/macOS, Race auf Linux/macOS, Format/Fuzz, Advisoryscan, Cross-Builds, Gate und bestehender Entwicklungspublisher. Windows-Stateintegration bleibt übersprungen und unqualifiziert. Der lokale Serverbuild meldet exakt diesen Commit mit `modified=false`.
+Code der ersten Stufe: [590d9d2](https://github.com/Skrockle/Ur-BackupOS/commit/590d9d2a6c171f6e8a020826da2eb2fd3223a3ab), [CI 40491060368](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40491060368). Alle acht Jobs sind erfolgreich: Unit-Tests/Vet auf Linux/Windows/macOS, Race auf Linux/macOS, Format/Fuzz, Advisoryscan, Cross-Builds, Gate und bestehender Entwicklungspublisher. Windows-Stateintegration bleibt übersprungen und unqualifiziert. Der lokale Serverbuild meldet exakt diesen Commit mit `modified=false`.
 
-Persistentes Enrollment, Rotation und Entzug auf bestehenden TLS-Verbindungen, geschützte Secrets, bereinigtes Audit und die öffentliche Browseranbindung sind weiter offen. Der Server bleibt schreibfrei und noch nicht backupbereit. Frühere Teil- und Friststände haben ihre jeweiligen nativen CI-Prüfungen bestanden; maßgeblich für den finalen Code ist der oben verlinkte Lauf.
+Persistentes Enrollment, Rotation und Entzug auf bestehenden TLS-Verbindungen, geschützte Secrets, bereinigtes Audit und die öffentliche Browseranbindung sind weiter offen. Dieser erste Teilstand hatte noch keine Identitäts-Schreibpfade und war nicht backupbereit. Der zweite Abschnitt unten erweitert dies ausdrücklich um native Identitätsoperationen. Frühere Teil- und Friststände haben ihre jeweiligen nativen CI-Prüfungen bestanden; maßgeblich für den finalen Code ist der oben verlinkte Lauf.
+
+## Zweiter Abschnitt: Schema 3 und verwaltete Zertifikatsbindungen
+
+[Sicherheitsentscheidung](../../architecture/2026-10-27-persistent-identities.md), [Bedienung, Nachweise und offene Grenzen](../../development/2026-10-27-managed-identities.md). Gemeinsamer Store/Accessvertrag mit FK-gebundenen Bereichen, gehashten einmaligen Einladungen und begrenztem Audit. Native Aufnahme, zweistufige Zertifikatsrotation und administrativer Widerruf sind im ausdrücklichen optionalen Verwaltungsmodus angebunden. Keine privaten Zertifikatsschlüssel oder Rollenbehauptungen in Protokollanfragen. Keine Browser-Schreibfreigabe.
+
+Lokale Gesamttests und Vet bestanden; neue APIs zunächst RED → GREEN. Echte mTLS-Verbindungen wiederverwendet und nach Rotation/Widerruf erneut geprüft. Parallelität/Replay/Expiry, volle Auditbereiche, Transaktionsabbruch, bereinigte CLI-Tokenausgabe, Migration 1/2→3 mit unabhängiger Vorherkopie, erhaltenen Jobs/Locks und abruptem Migrationsprozess geprüft. CI-Nachweis folgt nach Veröffentlichung.
+
+#13 bleibt offen: eigene CA-/CSR-Ausstellung und sichere Provisionierung, Secretablage/-übergabe, externe Widerrufs-/Audit-/Recoveryqualifikation, vollständiger Auditvertrag und öffentliche Browserintegration. Bereits ausgestellte Zertifikate aus dem vorhandenen Provisionierungsweg sind eine ausdrücklich begrenzte Zwischenstufe.

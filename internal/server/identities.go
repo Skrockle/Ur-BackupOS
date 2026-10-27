@@ -1,0 +1,127 @@
+package server
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+
+	"ur-backupos/internal/access"
+	"ur-backupos/internal/state"
+	"ur-backupos/internal/strictjson"
+)
+
+// Agent writes are not browser endpoints: TLS key possession, JSON and an
+// absent browser Origin/fetch context are all mandatory. No CORS bypass.
+func readAgentJSON(w http.ResponseWriter, r *http.Request, store *state.Store, value any) bool {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		denyIdentity(w, r, store, http.StatusMethodNotAllowed)
+		return false
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || len(r.Header.Values("Origin")) != 0 || len(r.Header.Values("Sec-Fetch-Site")) != 0 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" {
+		denyIdentity(w, r, store, http.StatusBadRequest)
+		return false
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
+	if err != nil || strictjson.Decode(data, value) != nil {
+		denyIdentity(w, r, store, http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func denyIdentity(w http.ResponseWriter, r *http.Request, store *state.Store, status int) {
+	if store.NoteIdentityDenial(r.Context(), time.Now()) != nil {
+		status = http.StatusServiceUnavailable
+	}
+	http.Error(w, "identity request rejected", status)
+}
+
+func peerCertificate(peer *tls.ConnectionState, roots *x509.CertPool) (access.Certificate, error) {
+	intermediates := x509.NewCertPool()
+	if peer != nil && len(peer.PeerCertificates) > 0 {
+		for _, cert := range peer.PeerCertificates[1:] {
+			intermediates.AddCert(cert)
+		}
+		if len(peer.PeerCertificates) > 0 {
+			return access.VerifyClientCertificate(peer.PeerCertificates[0], roots, intermediates, time.Now())
+		}
+	}
+	return access.VerifyClientCertificate(nil, roots, intermediates, time.Now())
+}
+
+func serveEnrollment(w http.ResponseWriter, r *http.Request, store *state.Store, roots *x509.CertPool) {
+	var request struct {
+		Token string `json:"token"`
+	}
+	if !readAgentJSON(w, r, store, &request) {
+		return
+	}
+	cert, err := peerCertificate(r.TLS, roots)
+	if err != nil {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	principal, err := store.EnrollIdentity(r.Context(), request.Token, cert, time.Now())
+	if err != nil {
+		http.Error(w, "enrollment rejected", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		ID   string      `json:"id"`
+		Role access.Role `json:"role"`
+	}{principal.ID, principal.Role})
+}
+
+func serveRotation(w http.ResponseWriter, r *http.Request, store *state.Store, roots *x509.CertPool, bootstrap map[string]access.Principal) {
+	var request struct {
+		Certificate string `json:"certificate_pem"`
+	}
+	if !readAgentJSON(w, r, store, &request) {
+		return
+	}
+	cert, err := access.VerifyClientPEM([]byte(request.Certificate), roots, time.Now())
+	if err != nil {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	if bootstrap[cert.Fingerprint()].ID != "" {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	old, err := peerCertificate(r.TLS, roots)
+	if err != nil {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	token, err := store.BeginRotation(r.Context(), old.Fingerprint(), cert, time.Now())
+	if err != nil {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Token string `json:"token"`
+	}{token})
+}
+
+func serveRevocation(w http.ResponseWriter, r *http.Request, store *state.Store, actor access.Principal, fp string, bootstrap bool) {
+	var request struct {
+		ID string `json:"id"`
+	}
+	if !readAgentJSON(w, r, store, &request) {
+		return
+	}
+	if err := store.RevokeIdentityAuthorized(r.Context(), request.ID, actor, fp, bootstrap, time.Now()); err != nil {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Revoked bool `json:"revoked"`
+	}{true})
+}

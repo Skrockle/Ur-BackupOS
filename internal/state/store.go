@@ -157,7 +157,7 @@ func openVersion(ctx context.Context, dir string, create bool, version int) (res
 	if mode != "wal" || synchronous != 2 || foreignKeys != 1 {
 		return nil, errors.New("required state durability settings unavailable")
 	}
-	if version == 2 {
+	if version == schemaVersion {
 		if _, err = s.db.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',owner_epoch=?,lease_until=0,next_run=0 WHERE state IN ('running','reconciling')", s.epoch); err != nil {
 			return nil, errors.New("fence previous controller executions")
 		}

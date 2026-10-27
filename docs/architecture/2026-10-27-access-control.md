@@ -2,6 +2,8 @@
 
 Stand: 27. Oktober 2026. Status: vorläufige Entwicklungsentscheidung; Produktfreigabe bleibt bis zur vollständigen Identitäts-/Secret-/Auditabnahme gesperrt. Verantwortlich: Projektentwicklung, unabhängiger Sicherheitsreview als Folgegate. [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13). Anforderungen REQ-CLIENT-001, REQ-UI-002, REQ-OPS-003; SEC-001–008/011/019/020/022.
 
+Fortschreibung: [persistente Zertifikatsbindungen und native Aufnahme-/Rotations-/Widerrufswege](2026-10-27-persistent-identities.md) ergänzen die hier dokumentierte erste Stufe. Browser-Schreibpfade, eigene CA-Ausstellung und Secret-Vault bleiben gesperrt.
+
 ## Entscheidung und Stufen
 
 Ein gemeinsames Go-Paket `internal/access` entscheidet anhand serverseitig gebundener Identität, Rolle und vollständigem Quellen-/Repositoryumfang. Keine Rolle oder Objektzuordnung aus Agenten-/Browserberichten übernehmen. Administratoren dürfen administrieren; Backupoperatoren dürfen zugewiesene Objekte lesen/sichern/kopieren und in neue Ziele restaurieren. Prüfer lesen zugewiesene Objekte. Überschreiben, Identitäts-/Speicheränderung und Bereinigung bleiben administrativ. Scraper haben ausschließlich Metrikrechte; der vorhandene Entwicklungsstatuszugang bleibt auf den bisherigen aggregierten Status beschränkt. Unbekannte Rollen, Aktionen, leere/ungültige Bereiche und unvollständige Objektzuordnungen werden verweigert.

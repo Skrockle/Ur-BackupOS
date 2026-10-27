@@ -2,6 +2,8 @@
 
 [Arbeitspaket #12](https://github.com/Skrockle/Ur-BackupOS/issues/12), [Arbeitsplan](../superpowers/plans/2026-10-26-persistent-jobs.md), [Sicherheitsentscheidung](../architecture/2026-10-26-persistent-jobs.md). Stand: 27. Oktober 2026. Implementierte interne Orchestrierung mit echter SQLite und synthetischen Backendtests; keine reale Backup-/Restorefreigabe.
 
+Fortschreibung: [AP03 / Schema 3](2026-10-27-managed-identities.md) ergänzt persistente Identitäten. Die folgenden Schema-2-Angaben beschreiben die AP02-Abnahmestufe; neue Bestände verwenden jetzt Schema 3, ältere benötigen den ausdrücklichen Migrationsbefehl.
+
 ## Dauerhafter Ablauf
 
 `state.Enqueue` nimmt `backup` (Standard), `archive`, `restore` und `prune` an. Gleiche ID mit gleicher Policy/Typ/Ziel ist idempotent, auch bei vollem Jobbestand oder bereits abgeschlossenem Job. Eine andere Bedeutung derselben ID wird abgewiesen. Archive benötigen eine vorhandene zweite Ziel-ID, die sich vom Primärziel unterscheidet. Es gibt keine neuen HTTP-Schreibrechte oder freien Befehls-/Pfadparameter.

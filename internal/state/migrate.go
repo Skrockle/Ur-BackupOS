@@ -26,7 +26,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 1)
+	s, err := openVersion(ctx, canonical, false, 2)
+	if err != nil {
+		s, err = openVersion(ctx, canonical, false, 1)
+	}
 	if err != nil {
 		return err
 	}
@@ -39,8 +42,13 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 		return errors.New("begin schema migration")
 	}
 	defer tx.Rollback()
-	if err = migrateJobsTx(ctx, tx); err != nil {
-		return errors.New("schema migration rejected")
+	if s.schema == 1 {
+		if err = migrateJobsTx(ctx, tx); err != nil {
+			return errors.New("job schema migration rejected")
+		}
+	}
+	if err = migrateIdentityTx(ctx, tx); err != nil {
+		return errors.New("identity schema migration rejected")
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
@@ -49,6 +57,19 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 		return errors.New("migration commit not confirmed; inspect state before retry")
 	}
 	return nil
+}
+
+func migrateIdentityTx(ctx context.Context, tx *sql.Tx) error {
+	for _, name := range identityTables {
+		if _, err := tx.ExecContext(ctx, tables[name]); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO identity_denials VALUES(1,0,0)"); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "PRAGMA user_version=3")
+	return err
 }
 
 func migrateJobsTx(ctx context.Context, tx *sql.Tx) error {

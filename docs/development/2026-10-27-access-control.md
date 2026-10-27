@@ -2,6 +2,8 @@
 
 [Issue #13](https://github.com/Skrockle/Ur-BackupOS/issues/13), [Plan](../superpowers/plans/2026-10-27-identities-and-access.md), [Sicherheitsentscheidung](../architecture/2026-10-27-access-control.md). Noch keine vollständige Identitäts-/Secretverwaltung oder Produktfreigabe.
 
+Fortschreibung: [Schema 3 und verwaltete Zertifikatsbindungen](2026-10-27-managed-identities.md) ergänzen diesen ersten Teilstand um native Aufnahme/Rotation, Laufzeitwiderruf und begrenztes Audit. Browser-Schreibpfade und eigene CA-Ausstellung bleiben offen.
+
 ## Private Entwicklungsbindungen
 
 Die bestehende private JSON-Serverkonfiguration akzeptiert zusätzlich `administrator`, `backupoperator` und `auditor`. Menschliche Bindungen benötigen eine eindeutige ID; Operatoren und Prüfer zusätzlich explizite `source_ids` und `repository_ids`. Jede Liste enthält höchstens 64 eindeutige syntaktisch gültige Metadatenkennungen. Administratoren haben globalen Bereich und dürfen daher keine missverständlich ignorierten Teilbereiche angeben. Die vorhandenen Rollen `status` und `metrics` behalten ihre bisherigen Rechte; sie bekommen keine Objektzugriffe.
