@@ -28,6 +28,9 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) > 0 && args[0] == "power-preview" {
+		return runPowerPreview(ctx, args, out)
+	}
 	if len(args) == 1 && args[0] == "--version" {
 		return json.NewEncoder(out).Encode(buildinfo.Current("urbackupos-server"))
 	}
@@ -87,7 +90,7 @@ func runState(ctx context.Context, args []string, out io.Writer) (result error) 
 		return json.NewEncoder(out).Encode(struct {
 			Migrated bool `json:"migrated"`
 			Schema   int  `json:"schema"`
-		}{true, 5})
+		}{true, state.SchemaVersion})
 	}
 	var store *state.Store
 	var err error

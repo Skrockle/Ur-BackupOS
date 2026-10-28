@@ -26,6 +26,7 @@ Aktuelle ausdrückliche Nutzeranweisungen und übergeordnete Vorgaben haben Vorr
 
 ## Unverhandelbare Schutzregeln
 
+- Stromspararbeit verwendet den [gemeinsamen Energievertrag](docs/architecture/2026-10-28-energy-policy.md). Lesende Vorschauen erteilen keine Hostfreigabe; Entwicklungs-VM/Host nicht als beiläufigen Test suspendieren oder abschalten. Native Wake-/Entsperr-/Poolqualifikation und atomare Admission bleiben Pflicht.
 - Keine eigenen Krypto-, Dedup-, Backupformat- oder PBS-Protokollimplementierungen; geprüfte native Backends verwenden. Keine abgeschaltete TLS-/Signaturprüfung als Problemlösung.
 - Keine Produktionsdaten, echten Schlüssel, Hostgeräte oder Cloudziele für Entwicklungstests ohne konkrete passende Nutzerautorisierung. Vor destruktiver Ausführung Zielidentität, Umfang und Wiederherstellungsweg prüfen. Bestehende Autorisierung nicht erneut abfragen; reine Prüfung und reversible lokale Arbeit fortsetzen.
 - Keine Secrets in Repository, Prompts an externe Helfer, Logs, Screenshots oder Testartefakten. Nur synthetische Testdaten verwenden und Diagnoseausgaben bereinigen.

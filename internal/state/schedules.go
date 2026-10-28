@@ -133,30 +133,40 @@ func (s *Store) PlanDue(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
+
 		for _, v := range schedules {
-			loc, _ := v.location()
-			date := now.In(loc).Format("2006-01-02")
-			day, _ := time.Parse("2006-01-02", date)
-			for days := 0; days < 3; days++ {
-				candidate := day.AddDate(0, 0, -days).Format("2006-01-02")
-				if candidate <= v.last {
-					break
-				}
-				due, e := v.DueOn(candidate)
-				if e != nil || due.After(now) {
-					continue
-				}
-				digest := sha256.Sum256([]byte(v.ID + "\x00" + candidate))
-				id := hex.EncodeToString(digest[:])
-				if err = enqueueTx(ctx, tx, Job{ID: id, PolicyID: v.PolicyID, Kind: "backup", State: "queued"}); err != nil {
-					return err
-				}
-				if _, err = tx.ExecContext(ctx, "UPDATE schedules SET last_date=? WHERE id=?", candidate, v.ID); err != nil {
-					return err
-				}
-				break
+			candidate, _ := latestScheduledDay(v, now)
+			if candidate == "" {
+				continue
+			}
+			digest := sha256.Sum256([]byte(v.ID + "\x00" + candidate))
+			id := hex.EncodeToString(digest[:])
+			if err = enqueueTx(ctx, tx, Job{ID: id, PolicyID: v.PolicyID, Kind: "backup", State: "queued"}); err != nil {
+				return err
+			}
+			if _, err = tx.ExecContext(ctx, "UPDATE schedules SET last_date=? WHERE id=?", candidate, v.ID); err != nil {
+				return err
 			}
 		}
 		return nil
 	})
+}
+
+// Shared by durable admission and read-only energy planning. Never advance a
+// watermark here; it belongs to the enqueue transaction only.
+func latestScheduledDay(v savedSchedule, now time.Time) (string, time.Time) {
+	loc, _ := v.location()
+	date := now.In(loc).Format("2006-01-02")
+	day, _ := time.Parse("2006-01-02", date)
+	for days := 0; days < 3; days++ {
+		candidate := day.AddDate(0, 0, -days).Format("2006-01-02")
+		if candidate <= v.last {
+			break
+		}
+		due, err := v.DueOn(candidate)
+		if err == nil && !due.After(now) {
+			return candidate, due
+		}
+	}
+	return "", time.Time{}
 }

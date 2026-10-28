@@ -85,7 +85,7 @@ Aktueller Stand: M0a hat Teilaspekte von Clientqualifikation, Kapazitätsplanung
 | --- | --- | --- |
 | REQ-RESTORE-001 | Restore in neue isolierte Ziele; Inhalt und Metadaten bzw. VM-/Anwendungsfunktion prüfen. | Nachweise je Quelltyp und Backend; keine automatische Ausführung fremder Hooks/Identitäten. Überschreiben separat autorisieren. A04/A08/A10, T04–T08/T10. |
 | REQ-RESTORE-002 | Strukturprüfung, Inhaltsprüfung und praktischer Restore sind getrennte Prüfungen mit sichtbarem Alter/Rückstand. | Beschädigte Daten werden erkannt; überfällige Zyklen sichtbar. Tägliche/wöchentliche/monatliche Konzeptintervalle gegen reale Wartungsfenster qualifizieren. A10, T08/T09/T15. |
-| REQ-SELF-001 | SQLite auf lokalem XFS mit WAL/FULL; konsistentes Online-Backup und verschlüsseltes Selbstsicherungsbundle. | Integritäts-/Stromausfall-/Updateabbruchtests; keine einfache Kopie laufender `.db`. Startwert alle 15 Minuten sowie nach relevanten Änderungen/vor Updates. A10/A13, T02/T12. |
+| REQ-SELF-001 | SQLite auf lokalem XFS mit WAL/FULL; konsistentes Online-Backup und verschlüsseltes Selbstsicherungsbundle. | Integritäts-/Stromausfall-/Updateabbruchtests; keine einfache Kopie laufender `.db`. Startwert im aktiven Betrieb alle 15 Minuten sowie nach relevanten Änderungen/vor Updates; vor qualifiziertem Schlafübergang letzter aktueller Änderungsstand unabhängig bestätigt. A10/A13, T02/T12. |
 | REQ-SELF-002 | Rettungsmedium und externes Recoverybundle erlauben Wiederaufbau ohne alte Appliance; Schlüsselbootstrap unabhängig von gesperrter Verwaltung. | Verlust von Boot-/Dienstebereich und ursprünglicher SQLite testen; reale Backendpunkte nach Entsperrung neu abgleichen, alte Leases nicht übernehmen. A10/A11/A13, T08/T12. |
 
 ## Netzwerk, Leistung und Leerlauf
@@ -96,6 +96,18 @@ Aktueller Stand: M0a hat Teilaspekte von Clientqualifikation, Kapazitätsplanung
 | REQ-NET-002 | Begrenzte Parallelübertragung und Poolworker mit Restorepriorität; LACP-Leistung tatsächlich messen. | Einzel-/Mehrverbindung und Ein-/Ausgangsverteilung prüfen. HTTP/2-Streams nicht als unabhängige TCP-Flüsse zählen; ein Flow verspricht keine Bündelbandbreite. restic startet mit vier zu qualifizierenden Backendverbindungen. A05/A07, T03/T11. |
 | REQ-PERF-001 | Quelllesen, Scanzeit, logische Bytes, Wiederverwendung, Netzbytes und zusätzliche Belegung getrennt messen; kleine Dateien und Restore separat bewerten. | Reproduzierbarer gemischter Datensatz mit Dateien/s, Latenz, CPU/RAM und Abschlusszeit; unbekannte Werte nicht als Messung ausgeben. A05/A06/A07, T03/T04/T15. |
 | REQ-PERF-002 | Niedrige Leerlauflast; Tools/Testdienste bedarfsgesteuert. Kein PBS-Dienst im v1-Umfang. | Budgets aus Konzept §3.2 messen: Kerndienste bis 512 MiB, Unraid-Agent/Helper bis 64 MiB; Zusatzdienste unter 1 % eines Kerns über zehn Minuten ohne UI-Sitzung. A12, T03. |
+
+## Elektrischer Verbrauch und automatischer Schlafbetrieb
+
+Nutzerpriorität vom 28. Oktober 2026; [Energieentscheidung](../architecture/2026-10-28-energy-policy.md), AP18/#28. Niedrige CPU-/RAM-Last ist kein Nachweis niedriger Wattaufnahme.
+
+| ID | Muss-Anforderung | Abnahmekriterium / Bezug |
+| --- | --- | --- |
+| REQ-POWER-001 | Elektrische Leistungsaufnahme und Energiebedarf des gesamten Servers im Arbeits-, Leerlauf-, Suspend- und Auszustand erfassen. | Extern gemessene W/Wh einschließlich Laufwerken/NIC/HBA, Start-/Wakekosten und repräsentativer Tageslast; keine behauptete Einsparung aus Modell-/CPUdaten. |
+| REQ-POWER-002 | Explizit aktivierbarer autonomer Suspend-/Ausschaltbetrieb zwischen Arbeitsfenstern, standardmäßig deaktiviert. | Neue Arbeit atomar sperren, aktive/unklare/fällige Jobs, Locks, Restore/Update, Poolwartung, Recovery und Admininhibitoren berücksichtigen. Unbekannt bleibt an; getrennte Hostqualifikation je Profil. |
+| REQ-POWER-003 | Rechtzeitiges verifiziertes Aufwecken vor frühestem Backup-/Archiv-/Prüf-/Wartungs-/RPOtermin mit Startreserve und maximaler Offlinezeit. | RTC/externer Wakeweg setzen und zurücklesen; DST, Uhrkorrektur, neue Termine, zu kurzes Fenster und Weckerfehler prüfen. Ein laufender systemd-Timer ist kein allgemeiner S5-Einschalter. |
+| REQ-POWER-004 | Vor Schlafen dauerhaft bestätigte Zustands-/Auditkopie, nach Resume/Boot vollständiger Abgleich einschließlich Zeit, Schlüsseln, Pool, Netz und nativen Operationen. | Fehlende LUKS-/Vault-/Netzquelle blockiert, keine Klartextablage als Ersatz. Hibernate nur nach eigener verschlüsselter Resumequalifikation. Kein Lease-/Lockfreigeben allein wegen Schlaf/Wakeup. |
+| REQ-POWER-005 | Kontrollierte On-demand-Anforderung und Rettungszugang; geplante Offlinezeit im unabhängigen Monitoring sichtbar und befristet. | Agent-/Benutzerauftrag weckt über qualifizierten externen Weg oder meldet explizit spätere Verfügbarkeit. Wake ist keine Authentisierung; verspätetes/fehlendes Aufwachen alarmiert, RPO-Alarme bleiben wirksam. |
 
 ## Monitoring mit Prometheus
 

@@ -59,7 +59,18 @@ func open(ctx context.Context, dir string, create bool) (result *Store, err erro
 	return openVersion(ctx, dir, create, schemaVersion)
 }
 
-func openVersion(ctx context.Context, dir string, create bool, version int) (result *Store, err error) {
+// OpenInspection retains native ownership/lock/schema checks but performs no
+// controller takeover, job fencing, schema initialization or logical writes.
+// It refuses a running controller's exclusive lock.
+func OpenInspection(ctx context.Context, dir string) (*Store, error) {
+	return openVersionMode(ctx, dir, false, schemaVersion, true)
+}
+
+func openVersion(ctx context.Context, dir string, create bool, version int) (*Store, error) {
+	return openVersionMode(ctx, dir, create, version, false)
+}
+
+func openVersionMode(ctx context.Context, dir string, create bool, version int, inspection bool) (result *Store, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err = ctx.Err(); err != nil {
@@ -129,7 +140,7 @@ func openVersion(ctx context.Context, dir string, create bool, version int) (res
 			return nil, errors.New("existing state schema or integrity rejected")
 		}
 	}
-	s.db, err = connect(path, false)
+	s.db, err = connect(path, inspection)
 	if err != nil {
 		return nil, errors.New("open state database")
 	}
@@ -158,7 +169,7 @@ func openVersion(ctx context.Context, dir string, create bool, version int) (res
 	if mode != "wal" || synchronous != 2 || foreignKeys != 1 {
 		return nil, errors.New("required state durability settings unavailable")
 	}
-	if version == schemaVersion {
+	if version == schemaVersion && !inspection {
 		if _, err = s.db.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',owner_epoch=?,lease_until=0,next_run=0 WHERE state IN ('running','reconciling')", s.epoch); err != nil {
 			return nil, errors.New("fence previous controller executions")
 		}

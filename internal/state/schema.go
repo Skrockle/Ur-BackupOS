@@ -8,7 +8,9 @@ import (
 	"strings"
 )
 
-const schemaVersion = 6
+// SchemaVersion is the canonical current state version for native CLI results.
+const SchemaVersion = 6
+const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
 const maxDatabaseBytes = 64 << 20

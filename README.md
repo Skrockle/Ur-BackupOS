@@ -92,3 +92,9 @@ v1 entwickelt den nativen Ur-BackupOS-Server mit restic/rest-server für Dateien
 ## Optionale Betriebsintegration
 
 Eine konkrete externe Prometheus-/Unraid-Konfiguration ist ein standortbezogenes Extra. Sie gehört nicht zur Produktinstallation oder zum CI-/Releasepfad. Lokale Sonderkonfigurationen unter `deploy/monitoring/unraid/` werden nicht versioniert; private Schlüssel verbleiben außerhalb des Repositorys. Die Nutzerkonfiguration wurde laut Rückmeldung im aktiven Prometheus-Config-Verzeichnis abgelegt und umbenannt; ein erfolgreicher Scrape ist damit noch nicht nachgewiesen. Generische Exporter-/Monitoringverträge werden unabhängig davon weiterentwickelt.
+
+## Stromsparbetrieb
+
+Zeitplanabhängiger Suspend und geordnetes Ausschalten sind verbindlicher v1-Umfang. Der [erste gemeinsame Energieplaner](docs/development/2026-10-28-energy-planning.md) berücksichtigt tatsächliche Zustände und liefert eine lesende Vorschau; noch keine Hostausführung. Reale Wake-/Entsperr-/Poolqualifikation und W/Wh-Messung bleiben erforderlich. Die Entwicklungs-VM wird nicht abgeschaltet.
+
+Dieses GitHub-Repository ist privat. GitHub-Dateilinks benötigen die Anmeldung mit einem berechtigten Konto; ohne diese Anmeldung kann GitHub 404 anzeigen. Die versionierten Vorschauen liegen außerdem direkt unter `docs/development/images/` im lokalen Checkout.
