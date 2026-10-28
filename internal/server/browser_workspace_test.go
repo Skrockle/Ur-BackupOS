@@ -90,13 +90,25 @@ func TestBrowserConfigurationFlowScopeCSRFAndPersistence(t *testing.T) {
 		t.Fatal("persistent plan detail", code)
 	}
 	post("/admin/plans/new", invalid, 422)
+	// Valid legacy configurations may have multiple schedules for one policy.
+	// Details must show every time rather than silently replacing the first one.
+	if err := f.server.state.CreateSchedule(context.Background(), state.Schedule{ID: "nightly-extra", PolicyID: "nightly", Zone: "UTC", Hour: 14}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body = request(admin, "GET", "/admin/plans/detail?id=nightly", nil); code != 200 || !strings.Contains(body, "02:30 · Europe/Berlin") || !strings.Contains(body, "14:00 · UTC") {
+		t.Fatal("detail hid a configured schedule", code)
+	}
+	if code, body = request(admin, "GET", "/admin/plans", nil); code != 200 || !strings.Contains(body, "2 scheduled times") {
+		t.Fatal("schedule summary hid multiple times", code)
+	}
+
 	// Metadata creation must never manufacture job execution or backup readiness.
 	snapshot, err := f.server.state.Snapshot(context.Background())
 	if err != nil || len(snapshot.Jobs) != 2 || len(snapshot.Sources) != 3 || len(snapshot.Policies) != 3 {
 		t.Fatal("configuration manufactured execution", err)
 	}
 	schedules, err := f.server.state.Schedules(context.Background())
-	if err != nil || len(schedules) != 1 {
+	if err != nil || len(schedules) != 2 {
 		t.Fatal("schedule not stored", err)
 	}
 	events, err := f.server.state.VaultAudit(context.Background(), state.LocalVaultCaller())

@@ -64,6 +64,8 @@ async function main() {
     await page.keyboard.press('Tab');
     assert.equal(await page.locator(':focus').textContent(), 'Zum Inhalt');
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(17, 21, 28)');
+    assert((await page.locator('.plan-panel .button').boundingBox()).height >= 44, 'primary action touch target');
+    assert((await page.getByRole('button', { name: 'Abmelden', exact: true }).boundingBox()).height >= 44, 'logout touch target');
     await accessibility(page, 'overview desktop');
     await page.getByRole('heading', { name: 'Betriebsübersicht', exact: true }).click();
     await page.screenshot({ path: path.join(output, 'overview-desktop.png'), fullPage: true });

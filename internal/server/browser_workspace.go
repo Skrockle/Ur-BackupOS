@@ -73,7 +73,7 @@ func configFields(section string, snapshot state.Snapshot) *browserConfiguration
 		for _, t := range snapshot.Targets {
 			target.Options = append(target.Options, browserOption{t.ID, t.ID})
 		}
-		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
+		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Hint: "Ein täglicher Plan berücksichtigt auch den letzten fälligen Termin. Die Ausführung bleibt bis zur Backendfreigabe gesperrt.", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
 	}
 	// Native selects own their OS popup. Empty metadata cannot create a fake choice.
 	for i := range f.Fields {
@@ -295,10 +295,12 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					found = true
 					detail.Kind = "backup"
 					detail.Description = "Gespeicherte Zuordnung und Zeitplanung. Die Ausführung bleibt bis zur Backendfreigabe gesperrt."
-					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Ausführung", Value: "Ohne Zeitplan"}}
-					for _, s := range schedules {
-						if s.PolicyID == id {
-							detail.Facts[2].Value = fmt.Sprintf("%02d:%02d · %s", s.Hour, s.Minute, s.Zone)
+					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Zeitplan", Value: "Ohne Zeitplan"}}
+					labels := browserScheduleDescriptions(p.ID, schedules)
+					if len(labels) > 0 {
+						detail.Facts = detail.Facts[:2]
+						for _, label := range labels {
+							detail.Facts = append(detail.Facts, browserFact{Label: "Zeitplan", Value: label})
 						}
 					}
 				}
@@ -334,13 +336,24 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 func browserPlanRows(inventory state.Snapshot, schedules []state.Schedule, v browserView) []browserRow {
 	rows := []browserRow{}
 	for _, p := range inventory.Policies {
+		labels := browserScheduleDescriptions(p.ID, schedules)
 		schedule := v.Text("Ohne Zeitplan")
-		for _, s := range schedules {
-			if s.PolicyID == p.ID {
-				schedule = fmt.Sprintf("%02d:%02d · %s", s.Hour, s.Minute, s.Zone)
-			}
+		if len(labels) == 1 {
+			schedule = labels[0]
+		} else if len(labels) > 1 {
+			schedule = v.Number(len(labels)) + " " + v.Text("Termine")
 		}
 		rows = append(rows, browserRow{ID: p.ID, Href: "/admin/plans/detail?id=" + p.ID, Cells: []string{p.ID, p.SourceID, p.TargetID, schedule, v.Text("Backendfreigabe ausstehend")}})
 	}
 	return rows
+}
+
+func browserScheduleDescriptions(policy string, schedules []state.Schedule) []string {
+	var labels []string
+	for _, s := range schedules {
+		if s.PolicyID == policy {
+			labels = append(labels, fmt.Sprintf("%02d:%02d · %s", s.Hour, s.Minute, s.Zone))
+		}
+	}
+	return labels
 }

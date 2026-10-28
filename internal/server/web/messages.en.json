@@ -284,5 +284,7 @@
   "Weiter bearbeiten": "Keep editing",
   "Eingaben verwerfen": "Discard changes",
   "Vor der ersten Sicherung": "Before your first backup",
-  "Ein Backupplan verbindet vorhandene Quellen und Ziele. Beginnen Sie mit der Registrierung.": "A backup plan connects existing sources and targets. Start by registering them."
+  "Ein Backupplan verbindet vorhandene Quellen und Ziele. Beginnen Sie mit der Registrierung.": "A backup plan connects existing sources and targets. Start by registering them.",
+  "Termine": "scheduled times",
+  "Ein täglicher Plan berücksichtigt auch den letzten fälligen Termin. Die Ausführung bleibt bis zur Backendfreigabe gesperrt.": "A daily plan also accounts for its most recent due time. Execution remains blocked until backend approval."
 }
