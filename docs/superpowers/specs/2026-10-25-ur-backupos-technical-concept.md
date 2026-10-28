@@ -86,6 +86,8 @@ flowchart LR
   RC --> S3[S3-Archive]
 ```
 
+Die [UI-Entscheidung vom 28. Oktober](../../architecture/2026-10-28-localized-console.md) ergänzt gleichwertige deutsche/englische Produktabläufe und Dark/Light/System. Die gemeinsame Betriebsübersicht priorisiert Auftragszustand, Handlungsbedarf, Speicher, Energie und Nachweise. Unbekannte Telemetrie wird als unbekannt dargestellt; Darstellungspräferenzen erteilen keine Berechtigungen.
+
 Nutzdaten passieren weder Browser noch Verwaltungsdatenbank. Der Controller sendet Aufträge und sammelt Ergebnisse. Native Backends führen die Datensicherung aus. Fortschritt und Jobidentitäten werden in unsere Begriffe übersetzt; für keinen Standardablauf wird eine fremde Weboberfläche benötigt.
 
 ## 3. Dienste, Datenhaltung und Leerlaufbudget

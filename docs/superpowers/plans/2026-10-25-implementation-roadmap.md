@@ -33,6 +33,8 @@ Entwicklungsinfrastruktur: Auf Nutzerauftrag wird der vorhandene Go-Projektstand
 
 Die konkrete Anbindung an den vorhandenen externen Prometheus ist auf Nutzeranweisung ein zusätzliches Betriebsangebot, kein Arbeitsschwerpunkt oder Freigabevoraussetzung für den GitHub-Projektaufbau. Die Datei wurde laut Nutzer im aktiven Config-Verzeichnis abgelegt und umbenannt; Reload, Schlüsselbereitstellung und echter Scrape sind dadurch nicht belegt.
 
+Die [aktuelle Nutzerpriorität zur Produktoberfläche](../../development/2026-10-28-localized-console.md) konkretisiert AP09/#19: Deutsch/Englisch und Dark/Light/System für alle bestehenden und künftigen Abläufe, rollenbezogene Auftragsübersicht und getrennte Speicher-/Energie-/Auditinformationen. Der erste UI-Block ersetzt keine Backup-/Restoreabnahme.
+
 ## Vorgezogene Energievorarbeit vom 28. Oktober 2026
 
 Nutzerpriorität: autonome Suspend-/Ausschaltprofile zwischen sicheren Arbeitsfenstern gehören zu v1/AP18 #28, nicht erst zu einer späteren Optimierung. [Entscheidung/Teilplan](../../architecture/2026-10-28-energy-policy.md), [Bedienung und Nachweise](../../development/2026-10-28-energy-planning.md). Zunächst gemeinsame lesende Entscheidung gegen tatsächliche Jobs/Locks/Schedules/Audit; keine Hostausführung. Native Backends/Pool-/Wakemechanismen und reale W/Wh-/Ausfallqualifikation bleiben Voraussetzungen. AP03/#13 bleibt unabhängig davon offen; diese Vorarbeit erklärt keine bisherigen Pakete oder Hardwarefreigaben für erledigt.
