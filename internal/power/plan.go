@@ -31,6 +31,7 @@ type Observation struct {
 	CapturedAt                                          time.Time  `json:"captured_at"`
 	NextWorkAt                                          *time.Time `json:"next_work_at,omitempty"`
 	Queued, Active, Reconciling, Failed, Locks          int
+	DeferredQueued, MissedPoolWindows                   int
 	RecoveryPending, AuditPending, ScheduleClockInvalid bool
 }
 
@@ -73,8 +74,14 @@ func Evaluate(now time.Time, p Policy, o Observation, e Evidence) Preview {
 	if !fresh(now, o.CapturedAt) {
 		block("state-observation-stale")
 	}
-	if o.Queued < 0 || o.Active < 0 || o.Reconciling < 0 || o.Failed < 0 || o.Locks < 0 {
+	if o.DeferredQueued < 0 || o.MissedPoolWindows < 0 || o.Queued < 0 || o.Active < 0 || o.Reconciling < 0 || o.Failed < 0 || o.Locks < 0 {
 		block("state-observation-invalid")
+	}
+	if o.MissedPoolWindows > 0 {
+		block("pool-window-missed")
+	}
+	if o.DeferredQueued > 0 && o.NextWorkAt == nil {
+		block("pool-window-unknown")
 	}
 	if o.Queued > 0 {
 		block("queued-work")

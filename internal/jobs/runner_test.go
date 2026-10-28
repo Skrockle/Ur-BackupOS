@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"ur-backupos/internal/load"
 	"ur-backupos/internal/state"
 )
 
@@ -399,5 +400,37 @@ func TestAbruptProcessLossBeforeAndAfterBackendCommit(t *testing.T) {
 				t.Fatalf("unexpected repeat count: %d", a.execute.Load())
 			}
 		})
+	}
+}
+
+type changingLoad struct{ calls atomic.Int32 }
+
+func (l *changingLoad) Sample(context.Context) (load.Sample, error) {
+	cpu := 10.0
+	if l.calls.Add(1) > 0 {
+		cpu = 99
+	}
+	return load.Sample{At: time.Now(), CPU: cpu, Memory: 10, IOPressure: 1, NetworkBytesPerSecond: 1, Valid: true}, nil
+}
+func TestPoolRunnerRechecksLoadBeforeExecute(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	p := state.JobPool{ID: "batch", Zone: "UTC", Hour: now.Hour(), Minute: now.Minute(), WindowMinutes: 120, MaxParallel: 2, CPU: 75, Memory: 85, IOPressure: 10, NetworkMbps: 800, StartGapSeconds: 5, PolicyIDs: []string{"policy"}}
+	if err := s.CreateJobPool(ctx, state.LocalVaultCaller(), p); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.ClaimNextObserved(ctx, now, 4, time.Minute, load.Sample{At: now, CPU: 10, Memory: 10, IOPressure: 1, NetworkBytesPerSecond: 1, Valid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &synthetic{recovered: true, committed: map[string]string{}}
+	r := Runner{Store: s, Adapter: a, Workers: 4, OperationTimeout: time.Second, Load: &changingLoad{}}
+	if err = r.perform(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	inventory, err := s.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].State != "queued" || inventory[0].Attempt != 0 || a.execute.Load() != 0 {
+		t.Fatal("runner ignored new load", err)
 	}
 }

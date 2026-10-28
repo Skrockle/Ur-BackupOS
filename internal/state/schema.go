@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 7
+const SchemaVersion = 8
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -81,7 +81,7 @@ var tablesV6 = func() map[string]string {
 	return r
 }()
 
-var tables = func() map[string]string {
+var tablesV7 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV6 {
 		r[k] = v
@@ -90,8 +90,41 @@ var tables = func() map[string]string {
 	return r
 }()
 
+var poolTables = []string{"job_pools", "pool_members", "pool_runs", "pool_jobs"}
+var poolSchema = map[string]string{
+	"job_pools":    `CREATE TABLE job_pools (id TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 64 AND id GLOB '[a-z0-9]*' AND id NOT GLOB '*[^a-z0-9_-]*'), zone TEXT NOT NULL CHECK(length(zone) BETWEEN 1 AND 128), hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23), minute INTEGER NOT NULL CHECK(minute BETWEEN 0 AND 59), window_minutes INTEGER NOT NULL CHECK(window_minutes BETWEEN 1 AND 720), max_parallel INTEGER NOT NULL CHECK(max_parallel BETWEEN 1 AND 8), cpu_limit INTEGER NOT NULL CHECK(cpu_limit BETWEEN 1 AND 95), memory_limit INTEGER NOT NULL CHECK(memory_limit BETWEEN 1 AND 95), io_limit INTEGER NOT NULL CHECK(io_limit BETWEEN 1 AND 50), network_mbps INTEGER NOT NULL CHECK(network_mbps BETWEEN 1 AND 1000000), start_gap INTEGER NOT NULL CHECK(start_gap BETWEEN 5 AND 300), last_date TEXT NOT NULL DEFAULT '' CHECK(length(last_date) IN (0,10)), last_start INTEGER NOT NULL DEFAULT 0 CHECK(last_start>=0)) STRICT`,
+	"pool_members": `CREATE TABLE pool_members (policy_id TEXT PRIMARY KEY NOT NULL REFERENCES policies(id) ON DELETE RESTRICT, pool_id TEXT NOT NULL REFERENCES job_pools(id) ON DELETE RESTRICT) STRICT`,
+	"pool_runs":    `CREATE TABLE pool_runs (pool_id TEXT NOT NULL REFERENCES job_pools(id) ON DELETE RESTRICT, day TEXT NOT NULL CHECK(length(day)=10), opens INTEGER NOT NULL CHECK(opens>0), closes INTEGER NOT NULL CHECK(closes>opens), PRIMARY KEY(pool_id,day)) STRICT`,
+	"pool_jobs":    `CREATE TABLE pool_jobs (job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT, pool_id TEXT NOT NULL, day TEXT NOT NULL, FOREIGN KEY(pool_id,day) REFERENCES pool_runs(pool_id,day) ON DELETE RESTRICT) STRICT`,
+}
+var tables = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV7 {
+		r[k] = v
+	}
+	for k, v := range poolSchema {
+		r[k] = v
+	}
+	r["vault_events"] = strings.Replace(tablesV7["vault_events"], "'configuration.plan-created'", "'configuration.plan-created','configuration.pool-created'", 1)
+	return r
+}()
+
+func migratePoolsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, name := range poolTables {
+		if _, err := tx.ExecContext(ctx, tables[name]); err != nil {
+			return err
+		}
+	}
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_pool_events", tables["vault_events"], "INSERT INTO vault_events SELECT * FROM before_pool_events", "DROP TABLE before_pool_events", "PRAGMA user_version=8"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func migrateConfigurationTx(ctx context.Context, tx *sql.Tx) error {
-	for _, q := range []string{"ALTER TABLE vault_events RENAME TO configuration_previous_events", tables["vault_events"], "INSERT INTO vault_events SELECT * FROM configuration_previous_events", "DROP TABLE configuration_previous_events", "PRAGMA user_version=7"} {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO configuration_previous_events", tablesV7["vault_events"], "INSERT INTO vault_events SELECT * FROM configuration_previous_events", "DROP TABLE configuration_previous_events", "PRAGMA user_version=7"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -126,6 +159,11 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 	}
 	if _, err = tx.ExecContext(ctx, "INSERT INTO identity_denials VALUES(1,0,0)"); err != nil {
 		return err
+	}
+	for _, name := range poolTables {
+		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
+			return err
+		}
 	}
 	for _, name := range vaultTables {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
@@ -166,6 +204,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV5
 	} else if expected == 6 {
 		definitions = tablesV6
+	} else if expected == 7 {
+		definitions = tablesV7
 	}
 	var app, version int
 	var pageSize int
@@ -240,6 +280,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 4 {
 		if err = validateVault(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 8 {
+		if err = validatePools(ctx, db); err != nil {
 			return err
 		}
 	}

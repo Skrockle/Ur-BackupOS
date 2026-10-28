@@ -49,7 +49,7 @@ func (s *Store) PowerObservation(ctx context.Context, now time.Time) (power.Obse
 			}
 		}
 		var retry sql.NullInt64
-		if err = tx.QueryRowContext(ctx, "SELECT min(next_run) FROM job_runs WHERE state='queued'").Scan(&retry); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT min(r.next_run) FROM job_runs r LEFT JOIN pool_jobs pj ON pj.job_id=r.job_id WHERE r.state='queued' AND pj.job_id IS NULL").Scan(&retry); err != nil {
 			return err
 		}
 		if retry.Valid {
@@ -59,11 +59,54 @@ func (s *Store) PowerObservation(ctx context.Context, now time.Time) (power.Obse
 				earlier(time.Unix(0, retry.Int64))
 			}
 		}
+		pools, err := readPools(ctx, tx)
+		if err != nil {
+			return err
+		}
+		membership := poolMembership(pools)
+		for _, p := range pools {
+			w, e := p.Window(now)
+			if e != nil {
+				return e
+			}
+			loc, _ := (Schedule{ID: p.ID, PolicyID: p.ID, Zone: p.Zone, Hour: p.Hour, Minute: p.Minute}).location()
+			if now.In(loc).Format("2006-01-02") < p.lastDate || now.UnixNano() < p.lastStart {
+				o.ScheduleClockInvalid = true
+			}
+			var queued, missed int
+			if err = tx.QueryRowContext(ctx, "SELECT coalesce(sum(r.state='queued'),0),count(DISTINCT CASE WHEN r.state='queued' AND pr.closes<=? THEN pj.day END) FROM pool_jobs pj JOIN pool_runs pr ON pr.pool_id=pj.pool_id AND pr.day=pj.day JOIN job_runs r ON r.job_id=pj.job_id WHERE pj.pool_id=?", now.UnixNano(), p.ID).Scan(&queued, &missed); err != nil {
+				return err
+			}
+			o.MissedPoolWindows += missed
+			if !w.Open {
+				o.Queued -= queued
+				o.DeferredQueued += queued
+			}
+			schedule := savedSchedule{Schedule: Schedule{ID: p.ID, PolicyID: p.ID, Zone: p.Zone, Hour: p.Hour, Minute: p.Minute}, last: p.lastDate}
+			_, due := latestScheduledDay(schedule, now)
+			if !due.IsZero() {
+				earlier(due)
+				if !now.Before(due.Add(time.Duration(p.WindowMinutes) * time.Minute)) {
+					o.MissedPoolWindows++
+				}
+			} else if w.Open && queued == 0 {
+				next, e := p.Window(w.End)
+				if e != nil {
+					return e
+				}
+				earlier(next.Start)
+			} else {
+				earlier(w.Start)
+			}
+		}
 		schedules, err := readSchedules(ctx, tx)
 		if err != nil {
 			return err
 		}
 		for _, v := range schedules {
+			if membership[v.PolicyID] {
+				continue
+			}
 			loc, _ := v.location()
 			day, _ := time.Parse("2006-01-02", now.In(loc).Format("2006-01-02"))
 			if v.last > day.Format("2006-01-02") {

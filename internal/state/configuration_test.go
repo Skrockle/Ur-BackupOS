@@ -143,6 +143,9 @@ func TestConfigurationAuditPublishesToIndependentWitness(t *testing.T) {
 	if err := s.CreateConfiguration(ctx, LocalVaultCaller(), Configuration{Source: &Source{ID: "witness-source", Kind: "qnap"}}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.CreateJobPool(ctx, LocalVaultCaller(), testPool()); err != nil {
+		t.Fatal(err)
+	}
 	info, err := s.AuditStatus(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +159,7 @@ func TestConfigurationAuditPublishesToIndependentWitness(t *testing.T) {
 		t.Fatal("new action not archived", err)
 	}
 	head, err := remote.Head(ctx)
-	if err != nil || head.VaultThrough != 2 {
+	if err != nil || head.VaultThrough != 3 {
 		t.Fatal("configuration not independently acknowledged", err)
 	}
 }

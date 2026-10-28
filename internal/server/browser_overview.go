@@ -46,6 +46,10 @@ func (b *browserUI) overview(ctx context.Context, v *browserView) error {
 		return err
 	}
 	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
+	v.Pools, err = b.store.JobPools(ctx)
+	if err != nil {
+		return err
+	}
 	plans := browserPlanRows(inventory, schedules, *v)
 	v.Summary.Plans = plans[:min(4, len(plans))]
 	return nil

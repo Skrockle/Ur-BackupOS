@@ -166,6 +166,54 @@ async function main() {
     await expect(page.locator('tbody tr')).toHaveCount(2);
     checks.push('source → target → daily plan persisted with audit; field errors retain values, native selects, linked details, duplicate refusal, no fabricated jobs, status filter preserves pagination');
 
+
+    await page.goto(fixture.url + '/admin/pools');
+    await expect(page.getByRole('heading', {name:'No visible entries yet',exact:true})).toBeVisible();
+    await page.getByRole('link',{name:'+ Create job pool',exact:true}).click();
+    await expect(page.getByRole('checkbox',{name:'finance-nightly',exact:true})).toBeVisible();
+    await accessibility(page,'pool form English dark');
+    // Checkbox-only edits must also trigger the common unsaved-input guard.
+    await page.getByRole('checkbox',{name:'finance-nightly',exact:true}).check();
+    await page.getByRole('link',{name:'Cancel',exact:true}).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.locator('#field-id').fill('night-batch');
+    await page.locator('#field-window').fill('721');
+    await page.getByRole('button',{name:'Create job pool',exact:true}).click();
+    await expect(page.locator('#field-window')).toBeFocused();
+    await expect(page.getByRole('checkbox',{name:'finance-nightly',exact:true})).toBeChecked();
+    await accessibility(page,'pool invalid window');
+    await page.locator('#field-window').fill('240');
+    const choices=page.locator('input[name=policy]');
+    assert((await choices.count())>=2);
+    await choices.first().check();
+    await page.screenshot({path:path.join(output,'pool-form-english-dark.png'),fullPage:true});
+    await page.getByRole('button',{name:'Create job pool',exact:true}).click();
+    await page.waitForURL('**/admin/pools/detail?id=night-batch');
+    await expect(page.locator('main')).toContainText('CPU 75%');
+    await expect(page.locator('.related-list a')).toHaveCount(2);
+    await accessibility(page,'pool persisted detail English dark');
+    await page.screenshot({path:path.join(output,'pool-detail-english-dark.png'),fullPage:true});
+    await page.reload();
+    await expect(page.locator('.related-list a')).toHaveCount(2);
+    await page.goto(fixture.url+'/admin/plans/detail?id=finance-nightly');
+    await expect(page.locator('main')).toContainText('Job pool · 02:00');
+    await expect(page.locator('main')).not.toContainText('02:30 · Europe/Berlin');
+    await page.goto(fixture.url+'/admin/pools?q=missing');
+    await expect(page.getByRole('heading',{name:'No matching entries',exact:true})).toBeVisible();
+    await choose(page,'Deutsch');
+    await page.goto(fixture.url+'/admin/pools/detail?id=night-batch');
+    await expect(page.locator('main')).toContainText('Maximal parallele Jobs');
+    await choose(page,'Hell');
+    await page.setViewportSize({width:390,height:844});
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await accessibility(page,'pool German light narrow');
+    await page.locator('.display-settings > summary').click();
+    await page.screenshot({path:path.join(output,'pool-detail-de-light-narrow.png'),fullPage:true});
+    await page.setViewportSize({width:1440,height:1000});
+    await choose(page,'English');
+    await choose(page,'Dark');
+    checks.push('pool empty → native checkbox form → retained invalid fields → durable two-plan pool; schedule replacement, reload, search, de/en, dark/light, narrow, axe');
     await page.goto(fixture.url + '/admin/jobs?q=alpha&page=2');
     await choose(page, 'Light');
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(244, 247, 250)');
@@ -226,6 +274,7 @@ async function main() {
       const deniedCreate = await operator.page.goto(fixture.url + '/admin/' + route + '/new');
       assert.equal(deniedCreate.status(), 403);
     }
+    for (const route of ['pools','pools/new','pools/detail?id=night-batch']) {const deniedPool=await operator.page.goto(fixture.url+'/admin/'+route);assert.equal(deniedPool.status(),403);}
     const denied = await operator.page.goto(fixture.url + '/admin/identities');
     assert.equal(denied.status(), 403);
     await accessibility(operator.page, 'permission error');

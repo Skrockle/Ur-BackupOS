@@ -102,6 +102,36 @@ func TestBrowserConfigurationFlowScopeCSRFAndPersistence(t *testing.T) {
 		t.Fatal("schedule summary hid multiple times", code)
 	}
 
+	for _, path := range []string{"/admin/pools", "/admin/pools/new", "/admin/pools/detail?id=batch"} {
+		if code, _ := request(operator, "GET", path, nil); code != 403 {
+			t.Fatal("operator pool disclosure", code)
+		}
+	}
+	pool := url.Values{"id": {"batch"}, "time": {"02:00"}, "zone": {"Europe/Berlin"}, "window": {"240"}, "parallel": {"2"}, "cpu": {"75"}, "memory": {"85"}, "io": {"10"}, "network": {"800"}, "gap": {"20"}, "policy": {"alpha", "nightly"}}
+	pool.Set("csrf", "bad")
+	if code, _ := request(admin, "POST", "/admin/pools/new", pool); code != 403 {
+		t.Fatal("pool CSRF bypass", code)
+	}
+	pool.Set("csrf", admin.csrf)
+	pool["id"] = []string{"batch", "other"}
+	if code, _ := request(admin, "POST", "/admin/pools/new", pool); code != 400 {
+		t.Fatal("duplicate scalar", code)
+	}
+	pool.Set("id", "batch")
+	pool["policy"] = []string{"nightly", "nightly"}
+	if code, body := request(admin, "POST", "/admin/pools/new", pool); code != 422 || !strings.Contains(body, `value="nightly" checked`) {
+		t.Fatal("invalid membership lost selection", code)
+	}
+	pool["policy"] = []string{"alpha", "nightly"}
+	post("/admin/pools/new", pool, 303)
+	if code, body := request(admin, "GET", "/admin/pools/detail?id=batch", nil); code != 200 || !strings.Contains(body, "CPU 75%") || !strings.Contains(body, "nightly") || strings.Contains(body, "Denied identity/browser") {
+		t.Fatal("pool detail", code)
+	}
+	if code, body := request(admin, "GET", "/admin/plans/detail?id=nightly", nil); code != 200 || !strings.Contains(body, "Job pool · 02:00") || strings.Contains(body, "02:30 · Europe/Berlin") {
+		t.Fatal("individual schedule still presented active", code)
+	}
+	post("/admin/pools/new", pool, 422)
+
 	// Metadata creation must never manufacture job execution or backup readiness.
 	snapshot, err := f.server.state.Snapshot(context.Background())
 	if err != nil || len(snapshot.Jobs) != 2 || len(snapshot.Sources) != 3 || len(snapshot.Policies) != 3 {
@@ -121,7 +151,7 @@ func TestBrowserConfigurationFlowScopeCSRFAndPersistence(t *testing.T) {
 			accepted++
 		}
 	}
-	if accepted != 3 {
+	if accepted != 4 {
 		t.Fatal("missing atomic audit", accepted)
 	}
 	if code, body = request(admin, "GET", "/admin/jobs?state=failed", nil); code != 200 || strings.Contains(body, `href="/admin/jobs/detail?id=alpha"`) {

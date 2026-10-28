@@ -96,6 +96,7 @@ func TestIssuerAuditFailureOutcomeQuotaAndIndependentPublication(t *testing.T) {
 }
 
 func makeSchemaFive(t *testing.T, s *Store) {
+	dropPoolTables(t, s)
 	t.Helper()
 	for _, q := range []string{"ALTER TABLE vault_events RENAME TO current_vault_events", tablesV5["vault_events"], "INSERT INTO vault_events SELECT * FROM current_vault_events", "DROP TABLE current_vault_events", "PRAGMA user_version=5"} {
 		if _, err := s.db.Exec(q); err != nil {

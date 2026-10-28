@@ -156,3 +156,7 @@ Der Nutzer verwirft den bisherigen hellen technischen Zwischenstand als Produktz
 ## Product correction — 28 October 2026
 
 Der Nutzer hat auch die erste dunkle Überarbeitung hinsichtlich Gestaltung und Funktion als unzureichend zurückgewiesen. Aktueller Arbeitsvertrag: [Backup-Arbeitsbereich](docs/architecture/2026-10-28-backup-workspace.md). Schwerpunkt sind echte persistente Arbeitsobjekte und navigierbare Details statt großer Karten mit technischen Negativaussagen. Darstellungswahl liegt kompakt in einer nativen details-Disclosure; kein blockierender Dialog. Die Quelle/Ziel/Plan-Formulare sind reale Metadatenkonfiguration, keine vorgetäuschte Agent-/Backendanbindung. Diese Richtung ist umgesetzt und geprüft, noch keine Nutzerabnahme des Designs.
+
+## Jobpools — 29 October 2026
+
+Jobpools verwenden denselben Formular-/Listen-/Detailowner. Die zusätzliche Formularvariante ist eine native Checkboxgruppe im fieldset mit legend, mindestens 44px hohen Labels, sichtbaren Fehlern und erhaltenen ausgewählten Werten. Dies ist Planzusammenstellung, keine Bulkaktion auf einer Tabelle. Checkboxänderungen verwenden denselben Schutz ungespeicherter Eingaben. Administratornavigation „Jobpools“ zwischen Plänen und Aufträgen; Poolzeitplan ersetzt die aktive Einzelterminanzeige auch im Arbeitsbereich. CPU/RAM/PSI/Netz sind konfigurierbare Zulassungsgrenzen, keine erfundenen Liveanzeigen. Getrennte Angaben für wartende/aktive Jobs, Startfenster und Rückstand. Keine Behauptung gemessener Wattstunden oder aktivierter Hostübergänge.

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"ur-backupos/internal/load"
 	"ur-backupos/internal/state"
 )
 
@@ -17,6 +18,8 @@ import (
 // missing from a restored controller database. Such conflicts must block.
 // Every method must honor cancellation; process/helper termination and actual
 // quiescence require independent adapter qualification (AP04/AP05).
+// Execute must recheck Claim.StartBefore at the actual native launch boundary;
+// this deadline restricts starts, not the duration of an already running job.
 type Adapter interface {
 	Recover(context.Context, []state.Claim) error
 	Inspect(context.Context, state.Claim) (state.Outcome, error)
@@ -30,6 +33,7 @@ type Runner struct {
 	Adapter          Adapter
 	Workers          int
 	OperationTimeout time.Duration
+	Load             load.Source
 	started          atomic.Bool
 }
 
@@ -42,6 +46,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	if !r.started.CompareAndSwap(false, true) {
 		return errors.New("runner already started")
+	}
+	if r.Load == nil {
+		r.Load = load.NewHostSource()
 	}
 	inventory, err := r.Store.Inventory(ctx)
 	if err != nil {
@@ -134,7 +141,8 @@ func (r *Runner) worker(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		claim, err := r.Store.ClaimNext(ctx, time.Now().UTC(), r.Workers, r.OperationTimeout+time.Second)
+		sample, _ := r.Load.Sample(ctx)
+		claim, err := r.Store.ClaimNextObserved(ctx, time.Now().UTC(), r.Workers, r.OperationTimeout+time.Second, sample)
 		if errors.Is(err, state.ErrNoJob) {
 			select {
 			case <-ctx.Done():
@@ -159,6 +167,18 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 	// An existing execution is inspected only. Absence must first complete a
 	// durable safe retry transition; it does not reauthorize that old execution.
 	if err == nil && !c.Reconciling && observation.JobID == c.ID && observation.ExecutionID == c.ExecutionID && observation.Status == state.Absent && observation.Quiescent && operation.Err() == nil {
+		sample := load.Sample{}
+		if r.Load != nil {
+			sample, _ = r.Load.Sample(operation)
+		}
+		permitted, e := r.Store.ExecutionPermitted(operation, c, time.Now().UTC(), sample)
+		if e != nil {
+			observation = state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Unknown}
+			return r.Store.Resolve(context.WithoutCancel(ctx), c, time.Now().UTC(), observation)
+		}
+		if !permitted {
+			return r.Store.DeferUnstarted(context.WithoutCancel(ctx), c, time.Now().UTC(), observation)
+		}
 		_ = r.Adapter.Execute(operation, c)
 		observation, err = r.Adapter.Inspect(operation, c)
 	}

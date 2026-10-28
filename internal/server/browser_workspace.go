@@ -21,7 +21,12 @@ type browserOption struct{ Value, Label string }
 type browserField struct {
 	Name, Label, Value, Hint, Error string
 	Options                         []browserOption
+	Multiple                        bool
+	Values                          []string
 }
+
+func (f browserField) Selected(value string) bool { return contains(f.Values, value) }
+
 type browserConfigurationForm struct {
 	Action, Back, Submit string
 	Fields               []browserField
@@ -29,6 +34,8 @@ type browserConfigurationForm struct {
 
 func browserAllowedFields(path string) []string {
 	switch path {
+	case "/admin/pools/new":
+		return []string{"csrf", "id", "time", "zone", "window", "parallel", "cpu", "memory", "io", "network", "gap", "policy"}
 	case "/admin/sources/new", "/admin/targets/new":
 		return []string{"csrf", "id", "kind"}
 	case "/admin/plans/new":
@@ -130,6 +137,11 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 	}
 	inventory := visibleInventory(snapshot, c.Principal)
 	schedules, err := b.store.Schedules(r.Context())
+	if err != nil {
+		fail(503, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return true
+	}
+	v.Pools, err = b.store.JobPools(r.Context())
 	if err != nil {
 		fail(503, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
 		return true
@@ -297,6 +309,11 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					detail.Description = "Gespeicherte Zuordnung und Zeitplanung. Die Ausführung bleibt bis zur Backendfreigabe gesperrt."
 					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Zeitplan", Value: "Ohne Zeitplan"}}
 					labels := browserScheduleDescriptions(p.ID, schedules)
+					for _, pool := range v.Pools {
+						if contains(pool.PolicyIDs, p.ID) {
+							labels = []string{v.Text("Jobpool") + " · " + poolWindowLabel(pool)}
+						}
+					}
 					if len(labels) > 0 {
 						detail.Facts = detail.Facts[:2]
 						for _, label := range labels {
@@ -337,6 +354,11 @@ func browserPlanRows(inventory state.Snapshot, schedules []state.Schedule, v bro
 	rows := []browserRow{}
 	for _, p := range inventory.Policies {
 		labels := browserScheduleDescriptions(p.ID, schedules)
+		for _, pool := range v.Pools {
+			if contains(pool.PolicyIDs, p.ID) {
+				labels = []string{v.Text("Jobpool") + " · " + poolWindowLabel(pool)}
+			}
+		}
 		schedule := v.Text("Ohne Zeitplan")
 		if len(labels) == 1 {
 			schedule = labels[0]

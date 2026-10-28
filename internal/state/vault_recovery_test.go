@@ -36,7 +36,17 @@ func TestVaultIndependentRecoveryAndPermanentGate(t *testing.T) {
 	if err := s.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic-recovery-marker")); err != nil {
 		t.Fatal(err)
 	}
-	originalClaim := mustClaim(t, s, time.Now().UTC())
+	p := testPool()
+	now := time.Now().UTC()
+	p.Hour = now.Hour()
+	p.Minute = now.Minute()
+	if err := s.CreateJobPool(ctx, LocalVaultCaller(), p); err != nil {
+		t.Fatal(err)
+	}
+	originalClaim, claimErr := s.ClaimNextObserved(ctx, now, 8, time.Minute, poolSample(now))
+	if claimErr != nil {
+		t.Fatal(claimErr)
+	}
 	recoveryKeys := filepath.Join(t.TempDir(), "recovery-key")
 	if err := secrets.InitializeIdentity(recoveryKeys); err != nil {
 		t.Fatal(err)
@@ -75,6 +85,10 @@ func TestVaultIndependentRecoveryAndPermanentGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer opened.Close()
+	pools, poolErr := opened.JobPools(ctx)
+	if poolErr != nil || len(pools) != 1 || pools[0].ID != p.ID || len(pools[0].PolicyIDs) != 1 {
+		t.Fatal("recovery lost pool", poolErr)
+	}
 	pending, err := opened.VaultRecoveryPending(ctx)
 	if err != nil || !pending {
 		t.Fatal("missing recovery fence", err)

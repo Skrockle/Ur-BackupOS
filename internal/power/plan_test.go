@@ -105,3 +105,22 @@ func TestPoweroffNeedsSeparateQualificationAndUnlock(t *testing.T) {
 		t.Fatal("qualified preview semantics lost", v)
 	}
 }
+
+func TestDeferredPoolWorkNeedsDeadlineAndMissedWindowBlocks(t *testing.T) {
+	now, p, o, e := ready()
+	work := now.Add(2 * time.Hour)
+	o.DeferredQueued = 3
+	o.NextWorkAt = &work
+	if v := Evaluate(now, p, o, e); !v.Candidate || v.CanExecute {
+		t.Fatal("future pool window", v)
+	}
+	o.MissedPoolWindows = 1
+	if v := Evaluate(now, p, o, e); v.Candidate || !slices.Contains(v.Blockers, "pool-window-missed") {
+		t.Fatal("missed window hidden", v)
+	}
+	o.MissedPoolWindows = 0
+	o.NextWorkAt = nil
+	if v := Evaluate(now, p, o, e); v.Candidate || !slices.Contains(v.Blockers, "pool-window-unknown") {
+		t.Fatal("unbounded pool sleep", v)
+	}
+}

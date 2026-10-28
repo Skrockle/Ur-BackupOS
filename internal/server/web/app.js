@@ -58,11 +58,12 @@ const configuration = document.querySelector('[data-configuration]');
 if (configuration) {
   const dialog = document.querySelector('[data-unsaved-dialog]');
   const fields = [...configuration.querySelectorAll('input:not([type=hidden]),select')];
-  const baseline = fields.map(field => field.value);
+  const fieldState = field => field.type === 'checkbox' ? field.checked : field.value;
+  const baseline = fields.map(fieldState);
   let submitted = false;
   let destination = null;
   let trigger = null;
-  const dirty = () => configuration.dataset.unsaved === 'true' || fields.some((field, index) => field.value !== baseline[index]);
+  const dirty = () => configuration.dataset.unsaved === 'true' || fields.some((field, index) => fieldState(field) !== baseline[index]);
   configuration.addEventListener('submit', () => { submitted = true; });
   window.addEventListener('beforeunload', event => {
     if (!submitted && dirty()) { event.preventDefault(); event.returnValue = ''; }

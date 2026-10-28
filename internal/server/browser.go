@@ -13,6 +13,7 @@ import (
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/load"
 	"ur-backupos/internal/power"
 	"ur-backupos/internal/state"
 )
@@ -52,6 +53,8 @@ type browserView struct {
 	Workspace                                                  *browserWorkspace
 	Form                                                       *browserConfigurationForm
 	Setup                                                      bool
+	ShowDenials                                                bool
+	Pools                                                      []state.JobPool
 	ListPath, CreatePath, CreateLabel, StateFilter             string
 }
 
@@ -103,7 +106,8 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	for k, v := range r.PostForm {
-		if len(v) != 1 || !contains(allowed, k) {
+		multiple := r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32
+		if (len(v) != 1 && !multiple) || !contains(allowed, k) {
 			return false
 		}
 	}
@@ -248,8 +252,11 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		}
 		v.Title = "Stromsparbetrieb"
 		v.Section = "energy"
-		v.Workspace = &browserWorkspace{ID: "Stromsparbetrieb", Kind: "", Back: "/admin/overview", BackLabel: "Übersicht", Description: "Energieplanung ist lesend. Automatisches Schlafen und Ausschalten benötigen eine qualifizierte Aufweck- und Wiederanlaufkette.", Facts: []browserFact{{Label: "Betriebsmodus", Value: "Nicht aktiviert"}, {Label: "Nächste fällige Arbeit", Value: next}, {Label: "Warteschlange", Value: v.Number(observation.Queued)}, {Label: "Aktive Aufträge", Value: v.Number(observation.Active)}, {Label: "Belegte Ressourcen", Value: v.Number(observation.Locks)}, {Label: "Aktuelle Leistungsaufnahme", Value: "Nicht gemessen"}}}
+		v.Workspace = &browserWorkspace{ID: "Stromsparbetrieb", Kind: "", Back: "/admin/overview", BackLabel: "Übersicht", Description: "Energieplanung ist lesend. Automatisches Schlafen und Ausschalten benötigen eine qualifizierte Aufweck- und Wiederanlaufkette.", Facts: []browserFact{{Label: "Betriebsmodus", Value: "Nicht aktiviert"}, {Label: "Nächste fällige Arbeit", Value: next}, {Label: "Warteschlange", Value: v.Number(observation.Queued)}, {Label: "Auf späteres Poolfenster verschoben", Value: v.Number(observation.DeferredQueued)}, {Label: "Verpasstes Startfenster", Value: v.Number(observation.MissedPoolWindows)}, {Label: "Aktive Aufträge", Value: v.Number(observation.Active)}, {Label: "Belegte Ressourcen", Value: v.Number(observation.Locks)}, {Label: "Aktuelle Leistungsaufnahme", Value: "Nicht gemessen"}}}
 		b.render(w, 200, v)
+		return
+	}
+	if b.poolRoute(w, r, c, &v, fail) {
 		return
 	}
 	if b.workspaceRoute(w, r, c, &v, fail) {
@@ -387,6 +394,26 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 				v.Energy = &observation
 			}
 		}
+	case "/admin/pools":
+		if !v.CanManage {
+			fail(403, "Jobpools benötigen Administrationsrechte.")
+			return
+		}
+		if !load.HostCountersAvailable(r.Context()) {
+			v.Notice = "Hostmessung unvollständig: CPU-, RAM-, Netzwerk- und PSI-I/O-Zähler werden benötigt. Neue Poolstarts bleiben gesperrt."
+		}
+		v.Section = "pools"
+		v.ListPath = "/admin/pools"
+		v.Title = "Jobpools"
+		v.Columns = []string{"Jobpool", "Startfenster", "Backuppläne", "Maximal parallele Jobs"}
+		v.Pools, err = b.store.JobPools(r.Context())
+		if !b.recovery {
+			v.CreatePath = "/admin/pools/new"
+			v.CreateLabel = "Jobpool anlegen"
+		}
+		for _, p := range v.Pools {
+			v.Rows = append(v.Rows, browserRow{ID: p.ID, Href: "/admin/pools/detail?id=" + p.ID, Cells: []string{p.ID, poolWindowLabel(p), v.Number(len(p.PolicyIDs)), v.Number(p.MaxParallel)}})
+		}
 	case "/admin/sources", "/admin/targets", "/admin/plans":
 		v.Section = strings.TrimPrefix(r.URL.Path, "/admin/")
 		v.ListPath = r.URL.Path
@@ -421,6 +448,9 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			}
 		case "plans":
 			v.Columns = []string{"Backupplan", "Quelle", "Sicherungsziel", "Zeitplan", "Ausführung"}
+			if err == nil {
+				v.Pools, err = b.store.JobPools(r.Context())
+			}
 			v.Rows = browserPlanRows(inventory, schedules, v)
 		}
 	case "/admin/jobs":
@@ -489,6 +519,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		var audit state.IdentityAudit
 		audit, err = b.store.IdentityAudit(r.Context())
 		v.Denied = audit.Denied
+		v.ShowDenials = true
 		v.Notice = "Dieser Zähler enthält keine Eingabewerte."
 		for i := len(audit.Events) - 1; i >= 0; i-- {
 			e := audit.Events[i]

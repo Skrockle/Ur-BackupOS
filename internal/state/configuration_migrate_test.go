@@ -13,6 +13,7 @@ import (
 )
 
 func makeSchemaSix(t *testing.T, s *Store) {
+	dropPoolTables(t, s)
 	t.Helper()
 	for _, q := range []string{"ALTER TABLE vault_events RENAME TO current_configuration_events", tablesV6["vault_events"], "INSERT INTO vault_events SELECT * FROM current_configuration_events", "DROP TABLE current_configuration_events", "PRAGMA user_version=6"} {
 		if _, err := s.db.Exec(q); err != nil {

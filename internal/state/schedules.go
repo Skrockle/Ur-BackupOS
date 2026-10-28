@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata"
 )
@@ -37,6 +38,18 @@ func (s Schedule) location() (*time.Location, error) {
 	return loc, nil
 }
 
+// Only immutable calendar resolution is memoized. Admission, load, membership,
+// watermark and claims are always read afresh in their state transaction.
+var calendarCache = struct {
+	sync.Mutex
+	values map[calendarKey]time.Time
+}{values: map[calendarKey]time.Time{}}
+
+type calendarKey struct {
+	Zone, Day    string
+	Hour, Minute int
+}
+
 // DueOn enumerates actual UTC minutes, avoiding time.Date's unspecified choice
 // within repeated/nonexistent local times. The scan is fixed at 54 hours.
 func (s Schedule) DueOn(date string) (time.Time, error) {
@@ -47,6 +60,12 @@ func (s Schedule) DueOn(date string) (time.Time, error) {
 	day, err := time.Parse("2006-01-02", date)
 	if err != nil || day.Format("2006-01-02") != date || !validTime(day) {
 		return time.Time{}, errors.New("invalid schedule day")
+	}
+	key := calendarKey{s.Zone, date, s.Hour, s.Minute}
+	calendarCache.Lock()
+	defer calendarCache.Unlock()
+	if cached, ok := calendarCache.values[key]; ok {
+		return cached, nil
 	}
 	var best time.Time
 	bestMinute := 24 * 60
@@ -64,6 +83,10 @@ func (s Schedule) DueOn(date string) (time.Time, error) {
 	if best.IsZero() {
 		return time.Time{}, errors.New("calendar day has no eligible local minute")
 	}
+	if len(calendarCache.values) >= 512 {
+		clear(calendarCache.values)
+	}
+	calendarCache.values[key] = best
 	return best, nil
 }
 
@@ -150,7 +173,18 @@ func (s *Store) PlanDue(ctx context.Context, now time.Time) error {
 			return err
 		}
 
+		pools, err := readPools(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if err = planPools(ctx, tx, now, pools); err != nil {
+			return err
+		}
+		membership := poolMembership(pools)
 		for _, v := range schedules {
+			if membership[v.PolicyID] {
+				continue
+			}
 			candidate, _ := latestScheduledDay(v, now)
 			if candidate == "" {
 				continue

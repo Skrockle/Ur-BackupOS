@@ -8,6 +8,7 @@ import (
 	"errors"
 	"sort"
 	"time"
+	"ur-backupos/internal/load"
 )
 
 var ErrNoJob = errors.New("no eligible job")
@@ -21,6 +22,7 @@ type Claim struct {
 	LeaseUntil  time.Time
 	Reconciling bool
 	Reference   string
+	StartBefore time.Time
 }
 
 type OutcomeStatus string
@@ -105,7 +107,12 @@ func (s *Store) submit(ctx context.Context, v Job) error {
 	if err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error { return enqueueTx(ctx, tx, v) })
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := enqueueTx(ctx, tx, v); err != nil {
+			return err
+		}
+		return attachPoolJob(ctx, tx, v, time.Now().UTC())
+	})
 }
 
 func enqueueTx(ctx context.Context, tx *sql.Tx, v Job) error {
@@ -176,6 +183,9 @@ func resources(ctx context.Context, db schemaReader, c Claim) ([]string, error) 
 // ClaimNext grants inspection rights to unknown executions, not permission to
 // repeat them. Only queued claims may execute after a trusted absence check.
 func (s *Store) ClaimNext(ctx context.Context, now time.Time, workers int, lease time.Duration) (Claim, error) {
+	return s.ClaimNextObserved(ctx, now, workers, lease, load.Sample{})
+}
+func (s *Store) ClaimNextObserved(ctx context.Context, now time.Time, workers int, lease time.Duration, sample load.Sample) (Claim, error) {
 	if !validTime(now) || workers < 1 || workers > 8 || lease < time.Second || lease > 10*time.Minute {
 		return Claim{}, errors.New("invalid claim limits")
 	}
@@ -213,7 +223,15 @@ func (s *Store) ClaimNext(ctx context.Context, now time.Time, workers int, lease
 		if err != nil {
 			return err
 		}
+		pools, err := readPools(ctx, tx)
+		if err != nil {
+			return err
+		}
+		deferredPolicies := map[string]bool{}
 		for _, c := range candidates {
+			if !c.Reconciling && c.Kind == "backup" && deferredPolicies[c.PolicyID] {
+				continue
+			}
 			locks, e := resources(ctx, tx, c)
 			if e != nil {
 				return e
@@ -234,6 +252,22 @@ func (s *Store) ClaimNext(ctx context.Context, now time.Time, workers int, lease
 				continue
 			}
 			if !c.Reconciling {
+				deadline, allowed, e := poolAdmission(ctx, tx, c, now, sample, pools)
+				if e != nil {
+					return e
+				}
+				if !allowed {
+					if c.Kind == "backup" {
+						deferredPolicies[c.PolicyID] = true
+					}
+					continue
+				}
+				c.StartBefore = deadline
+				if !deadline.IsZero() {
+					if _, e = tx.ExecContext(ctx, "UPDATE job_pools SET last_start=? WHERE id=(SELECT pool_id FROM pool_jobs WHERE job_id=?)", now.UnixNano(), c.ID); e != nil {
+						return e
+					}
+				}
 				c.ExecutionID = randomID()
 				c.Attempt++
 				c.State = "running"

@@ -120,6 +120,7 @@ func TestIdentityMigrationProcessLossKeepsSchemaTwo(t *testing.T) {
 }
 
 func dropAuditTables(t *testing.T, db *sql.DB) {
+	dropPoolTablesDB(t, db)
 	t.Helper()
 	for _, q := range []string{"ALTER TABLE vault_events RENAME TO current_vault_events", tablesV4["vault_events"], "INSERT INTO vault_events SELECT * FROM current_vault_events", "DROP TABLE current_vault_events"} {
 		if _, err := db.Exec(q); err != nil {
