@@ -1,6 +1,6 @@
 # AP18: zeitplanabhängiger Stromsparbetrieb
 
-28. Oktober 2026, [Arbeitspaket #28](https://github.com/Skrockle/Ur-BackupOS/issues/28). Nutzerpriorität für v1, [Architektur-/Sicherheitsentscheidung und Teilplan](../architecture/2026-10-28-energy-policy.md). REQ-POWER-001–005, REQ-PERF-002/SELF-001/MON-004, SEC-002/009/012/019/020/023.
+28. Oktober 2026, [Arbeitspaket #28](https://github.com/Skrockle/Ur-BackupOS/issues/28). Nutzerpriorität für v1, [Architektur-/Sicherheitsentscheidung und Teilplan](../architecture/2026-10-28-energy-policy.md). REQ-POWER-001–005, REQ-PERF-002, REQ-SELF-001, REQ-MON-004, SEC-002/009/012/019/020/023.
 
 ## Ziel und bereits implementierter Abschnitt
 
@@ -11,6 +11,8 @@ Implementiert ist der gemeinsame Go-Planer mit lesender Stateprojektion und nati
 Die lesende Projektion übernimmt in einer Transaktion tatsächliche Warteschlangen, laufende/unklare/fehlgeschlagene Ausführungen, Ressourcensperren, Recoveryquarantäne, lokale/externe Auditgrenzen und Tagespläne. Fällige Nachholtage verwenden exakt dieselbe Berechnung wie der bestehende Scheduler, einschließlich DST und Tageswasserzeichen. Die Vorschau erzeugt keine Jobs und verbraucht keine Planungstage. Eine unregistrierte/unbestätigte Auditsicherung blockiert.
 
 Schlafkandidaten erfordern zusätzlich frische vertrauenswürdige Hostbelege: passend qualifizierter Wakezustand, synchronisierte Uhr, vollständig ruhige Backends, sicherer Pool, aktuelle bestätigte unabhängige Zustandskopie, externe Wake-/Rettungsbereitschaft, keine Inhibitoren und ausreichend langer Leerlauf. Ausschalten braucht zusätzlich den unbeaufsichtigten sicheren Entsperrweg. Diese Belege sind kein Benutzer-/Agenteninput. Die heutige CLI liefert keine erfundenen positiven Hostbelege und bleibt deshalb blockiert. Fehlgeschlagene Jobs werden mangels qualifiziertem Quittierungsablauf konservativ als ungeprüft blockierend behandelt.
+
+Leerlauf bezieht sich auf relevante Arbeit und Änderungen. Reine Monitoring-Scrapes, Agenten-Heartbeats oder Wiederverbindungsversuche dürfen den Server nicht künstlich dauerhaft wach halten. Aktive Verwaltung, Restore und schutzrelevante Wartung benötigen dagegen explizite Inhibitoren. `ExternalWakeReady` bezeichnet einen vom schlafenden Controllerprozess unabhängigen Weg; das kann auch entsprechend qualifizierte Firmware-RTC sein und verlangt nicht zwingend einen zusätzlichen Rechner.
 
 Selbst ein intern mit synthetischen Belegen ermittelter `candidate=true` ist **keine Ausführungsberechtigung**: `read_only=true`, `can_execute=false` bleiben unverändert. Die Vorschau hält keine Admission-Sperre, programmiert keinen Wecker und darf nicht als Shutdownentscheidung eines Shellskripts benutzt werden.
 
@@ -59,7 +61,7 @@ Echte SQLite-Prüfungen zeigen: Inspektion erhält laufenden Token/Jobzustand un
 
 Als Korrektur im fortgesetzten Serverbetrieb meldet `state-migrate` jetzt die tatsächliche aktuelle Schema-Version aus derselben Konstanten wie der Store. Der funktionale Regressionstest hat vorher die veraltete feste Ausgabe `schema:5` trotz erfolgreicher Migration auf 6 nachgewiesen. Keine neue Schemaänderung.
 
-Lokal Go 1.27.3/Linux: Format, `go test -count=1 ./...`, `go vet ./...` und `git diff --check` bestanden; native CI-/Commitnachweise folgen nach dem Push. Windows-Datei-/Stateintegration bleibt unqualifiziert; dort laufen die plattformunabhängigen Planertests. Keine tatsächliche Watt-/Wh-Messung, kein RTC-/WOL-/Pool-/LUKS-/Hardware-Resume und kein Stromausfalltest wurden ausgeführt. Diese bleiben in #28 und den Abhängigkeiten #14/#24/#27 offen. Kein Produktabschluss oder Backupfreigabenachweis aus dieser Planerabnahme.
+Lokal Go 1.27.3/Linux: Format, `go test -count=1 ./...`, `go vet ./...` und `git diff --check` bestanden; [Code 67f76d6](https://github.com/Skrockle/Ur-BackupOS/commit/67f76d639b0c475c296a8403ba262c45244e25b9), [CI 40681649288](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40681649288): alle acht Jobs erfolgreich, einschließlich Linux-/macOS-Race, realer Browserprobe, Format/Fuzz, Advisoryscan, Builds, Gate und bestehendem Entwicklungspublisher. Die nativen lokalen Builds von Server und Witness melden exakt diesen Codecommit mit `modified=false`. Eine echte native CLI-Probe mit neuem synthetischem State bestätigt `read_only=true`, `can_execute=false` und die Blockierung unbekannter Wakefähigkeiten; ihre temporären Daten wurden bereinigt. Die nachfolgende Nachweispflege ändert nur Dokumentation. Windows-Datei-/Stateintegration bleibt unqualifiziert; dort laufen die plattformunabhängigen Planertests. Keine tatsächliche Watt-/Wh-Messung, kein RTC-/WOL-/Pool-/LUKS-/Hardware-Resume und kein Stromausfalltest wurden ausgeführt. Diese bleiben in #28 und den Abhängigkeiten #14/#24/#27 offen. Kein Produktabschluss oder Backupfreigabenachweis aus dieser Planerabnahme.
 
 ## Vorschau der bereits vorhandenen Oberfläche ohne GitHub-Anmeldung
 
