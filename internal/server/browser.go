@@ -13,6 +13,7 @@ import (
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/power"
 	"ur-backupos/internal/state"
 )
 
@@ -43,6 +44,10 @@ type browserView struct {
 	Total, Page                                                int
 	Identity                                                   *state.IdentityMetadata
 	Progress                                                   state.AuditInfo
+	Language, Theme                                            string
+	Summary                                                    browserSummary
+	Energy                                                     *power.Observation
+	Denied                                                     int64
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -69,9 +74,15 @@ func csrfCookie(r *http.Request) string {
 	return value
 }
 func (b *browserUI) render(w http.ResponseWriter, status int, v browserView) {
+	v.Title = v.Text(v.Title)
+	v.Error = v.Text(v.Error)
+	v.Notice = v.Text(v.Notice)
+	for i := range v.Columns {
+		v.Columns[i] = v.Text(v.Columns[i])
+	}
 	var buf bytes.Buffer
 	if browserTemplates.ExecuteTemplate(&buf, "page.html", v) != nil {
-		http.Error(w, "Ansicht nicht verfügbar", 503)
+		http.Error(w, v.Text("Ansicht nicht verfügbar"), 503)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -108,7 +119,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	// strict-origin preserves CSRF origin proof without disclosing paths/query.
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-	v := browserView{CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
+	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
 			_ = b.store.NoteIdentityDenial(r.Context(), time.Now())
@@ -333,27 +344,23 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		v.Overview = true
 		v.Progress, err = b.store.AuditStatus(r.Context())
 		v.AuditBound = v.Progress.WitnessRequired
+		if err == nil {
+			err = b.overview(r.Context(), &v)
+		}
+		if err == nil && v.CanManage {
+			observation, e := b.store.PowerObservation(r.Context(), time.Now())
+			err = e
+			if e == nil {
+				v.Energy = &observation
+			}
+		}
 	case "/admin/jobs":
 		v.Title = "Aufträge"
 		v.Section = "jobs"
 		v.Columns = []string{"Auftrag", "Art", "Zustand", "Quelle", "Repository"}
 		var snapshot state.Snapshot
 		snapshot, err = b.store.Snapshot(r.Context())
-		for _, j := range snapshot.Jobs {
-			for _, p := range snapshot.Policies {
-				if p.ID != j.PolicyID {
-					continue
-				}
-				repos := []string{p.TargetID}
-				if j.ArchiveTargetID != "" {
-					repos = append(repos, j.ArchiveTargetID)
-				}
-				if c.Principal.Allows(access.ReadObject, access.Scope{SourceID: p.SourceID, RepositoryIDs: repos}) {
-					v.Rows = append(v.Rows, browserRow{Cells: []string{j.ID, j.Kind, j.State, p.SourceID, strings.Join(repos, ", ")}, ID: j.ID})
-				}
-				break
-			}
-		}
+		v.Rows = visibleBrowserJobs(snapshot, c.Principal)
 	case "/admin/vault":
 		v.Title = "Schlüssel-Metadaten"
 		v.Section = "vault"
@@ -392,7 +399,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			if !e.Accepted {
 				result = "abgelehnt"
 			}
-			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), e.Occurred.Format("02.01.2006 15:04:05"), e.Actor, e.Action, e.Subject, e.JobID, result}, ID: e.Subject, Alternate: e.JobID})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, e.Action, e.Subject, e.JobID, v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
 		}
 	case "/admin/identity-audit":
 		if !v.CanManage {
@@ -404,10 +411,11 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		v.Columns = []string{"Zeit (UTC)", "Akteur", "Aktion", "Identität"}
 		var audit state.IdentityAudit
 		audit, err = b.store.IdentityAudit(r.Context())
-		v.Notice = "Abgewiesene Identitäts-/Browserzugriffe: " + strconv.FormatInt(audit.Denied, 10) + ". Dieser Zähler enthält keine Eingabewerte."
+		v.Denied = audit.Denied
+		v.Notice = "Dieser Zähler enthält keine Eingabewerte."
 		for i := len(audit.Events) - 1; i >= 0; i-- {
 			e := audit.Events[i]
-			v.Rows = append(v.Rows, browserRow{Cells: []string{time.Unix(e.Occurred, 0).UTC().Format("02.01.2006 15:04:05"), e.Actor, e.Action, e.Subject}, ID: e.Subject})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{v.Date(time.Unix(e.Occurred, 0)), e.Actor, e.Action, e.Subject}, ID: e.Subject})
 		}
 	default:
 		fail(404, "Diese Verwaltungsseite ist nicht verfügbar.")

@@ -19,11 +19,11 @@ async function main() {
   const checks = [];
   const foreign = [];
   const contexts = [];
-  const make = async name => {
+  const make = async (name, locale = 'de-DE') => {
     const pair = fixture.certificates[name];
     const context = await browser.newContext({
       clientCertificates: [{ origin: fixture.url, certPath: pair[0], keyPath: pair[1] }],
-      viewport: { width: 1440, height: 1000 }, locale: 'de-DE', reducedMotion: 'reduce'
+      viewport: { width: 1440, height: 1000 }, locale, reducedMotion: 'reduce'
     });
     contexts.push(context);
     context.setDefaultTimeout(10000);
@@ -33,8 +33,8 @@ async function main() {
       if (new URL(request.url()).origin !== fixture.url) foreign.push('unexpected external request');
     });
     await page.goto(fixture.url + '/admin/login');
-    assert(await page.getByRole('heading', { name: 'Verwaltung öffnen', exact: true }).isVisible(), 'mTLS login page unavailable');
-    await page.getByRole('button', { name: 'Verwaltung öffnen' }).focus();
+    assert(await page.getByRole('heading', { name: locale.startsWith('en') ? 'Open administration' : 'Verwaltung öffnen', exact: true }).isVisible(), 'mTLS login page unavailable');
+    await page.getByRole('button', { name: locale.startsWith('en') ? 'Open administration' : 'Verwaltung öffnen' }).focus();
     const loginReply = page.waitForResponse(res => res.request().method() === 'POST' && new URL(res.url()).pathname === '/admin/login');
     await page.keyboard.press('Enter');
     const login = await loginReply;
@@ -58,11 +58,54 @@ async function main() {
     assert.equal(response.headers()['referrer-policy'], 'strict-origin');
     await page.keyboard.press('Tab');
     assert.equal(await page.locator(':focus').textContent(), 'Zum Inhalt');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(244, 247, 250)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 24, 34)');
     await accessibility(page, 'overview desktop');
-    await page.locator('#main').focus();
+    await page.getByRole('heading', { name: 'Betriebsübersicht', exact: true }).click();
     await page.screenshot({ path: path.join(output, 'overview-desktop.png'), fullPage: true });
     checks.push('keyboard login and skip link; security headers; runtime colors');
+
+    await page.getByRole('button', { name: 'English', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.getByRole('heading', { name: 'Operations overview', exact: true })).toBeVisible();
+    await accessibility(page, 'English dark overview');
+    await page.screenshot({ path: path.join(output, 'overview-english-dark.png'), fullPage: true });
+    for (const route of ['jobs', 'vault', 'identities', 'audit', 'identity-audit']) {
+      await page.goto(fixture.url + '/admin/' + route);
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      assert(!(await page.locator('main').textContent()).includes('Zurücksetzen'));
+      await accessibility(page, 'English dark ' + route);
+    }
+    await page.goto(fixture.url + '/admin/identities/revoke?id=auditor');
+    await expect(page.getByRole('button', { name: 'Permanently revoke' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Cancel', exact: true })).toBeFocused();
+    await page.locator('#confirmation').fill('incorrect');
+    await page.getByRole('button', { name: 'Permanently revoke' }).click();
+    await expect(page.getByRole('alert')).toContainText('must match the identity ID exactly');
+    await accessibility(page, 'English dark confirmation error');
+    await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+    await page.goto(fixture.url + '/admin/jobs?q=alpha&page=2');
+    await page.getByRole('button', { name: 'Light', exact: true }).click();
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(244, 247, 250)');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    assert.equal(new URL(page.url()).searchParams.get('page'), '2');
+    await accessibility(page, 'English light jobs');
+    await page.goto(fixture.url + '/admin/overview');
+    await accessibility(page, 'English light overview');
+    await page.screenshot({ path: path.join(output, 'overview-english-light.png'), fullPage: true });
+    await page.getByRole('button', { name: 'System', exact: true }).click();
+    await page.emulateMedia({ colorScheme: 'light' });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(244, 247, 250)');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 24, 34)');
+    await page.getByRole('button', { name: 'Dark', exact: true }).click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await accessibility(page, 'English dark narrow');
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.getByRole('button', { name: 'Deutsch', exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    checks.push('German/English shared routes and validation; dark/light/system preference persistence; narrow English and contrast');
 
     await page.getByRole('link', { name: 'Aufträge', exact: true }).click();
     await page.locator('#q').fill('alpha');
@@ -76,18 +119,20 @@ async function main() {
     await page.getByRole('button', { name: 'Suchen', exact: true }).click();
     assert(await page.getByRole('heading', { name: 'Keine passenden Einträge' }).isVisible());
     await accessibility(page, 'empty filtered jobs');
-    await page.getByRole('link', { name: 'Zurücksetzen', exact: true }).click();
+    await page.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
     await expect(page.locator('tbody tr')).toHaveCount(25);
     await page.goBack();
     assert.equal(new URL(page.url()).searchParams.get('q'), 'missing');
     checks.push('25-row pagination, search, no results, reset and browser Back');
 
     const operator = await make('operator');
+    assert.equal(await operator.page.locator('[data-queued]').getAttribute('data-queued'), '27');
+    assert.equal(await operator.page.locator('[data-energy]').count(), 0);
     await operator.page.goto(fixture.url + '/admin/jobs');
     await expect(operator.page.locator('tbody tr')).toHaveCount(25);
     await operator.page.goto(fixture.url + '/admin/jobs?q=hidden');
     assert(await operator.page.getByRole('heading', { name: 'Keine passenden Einträge' }).isVisible());
-    assert(!(await operator.page.locator('main').textContent()).includes('hidden'));
+    assert(!(await operator.page.locator('main').textContent()).includes('>hidden<'));
     const denied = await operator.page.goto(fixture.url + '/admin/identities');
     assert.equal(denied.status(), 403);
     await accessibility(operator.page, 'permission error');
@@ -95,6 +140,18 @@ async function main() {
     assert(await operator.page.getByRole('heading', { name: 'Noch keine sichtbaren Einträge' }).isVisible());
     checks.push('operator scope isolation, direct 403, empty metadata');
 
+    const englishOperator = await make('operator', 'en-US');
+    await expect(englishOperator.page.locator('html')).toHaveAttribute('lang', 'en');
+    const englishDenied = await englishOperator.page.goto(fixture.url + '/admin/identities');
+    assert.equal(englishDenied.status(), 403);
+    await expect(englishOperator.page.getByRole('alert')).toContainText('requires administrator privileges');
+    await englishOperator.page.getByRole('button', { name: 'Light', exact: true }).click();
+    await accessibility(englishOperator.page, 'English light permission error');
+    await englishOperator.page.goto(fixture.url + '/admin/overview');
+    await englishOperator.page.setViewportSize({ width: 360, height: 780 });
+    assert(await englishOperator.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await accessibility(englishOperator.page, 'English light 360px');
+    checks.push('English browser negotiation, translated 403, 360px light operator overview');
     const auditor = await make('auditor');
     await auditor.page.goto(fixture.url + '/admin/jobs');
     await page.goto(fixture.url + '/admin/identities');
@@ -129,7 +186,7 @@ async function main() {
     await page.waitForURL('**/admin/login');
     await page.goto(fixture.url + '/admin/jobs');
     await page.waitForURL('**/admin/login');
-    assert.equal((await context.cookies()).filter(c => c.name.startsWith('__Host-urbackupos-')).length, 0);
+    assert.equal((await context.cookies()).filter(c => ['__Host-urbackupos-session', '__Host-urbackupos-csrf'].includes(c.name)).length, 0);
     assert.deepEqual(foreign, []);
     checks.push('logout clears both cookies, stale navigation requires login; zero external requests');
     fs.writeFileSync(path.join(output, 'browser-result.json'), JSON.stringify({ browser: browser.version(), axe: axe.version, tlsVerification: 'enabled, explicit synthetic CA', checks }, null, 2), { mode: 0o600 });

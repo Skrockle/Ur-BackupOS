@@ -30,6 +30,8 @@ Aktueller Stand: M0a hat Teilaspekte von Clientqualifikation, Kapazitätsplanung
 | REQ-UI-001 | Ein gemeinsames UI für Speicher, Netzwerk, System, Quellen, Sicherung, Archive, Restore und Updates; Go-Templates und gemeinsame HTML-/CSS-Komponenten. | Ganze Standardabläufe ohne Cockpit-/PBS-/Unraid-Verwaltungswechsel; konsistente Navigation, Komponenten und Zustände. A02/A03/A16, T14. |
 | REQ-UI-002 | Administrator, Backupoperator und Prüfer mit serverseitig durchgesetzten Rechten; sensible Aktionen mit konkreter Vorschau. | Rollen-/Objektzugriffe über UI und direkte API testen; Überschreiben/Speicheränderung nur mit passender Berechtigung. A02/A10, T10/T14. |
 | REQ-UI-003 | Fehler, Teilabschluss, fehlende Voraussetzungen und Wiederaufnahme sichtbar; Tastaturbedienung und verständliche Statusanzeigen. | Lokales Backup, externe Kopie, Inhaltsprüfung und letzter praktischer Restore separat anzeigen. Leere/laufende/unterbrochene Zustände und Bedienbarkeit im Browser testen. A02/A08, T14. |
+| REQ-UI-004 | Alle Produktabläufe sind gleichwertig auf Deutsch und Englisch verfügbar: Navigation, Status, Fehler, Formulare, Hilfe, Bedienhilfen und localegerechte Zahlen-/Datumsdarstellung; Maschinenkennungen bleiben stabil. | Katalogvollständigkeit und Browserabläufe in beiden Sprachen. |
+| REQ-UI-005 | Dunkles, helles und systemabhängiges Farbprofil mit komplementären Akzenten, ausreichendem Kontrast und gleicher Bedienbarkeit. Fehlende Messwerte dürfen keinen Erfolg suggerieren. | Browser-, Tastatur-, Kontrast- und schmale Ansichtsprüfung in beiden Themes. |
 
 ## Datenerhalt, Aufträge und Speicher
 

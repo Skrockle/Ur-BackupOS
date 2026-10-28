@@ -2,7 +2,7 @@
 
 ## Product context
 
-Administratoren verwalten Rollen und prüfen Nachweise; Operator/Prüfer lesen freigegebene Aufträge und Schlüssel-Metadaten; Prüfer zusätzlich die zugehörigen Secret-Auditereignisse. Deutsch/de-DE, technischer Produktregister, UTC bei jedem Zeitpunkt. Markt geografisch nicht festgelegt. WCAG 2.2 AA ist das Abnahmeziel; dieser Integrationsstand ersetzt keinen unabhängigen Accessibilityreview.
+Administratoren verwalten Rollen und prüfen Nachweise; Operator/Prüfer lesen freigegebene Aufträge und Schlüssel-Metadaten; Prüfer zusätzlich die zugehörigen Secret-Auditereignisse. Deutsch/de-DE und Englisch/en mit gleichem Funktionsumfang, technischer Produktregister, UTC bei jedem Zeitpunkt. Markt geografisch nicht festgelegt. WCAG 2.2 AA ist das Abnahmeziel; dieser Integrationsstand ersetzt keinen unabhängigen Accessibilityreview.
 
 ## Business-context sources
 
@@ -15,7 +15,7 @@ Administratoren verwalten Rollen und prüfen Nachweise; Operator/Prüfer lesen f
 
 ## Visual contract
 
-DESIGN.md erklärt die kanonischen CSS-Tokens aus internal/server/web/app.css (Modell B), gemeinsame Owner und helles Theme. Keine separaten Seitenstyles. Globales Tokenreview und berechnete Browserwerte sichern Änderungen; Projektentwicklung pflegt beide Quellen zusammen.
+DESIGN.md erklärt die kanonischen CSS-Tokens aus internal/server/web/app.css (Modell B), gemeinsame Owner und Dark/Light/System. Keine separaten Seitenstyles. Globales Tokenreview und berechnete Browserwerte sichern Änderungen; Projektentwicklung pflegt beide Quellen zusammen.
 
 ## Canonical UI Map
 
@@ -71,3 +71,11 @@ Adminnavigation für Operator/Prüfer verborgen, direkte verbotene Seiten 403. A
 ## Verification
 
 Go-Negativtests mit echtem TLS, gemeinsame Session-Frist-/Nebenläufigkeitstests, Migration/Abbruch/Auditquota. Browserprüfung: Desktop 1440px und 390px, Tastatur, leere/gefilterte Tabellen, Fehler/Rollen/Widerruf/Abmeldung, reduced motion und keine externen Requests. Statischer strikter Premiumaudit sowie DESIGN.md-Lint. Ausführbare Browserprobe und bereinigte Nachweise in docs/development/2026-10-28-browser-and-issuer-audit.md. Unabhängiger Domain-/Sprach-/Accessibilityreview bleibt Produktfreigabegate.
+
+## Locale, theme and operational overview
+
+Gemeinsame Owner: `browser_locale.go` / `web/messages.en.json` für Text, Datum, Zahl und begrenzte Präferenzauswahl; `web/app.css` für alle Themevarianten, `web/app.js` ausschließlich für feste Darstellungswahl. Explizite Auswahl in hostgebundenen Secure/SameSite-Strict-Präferenzcookies, niemals Authentifizierungsdaten. Deutsch als Fallback, unterstützte Accept-Language-Auswahl, Dark als Standard. Keine freien Cookie-/Theme-/HTMLwerte. Ungültige/duplizierte Präferenzen verfallen zur sicheren Darstellungsvorgabe.
+
+Alle Seiten einschließlich Anmeldung, Fehler, Widerrufsbestätigung, leeren Listen und Audit folgen der Sprache. Maschinenkennungen (Rollen, Jobzustände, IDs und Auditaktionen) bleiben zur Diagnose unverändert. Sprachwechsel lädt die aktuelle URL erneut, Themewechsel erhält Inhalt und Fokus. Auf der Widerrufsvorschau keine Präferenzauswahl, um Bestätigungseingaben zu bewahren. Suchreset ist ein gemeinsamer nativer Button mit lokalisiertem Namen; JS-freier Link als Rückfall. Reset erhält den Listenendpunkt und fokussiert das Suchfeld über den URL-Fragmentanker. Suche bleibt ausdrückliches Submit, IME-Enter löst während Komposition kein Submit aus.
+
+Übersicht verwendet denselben `visibleBrowserJobs`-Owner wie die Auftragsliste. Aggregate erst nach Quellen-/Repositoryprüfung; keine fremden Aufträge oder Plantermine. Quellen/Ziele sind über autorisierte Policies verbunden, keine Schutzgarantie. Globales Energiepanel nur Administrator. Ein echter, lesender PowerObservation-Snapshot zeigt den nächsten Termin; keine Host-/Wakeaktion. Watt, Kapazität, Repositoryprüfung und geprüfter Restore bleiben bis zur tatsächlichen Anbindung unbekannt. Backupbereitschaft bleibt gesperrt. Das Raster wechselt ohne Seitenoverflow in die schmale Ansicht, Tabellen besitzen eigene horizontale Scrollflächen.

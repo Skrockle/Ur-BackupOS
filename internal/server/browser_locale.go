@@ -1,0 +1,127 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Presentation preferences never grant permissions or change domain state.
+const languageCookie = "__Host-urbackupos-language"
+const themeCookie = "__Host-urbackupos-theme"
+
+var browserEnglish = func() map[string]string {
+	data, err := browserAssets.ReadFile("web/messages.en.json")
+	if err != nil {
+		panic(err)
+	}
+	var messages map[string]string
+	if err = json.Unmarshal(data, &messages); err != nil {
+		panic(err)
+	}
+	return messages
+}()
+
+func presentationCookie(r *http.Request, name string, allowed ...string) string {
+	var value string
+	count := 0
+	for _, c := range r.Cookies() {
+		if c.Name == name {
+			count++
+			value = c.Value
+		}
+	}
+	if count == 1 && contains(allowed, value) {
+		return value
+	}
+	return ""
+}
+func browserLanguage(r *http.Request) string {
+	if lang := presentationCookie(r, languageCookie, "de", "en"); lang != "" {
+		return lang
+	}
+	header := r.Header.Get("Accept-Language")
+	if len(header) > 512 {
+		return "de"
+	}
+	best, score := "de", 0.0
+	for i, part := range strings.Split(header, ",") {
+		if i >= 16 {
+			break
+		}
+		fields := strings.Split(strings.TrimSpace(part), ";")
+		tag := strings.ToLower(strings.TrimSpace(fields[0]))
+		lang, _, _ := strings.Cut(tag, "-")
+		if lang != "en" && lang != "de" {
+			continue
+		}
+		weight := 1.0
+		if len(fields) > 2 {
+			continue
+		}
+		if len(fields) == 2 {
+			raw, ok := strings.CutPrefix(strings.TrimSpace(fields[1]), "q=")
+			if !ok {
+				continue
+			}
+			var err error
+			weight, err = strconv.ParseFloat(raw, 64)
+			if err != nil || !(weight >= 0 && weight <= 1) {
+				continue
+			}
+		}
+		if weight > score {
+			best, score = lang, weight
+		}
+	}
+	return best
+}
+func browserTheme(r *http.Request) string {
+	if value := presentationCookie(r, themeCookie, "dark", "light", "system"); value != "" {
+		return value
+	}
+	return "dark"
+}
+func (v browserView) Text(source string) string {
+	if v.Language == "en" {
+		if translated, ok := browserEnglish[source]; ok {
+			return translated
+		}
+	}
+	return source
+}
+func (v browserView) Number(n any) string {
+	var raw string
+	switch value := n.(type) {
+	case int:
+		raw = strconv.Itoa(value)
+	case int64:
+		raw = strconv.FormatInt(value, 10)
+	default:
+		return ""
+	}
+	separator := "."
+	if v.Language == "en" {
+		separator = ","
+	}
+	start := 0
+	if strings.HasPrefix(raw, "-") {
+		start = 1
+	}
+	for i := len(raw) - 3; i > start; i -= 3 {
+		raw = raw[:i] + separator + raw[i:]
+	}
+	return raw
+}
+func (v browserView) Date(t time.Time) string {
+	if t.IsZero() {
+		return v.Text("Nicht verfügbar")
+	}
+	layout := "02.01.2006 15:04:05"
+	if v.Language == "en" {
+		layout = "02 Jan 2006 15:04:05"
+	}
+	return t.UTC().Format(layout) + " UTC"
+}

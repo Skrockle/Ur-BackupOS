@@ -98,3 +98,7 @@ Eine konkrete externe Prometheus-/Unraid-Konfiguration ist ein standortbezogenes
 Zeitplanabhängiger Suspend und geordnetes Ausschalten sind verbindlicher v1-Umfang. Der [erste gemeinsame Energieplaner](docs/development/2026-10-28-energy-planning.md) berücksichtigt tatsächliche Zustände und liefert eine lesende Vorschau; noch keine Hostausführung. Reale Wake-/Entsperr-/Poolqualifikation und W/Wh-Messung bleiben erforderlich. Die Entwicklungs-VM wird nicht abgeschaltet.
 
 Dieses GitHub-Repository ist privat. GitHub-Dateilinks benötigen die Anmeldung mit einem berechtigten Konto; ohne diese Anmeldung kann GitHub 404 anzeigen. Die versionierten Vorschauen liegen außerdem direkt unter `docs/development/images/` im lokalen Checkout.
+
+### Betriebsoberfläche und Sprachen
+
+Die bestehende Go-Webadministration bietet Deutsch/Englisch und Dark/Light/System. [Bedienung, English operator guide, echte Screenshots und Prüfgrenzen](docs/development/2026-10-28-localized-console.md). Die Übersicht trennt Auftragszustand, Speicher, Energie und Auditnachweise; fehlende Messungen bleiben unbekannt. Kein produktiver Backup-/Restore- oder Sleep-/Wake-Nachweis durch die UI.

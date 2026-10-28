@@ -1,0 +1,146 @@
+package server
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBrowserPresentationNegotiation(t *testing.T) {
+	for _, tc := range []struct{ header, cookie, want string }{
+		{"en-US,en;q=0.9,de;q=0.8", "", "en"},
+		{"fr,en;q=0.5,de;q=0.9", "", "de"},
+		{"en;q=0,de;q=0.8", "", "de"},
+		{"en;q=NaN", "", "de"},
+		{"en;q=1.5", "", "de"},
+		{"en", languageCookie + "=de", "de"},
+		{"de", languageCookie + "=en", "en"},
+		{"en", languageCookie + "=en; " + languageCookie + "=de", "en"},
+		{"en", languageCookie + "=<script>", "en"},
+		{strings.Repeat("en,", 300), "", "de"},
+	} {
+		r := httptest.NewRequest("GET", "https://localhost/admin/login", nil)
+		r.Header.Set("Accept-Language", tc.header)
+		r.Header.Set("Cookie", tc.cookie)
+		if got := browserLanguage(r); got != tc.want {
+			t.Errorf("%q: %s", tc.header, got)
+		}
+	}
+	v := browserView{Language: "en"}
+	if v.Text("Aufträge") != "Jobs" || v.Number(1234567) != "1,234,567" || !strings.Contains(v.Date(time.Date(2026, 10, 28, 12, 0, 0, 0, time.UTC)), "28 Oct 2026") {
+		t.Fatal("English presentation incomplete")
+	}
+}
+
+func TestBrowserEnglishAndThemeUseSameAuthorization(t *testing.T) {
+	f := liveBrowserFixture(t)
+	client := f.client(t, "operator")
+	r, _ := http.NewRequest("POST", f.URL+"/admin/login", nil)
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", f.URL)
+	res, err := client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := res.Cookies()
+	res.Body.Close()
+	if res.StatusCode != 303 {
+		t.Fatal(res.StatusCode)
+	}
+	for _, path := range []string{"/admin/overview", "/admin/jobs", "/admin/identities", "/admin/jobs?q=bad!"} {
+		r, _ = http.NewRequest("GET", f.URL+path, nil)
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		r.AddCookie(&http.Cookie{Name: languageCookie, Value: "en"})
+		r.AddCookie(&http.Cookie{Name: themeCookie, Value: "light"})
+		res, err = client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		body := string(data)
+		if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, `data-theme="light"`) || strings.Contains(body, "Betriebsübersicht") {
+			t.Fatal("locale/theme not applied", path)
+		}
+		switch path {
+		case "/admin/overview":
+			if res.StatusCode != 200 || strings.Contains(body, ">hidden<") || strings.Contains(body, `data-energy`) || !strings.Contains(body, `data-queued="1"`) {
+				t.Fatal("overview scope or aggregate", res.StatusCode)
+			}
+		case "/admin/identities":
+			if res.StatusCode != 403 || !strings.Contains(body, "requires administrator privileges") {
+				t.Fatal("translated denial missing", res.StatusCode)
+			}
+		case "/admin/jobs?q=bad!":
+			if res.StatusCode != 400 || !strings.Contains(body, "Search requires a public ID") {
+				t.Fatal("translated validation missing")
+			}
+		}
+	}
+	// Appearance cookies alone never establish a session, even with a valid cert.
+	r, _ = http.NewRequest("GET", f.URL+"/admin/overview", nil)
+	r.AddCookie(&http.Cookie{Name: languageCookie, Value: "en"})
+	res, err = client.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 303 {
+		t.Fatal("appearance authenticated request")
+	}
+}
+
+// Keep translated UI copy complete as templates and server error paths evolve.
+func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
+	template, err := browserAssets.ReadFile("web/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, match := range regexp.MustCompile(`\$\.Text "([^"\n]*)"`).FindAllStringSubmatch(string(template), -1) {
+		if browserEnglish[match[1]] == "" {
+			t.Errorf("missing template translation: %s", match[1])
+		}
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), "browser.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(node ast.Node) {
+		ast.Inspect(node, func(n ast.Node) bool {
+			if literal, ok := n.(*ast.BasicLit); ok && literal.Kind == token.STRING {
+				value, err := strconv.Unquote(literal.Value)
+				if err == nil && value != "" && browserEnglish[value] == "" {
+					t.Errorf("missing handler translation: %s", value)
+				}
+			}
+			return true
+		})
+	}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.AssignStmt:
+			for _, lhs := range n.Lhs {
+				if field, ok := lhs.(*ast.SelectorExpr); ok && contains([]string{"Title", "Error", "Notice", "Columns"}, field.Sel.Name) {
+					for _, rhs := range n.Rhs {
+						check(rhs)
+					}
+				}
+			}
+		case *ast.CallExpr:
+			if name, ok := n.Fun.(*ast.Ident); ok && name.Name == "fail" {
+				check(n)
+			}
+		}
+		return true
+	})
+}

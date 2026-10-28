@@ -2,6 +2,8 @@
 
 Stand: 28. Oktober 2026, [AP03/#13](https://github.com/Skrockle/Ur-BackupOS/issues/13). [Sicherheitsentscheidung und Teilplan](../architecture/2026-10-28-browser-and-issuer-audit.md), [Designsystem](../../DESIGN.md), [gemeinsamer Bedienvertrag](../../UX-CONTRACT.md). REQ-UI-001–003, REQ-ARCH-002/003, SEC-001–006/011/016/018. Dieser Block ergänzt die Entwicklungsintegration; er erteilt keine Backup-, Restore- oder Betriebsfreigabe.
 
+Aktuelle UI-Richtung und neue Screenshots: [zweisprachige Betriebsoberfläche mit Dark/Light/System](2026-10-28-localized-console.md). Die nachfolgenden Sicherheits-/Session-/Ausstellerauditbelege bleiben gültig; die frühere helle Schutzkette ist historisch.
+
 ## Implementierter Umfang
 
 Die gemeinsame Oberfläche verwendet eingebettete Go-Templates/CSS und ein kleines Interaktionsskript. Übersicht, Aufträge, Schlüssel-Metadaten, Identitätsinventar, Sicherheits-/Identitätsnachweise, Anmeldung und Abmeldung greifen auf dieselbe Policy und denselben dauerhaften Zustand wie die nativen APIs zu. Keine zweite Frontendfachlogik, keine externen Fonts/Requests, keine Demoerfolge.
