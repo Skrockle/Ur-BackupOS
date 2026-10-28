@@ -102,3 +102,5 @@ Dieses GitHub-Repository ist privat. GitHub-Dateilinks benötigen die Anmeldung 
 ### Betriebsoberfläche und Sprachen
 
 Die bestehende Go-Webadministration bietet Deutsch/Englisch und Dark/Light/System. [Bedienung, English operator guide, echte Screenshots und Prüfgrenzen](docs/development/2026-10-28-localized-console.md). Die Übersicht trennt Auftragszustand, Speicher, Energie und Auditnachweise; fehlende Messungen bleiben unbekannt. Kein produktiver Backup-/Restore- oder Sleep-/Wake-Nachweis durch die UI.
+
+Der [aktuelle Backup-Arbeitsbereich](docs/development/2026-10-28-backup-workspace.md) ergänzt echte persistente Registrierung von Quellen, Sicherungszielen und täglichen Backupplänen, Inventare/Details und Auftragsfilter. Schema 7 bestätigt Konfiguration und Audit atomar; bestehende Zustände benötigen eine ausdrückliche Migration. Metadatenanlage startet keine Sicherung und ersetzt keine Agent-/Backend-/Restoreanbindung.

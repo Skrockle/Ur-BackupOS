@@ -71,17 +71,33 @@ func (s *Store) CreateSchedule(ctx context.Context, v Schedule) error {
 	if _, err := v.location(); err != nil {
 		return err
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var count int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM schedules").Scan(&count); err != nil || count >= maxSchedules {
-			return errors.New("schedule capacity reached")
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error { return insertScheduleTx(ctx, tx, v) })
+}
+func insertScheduleTx(ctx context.Context, tx *sql.Tx, v Schedule) error {
+	if _, err := v.location(); err != nil {
+		return err
+	}
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM schedules").Scan(&count); err != nil || count >= maxSchedules {
+		return errors.New("schedule capacity reached")
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO schedules(id,policy_id,zone,hour,minute) VALUES(?,?,?,?,?)", v.ID, v.PolicyID, v.Zone, v.Hour, v.Minute); err != nil {
+		return errors.New("schedule insertion rejected")
+	}
+	return nil
+}
+
+// Schedules exposes bounded read-only public planning metadata, never watermarks.
+func (s *Store) Schedules(ctx context.Context) ([]Schedule, error) {
+	var out []Schedule
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		all, err := readSchedules(ctx, tx)
+		for _, v := range all {
+			out = append(out, v.Schedule)
 		}
-		_, err := tx.ExecContext(ctx, "INSERT INTO schedules(id,policy_id,zone,hour,minute) VALUES(?,?,?,?,?)", v.ID, v.PolicyID, v.Zone, v.Hour, v.Minute)
-		if err != nil {
-			return errors.New("schedule insertion rejected")
-		}
-		return nil
+		return err
 	})
+	return out, err
 }
 
 type savedSchedule struct {

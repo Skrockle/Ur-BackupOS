@@ -50,8 +50,8 @@ func TestExplicitMigrationCLI(t *testing.T) {
 	if !strings.Contains(out.String(), `"migrated":true`) {
 		t.Fatal("missing migration result")
 	}
-	if !strings.Contains(out.String(), `"schema":6`) {
-		t.Fatal("migration CLI reports a stale schema instead of actual schema 6")
+	if !strings.Contains(out.String(), `"schema":7`) {
+		t.Fatal("migration CLI reports a stale schema instead of actual schema 7")
 	}
 	opened, err := state.Open(ctx, dir)
 	if err != nil {

@@ -3,25 +3,26 @@ version: alpha
 name: Ur-BackupOS
 description: "Eine zweisprachige Betriebsleitwarte für Aufträge, Speicher, Energie und belegte Zustände."
 colors:
-  primary: "#69D7D0"
-  navy: "#101F2D"
-  background: "#0D1822"
-  surface: "#172733"
-  text: "#E3EDF4"
-  muted: "#A5B8C8"
-  border: "#3A4E5E"
-  danger: "#F29A9A"
-  warning: "#F2B66D"
-  warning-bg: "#30271D"
-  error-bg: "#35232A"
-  focus: "#8EE9E2"
-  scroll-thumb: "#718B9F"
-  scroll-track: "#14232F"
-  scroll-hover: "#A5B8C8"
-  scroll-active: "#E3EDF4"
+  primary: "#78DACE"
+  navy: "#10151D"
+  background: "#11151C"
+  surface: "#1B212B"
+  text: "#E8EEF5"
+  muted: "#A4B0C0"
+  border: "#394555"
+  danger: "#F6A4A4"
+  warning: "#EFB371"
+  warning-bg: "#30291F"
+  error-bg: "#36242B"
+  focus: "#9FE9DF"
+  scroll-thumb: "#7A8CA4"
+  scroll-track: "#161C25"
+  scroll-hover: "#A4B0C0"
+  scroll-active: "#E8EEF5"
   on-primary: "#0D2427"
   on-danger: "#35161B"
-  nav-text: "#E3EDF4"
+  nav-text: "#E8EEF5"
+  nav-warning: "#EFB371"
 typography:
   sans:
     fontFamily: '"Aptos","Segoe UI",sans-serif'
@@ -53,6 +54,8 @@ components:
   banner-error:
     backgroundColor: "{colors.error-bg}"
     textColor: "{colors.text}"
+  navigation-warning:
+    textColor: "{colors.nav-warning}"
   navigation:
     backgroundColor: "{colors.navy}"
     textColor: "{colors.nav-text}"
@@ -81,7 +84,7 @@ components:
 
 ### Creative North Star
 
-Eine technische Betriebsleitwarte: Aufträge und Handlungsbedarf stehen zuerst, gefolgt von Speicher, Energie und unabhängigen Nachweisen. Signatur ist das ruhige Energiepanel mit türkisfarbener Kante innerhalb einer schieferblauen Arbeitsfläche; Amber ergänzt Türkis als warmer Gegenpol. Kennzahlen stammen ausschließlich aus dem autorisierten Zustand.
+Ein Backup-Arbeitsbereich: Quellen, Ziele und Pläne bilden die Hauptnavigation. Die Übersicht zeigt registrierte Objekte und echte wartende/laufende Aufträge. Signatur sind direkt navigierbare Planzeilen mit Quelle → Ziel und täglichem Termin; eine schmale rechte Betriebsspalte ordnet Einrichtung und Energie ein. Graphit und zurückhaltendes Türkis schaffen Ruhe, warmer Amber kennzeichnet ausstehende Schritte. Keine dekorativen Erfolgsgrafiken.
 
 ### Product context and register
 
@@ -91,7 +94,7 @@ Tokenmodell B: `internal/server/web/app.css` ist die kanonische Laufzeitquelle. 
 
 ## Colors
 
-Dunkles Schieferblau bildet Kopfleiste, Hintergrund und abgestufte Arbeitsflächen. Türkis bezeichnet Navigation und Bedienaktionen; komplementäres Amber hebt Handlungsbedarf hervor. Dunkel ist die Voreinstellung. Helles Theme und Systemprofil verwenden dieselben semantischen Tokens. Warnungen verwenden warning/warning-bg, irreversible Widerrufe danger/error-bg. Farbe trägt nie allein die Bedeutung; Text nennt Zustand und Folgen. Fokus verwendet focus mit drei Pixeln und Abstand. Erzwungene Systemfarben behalten ihren Kontrast. `on-primary`, `on-danger` und `nav-text` sind explizite Kontrastvordergründe. Die kanonischen hellen Überschreibungen stehen im selben CSS bei `[data-theme=light]`, dieselben Werte im systemabhängigen Mediaquery; keine seitenweisen Themeadapter. Ein Wechsel wirkt sofort ohne Fachzustandsänderung.
+Dunkles Graphit mit leichtem Blaustich bildet Kopfleiste, Hintergrund und abgestufte Arbeitsflächen. Türkis bezeichnet Navigation und Bedienaktionen; komplementäres Amber hebt Handlungsbedarf hervor. Dunkel ist die Voreinstellung. Helles Theme und Systemprofil verwenden dieselben semantischen Tokens. Warnungen verwenden warning/warning-bg, irreversible Widerrufe danger/error-bg. Farbe trägt nie allein die Bedeutung; Text nennt Zustand und Folgen. Fokus verwendet focus mit drei Pixeln und Abstand. Erzwungene Systemfarben behalten ihren Kontrast. `on-primary`, `on-danger` und `nav-text` sind explizite Kontrastvordergründe. Die kanonischen hellen Überschreibungen stehen im selben CSS bei `[data-theme=light]`, dieselben Werte im systemabhängigen Mediaquery; keine seitenweisen Themeadapter. Ein Wechsel wirkt sofort ohne Fachzustandsänderung.
 
 ## Typography
 
@@ -103,11 +106,11 @@ Lokaler Sans-Stack für deutsche Texte, Mono für technische IDs, Sequenzen und 
 
 ## Elevation & Depth
 
-Hierarchie durch Flächen, Abstände und einpixelige Trennlinien. Keine verschachtelten Kartenstapel, Overlays, Schatten oder Unschärfe. Hover zeigt einen Innenrand am Button. Vier kompakte Auftragskennzahlen stehen über dem zweispaltigen Betriebsraster; unter 1100px werden Panels einspaltig, unter 800px Kennzahlen zweispaltig.
+Hierarchie durch Flächen, Abstände und einpixelige Trennlinien. Keine verschachtelten Kartenstapel, Overlays, Schatten oder Unschärfe. Hover zeigt einen Innenrand am Button. Vier kompakte Objekt-/Auftragskennzahlen stehen über dem Arbeitsraster aus Hauptspalte und Betriebsspalte. Unter 1000px wechseln die Spalten in den Dokumentfluss, unter 800px sind Kennzahlen zweispaltig. Formulare behalten natürliche Höhe; kein Tabellen-Viewport beschneidet Eingaben.
 
 ## Shapes
 
-sm für Buttons/Felder, md für Daten- und Formularflächen. Rechteckige Datenstruktur; keine Pillen für jede Zahl. Trennlinien ordnen Zeilen. Die kleine Markenfläche verwendet dieselbe reduzierte Kantensprache.
+sm für Buttons/Felder, md für Daten- und Formularflächen. Rechteckige Datenstruktur; keine Pillen für jede Zahl. Trennlinien ordnen Zeilen. Die typografische Marke ur· BackupOS und gemeinsame eingebettete SVG-Linienicons verwenden dieselbe reduzierte Kantensprache.
 
 ## Components
 
@@ -117,19 +120,19 @@ Default/hover/focus-visible/active liegen in gemeinsamen CSS-Regeln. Ausgewählt
 
 ### Buttons and actions
 
-Primary türkis bzw. petrol im hellen Theme; Secondary Themefläche mit Rand; irreversibler Widerruf rot auf eigener Vorschauseite mit sicherem Abbrechen zuerst. Mindestens 44px Höhe. Keine Icon-only-Aktionen. Identitätswiderruf ist der einzige Domainwrite und verlangt exakte ID-Bestätigung.
+Primary türkis bzw. petrol im hellen Theme; Secondary Themefläche mit Rand; irreversibler Widerruf rot auf eigener Vorschauseite mit sicherem Abbrechen zuerst. Mindestens 44px Höhe. Keine Icon-only-Aktionen. Identitätswiderruf verlangt exakte ID-Bestätigung. Registrierung von Quelle/Ziel/Plan bestätigt ausschließlich öffentliche Metadaten und Audit atomar; keine Backend- oder Hostaktion. Formulare zeigen Feldfehler mit Hinweisen und erhalten alle Werte.
 
 ### Navigation and data display
 
-Gemeinsames Template für alle Seiten. Statische Hauptnavigation, Hauptüberschrift und eindeutiger Dokumenttitel. Listen maximal 25 Einträge pro Seite, URL enthält ausschließlich öffentliche ID-Präfixsuche und Seitennummer. Serverseitiger Scopefilter vor Zählung und Pagination. Keine Zeilenauswahl oder Bulkaktionen. Auditströme zeigen UTC und feste Aktionsnamen; keine Secretwerte.
+Gemeinsames Template für alle Seiten. Nach Aufgaben gruppierte Hauptnavigation, Hauptüberschrift und eindeutiger Dokumenttitel. Übersicht → Inventar → Detail → Anlage sind dieselben gemeinsamen Owner. Quellen, Sicherungsziele und Backuppläne besitzen echte persistente Formulare. Keine wirkungslosen Anlegen-/Restoreknöpfe. Listen maximal 25 Einträge pro Seite, URL enthält ausschließlich öffentliche ID-Präfixsuche und Seitennummer. Serverseitiger Scopefilter vor Zählung und Pagination. Keine Zeilenauswahl oder Bulkaktionen. Auditströme zeigen UTC und feste Aktionsnamen; keine Secretwerte.
 
 ### Forms and overlays
 
-Native Go-Formulare mit novalidate, sichtbaren Labels und serverseitiger Validierung. Fehlertext bleibt app-eigen; keine alert/confirm/prompt-Aufrufe. Keine Select-, Date-, Datei- oder Secretfelder in diesem Block. Locale- und Themeauswahl sind native Schaltflächen mit aria-pressed und festen erlaubten Werten; auf der Widerrufsbestätigung ausgeblendet, damit Eingaben nicht durch Sprachwechsel verloren gehen. Bestätigung erfolgt als eigene Seite statt Modal; dies ist die gemeinsame Variante für den aktuellen Sicherheitsworkflow. Keine Toasts: persistentes Banner oder tatsächlicher neuer Listenstatus.
+Native Go-Formulare mit novalidate, sichtbaren Labels und serverseitiger Validierung. Fehlertext bleibt app-eigen; keine alert/confirm/prompt-Aufrufe. Native Selects für Plattform/Zieltyp und vorhandene Quellen/Ziele akzeptieren ausdrücklich OS-eigene Popupgeometrie. Uhrzeit ist ein validiertes Textfeld mit explizitem HH:MM-Format und IANA-Zone, kein Datepicker. Keine Datei-/Secretfelder. Locale- und Themeauswahl sind native Schaltflächen mit aria-pressed und festen erlaubten Werten; auf der Widerrufsbestätigung ausgeblendet, damit Eingaben nicht durch Sprachwechsel verloren gehen. Identitätswiderruf bleibt eine eigene Bestätigungsseite. Ungespeicherte Konfigurationsformulare verwenden ein gemeinsames natives HTML-dialog mit app-eigenem Text, initialem Fokus auf Weiterbearbeiten, nativer Fokusfalle/inertem Hintergrund, Escape und Fokusrestauration. Browser-beforeunload ist ausschließlich der erlaubte Rückfall beim tatsächlichen Seitenverlassen. Keine Toasts: persistentes Banner oder tatsächlicher neuer Listenstatus.
 
 ### Iconography
 
-Textlabels, einfache ergänzende Navigationsglyphen und kleines typografisches U/-Markenzeichen. Keine Iconbibliothek oder externen Bildrequests erforderlich. Navigationsglyphen sind aria-hidden und tragen keine alleinige Bedeutung.
+Textlabels, eingebettete gemeinsame SVG-Linienicons und die typografische ur·-Marke. Keine Iconbibliothek oder externen Bildrequests erforderlich. Navigationsicons sind aria-hidden und tragen keine alleinige Bedeutung.
 
 ### Motion
 
@@ -137,7 +140,7 @@ Keine animierten Übergänge. Reduced-motion behält sofortige Navigation. Keine
 
 ### Content and data visualization
 
-Sachliche deutsche und englische Verben, Datum dd.MM.yyyy HH:mm:ss bzw. dd Mon yyyy HH:mm:ss, immer UTC. Zahlen gruppieren nach aktiver Sprache. Der gemeinsame Go-Katalog `internal/server/web/messages.en.json` übersetzt feste deutsche Quelltexte, einschließlich Handlerfehler und Bedienhilfen. Interne Rollen-/Aktions-/Zustandskennungen bleiben unverändert nachvollziehbar. „Bestätigt“ bezieht sich auf Auditquittung, niemals automatisch auf Backup oder Restore. Unbekannte Kapazität, Leistungsaufnahme und Restorebelege werden als unbekannt ausgewiesen. Quellen-/Zielzahlen zählen ausschließlich über autorisierte Pläne verbundene Objekte, keine angeblich geschützten Workloads.
+Sachliche deutsche und englische Verben, Datum dd.MM.yyyy HH:mm:ss bzw. dd Mon yyyy HH:mm:ss, immer UTC. Zahlen gruppieren nach aktiver Sprache. Der gemeinsame Go-Katalog `internal/server/web/messages.en.json` übersetzt feste deutsche Quelltexte, einschließlich Handlerfehler und Bedienhilfen. Interne Rollen-/Aktions-/Zustandskennungen bleiben unverändert nachvollziehbar. „Bestätigt“ bezieht sich auf Auditquittung, niemals automatisch auf Backup oder Restore. Unbekannte Kapazität, Leistungsaufnahme und Restorebelege werden als unbekannt ausgewiesen. Übersicht zählt tatsächlich registrierte, einzeln freigegebene Quellen/Ziele und vollständig autorisierte Pläne; keine angeblich geschützten Workloads. Die bisherigen über Policies verbundenen Ressourcen bleiben ein internes Modell, nicht mehr die einzige sichtbare Inventarzahl.
 
 ## Do's and Don'ts
 
@@ -149,3 +152,7 @@ Sachliche deutsche und englische Verben, Datum dd.MM.yyyy HH:mm:ss bzw. dd Mon y
 ## Approved evolution — 28 October 2026
 
 Der Nutzer verwirft den bisherigen hellen technischen Zwischenstand als Produktziel und verlangt moderne Backup-/Applianceinformation, Englisch und Dark Mode. Die [Entscheidung](docs/architecture/2026-10-28-localized-console.md) begründet diese systemweite Anpassung; ältere Screenshots sind historisch. Dark/Light/System verwenden denselben Tokenowner und dieselben Komponenten. Der Browser prüft Hintergrundfarben, beide Sprachen/Themes und Kontraste. Keine japanische Locale oder Japan-Marktanpassung im aktuellen Auftrag.
+
+## Product correction — 28 October 2026
+
+Der Nutzer hat auch die erste dunkle Überarbeitung hinsichtlich Gestaltung und Funktion als unzureichend zurückgewiesen. Aktueller Arbeitsvertrag: [Backup-Arbeitsbereich](docs/architecture/2026-10-28-backup-workspace.md). Schwerpunkt sind echte persistente Arbeitsobjekte und navigierbare Details statt großer Karten mit technischen Negativaussagen. Darstellungswahl liegt kompakt in einer nativen details-Disclosure; kein blockierender Dialog. Die Quelle/Ziel/Plan-Formulare sind reale Metadatenkonfiguration, keine vorgetäuschte Agent-/Backendanbindung. Diese Richtung ist umgesetzt und geprüft, noch keine Nutzerabnahme des Designs.

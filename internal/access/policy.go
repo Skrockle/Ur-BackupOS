@@ -22,16 +22,19 @@ const (
 type Action string
 
 const (
-	ReadStatus       Action = "status.read"
-	ReadMetrics      Action = "metrics.read"
-	ReadObject       Action = "object.read"
-	StartBackup      Action = "backup.start"
-	StartArchive     Action = "archive.start"
-	RestoreNew       Action = "restore.new"
-	RestoreOverwrite Action = "restore.overwrite"
-	Prune            Action = "repository.prune"
-	ManageIdentities Action = "identities.manage"
-	ManageStorage    Action = "storage.manage"
+	ReadStatus          Action = "status.read"
+	ReadMetrics         Action = "metrics.read"
+	ReadObject          Action = "object.read"
+	ReadSource          Action = "source.read"
+	ReadRepository      Action = "repository.read"
+	StartBackup         Action = "backup.start"
+	StartArchive        Action = "archive.start"
+	RestoreNew          Action = "restore.new"
+	RestoreOverwrite    Action = "restore.overwrite"
+	Prune               Action = "repository.prune"
+	ManageIdentities    Action = "identities.manage"
+	ManageStorage       Action = "storage.manage"
+	ManageConfiguration Action = "configuration.manage"
 )
 
 type Principal struct {
@@ -94,7 +97,11 @@ func (p Principal) Allows(action Action, scope Scope) bool {
 		return global && (p.Role == Administrator || p.Role == BackupOperator || p.Role == Auditor || p.Role == DevelopmentStatus)
 	case ReadMetrics:
 		return global && p.Role == Scraper
-	case ManageIdentities, ManageStorage:
+	case ReadSource:
+		return validIDScopeSource(scope) && (p.Role == Administrator || ((p.Role == BackupOperator || p.Role == Auditor) && slices.Contains(p.SourceIDs, scope.SourceID)))
+	case ReadRepository:
+		return scope.SourceID == "" && len(scope.RepositoryIDs) == 1 && validIDs(scope.RepositoryIDs, 1) && (p.Role == Administrator || ((p.Role == BackupOperator || p.Role == Auditor) && slices.Contains(p.RepositoryIDs, scope.RepositoryIDs[0])))
+	case ManageIdentities, ManageStorage, ManageConfiguration:
 		return global && p.Role == Administrator
 	case ReadObject, StartBackup, StartArchive, RestoreNew, RestoreOverwrite, Prune:
 	default:
@@ -124,4 +131,8 @@ func (p Principal) Allows(action Action, scope Scope) bool {
 		}
 	}
 	return true
+}
+
+func validIDScopeSource(scope Scope) bool {
+	return identifiers.Valid(scope.SourceID) && len(scope.RepositoryIDs) == 0
 }

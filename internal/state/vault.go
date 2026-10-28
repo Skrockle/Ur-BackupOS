@@ -123,8 +123,18 @@ func vaultEvent(ctx context.Context, tx *sql.Tx, actor, subject, job, action str
 // A failed operation rolls back its savepoint but commits a bounded sanitized
 // denial. An audit/commit failure never releases plaintext or confirms a write.
 func (s *Store) vaultOperation(ctx context.Context, c VaultCaller, action, subject string, fn func(context.Context, *sql.Tx, access.Principal) error) error {
+	return s.vaultOperationGuarded(ctx, c, action, subject, nil, fn)
+}
+
+// A guard rejects read-only recovery before even a denial event can be written.
+func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action, subject string, before func(context.Context, *sql.Tx) error, fn func(context.Context, *sql.Tx, access.Principal) error) error {
 	var decision error
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if before != nil {
+			if err := before(ctx, tx); err != nil {
+				return err
+			}
+		}
 		now := time.Now().UTC()
 		if !validTime(now) {
 			return errVault

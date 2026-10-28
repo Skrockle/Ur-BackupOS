@@ -1,0 +1,346 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"ur-backupos/internal/access"
+	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/state"
+)
+
+type browserFact struct{ Label, Value, Href string }
+type browserWorkspace struct {
+	ID, Kind, Description, Back, BackLabel string
+	Facts                                  []browserFact
+	Related                                []browserFact
+}
+type browserOption struct{ Value, Label string }
+type browserField struct {
+	Name, Label, Value, Hint, Error string
+	Options                         []browserOption
+}
+type browserConfigurationForm struct {
+	Action, Back, Submit string
+	Fields               []browserField
+}
+
+func browserAllowedFields(path string) []string {
+	switch path {
+	case "/admin/sources/new", "/admin/targets/new":
+		return []string{"csrf", "id", "kind"}
+	case "/admin/plans/new":
+		return []string{"csrf", "id", "source", "target", "schedule", "time", "zone"}
+	default:
+		return []string{"csrf", "id", "confirmation"}
+	}
+}
+func visibleInventory(snapshot state.Snapshot, p access.Principal) state.Snapshot {
+	out := state.Snapshot{}
+	for _, v := range snapshot.Sources {
+		if p.Allows(access.ReadSource, access.Scope{SourceID: v.ID}) {
+			out.Sources = append(out.Sources, v)
+		}
+	}
+	for _, v := range snapshot.Targets {
+		if p.Allows(access.ReadRepository, access.Scope{RepositoryIDs: []string{v.ID}}) {
+			out.Targets = append(out.Targets, v)
+		}
+	}
+	for _, v := range snapshot.Policies {
+		if p.Allows(access.ReadObject, access.Scope{SourceID: v.SourceID, RepositoryIDs: []string{v.TargetID}}) {
+			out.Policies = append(out.Policies, v)
+		}
+	}
+	return out
+}
+func configFields(section string, snapshot state.Snapshot) *browserConfigurationForm {
+	f := &browserConfigurationForm{Action: "/admin/" + section + "/new", Back: "/admin/" + section, Submit: "Registrieren"}
+	f.Fields = []browserField{{Name: "id", Label: "Kennung", Hint: "Kleinbuchstaben, Ziffern, Bindestrich oder Unterstrich; maximal 64 Zeichen."}}
+	switch section {
+	case "sources":
+		f.Fields = append(f.Fields, browserField{Name: "kind", Label: "Plattform", Value: "qnap", Options: []browserOption{{"qnap", "QNAP NAS"}, {"linux", "Linux"}, {"windows", "Windows"}, {"unraid", "Unraid"}}})
+	case "targets":
+		f.Fields = append(f.Fields, browserField{Name: "kind", Label: "Zieltyp", Value: "local", Options: []browserOption{{"local", "Lokaler Speicher"}, {"usb", "USB-Archiv"}, {"s3", "S3-Archiv"}}})
+	case "plans":
+		f.Submit = "Backupplan anlegen"
+		source, target := browserField{Name: "source", Label: "Quelle"}, browserField{Name: "target", Label: "Sicherungsziel"}
+		for _, s := range snapshot.Sources {
+			source.Options = append(source.Options, browserOption{s.ID, s.ID})
+		}
+		for _, t := range snapshot.Targets {
+			target.Options = append(target.Options, browserOption{t.ID, t.ID})
+		}
+		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
+	}
+	// Native selects own their OS popup. Empty metadata cannot create a fake choice.
+	for i := range f.Fields {
+		if len(f.Fields[i].Options) > 0 && f.Fields[i].Value == "" {
+			f.Fields[i].Value = f.Fields[i].Options[0].Value
+		}
+	}
+	return f
+}
+func workspaceTitle(section string) string {
+	switch section {
+	case "sources":
+		return "Quellen"
+	case "targets":
+		return "Sicherungsziele"
+	case "plans":
+		return "Backuppläne"
+	}
+	return "Aufträge"
+}
+func configurationTitle(section string) string {
+	switch section {
+	case "sources":
+		return "Quelle registrieren"
+	case "targets":
+		return "Sicherungsziel registrieren"
+	}
+	return "Backupplan anlegen"
+}
+func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v *browserView, fail func(int, string)) bool {
+	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/admin/"), "/")
+	if len(parts) == 0 || !contains([]string{"sources", "targets", "plans", "jobs"}, parts[0]) {
+		return false
+	}
+	section := parts[0]
+	if section == "jobs" && (len(parts) != 2 || parts[1] != "detail") {
+		return false
+	}
+	if len(parts) > 2 || (len(parts) == 2 && parts[1] != "new" && parts[1] != "detail") {
+		fail(404, "Diese Verwaltungsseite ist nicht verfügbar.")
+		return true
+	}
+	if r.Method != "GET" && (len(parts) != 2 || parts[1] != "new") {
+		fail(405, "Für diese Ansicht sind keine Änderungen verfügbar.")
+		return true
+	}
+	if len(parts) == 1 {
+		return false
+	}
+	snapshot, err := b.store.Snapshot(r.Context())
+	if err != nil {
+		fail(503, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return true
+	}
+	inventory := visibleInventory(snapshot, c.Principal)
+	schedules, err := b.store.Schedules(r.Context())
+	if err != nil {
+		fail(503, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return true
+	}
+	v.Section = section
+	v.Title = workspaceTitle(section)
+	v.ListPath = "/admin/" + section
+	if len(parts) == 2 && parts[1] == "new" {
+		if !c.Principal.Allows(access.ManageConfiguration, access.Scope{}) || b.recovery {
+			fail(403, "Konfiguration benötigt einen Administrator außerhalb des Recoverybetriebs.")
+			return true
+		}
+		if r.Method == "GET" && r.URL.RawQuery != "" {
+			fail(400, "Ungültiger Verwaltungsaufruf.")
+			return true
+		}
+		v.Title = configurationTitle(section)
+		v.Form = configFields(section, inventory)
+		if section == "plans" && (len(inventory.Sources) == 0 || len(inventory.Targets) == 0) {
+			v.Setup = true
+			v.Form = nil
+			status := 200
+			if r.Method != "GET" {
+				status = 409
+			}
+			b.render(w, status, *v)
+			return true
+		}
+		if r.Method == "GET" {
+			b.render(w, 200, *v)
+			return true
+		}
+		values := map[string]string{}
+		for i := range v.Form.Fields {
+			field := &v.Form.Fields[i]
+			field.Value = r.PostForm.Get(field.Name)
+			values[field.Name] = field.Value
+		}
+		setError := func(name, message string) {
+			for i := range v.Form.Fields {
+				if v.Form.Fields[i].Name == name {
+					v.Form.Fields[i].Error = message
+				}
+			}
+			v.Error = "Eingaben prüfen. Die Konfiguration wurde nicht gespeichert."
+		}
+		id := values["id"]
+		if !identifiers.Valid(id) {
+			setError("id", "Eine gültige öffentliche Kennung ist erforderlich.")
+		}
+		change := state.Configuration{}
+		switch section {
+		case "sources":
+			if !contains([]string{"linux", "windows", "qnap", "unraid"}, values["kind"]) {
+				setError("kind", "Einen angebotenen Typ auswählen.")
+			}
+			for _, s := range snapshot.Sources {
+				if s.ID == id {
+					setError("id", "Diese Kennung ist bereits registriert.")
+				}
+			}
+			change.Source = &state.Source{ID: id, Kind: values["kind"]}
+		case "targets":
+			if !contains([]string{"local", "usb", "s3"}, values["kind"]) {
+				setError("kind", "Einen angebotenen Typ auswählen.")
+			}
+			for _, s := range snapshot.Targets {
+				if s.ID == id {
+					setError("id", "Diese Kennung ist bereits registriert.")
+				}
+			}
+			change.Target = &state.Target{ID: id, Kind: values["kind"]}
+		case "plans":
+			sourceOK, targetOK := false, false
+			for _, s := range inventory.Sources {
+				if s.ID == values["source"] {
+					sourceOK = true
+				}
+			}
+			for _, t := range inventory.Targets {
+				if t.ID == values["target"] {
+					targetOK = true
+				}
+			}
+			for _, p := range snapshot.Policies {
+				if p.ID == id {
+					setError("id", "Diese Kennung ist bereits registriert.")
+				}
+			}
+			if !sourceOK {
+				setError("source", "Eine registrierte Quelle auswählen.")
+			}
+			if !targetOK {
+				setError("target", "Ein registriertes Sicherungsziel auswählen.")
+			}
+			change.Policy = &state.Policy{ID: id, SourceID: values["source"], TargetID: values["target"]}
+			if values["schedule"] == "daily" {
+				var hour, minute int
+				raw := values["time"]
+				if len(raw) != 5 || raw[2] != ':' {
+					setError("time", "Eine gültige Uhrzeit im Format HH:MM eingeben.")
+				} else {
+					h, e1 := strconv.Atoi(raw[:2])
+					m, e2 := strconv.Atoi(raw[3:])
+					hour, minute = h, m
+					if e1 != nil || e2 != nil || h < 0 || h > 23 || m < 0 || m > 59 || fmt.Sprintf("%02d:%02d", h, m) != raw {
+						setError("time", "Eine gültige Uhrzeit im Format HH:MM eingeben.")
+					}
+				}
+				schedule := state.Schedule{ID: id, PolicyID: id, Zone: values["zone"], Hour: hour, Minute: minute}
+				// The shared scheduler validates DST, calendar and zone rules.
+				if _, err := schedule.DueOn("2026-10-28"); err != nil {
+					setError("zone", "Eine gültige IANA-Zeitzone eingeben.")
+				}
+				change.Schedule = &schedule
+			} else if values["schedule"] != "manual" {
+				setError("schedule", "Einen angebotenen Typ auswählen.")
+			}
+		}
+		if v.Error != "" {
+			b.render(w, 422, *v)
+			return true
+		}
+		if err := b.store.CreateConfiguration(r.Context(), c, change); err != nil {
+			v.Error = "Speichern nicht bestätigt. Objektkennung und Auditkapazität prüfen; nicht automatisch erneut anlegen."
+			b.render(w, 503, *v)
+			return true
+		}
+		http.Redirect(w, r, v.ListPath+"/detail?id="+url.QueryEscape(id), 303)
+		return true
+	}
+	if len(parts) == 2 {
+		query, err := url.ParseQuery(r.URL.RawQuery)
+		if err != nil || len(query) != 1 || len(query["id"]) != 1 || !identifiers.Valid(query.Get("id")) {
+			fail(400, "Eine gültige öffentliche Kennung ist erforderlich.")
+			return true
+		}
+		id := query.Get("id")
+		detail := &browserWorkspace{ID: id, Back: v.ListPath, BackLabel: workspaceTitle(section)}
+		found := false
+		switch section {
+		case "sources":
+			for _, s := range inventory.Sources {
+				if s.ID == id {
+					found = true
+					detail.Kind = s.Kind
+					detail.Description = "Registrierte Quelle. Agentverbindung und Auswahl der zu sichernden Daten sind noch nicht eingerichtet."
+					detail.Facts = []browserFact{{Label: "Plattform", Value: s.Kind}, {Label: "Verbindung", Value: "Wartet auf Agent"}}
+				}
+			}
+		case "targets":
+			for _, t := range inventory.Targets {
+				if t.ID == id {
+					found = true
+					detail.Kind = t.Kind
+					detail.Description = "Registriertes Sicherungsziel. Backend und Verschlüsselung müssen vor der ersten Sicherung eingerichtet und geprüft werden."
+					detail.Facts = []browserFact{{Label: "Zieltyp", Value: t.Kind}, {Label: "Backend", Value: "Noch nicht eingerichtet"}, {Label: "Kapazität", Value: "Nicht gemessen"}}
+				}
+			}
+		case "plans":
+			for _, p := range inventory.Policies {
+				if p.ID == id {
+					found = true
+					detail.Kind = "backup"
+					detail.Description = "Gespeicherte Zuordnung und Zeitplanung. Die Ausführung bleibt bis zur Backendfreigabe gesperrt."
+					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Ausführung", Value: "Ohne Zeitplan"}}
+					for _, s := range schedules {
+						if s.PolicyID == id {
+							detail.Facts[2].Value = fmt.Sprintf("%02d:%02d · %s", s.Hour, s.Minute, s.Zone)
+						}
+					}
+				}
+			}
+		case "jobs":
+			for _, row := range visibleBrowserJobs(snapshot, c.Principal) {
+				if row.ID == id {
+					found = true
+					detail.Kind = row.Cells[1]
+					detail.Description = "Auftragszustand aus der dauerhaften Steuerung. Ein wartender Auftrag ist keine abgeschlossene Sicherung."
+					detail.Facts = []browserFact{{Label: "Art", Value: row.Cells[1]}, {Label: "Zustand", Value: row.Cells[2]}, {Label: "Quelle", Value: row.Cells[3], Href: "/admin/sources/detail?id=" + row.Cells[3]}, {Label: "Repository", Value: row.Cells[4]}}
+				}
+			}
+		}
+		if !found {
+			fail(404, "Objekt nicht gefunden oder nicht für Ihren Bereich freigegeben.")
+			return true
+		}
+		for _, p := range inventory.Policies {
+			if (section == "sources" && p.SourceID == id) || (section == "targets" && p.TargetID == id) {
+				detail.Related = append(detail.Related, browserFact{Label: "Backupplan", Value: p.ID, Href: "/admin/plans/detail?id=" + p.ID})
+			}
+		}
+		v.Title = id
+		v.Workspace = detail
+		b.render(w, 200, *v)
+		return true
+	}
+	// Shared table navigation is handled by the main router below.
+	return false
+}
+
+func browserPlanRows(inventory state.Snapshot, schedules []state.Schedule, v browserView) []browserRow {
+	rows := []browserRow{}
+	for _, p := range inventory.Policies {
+		schedule := v.Text("Ohne Zeitplan")
+		for _, s := range schedules {
+			if s.PolicyID == p.ID {
+				schedule = fmt.Sprintf("%02d:%02d · %s", s.Hour, s.Minute, s.Zone)
+			}
+		}
+		rows = append(rows, browserRow{ID: p.ID, Href: "/admin/plans/detail?id=" + p.ID, Cells: []string{p.ID, p.SourceID, p.TargetID, schedule, v.Text("Backendfreigabe ausstehend")}})
+	}
+	return rows
+}

@@ -253,23 +253,30 @@ func validID(id string) bool {
 	return identifiers.Valid(id)
 }
 func (s *Store) CreateSource(ctx context.Context, v Source) error {
-	if !validID(v.ID) || (v.Kind != "linux" && v.Kind != "windows" && v.Kind != "qnap" && v.Kind != "unraid" && v.Kind != "macos") {
+	if !validSource(v) {
 		return errors.New("invalid source metadata")
 	}
 	return s.insert(ctx, "sources", "INSERT INTO sources(id,kind) VALUES(?,?)", v.ID, v.Kind)
 }
+func validSource(v Source) bool {
+	return validID(v.ID) && (v.Kind == "linux" || v.Kind == "windows" || v.Kind == "qnap" || v.Kind == "unraid" || v.Kind == "macos")
+}
 func (s *Store) CreateTarget(ctx context.Context, v Target) error {
-	if !validID(v.ID) || (v.Kind != "local" && v.Kind != "usb" && v.Kind != "s3") {
+	if !validTarget(v) {
 		return errors.New("invalid target metadata")
 	}
 	return s.insert(ctx, "targets", "INSERT INTO targets(id,kind) VALUES(?,?)", v.ID, v.Kind)
 }
+func validTarget(v Target) bool {
+	return validID(v.ID) && (v.Kind == "local" || v.Kind == "usb" || v.Kind == "s3")
+}
 func (s *Store) CreatePolicy(ctx context.Context, v Policy) error {
-	if !validID(v.ID) || !validID(v.SourceID) || !validID(v.TargetID) {
+	if !validPolicy(v) {
 		return errors.New("invalid policy metadata")
 	}
 	return s.insert(ctx, "policies", "INSERT INTO policies(id,source_id,target_id) VALUES(?,?,?)", v.ID, v.SourceID, v.TargetID)
 }
+func validPolicy(v Policy) bool { return validID(v.ID) && validID(v.SourceID) && validID(v.TargetID) }
 func (s *Store) Enqueue(ctx context.Context, v Job) error {
 	if !validID(v.ID) || !validID(v.PolicyID) || (v.State != "" && v.State != "queued") {
 		return errors.New("invalid queued job")
@@ -288,15 +295,22 @@ func (s *Store) insert(ctx context.Context, table, query string, args ...any) er
 		return errors.New("begin state transaction")
 	}
 	defer tx.Rollback()
-	var count int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count >= maxObjects {
-		return errors.New("state object limit reached")
-	}
-	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
-		return errors.New("state mutation rejected")
+	if err = insertMetadataTx(ctx, tx, table, query, args...); err != nil {
+		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return errors.New("state commit not confirmed")
+	}
+	return nil
+}
+
+func insertMetadataTx(ctx context.Context, tx *sql.Tx, table, query string, args ...any) error {
+	var count int
+	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count >= maxObjects {
+		return errors.New("state object limit reached")
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return errors.New("state mutation rejected")
 	}
 	return nil
 }

@@ -19,7 +19,7 @@ import (
 
 //go:embed web/*
 var browserAssets embed.FS
-var browserTemplates = template.Must(template.New("page.html").ParseFS(browserAssets, "web/page.html"))
+var browserTemplates = template.Must(template.New("page.html").ParseFS(browserAssets, "web/*.html"))
 
 const csrfCookieName = "__Host-urbackupos-csrf"
 
@@ -31,6 +31,7 @@ type browserUI struct {
 }
 type browserRow struct {
 	Cells     []string
+	Href      string
 	ID        string
 	Alternate string
 	Revoke    bool
@@ -48,6 +49,10 @@ type browserView struct {
 	Summary                                                    browserSummary
 	Energy                                                     *power.Observation
 	Denied                                                     int64
+	Workspace                                                  *browserWorkspace
+	Form                                                       *browserConfigurationForm
+	Setup                                                      bool
+	ListPath, CreatePath, CreateLabel, StateFilter             string
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -206,7 +211,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	}
 	v.CSRF = csrfCookie(r)
 	if r.Method == "POST" {
-		if !browserForm(w, r, "csrf", "id", "confirmation") {
+		if !browserForm(w, r, browserAllowedFields(r.URL.Path)...) {
 			fail(400, "Ungültiges Verwaltungsformular.")
 			return
 		}
@@ -226,6 +231,29 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			http.Redirect(w, r, "/admin/login", 303)
 			return
 		}
+	}
+	if r.URL.Path == "/admin/energy" {
+		if !v.CanManage || r.Method != "GET" || r.URL.RawQuery != "" {
+			fail(403, "Konfiguration benötigt einen Administrator außerhalb des Recoverybetriebs.")
+			return
+		}
+		observation, err := b.store.PowerObservation(r.Context(), time.Now())
+		if err != nil {
+			fail(503, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+			return
+		}
+		next := v.Text("Kein Termin hinterlegt")
+		if observation.NextWorkAt != nil {
+			next = v.Date(*observation.NextWorkAt)
+		}
+		v.Title = "Stromsparbetrieb"
+		v.Section = "energy"
+		v.Workspace = &browserWorkspace{ID: "Stromsparbetrieb", Kind: "", Back: "/admin/overview", BackLabel: "Übersicht", Description: "Energieplanung ist lesend. Automatisches Schlafen und Ausschalten benötigen eine qualifizierte Aufweck- und Wiederanlaufkette.", Facts: []browserFact{{Label: "Betriebsmodus", Value: "Nicht aktiviert"}, {Label: "Nächste fällige Arbeit", Value: next}, {Label: "Warteschlange", Value: v.Number(observation.Queued)}, {Label: "Aktive Aufträge", Value: v.Number(observation.Active)}, {Label: "Belegte Ressourcen", Value: v.Number(observation.Locks)}, {Label: "Aktuelle Leistungsaufnahme", Value: "Nicht gemessen"}}}
+		b.render(w, 200, v)
+		return
+	}
+	if b.workspaceRoute(w, r, c, &v, fail) {
+		return
 	}
 	if r.URL.Path == "/admin/logout" {
 		if r.Method != "POST" {
@@ -313,10 +341,15 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		return
 	}
 	for k, values := range query {
-		if !contains([]string{"q", "page"}, k) || len(values) != 1 {
+		if !contains([]string{"q", "page", "state"}, k) || len(values) != 1 {
 			fail(400, "Ungültige Listenparameter.")
 			return
 		}
+	}
+	v.StateFilter = query.Get("state")
+	if _, present := query["state"]; present && (r.URL.Path != "/admin/jobs" || !contains([]string{"queued", "running", "failed", "reconciling", "succeeded", "attention"}, v.StateFilter)) {
+		fail(400, "Ungültiger Auftragsfilter.")
+		return
 	}
 	v.Query = query.Get("q")
 	if v.Query != "" && !identifiers.Valid(v.Query) {
@@ -354,14 +387,55 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 				v.Energy = &observation
 			}
 		}
+	case "/admin/sources", "/admin/targets", "/admin/plans":
+		v.Section = strings.TrimPrefix(r.URL.Path, "/admin/")
+		v.ListPath = r.URL.Path
+		v.Title = workspaceTitle(v.Section)
+		var snapshot state.Snapshot
+		snapshot, err = b.store.Snapshot(r.Context())
+		inventory := visibleInventory(snapshot, c.Principal)
+		var schedules []state.Schedule
+		if err == nil {
+			schedules, err = b.store.Schedules(r.Context())
+		}
+		if v.CanManage && !b.recovery {
+			v.CreatePath = r.URL.Path + "/new"
+			v.CreateLabel = configurationTitle(v.Section)
+		}
+		switch v.Section {
+		case "sources":
+			v.Columns = []string{"Quelle", "Plattform", "Backuppläne", "Verbindung"}
+			for _, s := range inventory.Sources {
+				plans := 0
+				for _, p := range inventory.Policies {
+					if p.SourceID == s.ID {
+						plans++
+					}
+				}
+				v.Rows = append(v.Rows, browserRow{ID: s.ID, Href: v.ListPath + "/detail?id=" + s.ID, Cells: []string{s.ID, s.Kind, v.Number(plans), v.Text("Wartet auf Agent")}})
+			}
+		case "targets":
+			v.Columns = []string{"Sicherungsziel", "Zieltyp", "Backend", "Kapazität"}
+			for _, t := range inventory.Targets {
+				v.Rows = append(v.Rows, browserRow{ID: t.ID, Href: v.ListPath + "/detail?id=" + t.ID, Cells: []string{t.ID, t.Kind, v.Text("Noch nicht eingerichtet"), v.Text("Nicht gemessen")}})
+			}
+		case "plans":
+			v.Columns = []string{"Backupplan", "Quelle", "Sicherungsziel", "Zeitplan", "Ausführung"}
+			v.Rows = browserPlanRows(inventory, schedules, v)
+		}
 	case "/admin/jobs":
+		v.ListPath = "/admin/jobs"
 		v.Title = "Aufträge"
 		v.Section = "jobs"
 		v.Columns = []string{"Auftrag", "Art", "Zustand", "Quelle", "Repository"}
 		var snapshot state.Snapshot
 		snapshot, err = b.store.Snapshot(r.Context())
 		v.Rows = visibleBrowserJobs(snapshot, c.Principal)
+		for i := range v.Rows {
+			v.Rows[i].Href = "/admin/jobs/detail?id=" + v.Rows[i].ID
+		}
 	case "/admin/vault":
+		v.ListPath = "/admin/vault"
 		v.Title = "Schlüssel-Metadaten"
 		v.Section = "vault"
 		v.Columns = []string{"Referenz", "Zweck", "Version", "Quelle", "Repository"}
@@ -375,6 +449,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			fail(403, "Das Identitätsinventar benötigt Administrationsrechte.")
 			return
 		}
+		v.ListPath = "/admin/identities"
 		v.Title = "Identitäten"
 		v.Section = "identities"
 		v.Columns = []string{"Identität", "Rolle", "Zustand", "Quellen", "Repositories", "Aktion"}
@@ -388,6 +463,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			fail(403, "Die Nachweisansicht benötigt Administrator- oder Prüferrechte.")
 			return
 		}
+		v.ListPath = "/admin/audit"
 		v.Title = "Sicherheitsnachweise"
 		v.Section = "audit"
 		v.Columns = []string{"Sequenz", "Zeit (UTC)", "Akteur", "Aktion", "Objekt", "Vorgang / Auftrag", "Ergebnis"}
@@ -406,6 +482,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			fail(403, "Die globale Nachweisansicht benötigt Administrationsrechte.")
 			return
 		}
+		v.ListPath = "/admin/identity-audit"
 		v.Title = "Identitätsnachweise"
 		v.Section = "audit"
 		v.Columns = []string{"Zeit (UTC)", "Akteur", "Aktion", "Identität"}
@@ -427,6 +504,9 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	}
 	filtered := make([]browserRow, 0, len(v.Rows))
 	for _, row := range v.Rows {
+		if v.StateFilter != "" && (v.Section != "jobs" || len(row.Cells) < 3 || (v.StateFilter == "attention" && row.Cells[2] != "failed" && row.Cells[2] != "reconciling") || (v.StateFilter != "attention" && row.Cells[2] != v.StateFilter)) {
+			continue
+		}
 		if v.Query == "" || strings.HasPrefix(row.ID, v.Query) || strings.HasPrefix(row.Alternate, v.Query) {
 			filtered = append(filtered, row)
 		}
@@ -440,6 +520,9 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		q := url.Values{}
 		if v.Query != "" {
 			q.Set("q", v.Query)
+		}
+		if v.StateFilter != "" {
+			q.Set("state", v.StateFilter)
 		}
 		q.Set("page", strconv.Itoa(page))
 		return r.URL.Path + "?" + q.Encode()

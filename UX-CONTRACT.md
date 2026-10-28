@@ -21,12 +21,13 @@ DESIGN.md erklärt die kanonischen CSS-Tokens aus internal/server/web/app.css (M
 
 | Capability | Canonical owner | Source of truth | Allowed variants | Verification |
 |---|---|---|---|---|
-| Form | browserForm + page.html | internal/server/browser.go | login / logout / ID confirmation / public search | native TLS negatives + browser flow |
+| Form | browserForm + browserConfigurationForm + page.html | internal/server/browser.go; browser_workspace.go | login / logout / ID confirmation / public search / metadata create | native TLS negatives + browser flow |
 | Scrollbar | global CSS | internal/server/web/app.css | document / horizontal data table | computed style + narrow viewport |
 | Toast | persistent feedback banner | internal/server/web/page.html | error alert / recovery status / actual list state | focus + live-region browser check |
-| CRUD | shared state authorization and template | internal/state/identities.go | read / irreversible revoke; create/rotation remain local provisioner | confirmation / duplicate / live revoke |
+| CRUD | shared state authorization and template | internal/state/configuration.go; identities.go | public metadata create / inventory / detail / identity revoke; identity enrollment/rotation remain local provisioner | full create flow / conflict / quota / live revoke |
+| Select/Listbox | native select in shared browserField | browser_workspace.go; page.html | native OS popup for finite types and registered object IDs | keyboard / open popup / invalid / selected value preserved |
 
-Select/Listbox, Date and Table Selection sind nicht vorhanden; keine ungeklärten Owner für aktive Komponenten. Keine Modal-/Popoverebenen erforderlich.
+Select/Listbox ist bewusst native; OS-Popupgeometrie und -bedienung sind akzeptiert, Labels/Optionen stammen aus dem Go-Katalog. Kein Datepicker und keine Table Selection. Uhrzeit als Text HH:MM mit Servervalidierung. Native details-Disclosure für Darstellung, gemeinsames HTML-dialog für ungespeicherte Konfiguration.
 
 ## Component behavior
 
@@ -34,7 +35,7 @@ Buttons teilen primary/secondary/danger, Fokusrahmen und 44px Mindesthöhe. Hove
 
 ## Dataset navigation
 
-Server filtert Berechtigungen vor Zählung/Pagination. 25 Zeilen, q als öffentliche ID/Präfix und page in URL; keine sensiblen oder transienten Werte. Gleichbleibende Reihenfolge, Seite wird bei geschrumpftem Ergebnis geklemmt. Empty/No-results/Fehler sind unterscheidbar mit Rücksetzen/Neuöffnen. Browser Back stellt URL wieder her; aus bfcache erfolgt neue Autorisierung durch Reload. Keine Auswahl. Audit ist ein aktueller begrenzter lokaler Puffer, kein vollständiges unabhängiges Archiv.
+Server filtert Berechtigungen vor Zählung/Pagination. 25 Zeilen, q als öffentliche ID/Präfix, page und erlaubter Auftrags-state in URL; keine sensiblen oder transienten Werte. Gleichbleibende Reihenfolge, Seite wird bei geschrumpftem Ergebnis geklemmt. Empty/No-results/Fehler sind unterscheidbar mit Rücksetzen/Neuöffnen. Browser Back stellt URL wieder her; aus bfcache erfolgt neue Autorisierung durch Reload. Keine Auswahl. Audit ist ein aktueller begrenzter lokaler Puffer, kein vollständiges unabhängiges Archiv.
 
 ## Flow ledger
 
@@ -79,3 +80,11 @@ Gemeinsame Owner: `browser_locale.go` / `web/messages.en.json` für Text, Datum,
 Alle Seiten einschließlich Anmeldung, Fehler, Widerrufsbestätigung, leeren Listen und Audit folgen der Sprache. Maschinenkennungen (Rollen, Jobzustände, IDs und Auditaktionen) bleiben zur Diagnose unverändert. Sprachwechsel lädt die aktuelle URL erneut, Themewechsel erhält Inhalt und Fokus. Auf der Widerrufsvorschau keine Präferenzauswahl, um Bestätigungseingaben zu bewahren. Suchreset ist ein gemeinsamer nativer Button mit lokalisiertem Namen; JS-freier Link als Rückfall. Reset erhält den Listenendpunkt und fokussiert das Suchfeld über den URL-Fragmentanker. Suche bleibt ausdrückliches Submit, IME-Enter löst während Komposition kein Submit aus.
 
 Übersicht verwendet denselben `visibleBrowserJobs`-Owner wie die Auftragsliste. Aggregate erst nach Quellen-/Repositoryprüfung; keine fremden Aufträge oder Plantermine. Quellen/Ziele sind über autorisierte Policies verbunden, keine Schutzgarantie. Globales Energiepanel nur Administrator. Ein echter, lesender PowerObservation-Snapshot zeigt den nächsten Termin; keine Host-/Wakeaktion. Watt, Kapazität, Repositoryprüfung und geprüfter Restore bleiben bis zur tatsächlichen Anbindung unbekannt. Backupbereitschaft bleibt gesperrt. Das Raster wechselt ohne Seitenoverflow in die schmale Ansicht, Tabellen besitzen eigene horizontale Scrollflächen.
+
+## Configuration workflow contract
+
+`CreateConfiguration` ist der einzige neue gemeinsame Schreibowner für öffentliche Quell-/Ziel-/Planmetadaten. Adminrechte im selben Commit erneut prüfen; Recovery blockiert vor einem zusätzlichen Auditwrite. Atomare Konfiguration plus fester Auditaktion; volle Puffer rollen Objekt/Plan/Schedule zurück. Erstellung überschreibt keine vorhandene Kennung. Bei Antwortverlust ID lesend prüfen, kein automatisches neues Objekt. Schema 7 ist explizit migriert, keine stillschweigende Änderung vorhandener Zustände.
+
+Anlegen öffnet dieselbe Formkomponente mit serverseitigen Feldfehlern, erhaltenen Werten und Fokus auf das erste ungültige Feld. Bestätigtes Speichern führt per 303 auf die tatsächlich persistierte Detailseite. Abbrechen führt zum zugehörigen Inventar. Bearbeitete oder nach Validierung fehlgeschlagene Formulare schützen vor Eingabeverlust durch gemeinsamen nativen dialog: Weiterbearbeiten als Initialfokus, Tabfalle/inert durch showModal, Escape und Triggerfokus wiederherstellen; ausdrückliches Verwerfen erlaubt Navigation. Nur beim tatsächlichen Browserseitenverlassen kommt beforeunload zum Einsatz. Keine Browser-alert/confirm/prompt-Aufrufe.
+
+Quellen-/Zielinventare verwenden die separaten gemeinsamen Aktionen source.read/repository.read. Nur Admins sehen alle registrierten Objekte; Operator/Prüfer ausschließlich explizit zugewiesene Kennungen. Plan-/Jobansichten verlangen weiterhin jede beteiligte Ressource, einschließlich Archivziel. Direkte Details fremder Objekte liefern neutrale 404; direkte Anlegeaufrufe unberechtigter Rollen 403. Filter, Suche und Pagination werden erst nach dieser Prüfung angewendet. Aktionslinks öffnen reale Details oder Formulare. Keine Scheinaktionen für Backup, Restore oder Hostzustand.

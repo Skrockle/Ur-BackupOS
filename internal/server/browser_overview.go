@@ -10,6 +10,8 @@ import (
 type browserSummary struct {
 	Sources, Repositories, Queued, Active, Attention int
 	Jobs                                             []browserRow
+	Plans                                            []browserRow
+	SourceCount, TargetCount, PlanCount              int
 }
 
 // All overview counts and rows use the SAME scope predicate as the job list.
@@ -38,6 +40,14 @@ func (b *browserUI) overview(ctx context.Context, v *browserView) error {
 		return err
 	}
 	v.Summary = summarizeBrowserSnapshot(snapshot, v.Principal)
+	inventory := visibleInventory(snapshot, v.Principal)
+	schedules, err := b.store.Schedules(ctx)
+	if err != nil {
+		return err
+	}
+	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
+	plans := browserPlanRows(inventory, schedules, *v)
+	v.Summary.Plans = plans[:min(4, len(plans))]
 	return nil
 }
 func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principal) browserSummary {

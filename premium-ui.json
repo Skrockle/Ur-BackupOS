@@ -1,16 +1,29 @@
 {
   "profile": "product-admin",
-  "sourceRoots": ["internal/server/web"],
+  "sourceRoots": [
+    "internal/server/web"
+  ],
   "canonicalMap": "UX-CONTRACT.md",
-  "requiredCapabilities": ["Form", "Scrollbar", "Toast", "CRUD"],
-  "ownership": {},
-  "requiredCommands": ["browser", "accessibility"],
+  "requiredCapabilities": [
+    "Form",
+    "Scrollbar",
+    "Toast",
+    "CRUD",
+    "Select/Listbox"
+  ],
+  "ownership": {
+    "Select/Listbox": "native"
+  },
+  "requiredCommands": [
+    "browser",
+    "accessibility"
+  ],
   "commands": {
     "browser": "node tools/browser-check.cjs /ABS/private-fixture.json /ABS/output-directory",
     "accessibility": "node tools/browser-check.cjs /ABS/private-fixture.json /ABS/output-directory"
   },
   "evidence": {
-    "crudFullFlow": "docs/development/2026-10-28-browser-and-issuer-audit.md",
+    "crudFullFlow": "docs/development/2026-10-28-backup-workspace.md",
     "failurePaths": "internal/server/browser_test.go"
   }
 }

@@ -88,7 +88,7 @@ func VaultValid(e VaultEvent) bool {
 		return false
 	}
 	switch e.Action {
-	case "vault.initialized", "vault.rekeyed", "secret.stored", "metadata.read", "audit.read", "secret.released", "recovery.prepared", "recovery.completed", "recovery.staged", "browser.login", "browser.logout", "pki.ca-prepared", "pki.ca-completed", "pki.issue-prepared", "pki.issue-completed":
+	case "configuration.source-created", "configuration.target-created", "configuration.plan-created", "vault.initialized", "vault.rekeyed", "secret.stored", "metadata.read", "audit.read", "secret.released", "recovery.prepared", "recovery.completed", "recovery.staged", "browser.login", "browser.logout", "pki.ca-prepared", "pki.ca-completed", "pki.issue-prepared", "pki.issue-completed":
 		return true
 	}
 	return false

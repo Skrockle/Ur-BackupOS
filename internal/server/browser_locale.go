@@ -125,3 +125,20 @@ func (v browserView) Date(t time.Time) string {
 	}
 	return t.UTC().Format(layout) + " UTC"
 }
+
+// Stable technical states stay in data attributes/diagnostics; users read labels.
+func (v browserView) Status(state string) string {
+	switch state {
+	case "queued":
+		return v.Text("Wartend")
+	case "running":
+		return v.Text("Läuft")
+	case "reconciling":
+		return v.Text("Abgleich erforderlich")
+	case "failed":
+		return v.Text("Fehlgeschlagen")
+	case "succeeded":
+		return v.Text("Abgeschlossen")
+	}
+	return state
+}

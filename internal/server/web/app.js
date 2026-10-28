@@ -10,7 +10,7 @@ document.querySelectorAll('form[data-pending]').forEach(form => {
 });
 window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 const error = document.querySelector('[data-error]');
-if (error) error.focus();
+if (error) { (document.querySelector('[aria-invalid="true"]') || error).focus(); }
 // These host-only cookies affect presentation, never authentication or scope.
 const preferenceCookie = (name, value) => {
   document.cookie = name + '=' + value + '; Path=/; Max-Age=31536000; Secure; SameSite=Strict';
@@ -52,3 +52,35 @@ document.querySelectorAll('.search').forEach(form => {
 });
 
 document.querySelectorAll('[data-preferences]').forEach(controls => { controls.hidden = false; });
+// One shared unsaved-input guard for every configuration form. Domain writes
+// still occur only through the server-owned form/session/CSRF transaction.
+const configuration = document.querySelector('[data-configuration]');
+if (configuration) {
+  const dialog = document.querySelector('[data-unsaved-dialog]');
+  const fields = [...configuration.querySelectorAll('input:not([type=hidden]),select')];
+  const baseline = fields.map(field => field.value);
+  let submitted = false;
+  let destination = null;
+  let trigger = null;
+  const dirty = () => configuration.dataset.unsaved === 'true' || fields.some((field, index) => field.value !== baseline[index]);
+  configuration.addEventListener('submit', () => { submitted = true; });
+  window.addEventListener('beforeunload', event => {
+    if (!submitted && dirty()) { event.preventDefault(); event.returnValue = ''; }
+  });
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || submitted || !dirty()) return;
+    event.preventDefault();
+    destination = link.href;
+    trigger = link;
+    dialog.showModal();
+    dialog.querySelector('[data-keep-editing]').focus();
+  });
+  dialog.querySelector('[data-keep-editing]').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => { if (trigger) trigger.focus(); });
+  dialog.querySelector('[data-discard]').addEventListener('click', () => {
+    submitted = true;
+    dialog.close();
+    if (destination) window.location.assign(destination);
+  });
+}

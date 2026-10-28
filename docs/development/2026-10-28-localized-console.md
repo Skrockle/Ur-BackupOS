@@ -1,5 +1,7 @@
 # Betriebsoberfläche: Deutsch, Englisch und Dark Mode
 
+Aktueller Funktions-/Gestaltungsstand: [Backup-Arbeitsbereich mit echter Konfigurationsanlage](2026-10-28-backup-workspace.md). Die früheren Screenshots und Prüfungen sind historische Nachweise, keine Nutzerabnahme des Designs.
+
 AP09/#19, REQ-UI-001–005, SEC-001/004/005/008/011/019/023. [Sicherheitsentscheidung und Teilplan](../architecture/2026-10-28-localized-console.md). Dieser Stand ersetzt das bisherige technische Übersichtsbild als aktuelle UI-Richtung, nicht die Sicherheits- und Backendfreigabegates.
 
 ## Bedienung und Informationen

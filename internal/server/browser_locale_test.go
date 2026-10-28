@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -111,10 +112,6 @@ func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
 			t.Errorf("missing template translation: %s", match[1])
 		}
 	}
-	file, err := parser.ParseFile(token.NewFileSet(), "browser.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
 	check := func(node ast.Node) {
 		ast.Inspect(node, func(n ast.Node) bool {
 			if literal, ok := n.(*ast.BasicLit); ok && literal.Kind == token.STRING {
@@ -126,21 +123,57 @@ func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
 			return true
 		})
 	}
-	ast.Inspect(file, func(node ast.Node) bool {
-		switch n := node.(type) {
-		case *ast.AssignStmt:
-			for _, lhs := range n.Lhs {
-				if field, ok := lhs.(*ast.SelectorExpr); ok && contains([]string{"Title", "Error", "Notice", "Columns"}, field.Sel.Name) {
-					for _, rhs := range n.Rhs {
-						check(rhs)
+	files, err := filepath.Glob("browser*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch n := node.(type) {
+			case *ast.AssignStmt:
+				for _, lhs := range n.Lhs {
+					if field, ok := lhs.(*ast.SelectorExpr); ok && contains([]string{"Title", "Error", "Notice", "Columns", "Submit"}, field.Sel.Name) {
+						for _, rhs := range n.Rhs {
+							check(rhs)
+						}
 					}
 				}
+			case *ast.CallExpr:
+				if name, ok := n.Fun.(*ast.Ident); ok {
+					if name.Name == "fail" {
+						check(n)
+					}
+					if name.Name == "setError" && len(n.Args) == 2 {
+						check(n.Args[1])
+					}
+				}
+				if method, ok := n.Fun.(*ast.SelectorExpr); ok && method.Sel.Name == "Text" && len(n.Args) == 1 {
+					check(n.Args[0])
+				}
+			case *ast.KeyValueExpr:
+				if key, ok := n.Key.(*ast.Ident); ok && contains([]string{"Label", "Hint", "Description"}, key.Name) {
+					check(n.Value)
+				}
+			case *ast.FuncDecl:
+				if n.Name.Name == "workspaceTitle" || n.Name.Name == "configurationTitle" {
+					ast.Inspect(n.Body, func(child ast.Node) bool {
+						if ret, ok := child.(*ast.ReturnStmt); ok {
+							for _, value := range ret.Results {
+								check(value)
+							}
+						}
+						return true
+					})
+				}
 			}
-		case *ast.CallExpr:
-			if name, ok := n.Fun.(*ast.Ident); ok && name.Name == "fail" {
-				check(n)
-			}
-		}
-		return true
-	})
+			return true
+		})
+	}
 }

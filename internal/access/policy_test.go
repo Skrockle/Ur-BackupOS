@@ -71,3 +71,26 @@ func TestAgentHasOnlyAssignedObjectReads(t *testing.T) {
 		t.Fatal("multi-source agent allowed")
 	}
 }
+
+func TestConfigurationAndInventoryScopes(t *testing.T) {
+	for _, role := range []Role{Administrator, BackupOperator, Auditor, Agent, DevelopmentStatus, Scraper} {
+		p := Principal{ID: "test", Role: role}
+		if role == BackupOperator || role == Auditor || role == Agent {
+			p.SourceIDs = []string{"own"}
+			p.RepositoryIDs = []string{"own"}
+		}
+		if p.Allows(ManageConfiguration, Scope{}) != (role == Administrator) {
+			t.Fatal("configuration role", role)
+		}
+		read := role == Administrator || role == BackupOperator || role == Auditor
+		if p.Allows(ReadSource, Scope{SourceID: "own"}) != read || p.Allows(ReadRepository, Scope{RepositoryIDs: []string{"own"}}) != read {
+			t.Fatal("inventory role", role)
+		}
+		if role != Administrator && (p.Allows(ReadSource, Scope{SourceID: "other"}) || p.Allows(ReadRepository, Scope{RepositoryIDs: []string{"other"}})) {
+			t.Fatal("foreign inventory", role)
+		}
+		if p.Allows(ReadSource, Scope{SourceID: "own", RepositoryIDs: []string{"own"}}) || p.Allows(ReadRepository, Scope{}) || p.Allows(ManageConfiguration, Scope{SourceID: "own"}) {
+			t.Fatal("ambiguous scope", role)
+		}
+	}
+}

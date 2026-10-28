@@ -101,6 +101,10 @@ func TestBrowserRequiresExplicitOriginSessionAndCSRF(t *testing.T) {
 	if !strings.Contains(body, "Keine Backupfreigabe") || !strings.Contains(body, "bootstrap-admin") || strings.Contains(body, "<script>") {
 		t.Fatal("missing trustworthy view")
 	}
+	setup := check(request("GET", "/admin/plans/new", "", "", cookies), 200)
+	if !strings.Contains(setup, `href="/admin/sources/new"`) || !strings.Contains(setup, `href="/admin/targets/new"`) {
+		t.Fatal("missing first configuration path")
+	}
 	for _, path := range []string{"/admin/overview?token=leak", "/admin/overview?q=a&q=b"} {
 		check(request("GET", path, "", "", cookies), 400)
 	}

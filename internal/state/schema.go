@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 6
+const SchemaVersion = 7
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -72,7 +72,7 @@ var tablesV5 = func() map[string]string {
 	return r
 }()
 
-var tables = func() map[string]string {
+var tablesV6 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV5 {
 		r[k] = v
@@ -81,8 +81,26 @@ var tables = func() map[string]string {
 	return r
 }()
 
+var tables = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV6 {
+		r[k] = v
+	}
+	r["vault_events"] = strings.Replace(tablesV6["vault_events"], "'browser.login'", "'browser.login','configuration.source-created','configuration.target-created','configuration.plan-created'", 1)
+	return r
+}()
+
+func migrateConfigurationTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO configuration_previous_events", tables["vault_events"], "INSERT INTO vault_events SELECT * FROM configuration_previous_events", "DROP TABLE configuration_previous_events", "PRAGMA user_version=7"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func migrateSecurityTx(ctx context.Context, tx *sql.Tx) error {
-	for _, q := range []string{"ALTER TABLE vault_events RENAME TO previous_vault_events", tables["vault_events"], "INSERT INTO vault_events SELECT * FROM previous_vault_events", "DROP TABLE previous_vault_events", "PRAGMA user_version=6"} {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO previous_vault_events", tablesV6["vault_events"], "INSERT INTO vault_events SELECT * FROM previous_vault_events", "DROP TABLE previous_vault_events", "PRAGMA user_version=6"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -146,6 +164,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV4
 	} else if expected == 5 {
 		definitions = tablesV5
+	} else if expected == 6 {
+		definitions = tablesV6
 	}
 	var app, version int
 	var pageSize int

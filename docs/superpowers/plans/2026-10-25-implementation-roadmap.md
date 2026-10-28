@@ -35,6 +35,8 @@ Die konkrete Anbindung an den vorhandenen externen Prometheus ist auf Nutzeranwe
 
 Die [aktuelle Nutzerpriorität zur Produktoberfläche](../../development/2026-10-28-localized-console.md) konkretisiert AP09/#19: Deutsch/Englisch und Dark/Light/System für alle bestehenden und künftigen Abläufe, rollenbezogene Auftragsübersicht und getrennte Speicher-/Energie-/Auditinformationen. Der erste UI-Block ersetzt keine Backup-/Restoreabnahme.
 
+Aktueller AP09-Block: [Backup-Arbeitsbereich](../../development/2026-10-28-backup-workspace.md) mit persistenter Quell-/Ziel-/Planregistrierung, täglichen Terminen, Details und Auftragsfiltern. Schema 7, gemeinsame erneute Rechteprüfung und atomarer Audit; keine Ausführungs-/Restorefreigabe.
+
 ## Vorgezogene Energievorarbeit vom 28. Oktober 2026
 
 Nutzerpriorität: autonome Suspend-/Ausschaltprofile zwischen sicheren Arbeitsfenstern gehören zu v1/AP18 #28, nicht erst zu einer späteren Optimierung. [Entscheidung/Teilplan](../../architecture/2026-10-28-energy-policy.md), [Bedienung und Nachweise](../../development/2026-10-28-energy-planning.md). Zunächst gemeinsame lesende Entscheidung gegen tatsächliche Jobs/Locks/Schedules/Audit; keine Hostausführung. Native Backends/Pool-/Wakemechanismen und reale W/Wh-/Ausfallqualifikation bleiben Voraussetzungen. AP03/#13 bleibt unabhängig davon offen; diese Vorarbeit erklärt keine bisherigen Pakete oder Hardwarefreigaben für erledigt.

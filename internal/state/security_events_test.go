@@ -37,13 +37,16 @@ func TestBrowserAuditSubjectCollisionCannotDiscloseGlobalEventsToAuditor(t *test
 	if err := s.RecordBrowserEvent(ctx, admin, "browser.login"); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.CreateConfiguration(ctx, LocalVaultCaller(), Configuration{Source: &Source{ID: m.ID, Kind: "qnap"}}); err != nil {
+		t.Fatal(err)
+	}
 	auditor := VaultCaller{Principal: access.Principal{ID: "auditor", Role: access.Auditor, SourceIDs: []string{m.SourceID}, RepositoryIDs: []string{m.RepositoryID}}, Fingerprint: strings.Repeat("c", 64), Bootstrap: true}
 	events, err := s.VaultAudit(ctx, auditor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range events {
-		if strings.HasPrefix(e.Action, "browser.") {
+		if strings.HasPrefix(e.Action, "browser.") || strings.HasPrefix(e.Action, "configuration.") {
 			t.Fatal("global login leaked through coincident secret ID")
 		}
 	}

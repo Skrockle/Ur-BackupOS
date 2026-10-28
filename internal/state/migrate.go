@@ -27,7 +27,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 5)
+	s, err := openVersion(ctx, canonical, false, 6)
+	if err != nil {
+		s, err = openVersion(ctx, canonical, false, 5)
+	}
 	if err != nil {
 		s, err = openVersion(ctx, canonical, false, 4)
 	}
@@ -76,8 +79,13 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("audit schema migration rejected")
 		}
 	}
-	if err = migrateSecurityTx(ctx, tx); err != nil {
-		return errors.New("security audit schema migration rejected")
+	if s.schema <= 5 {
+		if err = migrateSecurityTx(ctx, tx); err != nil {
+			return errors.New("security audit schema migration rejected")
+		}
+	}
+	if err = migrateConfigurationTx(ctx, tx); err != nil {
+		return errors.New("configuration audit schema migration rejected")
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
