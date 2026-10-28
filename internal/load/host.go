@@ -21,11 +21,12 @@ type hostCounters struct {
 	memory, pressure float64
 }
 type hostSampler struct {
-	mu       sync.Mutex
-	previous *hostCounters
-	cached   Sample
-	read     func(string) ([]byte, error)
-	now      func() time.Time
+	mu            sync.Mutex
+	previous      *hostCounters
+	cached        Sample
+	unavailableAt time.Time
+	read          func(string) ([]byte, error)
+	now           func() time.Time
 }
 
 func boundedKernelRead(path string) ([]byte, error) {
@@ -53,12 +54,17 @@ func (h *hostSampler) Sample(ctx context.Context) (Sample, error) {
 	if h.previous != nil && now.Sub(h.previous.at) >= 0 && now.Sub(h.previous.at) < time.Second {
 		return Sample{}, errors.New("host observation warming up")
 	}
+	if !h.unavailableAt.IsZero() && now.Sub(h.unavailableAt) >= 0 && now.Sub(h.unavailableAt) < time.Second {
+		return Sample{}, errors.New("complete host observation unavailable")
+	}
 	current, err := h.counters(now)
 	if err != nil {
+		h.unavailableAt = now
 		h.cached = Sample{}
 		h.previous = nil
 		return Sample{}, errors.New("complete host observation unavailable")
 	}
+	h.unavailableAt = time.Time{}
 	previous := h.previous
 	h.previous = &current
 	if previous == nil {

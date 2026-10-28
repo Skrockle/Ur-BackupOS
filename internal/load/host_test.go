@@ -92,3 +92,22 @@ func TestNativeHostObservationReadOnly(t *testing.T) {
 	}
 	t.Logf("native observation valid: CPU %.1f%%, memory %.1f%%, PSI IO %.2f%%, network %.0f B/s", sample.CPU, sample.Memory, sample.IOPressure, sample.NetworkBytesPerSecond)
 }
+
+func TestUnavailableCountersAreRateLimitedAcrossWorkers(t *testing.T) {
+	now := time.Now()
+	reads := 0
+	h := &hostSampler{now: func() time.Time { return now }, read: func(string) ([]byte, error) { reads++; return nil, errors.New("unavailable") }}
+	for i := 0; i < 10; i++ {
+		if sample, err := h.Sample(context.Background()); err == nil || sample.Valid {
+			t.Fatal("unavailable sampler admitted work")
+		}
+		now = now.Add(100 * time.Millisecond)
+	}
+	if reads != 1 {
+		t.Fatalf("unavailable counters polled %d times in one second", reads)
+	}
+	_, _ = h.Sample(context.Background())
+	if reads != 2 {
+		t.Fatal("missing counters never reprobed")
+	}
+}
