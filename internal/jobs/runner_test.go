@@ -434,3 +434,192 @@ func TestPoolRunnerRechecksLoadBeforeExecute(t *testing.T) {
 		t.Fatal("runner ignored new load", err)
 	}
 }
+
+type heldAdapter struct {
+	*synthetic
+	started, release, cancelled chan struct{}
+}
+
+func (a *heldAdapter) Execute(ctx context.Context, c state.Claim) error {
+	close(a.started)
+	select {
+	case <-ctx.Done():
+		close(a.cancelled)
+		return ctx.Err()
+	case <-a.release:
+		return a.synthetic.Execute(ctx, c)
+	}
+}
+func TestRunnerRenewsShortClaimsDuringLongOperation(t *testing.T) {
+	s, _ := store(t)
+	a := &heldAdapter{synthetic: &synthetic{committed: map[string]string{}}, started: make(chan struct{}), release: make(chan struct{}), cancelled: make(chan struct{})}
+	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: 24 * time.Hour, LeaseDuration: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	select {
+	case <-a.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("native work never started")
+	}
+	initial, e := s.Inventory(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	time.Sleep(1250 * time.Millisecond)
+	current, e := s.Inventory(ctx)
+	if e != nil || current[0].State != "running" || !current[0].LeaseUntil.After(initial[0].LeaseUntil) {
+		t.Fatal("long operation lost its lease", e)
+	}
+	if _, e = s.ClaimNext(ctx, time.Now(), 2, time.Second); e != state.ErrNoJob {
+		t.Fatal("second worker reclaimed running operation", e)
+	}
+	close(a.release)
+	awaitState(t, s, "succeeded")
+	cancel()
+	if e = <-done; !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	if a.execute.Load() != 1 {
+		t.Fatal("long operation duplicated")
+	}
+}
+func TestRenewalFailureCancelsAdapterAndPreservesLocks(t *testing.T) {
+	s, dir := store(t)
+	a := &heldAdapter{synthetic: &synthetic{committed: map[string]string{}}, started: make(chan struct{}), release: make(chan struct{}), cancelled: make(chan struct{})}
+	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: time.Hour, LeaseDuration: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	select {
+	case <-a.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("work never started")
+	}
+	if e := s.Close(); e != nil {
+		t.Fatal(e)
+	}
+	select {
+	case <-a.cancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("lost renewal did not cancel adapter")
+	}
+	select {
+	case e := <-done:
+		if e == nil {
+			t.Fatal("lost state reported success")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("runner did not stop after renewal failure")
+	}
+	reopened, e := state.Open(context.Background(), dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	inventory, e := reopened.Inventory(context.Background())
+	if e != nil || len(inventory) != 1 || !inventory[0].Reconciling {
+		t.Fatal("uncertainty not retained", e)
+	}
+	var held int
+	observation, e := reopened.PowerObservation(context.Background(), time.Now())
+	held = observation.Locks
+	if e != nil || held != 2 {
+		t.Fatal("resources unlocked after state loss", e)
+	}
+}
+
+type notLaunchedAdapter struct {
+	*synthetic
+	tried atomic.Bool
+}
+
+func (a *notLaunchedAdapter) Execute(context.Context, state.Claim) error {
+	a.tried.Store(true)
+	return errors.New("launch deferred before native start")
+}
+func (a *notLaunchedAdapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, error) {
+	o, e := a.synthetic.Inspect(ctx, c)
+	o.NotStarted = a.tried.Load()
+	return o, e
+}
+func TestNativeNoLaunchProofDoesNotConsumeRetry(t *testing.T) {
+	s, _ := store(t)
+	adapter := &notLaunchedAdapter{synthetic: &synthetic{committed: map[string]string{}}}
+	runner := Runner{Store: s, Adapter: adapter, Workers: 1, OperationTimeout: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(ctx) }()
+	until := time.Now().Add(2 * time.Second)
+	found := false
+	for time.Now().Before(until) {
+		inventory, e := s.Inventory(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if adapter.tried.Load() && inventory[0].State == "queued" && inventory[0].Attempt == 0 && inventory[0].ExecutionID == "" {
+			found = true
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if e := <-done; !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	if !found {
+		t.Fatal("unused native launch consumed a retry")
+	}
+}
+
+type backupScopedAdapter struct{ *synthetic }
+
+func (a *backupScopedAdapter) ClaimScope() state.ClaimScope {
+	return state.ClaimScope{PolicyIDs: []string{"policy"}, Kinds: []string{"backup"}}
+}
+func TestRunnerLeavesUnsupportedRestoreQueued(t *testing.T) {
+	s, _ := store(t)
+	if e := s.Enqueue(context.Background(), state.Job{ID: "restore", PolicyID: "policy", Kind: "restore"}); e != nil {
+		t.Fatal(e)
+	}
+	a := &backupScopedAdapter{&synthetic{committed: map[string]string{}}}
+	r := Runner{Store: s, Adapter: a, Workers: 2, OperationTimeout: time.Second}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+	deadline := time.Now().Add(3 * time.Second)
+	completed := false
+	for time.Now().Before(deadline) {
+		inventory, e := s.Inventory(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, c := range inventory {
+			if c.ID == "restore" && (c.State != "queued" || c.Attempt != 0 || c.Token != "") {
+				t.Fatal("unsupported restore claimed")
+			}
+			if c.ID == "job" && c.State == "succeeded" {
+				completed = true
+			}
+		}
+		if completed {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	if e := <-done; !errors.Is(e, context.Canceled) {
+		t.Fatal(e)
+	}
+	if !completed || a.execute.Load() != 1 {
+		t.Fatal("supported backup did not execute exactly once")
+	}
+	observation, e := s.PowerObservation(context.Background(), time.Now())
+	if e != nil || observation.Queued < 1 {
+		t.Fatal("unsupported work disappeared from power observation", e)
+	}
+}

@@ -44,13 +44,17 @@ type Snapshot struct {
 }
 
 type Store struct {
-	db     *sql.DB
-	lock   *os.File
-	gate   chan struct{}
-	closed bool
-	schema int
-	epoch  string
+	directory string
+	db        *sql.DB
+	lock      *os.File
+	gate      chan struct{}
+	closed    bool
+	schema    int
+	epoch     string
 }
+
+// Directory identifies the immutable private state root for trusted path isolation.
+func (s *Store) Directory() string { return s.directory }
 
 func Initialize(ctx context.Context, dir string) (*Store, error) { return open(ctx, dir, true) }
 func Open(ctx context.Context, dir string) (*Store, error)       { return open(ctx, dir, false) }
@@ -101,7 +105,7 @@ func openVersionMode(ctx context.Context, dir string, create bool, version int, 
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{lock: lock, gate: make(chan struct{}, 1), schema: version, epoch: randomID()}
+	s := &Store{directory: dir, lock: lock, gate: make(chan struct{}, 1), schema: version, epoch: randomID()}
 	defer func() {
 		if err != nil {
 			if s.db != nil {

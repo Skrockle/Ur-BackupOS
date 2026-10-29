@@ -1,6 +1,6 @@
 # Release 1: tatsächlicher Stand und Laborlücke
 
-Stand 29. Oktober 2026. Einstieg: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
+Stand 30. Oktober 2026. Einstieg: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
 
 ## Was implementiert ist
 
@@ -10,7 +10,7 @@ Gemeinsame Go-Codebasis, persistenter State/Claims/Locks/Scheduler, Rollen und Z
 
 | Bereich | Fehlende Umsetzung bzw. Abnahme | Pakete |
 | --- | --- | --- |
-| Backupkern | Native produktive restic-/rest-server-Adapter, eigener Repository-/Schlüsselkontext pro Quelle, Append-only-Clientrechte, sicherer Backendabgleich, lange Jobs mit Leaseverlängerung und Prozess-/Fehlerbehandlung | #14, Restumfang #13 |
+| Backupkern | Native produktive restic-/rest-server-Adapter, eigener Repository-/Schlüsselkontext pro Quelle, Append-only-Clientrechte, sicherer Backendabgleich, produktive Qualifikation langer Jobs und Prozess-/Fehlerbehandlung; lokales Entwicklungsprofil mit erneuerbaren Leases und geschützten Belegen implementiert | #14, Restumfang #13 |
 | Wiederherstellung | Durchgängige Auswahl/Vorschau/Rechte/Restorebedienung, Quelltyp-/Metadaten-/Funktionsnachweise, unabhängige Wiederherstellung der Appliance samt Schlüsselkontext | #17, #30 |
 | Quellen/Clients | Vollständig integrierte und qualifizierte Linux-/Windows-Dateiclients, VSS und Windows-Metadaten, QNAP QTS/QuTS hero samt QPKG, Unraid/VMs, Docker/Anwendungen und Datenbanken/PITR | #15/#16/#20–#23 |
 | Speicher/Archive | Geräteinventar und sichere Einrichtung von RAID6/LUKS/LVM/XFS, USB-Medienidentität/Rotation und eigenständige Rettung, S3-Anbindung/Rechte/Restore | #24–#26 |
@@ -47,10 +47,14 @@ Falscher Schlüssel (Exit 12, kein Klartextrestore), fehlendes Repository (10), 
 
 Kein produktiver Serveradapter dadurch freigeschaltet. rest-server/TLS/Append-only, vollständige ACLs/Eigentümer-/Plattformmatrix, volle/unerreichbare Netzwerkziele, LUKS, echte Strom-/Datenträgerausfälle und native Ausführung auf 192.168.1.173 bleiben offen.
 
+## Gemeinsamer nativer Runner
+
+Der [Entwicklungsnachweis vom 30. Oktober](2026-10-30-native-runner.md) ergänzt den CLI-Vorlauf: echter lokaler Adapter an Store/Vault/Runner, erneuerbare Claims, geschützte native Abschlussbelege, negative Neustart-/Rollback-/Teilfehlerfälle und erneut praktischer Restorevergleich. Noch keine Serverregistrierung oder öffentliche Restorebedienung; Netzwerk-/Append-only- und Plattformgates bleiben bestehen.
+
 ## Nächste nachvollziehbare Schritte
 
 1. Bestehenden authentifizierten Laborzugang wieder verfügbar machen; vorbereitetes opt-in Testpaket auf **192.168.1.173** übertragen und denselben nativen Test dort ausführen. Bericht muss den tatsächlichen Host benennen. Bis dahin VM-Test offen lassen.
-2. Den nativen Backendvertrag an Vault-Pipe, Repositoryidentität und dauerhafte Job-/Reconciliationsteuerung anbinden; rest-server/mTLS/Append-only zuerst isoliert qualifizieren. Keine Freigabe aus Exitcode allein.
+2. Den jetzt vorhandenen lokalen nativen Backendvertrag um rest-server/mTLS/Append-only erweitern und isoliert qualifizieren. Keine Freigabe aus Exitcode allein.
 3. Ersten vollständigen Quell-/Server-/Restoreablauf in derselben Produktbedienung liefern. Danach Quellplattformen, Archive und Ausfallmatrix darauf aufbauen.
 
 AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zieht keine Freigabe vor. AP04/AP08 werden wegen dieses Teilergebnisses nicht geschlossen.

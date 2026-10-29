@@ -26,6 +26,9 @@ type Adapter interface {
 	Execute(context.Context, state.Claim) error
 }
 
+// ScopedAdapter advertises finite executor capabilities, not user permissions.
+type ScopedAdapter interface{ ClaimScope() state.ClaimScope }
+
 var ErrShutdown = errors.New("adapter shutdown unconfirmed; resources remain protected")
 
 type Runner struct {
@@ -33,7 +36,10 @@ type Runner struct {
 	Adapter          Adapter
 	Workers          int
 	OperationTimeout time.Duration
+	LeaseDuration    time.Duration
+	RecoveryTimeout  time.Duration
 	Load             load.Source
+	scope            *state.ClaimScope
 	started          atomic.Bool
 }
 
@@ -41,11 +47,20 @@ type Runner struct {
 // ignoring cancellation occupies its worker rather than spawning replacements.
 // A shutdown deadline reports uncertainty and never releases durable locks.
 func (r *Runner) Run(ctx context.Context) error {
-	if r.Store == nil || r.Adapter == nil || r.Workers < 1 || r.Workers > 8 || r.OperationTimeout < time.Millisecond || r.OperationTimeout > 9*time.Minute {
+	if r.Store == nil || r.Adapter == nil || r.Workers < 1 || r.Workers > 8 || r.OperationTimeout < time.Millisecond || r.OperationTimeout > 7*24*time.Hour || (r.LeaseDuration != 0 && (r.LeaseDuration < time.Second || r.LeaseDuration > 10*time.Minute)) || (r.RecoveryTimeout != 0 && (r.RecoveryTimeout < time.Millisecond || r.RecoveryTimeout > 5*time.Minute)) {
 		return errors.New("invalid runner limits")
 	}
 	if !r.started.CompareAndSwap(false, true) {
 		return errors.New("runner already started")
+	}
+	if scoped, ok := r.Adapter.(ScopedAdapter); ok {
+		scope := scoped.ClaimScope()
+		if err := scope.Validate(); err != nil {
+			return err
+		}
+		scope.PolicyIDs = append([]string(nil), scope.PolicyIDs...)
+		scope.Kinds = append([]string(nil), scope.Kinds...)
+		r.scope = &scope
 	}
 	if r.Load == nil {
 		r.Load = load.NewHostSource()
@@ -54,7 +69,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	recoveryCtx, cancelRecovery := context.WithTimeout(ctx, r.OperationTimeout)
+	recoveryCtx, cancelRecovery := context.WithTimeout(ctx, r.recoveryDuration())
 	recovered := make(chan error, 1)
 	go func() { recovered <- r.Adapter.Recover(recoveryCtx, inventory) }()
 	select {
@@ -142,7 +157,13 @@ func (r *Runner) worker(ctx context.Context) error {
 			return err
 		}
 		sample, _ := r.Load.Sample(ctx)
-		claim, err := r.Store.ClaimNextObserved(ctx, time.Now().UTC(), r.Workers, r.OperationTimeout+time.Second, sample)
+		var claim state.Claim
+		var err error
+		if r.scope != nil {
+			claim, err = r.Store.ClaimNextObservedScoped(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample, *r.scope)
+		} else {
+			claim, err = r.Store.ClaimNextObserved(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample)
+		}
 		if errors.Is(err, state.ErrNoJob) {
 			select {
 			case <-ctx.Done():
@@ -160,12 +181,73 @@ func (r *Runner) worker(ctx context.Context) error {
 	}
 }
 
+func (r *Runner) claimDuration() time.Duration {
+	if r.LeaseDuration != 0 {
+		return r.LeaseDuration
+	}
+	duration := r.OperationTimeout + time.Second
+	if duration > time.Minute {
+		duration = time.Minute
+	}
+	return duration
+}
+func (r *Runner) recoveryDuration() time.Duration {
+	if r.RecoveryTimeout != 0 {
+		return r.RecoveryTimeout
+	}
+	if r.OperationTimeout < 30*time.Second {
+		return r.OperationTimeout
+	}
+	return 30 * time.Second
+}
+
+// renewWhile cannot spawn new adapter work. Failure only cancels the current
+// operation. Joining it before Resolve prevents a late write after completion.
+func (r *Runner) renewWhile(ctx context.Context, c state.Claim, cancelOperation context.CancelFunc) func() error {
+	renewCtx, cancelRenew := context.WithCancel(ctx)
+	stop := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		ticker := time.NewTicker(r.claimDuration() / 3)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			case <-renewCtx.Done():
+				done <- nil
+				return
+			case <-ticker.C:
+				if _, err := r.Store.RenewClaim(renewCtx, c, time.Now().UTC(), r.claimDuration()); err != nil {
+					select {
+					case <-stop:
+						done <- nil
+						return
+					default:
+					}
+					cancelOperation()
+					done <- err
+					return
+				}
+			}
+		}
+	}()
+	return func() error { close(stop); cancelRenew(); return <-done }
+}
+
 func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 	operation, cancel := context.WithTimeout(ctx, r.OperationTimeout)
 	defer cancel()
+	stopRenew := r.renewWhile(operation, c, cancel)
+	var once sync.Once
+	var renewalError error
+	join := func() { once.Do(func() { renewalError = stopRenew() }) }
+	defer join()
 	observation, err := r.Adapter.Inspect(operation, c)
-	// An existing execution is inspected only. Absence must first complete a
-	// durable safe retry transition; it does not reauthorize that old execution.
+	deferred := false
+	// Reconciliation inspects only. Absence must finish a durable safe retry
+	// transition before another execution can be authorized.
 	if err == nil && !c.Reconciling && observation.JobID == c.ID && observation.ExecutionID == c.ExecutionID && observation.Status == state.Absent && observation.Quiescent && operation.Err() == nil {
 		sample := load.Sample{}
 		if r.Load != nil {
@@ -173,25 +255,33 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 		}
 		permitted, e := r.Store.ExecutionPermitted(operation, c, time.Now().UTC(), sample)
 		if e != nil {
-			observation = state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Unknown}
-			return r.Store.Resolve(context.WithoutCancel(ctx), c, time.Now().UTC(), observation)
+			err = e
+		} else if !permitted {
+			deferred = true
+		} else {
+			_ = r.Adapter.Execute(operation, c)
+			observation, err = r.Adapter.Inspect(operation, c)
 		}
-		if !permitted {
-			return r.Store.DeferUnstarted(context.WithoutCancel(ctx), c, time.Now().UTC(), observation)
-		}
-		_ = r.Adapter.Execute(operation, c)
-		observation, err = r.Adapter.Inspect(operation, c)
+	}
+	if err == nil && !c.Reconciling && observation.Status == state.Absent && observation.Quiescent && observation.NotStarted {
+		deferred = true
+	}
+	join()
+	if renewalError != nil {
+		err = renewalError
+	}
+	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelPersist()
+	if deferred && err == nil && operation.Err() == nil {
+		return r.Store.DeferUnstarted(persist, c, time.Now().UTC(), observation)
 	}
 	if err != nil {
 		observation = state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Unknown}
 	} else if operation.Err() != nil {
-		// Preserve a trusted commit reference across timeout, while withholding
-		// completion/unlock until a new claim confirms the operation is quiet.
+		// Keep a trusted commit reference, but never release resources until a fresh
+		// owner confirms actual process/helper quiescence after cancellation.
 		observation.Quiescent = false
+		observation.NotStarted = false
 	}
-	// Preserve uncertainty even if the parent was cancelled. A bounded local
-	// transaction is allowed to finish; no adapter callback runs in this context.
-	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancelPersist()
 	return r.Store.Resolve(persist, c, time.Now().UTC(), observation)
 }

@@ -1,0 +1,164 @@
+package restic
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/strictjson"
+)
+
+type boundedOutput struct {
+	bytes.Buffer
+	cancel func()
+}
+
+func (b *boundedOutput) Write(p []byte) (int, error) {
+	if b.Len()+len(p) > maxOutput {
+		if b.cancel != nil {
+			b.cancel()
+		}
+		return 0, ErrProtocol
+	}
+	return b.Buffer.Write(p)
+}
+
+type nativeResult struct {
+	Stdout         []byte
+	Exit           int
+	Started, Quiet bool
+}
+type engine struct {
+	binary, guard *os.File
+	runtime       string
+}
+
+func openEngine(binary, runtimeDir string, guard *os.File) (*engine, error) {
+	if !platformSupported() {
+		return nil, ErrUnavailable
+	}
+	f, err := privatefs.OpenPrivate(binary, 64<<20)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, 64<<20+1))
+	if err != nil || n > 64<<20 || hex.EncodeToString(h.Sum(nil)) != LinuxAMD64Digest {
+		f.Close()
+		return nil, ErrUnavailable
+	}
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		f.Close()
+		return nil, ErrUnavailable
+	}
+	return &engine{f, guard, runtimeDir}, nil
+}
+func (e *engine) invoke(ctx context.Context, b Binding, password []byte, startBefore time.Time, args ...string) (nativeResult, error) {
+	failed := nativeResult{Exit: -1, Quiet: true}
+	if len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") {
+		return failed, ErrUnavailable
+	}
+	if err := verifyConfig(b); err != nil {
+		return failed, err
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	defer r.Close()
+	secret := make([]byte, len(password)+1)
+	copy(secret, password)
+	secret[len(password)] = '\n'
+	_, err = w.Write(secret)
+	closeErr := w.Close()
+	clear(secret)
+	if err != nil || closeErr != nil {
+		return failed, ErrUnavailable
+	}
+	options := []string{"--repo", b.RepositoryPath, "--password-file", "/proc/self/fd/4", "--json", "--no-cache"}
+	options = append(options, args...)
+	processCtx, cancelProcess := context.WithCancel(ctx)
+	defer cancelProcess()
+	cmd, err := platformCommand(processCtx, e.binary, r, e.guard, e.runtime, options)
+	if err != nil {
+		return failed, err
+	}
+	out, stderr := &boundedOutput{cancel: cancelProcess}, &boundedOutput{cancel: cancelProcess}
+	var progress *progressOutput
+	if len(args) > 0 && args[0] == "backup" {
+		progress = &progressOutput{cancel: cancelProcess}
+		cmd.Stdout = progress
+	} else {
+		cmd.Stdout = out
+	}
+	cmd.Stderr = stderr
+	if ctx.Err() != nil {
+		return failed, ErrUnavailable
+	}
+	if !startBefore.IsZero() && !time.Now().Before(startBefore) {
+		return failed, ErrStartWindow
+	}
+	if err = cmd.Start(); err != nil {
+		return failed, ErrUnavailable
+	}
+	err = cmd.Wait()
+	if progress != nil {
+		if e := progress.finish(); e != nil {
+			return nativeResult{Exit: -1, Started: true, Quiet: cmd.ProcessState != nil && platformQuiet(cmd.Process.Pid)}, ErrProtocol
+		}
+		out.Buffer.Write(progress.summary)
+	}
+	result := nativeResult{Exit: exitCode(err), Started: true, Quiet: cmd.ProcessState != nil}
+	// Wait can return after closing inherited pipes. Only the qualified process
+	// group check may grant quiescence; a direct child exit alone is insufficient.
+	result.Quiet = result.Quiet && platformQuiet(cmd.Process.Pid)
+	if bytes.Contains(out.Bytes(), password) || bytes.Contains(stderr.Bytes(), password) {
+		return nativeResult{Exit: -1, Started: true, Quiet: result.Quiet}, ErrProtocol
+	}
+	result.Stdout = append([]byte(nil), out.Bytes()...)
+	if processCtx.Err() != nil || err != nil || !result.Quiet {
+		return result, ErrEngine
+	}
+	return result, nil
+}
+func verifyConfig(b Binding) error {
+	data, err := privatefs.ReadPrivate(filepath.Join(b.RepositoryPath, "config"), 64<<10)
+	if err != nil {
+		return ErrIdentity
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != b.NativeConfigSHA256 {
+		return ErrIdentity
+	}
+	return nil
+}
+func (e *engine) identity(ctx context.Context, b Binding, password []byte) error {
+	result, err := e.invoke(ctx, b, password, time.Time{}, "cat", "config")
+	if err != nil {
+		return err
+	}
+	if strictjson.ValidateFields(result.Stdout) != nil {
+		return ErrProtocol
+	}
+	var c struct {
+		ID      string `json:"id"`
+		Version int    `json:"version"`
+	}
+	if json.Unmarshal(result.Stdout, &c) != nil || c.ID != b.NativeRepositoryID || c.Version != 2 {
+		return ErrIdentity
+	}
+	return nil
+}
+func (e *engine) snapshots(ctx context.Context, b Binding, password []byte) ([]Snapshot, error) {
+	result, err := e.invoke(ctx, b, password, time.Time{}, "snapshots")
+	if err != nil {
+		return nil, err
+	}
+	return parseSnapshots(result.Stdout)
+}

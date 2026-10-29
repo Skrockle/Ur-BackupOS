@@ -1,0 +1,436 @@
+//go:build linux && amd64
+
+package nativelab
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+	"ur-backupos/internal/jobs"
+	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/state"
+)
+
+func awaitNativeJob(t *testing.T, s *state.Store, id, want string) {
+	t.Helper()
+	until := time.Now().Add(60 * time.Second)
+	for time.Now().Before(until) {
+		inventory, e := s.Inventory(context.Background())
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, c := range inventory {
+			if c.ID == id && c.State == want {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	inv, _ := s.Inventory(context.Background())
+	for _, c := range inv {
+		t.Log("job", c.ID, c.State, c.Attempt)
+	}
+	t.Fatal("native job did not reach", want)
+}
+
+type adapterFixture struct {
+	lab     nativeLab
+	store   *state.Store
+	config  native.Config
+	adapter *native.Adapter
+}
+
+func newAdapterFixture(t *testing.T, full bool) adapterFixture {
+	t.Helper()
+	l := newLab(t)
+	ctx := context.Background()
+	source := filepath.Join(l.root, "source")
+	if full {
+		generateDataset(t, source)
+	} else {
+		if e := os.WriteFile(filepath.Join(source, "file.txt"), bytes.Repeat([]byte("native-fixture\n"), 4096), 0o600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	l.run(t, 0, "init", "--repository-version", "2")
+	var config struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(l.run(t, 0, "cat", "config"), &config) != nil || len(config.ID) != 64 {
+		t.Fatal("native UUID unavailable")
+	}
+	raw, e := os.ReadFile(filepath.Join(l.repo, "config"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	digest := sha256.Sum256(raw)
+	controller := filepath.Join(l.root, "controller")
+	store, e := state.Initialize(ctx, controller)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { store.Close() })
+	for _, e := range []error{store.CreateSource(ctx, state.Source{ID: "lab-source", Kind: "linux"}), store.CreateTarget(ctx, state.Target{ID: "lab-repo", Kind: "local"}), store.CreatePolicy(ctx, state.Policy{ID: "lab-daily", SourceID: "lab-source", TargetID: "lab-repo"})} {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	key := filepath.Join(l.root, "vault-key")
+	if e = secrets.InitializeIdentity(key); e != nil {
+		t.Fatal(e)
+	}
+	if e = store.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(key, "recipient.txt")); e != nil {
+		t.Fatal(e)
+	}
+	password := state.VaultSecret{ID: "repository-password", SourceID: "lab-source", RepositoryID: "lab-repo", Purpose: "restic-password"}
+	if e = store.PutVaultSecret(ctx, state.LocalVaultCaller(), password, 0, bytes.TrimSpace(l.password)); e != nil {
+		t.Fatal(e)
+	}
+	binding := native.Binding{PolicyID: "lab-daily", SourceID: "lab-source", RepositoryID: "lab-repo", NativeRepositoryID: config.ID, NativeConfigSHA256: hex.EncodeToString(digest[:]), SourcePath: source, RepositoryPath: l.repo, Password: state.VaultReference{ID: password.ID, Version: 1}}
+	cfg := native.Config{Store: store, Binary: l.bin, RuntimeDirectory: filepath.Join(l.root, "native-runtime"), VaultIdentity: filepath.Join(key, "identity.txt"), Bindings: []native.Binding{binding}}
+	adapter, e := native.Initialize(ctx, cfg)
+	if e != nil {
+		t.Fatal("adapter initialization", e)
+	}
+	t.Cleanup(func() { adapter.Close() })
+	return adapterFixture{l, store, cfg, adapter}
+}
+func TestNativeAdapterUsesVaultClaimsAndDurableReceipt(t *testing.T) {
+	f := newAdapterFixture(t, true)
+	l, store, cfg, adapter := f.lab, f.store, f.config, f.adapter
+	ctx := context.Background()
+	source := filepath.Join(l.root, "source")
+	controller := filepath.Join(l.root, "controller")
+	var e error
+	if e = store.Enqueue(ctx, state.Job{ID: "first-native", PolicyID: "lab-daily"}); e != nil {
+		t.Fatal(e)
+	}
+	runner := jobs.Runner{Store: store, Adapter: adapter, Workers: 1, OperationTimeout: time.Hour, LeaseDuration: 2 * time.Second}
+	running, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(running) }()
+	awaitNativeJob(t, store, "first-native", "succeeded")
+	inventory, e := store.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || len(inventory[0].Reference) != 64 || inventory[0].Attempt != 1 {
+		t.Fatal("no durable native reference", e)
+	}
+	reference := inventory[0].Reference
+	want, e := manifest(source)
+	if e != nil {
+		t.Fatal(e)
+	}
+	hidden := filepath.Join(l.root, "original-source-unavailable")
+	if e = os.Rename(source, hidden); e != nil {
+		t.Fatal(e)
+	}
+	target := filepath.Join(l.root, "native-adapter-restore")
+	if e = os.Mkdir(target, 0o700); e != nil {
+		t.Fatal(e)
+	}
+	l.run(t, 0, "restore", reference+":"+source, "--target", target, "--verify", "--overwrite", "never")
+	got, e := manifest(target)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Fatal("adapter backup restore differs")
+	}
+	if e = os.Rename(hidden, source); e != nil {
+		t.Fatal(e)
+	}
+	cancel()
+	if e = <-done; e != context.Canceled {
+		t.Fatal("runner stop", e)
+	}
+	if e = adapter.Close(); e != nil {
+		t.Fatal(e)
+	}
+	// A native point and protected receipt survive both executor and controller restart.
+	if e = store.Close(); e != nil {
+		t.Fatal(e)
+	}
+	store, e = state.Open(ctx, controller)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer store.Close()
+	cfg.Store = store
+	adapter, e = native.Open(ctx, cfg)
+	if e != nil {
+		t.Fatal("adapter reopen", e)
+	}
+	defer adapter.Close()
+	inventory, e = store.Inventory(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = adapter.Recover(ctx, inventory); e != nil {
+		t.Fatal("native recovery", e)
+	}
+	if inventory[0].Reference != reference || inventory[0].State != "succeeded" {
+		t.Fatal("restart lost committed result")
+	}
+	events, e := store.VaultAudit(ctx, state.LocalVaultCaller())
+	if e != nil {
+		t.Fatal(e)
+	}
+	released := 0
+	for _, event := range events {
+		if event.Action == "secret.released" && event.Accepted {
+			released++
+		}
+	}
+	if released < 3 {
+		t.Fatal("native operations bypassed vault audit")
+	}
+	t.Logf("native job completed once, reference=%s, secret releases=%d, restore entries=%d; durable restart accepted", reference, released, len(got))
+}
+
+func (f adapterFixture) backup(t *testing.T, job string, finalize bool) (state.Claim, string) {
+	t.Helper()
+	ctx := context.Background()
+	if e := f.store.Enqueue(ctx, state.Job{ID: job, PolicyID: "lab-daily"}); e != nil {
+		t.Fatal(e)
+	}
+	inventory, e := f.store.Inventory(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = f.adapter.Recover(ctx, inventory); e != nil {
+		t.Fatal("recovery", e)
+	}
+	c, e := f.store.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	before, e := f.adapter.Inspect(ctx, c)
+	if e != nil || before.Status != state.Absent || !before.Quiescent {
+		t.Fatal("initial inspection", e)
+	}
+	if e = f.adapter.Execute(ctx, c); e != nil {
+		t.Fatal("native execute", e)
+	}
+	after, e := f.adapter.Inspect(ctx, c)
+	if e != nil || after.Status != state.Committed || !after.Quiescent || len(after.Reference) != 64 {
+		t.Fatal("no confirmed result", e)
+	}
+	if finalize {
+		if e = f.store.Resolve(ctx, c, time.Now().UTC(), after); e != nil {
+			t.Fatal(e)
+		}
+	}
+	return c, after.Reference
+}
+func TestNativeAdapterRejectsPartialSnapshotsAsSuccessfulJobs(t *testing.T) {
+	f := newAdapterFixture(t, false)
+	ctx := context.Background()
+	denied := filepath.Join(f.lab.root, "source", "unreadable.txt")
+	if e := os.WriteFile(denied, []byte("synthetic unreadable"), 0o000); e != nil {
+		t.Fatal(e)
+	}
+	defer os.Chmod(denied, 0o600)
+	if e := f.store.Enqueue(ctx, state.Job{ID: "partial-native", PolicyID: "lab-daily"}); e != nil {
+		t.Fatal(e)
+	}
+	runner := jobs.Runner{Store: f.store, Adapter: f.adapter, Workers: 1, OperationTimeout: time.Hour, LeaseDuration: 2 * time.Second}
+	running, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(running) }()
+	awaitNativeJob(t, f.store, "partial-native", "failed")
+	cancel()
+	if e := <-done; e != context.Canceled {
+		t.Fatal(e)
+	}
+	inventory, e := f.store.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || inventory[0].Reference != "" || inventory[0].Attempt != 3 {
+		t.Fatal("partial point became healthy", e)
+	}
+	var points []json.RawMessage
+	if json.Unmarshal(f.lab.run(t, 0, "snapshots"), &points) != nil || len(points) != 3 {
+		t.Fatal("expected three retained rejected partial snapshots")
+	}
+	if e = f.adapter.Close(); e != nil {
+		t.Fatal(e)
+	}
+	reopened, e := native.Open(ctx, f.config)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reopened.Close()
+	if e = reopened.Recover(ctx, inventory); e != nil {
+		t.Fatal("known failed artifacts treated as foreign success", e)
+	}
+	t.Log("three native exit-3 snapshots retained, job failed after bounded retries, zero successful reference; rejected artifacts survive restart")
+}
+func TestNativeAdapterRecoversCommitBeforeControllerCompletion(t *testing.T) {
+	f := newAdapterFixture(t, false)
+	ctx := context.Background()
+	_, reference := f.backup(t, "late-controller-commit", false)
+	if e := f.adapter.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if e := f.store.Close(); e != nil {
+		t.Fatal(e)
+	}
+	controller, e := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer controller.Close()
+	cfg := f.config
+	cfg.Store = controller
+	adapter, e := native.Open(ctx, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer adapter.Close()
+	runner := jobs.Runner{Store: controller, Adapter: adapter, Workers: 1, OperationTimeout: time.Hour, LeaseDuration: 2 * time.Second}
+	running, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(running) }()
+	awaitNativeJob(t, controller, "late-controller-commit", "succeeded")
+	cancel()
+	if e = <-done; e != context.Canceled {
+		t.Fatal(e)
+	}
+	inventory, e := controller.Inventory(ctx)
+	if e != nil || inventory[0].Reference != reference || inventory[0].Attempt != 1 {
+		t.Fatal("reconciliation changed committed execution", e)
+	}
+	var points []json.RawMessage
+	if json.Unmarshal(f.lab.run(t, 0, "snapshots"), &points) != nil || len(points) != 1 {
+		t.Fatal("committed execution duplicated")
+	}
+	t.Log("native receipt existed before controller completion; restart reconciled exactly one point without re-execution")
+}
+func TestNativeAdapterBlocksOldControllerAndForeignPoints(t *testing.T) {
+	for _, scenario := range []string{"old-controller", "foreign-point", "missing-receipt"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newAdapterFixture(t, false)
+			ctx := context.Background()
+			old := filepath.Join(f.lab.root, "before-job")
+			if scenario == "old-controller" {
+				if e := f.store.Backup(ctx, old); e != nil {
+					t.Fatal(e)
+				}
+			}
+			claim, _ := f.backup(t, "known-native", true)
+			if e := f.adapter.Close(); e != nil {
+				t.Fatal(e)
+			}
+			cfg := f.config
+			store := f.store
+			if scenario == "old-controller" {
+				if e := store.Close(); e != nil {
+					t.Fatal(e)
+				}
+				var e error
+				store, e = state.Open(ctx, old)
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer store.Close()
+				cfg.Store = store
+			} else if scenario == "foreign-point" {
+				f.lab.run(t, 0, "backup", "--host", "unmanaged-source", "--tag", "unmanaged", "--", filepath.Join(f.lab.root, "source"))
+			} else {
+				path := filepath.Join(cfg.RuntimeDirectory, "operations", claim.ExecutionID, "result")
+				if e := os.Rename(path, path+"-unavailable"); e != nil {
+					t.Fatal(e)
+				}
+				defer os.Rename(path+"-unavailable", path)
+			}
+			adapter, e := native.Open(ctx, cfg)
+			if e != nil {
+				t.Fatal("open should retain evidence for recovery check", e)
+			}
+			defer adapter.Close()
+			inventory, e := store.Inventory(ctx)
+			if e != nil {
+				t.Fatal(e)
+			}
+			eventsBefore, e := store.VaultAudit(ctx, state.LocalVaultCaller())
+			if e != nil {
+				t.Fatal(e)
+			}
+			if e = adapter.Recover(ctx, inventory); e == nil {
+				t.Fatal("unsafe native startup accepted")
+			}
+			eventsAfter, e := store.VaultAudit(ctx, state.LocalVaultCaller())
+			if e != nil || len(eventsBefore) != len(eventsAfter) {
+				t.Fatal("startup inventory released a secret", e)
+			}
+			t.Log("startup blocked without secret release:", scenario)
+		})
+	}
+}
+func TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary(t *testing.T) {
+	for _, scenario := range []string{"uuid", "binary", "source-state-overlap", "source-key-overlap"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newAdapterFixture(t, false)
+			ctx := context.Background()
+			if e := f.adapter.Close(); e != nil {
+				t.Fatal(e)
+			}
+			cfg := f.config
+			cfg.RuntimeDirectory = filepath.Join(f.lab.root, "new-runtime")
+			switch scenario {
+			case "uuid":
+				cfg.Bindings = append([]native.Binding(nil), cfg.Bindings...)
+				cfg.Bindings[0].NativeRepositoryID = strings.Repeat("0", 64)
+			case "binary":
+				cfg.Binary = filepath.Join(f.lab.root, "untrusted-engine")
+				if e := os.WriteFile(cfg.Binary, []byte("not a trusted engine"), 0o700); e != nil {
+					t.Fatal(e)
+				}
+			case "source-state-overlap":
+				cfg.Bindings = append([]native.Binding(nil), cfg.Bindings...)
+				cfg.Bindings[0].SourcePath = f.store.Directory()
+			case "source-key-overlap":
+				cfg.Bindings = append([]native.Binding(nil), cfg.Bindings...)
+				cfg.Bindings[0].SourcePath = filepath.Dir(cfg.VaultIdentity)
+			}
+			adapter, e := native.Initialize(ctx, cfg)
+			if scenario != "uuid" {
+				if e == nil {
+					adapter.Close()
+					t.Fatal("unsafe binding initialized")
+				}
+				return
+			}
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer adapter.Close()
+			if e = f.store.Enqueue(ctx, state.Job{ID: "wrong-uuid", PolicyID: "lab-daily"}); e != nil {
+				t.Fatal(e)
+			}
+			inventory, _ := f.store.Inventory(ctx)
+			if e = adapter.Recover(ctx, inventory); e != nil {
+				t.Fatal(e)
+			}
+			claim, e := f.store.ClaimNext(ctx, time.Now(), 1, time.Minute)
+			if e != nil {
+				t.Fatal(e)
+			}
+			outcome, e := adapter.Inspect(ctx, claim)
+			if e == nil || outcome.Status != state.Unknown || outcome.Quiescent {
+				t.Fatal("wrong native UUID authorized", e)
+			}
+			if len(f.lab.run(t, 0, "snapshots")) == 0 {
+				t.Fatal("native inventory unavailable")
+			}
+		})
+	}
+}

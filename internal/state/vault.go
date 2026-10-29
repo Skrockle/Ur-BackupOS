@@ -55,8 +55,8 @@ type VaultSecret struct {
 	Version      int    `json:"version"`
 }
 type VaultReference struct {
-	ID      string
-	Version int
+	ID      string `json:"id"`
+	Version int    `json:"version"`
 }
 type VaultEvent = auditwire.VaultEvent
 

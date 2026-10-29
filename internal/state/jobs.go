@@ -41,6 +41,8 @@ type Outcome struct {
 	Status      OutcomeStatus
 	Reference   string
 	Quiescent   bool
+	// NotStarted is a trusted native proof that this attempt never launched.
+	NotStarted bool
 }
 
 func randomID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
@@ -186,6 +188,17 @@ func (s *Store) ClaimNext(ctx context.Context, now time.Time, workers int, lease
 	return s.ClaimNextObserved(ctx, now, workers, lease, load.Sample{})
 }
 func (s *Store) ClaimNextObserved(ctx context.Context, now time.Time, workers int, lease time.Duration, sample load.Sample) (Claim, error) {
+	return s.claimNextObserved(ctx, now, workers, lease, sample, nil)
+}
+
+func (s *Store) ClaimNextObservedScoped(ctx context.Context, now time.Time, workers int, lease time.Duration, sample load.Sample, scope ClaimScope) (Claim, error) {
+	if err := scope.Validate(); err != nil {
+		return Claim{}, err
+	}
+	return s.claimNextObserved(ctx, now, workers, lease, sample, &scope)
+}
+
+func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers int, lease time.Duration, sample load.Sample, scope *ClaimScope) (Claim, error) {
 	if !validTime(now) || workers < 1 || workers > 8 || lease < time.Second || lease > 10*time.Minute {
 		return Claim{}, errors.New("invalid claim limits")
 	}
@@ -216,12 +229,17 @@ func (s *Store) ClaimNextObserved(ctx context.Context, now time.Time, workers in
 				rows.Close()
 				return e
 			}
-			candidates = append(candidates, c)
+			if scope == nil || scope.allows(c) {
+				candidates = append(candidates, c)
+			}
 		}
 		err = rows.Err()
 		rows.Close()
 		if err != nil {
 			return err
+		}
+		if len(candidates) == 0 {
+			return nil
 		}
 		pools, err := readPools(ctx, tx)
 		if err != nil {
@@ -352,7 +370,7 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 
 func (s *Store) checkedClaim(ctx context.Context, db schemaReader, c Claim, now time.Time) (Claim, error) {
 	current, err := scanClaim(db.QueryRowContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.id=?", c.ID))
-	if err != nil || c.Epoch != s.epoch || c.Epoch != current.Epoch || !validRandomID(c.Token) || c.Token != current.Token || c.ExecutionID != current.ExecutionID || !now.Before(current.LeaseUntil) || (current.State != "running" && current.State != "reconciling") {
+	if err != nil || c.PolicyID != current.PolicyID || c.Kind != current.Kind || c.ArchiveTargetID != current.ArchiveTargetID || c.Attempt != current.Attempt || c.Epoch != s.epoch || c.Epoch != current.Epoch || !validRandomID(c.Token) || c.Token != current.Token || c.ExecutionID != current.ExecutionID || !now.Before(current.LeaseUntil) || (current.State != "running" && current.State != "reconciling") {
 		return Claim{}, errors.New("stale job claim")
 	}
 	locks, err := resources(ctx, db, current)

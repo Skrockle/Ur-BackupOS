@@ -1,0 +1,34 @@
+Rocky10 (192.168.1.119), 2026-10-30; nicht Labor-VM 192.168.1.173.
+Go 1.27.3, CGO_ENABLED=1, CC=verifiziertes lokales Zig 0.17.0 cc.
+Native opt-ins: fixiertes offizielles restic 0.19.1; privater synthetischer Laborparent.
+Kommando: go test -race -count=1 ./...
+
+?   	ur-backupos/cmd/urbackupos-check	[no test files]
+ok  	ur-backupos/cmd/urbackupos-release	1.018s
+ok  	ur-backupos/cmd/urbackupos-server	3.438s
+ok  	ur-backupos/cmd/urbackupos-update	1.013s
+ok  	ur-backupos/cmd/urbackupos-witness	1.025s
+ok  	ur-backupos/internal/access	1.045s
+ok  	ur-backupos/internal/archives	1.008s
+?   	ur-backupos/internal/auditnet	[no test files]
+ok  	ur-backupos/internal/auditwire	1.007s
+?   	ur-backupos/internal/buildinfo	[no test files]
+ok  	ur-backupos/internal/cli	1.023s
+ok  	ur-backupos/internal/clients	1.007s
+?   	ur-backupos/internal/identifiers	[no test files]
+ok  	ur-backupos/internal/jobs	10.377s
+ok  	ur-backupos/internal/load	1.007s
+ok  	ur-backupos/internal/monitoring	1.122s
+ok  	ur-backupos/internal/nativelab	109.228s
+?   	ur-backupos/internal/netguard	[no test files]
+ok  	ur-backupos/internal/pki	1.131s
+ok  	ur-backupos/internal/power	1.008s
+ok  	ur-backupos/internal/privatefs	1.014s
+ok  	ur-backupos/internal/restic	5.431s
+ok  	ur-backupos/internal/secrets	1.026s
+ok  	ur-backupos/internal/server	6.223s
+ok  	ur-backupos/internal/state	52.269s
+ok  	ur-backupos/internal/storage	1.016s
+?   	ur-backupos/internal/strictjson	[no test files]
+ok  	ur-backupos/internal/updates	2.158s
+ok  	ur-backupos/internal/witness	1.049s

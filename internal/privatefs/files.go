@@ -49,7 +49,7 @@ func SyncDirectory(path string) error {
 	return nil
 }
 
-func read(root *os.Root, name string, limit int) ([]byte, error) {
+func openPrivate(root *os.Root, name string, limit int) (*os.File, error) {
 	reject := errors.New("private file rejected")
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || !PrivateOwned(info) || info.Size() < 1 || info.Size() > int64(limit) {
@@ -59,16 +59,42 @@ func read(root *os.Root, name string, limit int) ([]byte, error) {
 	if err != nil {
 		return nil, reject
 	}
-	defer f.Close()
 	actual, err := f.Stat()
 	if err != nil || !os.SameFile(info, actual) || !actual.Mode().IsRegular() || !PrivateOwned(actual) {
+		f.Close()
 		return nil, reject
 	}
+	return f, nil
+}
+func read(root *os.Root, name string, limit int) ([]byte, error) {
+	f, err := openPrivate(root, name, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
 	if err != nil || len(data) == 0 || len(data) > limit {
-		return nil, reject
+		return nil, errors.New("private file rejected")
 	}
 	return data, nil
+}
+
+// OpenPrivate retains a checked read-only descriptor for native execution or
+// hashing. It never follows the leaf or accepts another user's/hardlinked file.
+func OpenPrivate(path string, limit int) (*os.File, error) {
+	if limit < 1 || limit > maxBoundedFile {
+		return nil, errors.New("invalid private file limit")
+	}
+	path, err := Destination(path)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, errors.New("private parent unavailable")
+	}
+	defer root.Close()
+	return openPrivate(root, filepath.Base(path), limit)
 }
 
 // ReadPrivate accepts bounded regular files owned only by the current user.
