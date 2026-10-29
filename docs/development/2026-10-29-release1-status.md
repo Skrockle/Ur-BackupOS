@@ -51,10 +51,14 @@ Kein produktiver Serveradapter dadurch freigeschaltet. rest-server/TLS/Append-on
 
 Der [Entwicklungsnachweis vom 30. Oktober](2026-10-30-native-runner.md) ergänzt den CLI-Vorlauf: echter lokaler Adapter an Store/Vault/Runner, erneuerbare Claims, geschützte native Abschlussbelege, negative Neustart-/Rollback-/Teilfehlerfälle und erneut praktischer Restorevergleich. Noch keine Serverregistrierung oder öffentliche Restorebedienung; Netzwerk-/Append-only- und Plattformgates bleiben bestehen.
 
+## Isolierter nativer Netzwerkpfad
+
+[Gateway-/Lieferkettennachweis](2026-10-30-rest-gateway.md): echter mTLS-Backup-/Restorepfad vor privatem nativem rest-server, Scope-/Header-/Append-only-/Quoten-/Dienstverlusttests. Reproduzierbare aktualisierte Enginebuilds mit fixierten Modulprofilen ersetzen die zunächst geprüften Herstellerbinärdateien nach konkretem Schwachstellenscan. Noch kein Anschluss dieses Transportpfads an dauerhafte Serveridentität und produktive Agentjobausführung.
+
 ## Nächste nachvollziehbare Schritte
 
 1. Bestehenden authentifizierten Laborzugang wieder verfügbar machen; vorbereitetes opt-in Testpaket auf **192.168.1.173** übertragen und denselben nativen Test dort ausführen. Bericht muss den tatsächlichen Host benennen. Bis dahin VM-Test offen lassen.
-2. Den jetzt vorhandenen lokalen nativen Backendvertrag um rest-server/mTLS/Append-only erweitern und isoliert qualifizieren. Keine Freigabe aus Exitcode allein.
+2. Den jetzt isoliert geprüften rest-server-/mTLS-/Append-only-Pfad an die gemeinsame dauerhafte Serveridentität und Jobsteuerung anschließen und weiter qualifizieren. Keine Freigabe aus Exitcode allein.
 3. Ersten vollständigen Quell-/Server-/Restoreablauf in derselben Produktbedienung liefern. Danach Quellplattformen, Archive und Ausfallmatrix darauf aufbauen.
 
 AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zieht keine Freigabe vor. AP04/AP08 werden wegen dieses Teilergebnisses nicht geschlossen.

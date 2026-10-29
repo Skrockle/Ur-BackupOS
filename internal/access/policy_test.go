@@ -94,3 +94,22 @@ func TestConfigurationAndInventoryScopes(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeTransportIsAgentOnlyAndExactlyScoped(t *testing.T) {
+	own := Scope{SourceID: "source", RepositoryIDs: []string{"repo"}}
+	for _, role := range []Role{Agent, Administrator, BackupOperator, Auditor, Scraper, DevelopmentStatus} {
+		p := Principal{ID: "identity", Role: role}
+		if role == Agent || role == BackupOperator || role == Auditor {
+			p.SourceIDs = []string{"source"}
+			p.RepositoryIDs = []string{"repo"}
+		}
+		if p.Allows(NativeRepository, own) != (role == Agent) {
+			t.Fatal("native transport privilege", role)
+		}
+		for _, scope := range []Scope{{}, {SourceID: "foreign", RepositoryIDs: []string{"repo"}}, {SourceID: "source", RepositoryIDs: []string{"foreign"}}, {SourceID: "source", RepositoryIDs: []string{"repo", "repo"}}} {
+			if p.Allows(NativeRepository, scope) {
+				t.Fatal("native scope widened")
+			}
+		}
+	}
+}

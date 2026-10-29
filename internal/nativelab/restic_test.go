@@ -23,10 +23,11 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/strictjson"
 )
 
-const resticDigest = "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639"
+const resticDigest = native.LinuxAMD64Digest
 const maxOutput = 4 << 20
 
 type cappedOutput struct{ bytes.Buffer }
@@ -408,7 +409,7 @@ func TestNativeResticBackupRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	report := nativeReport{Host: host, Kernel: strings.TrimSpace(string(kernel)), At: time.Now().UTC(), Engine: "restic 0.19.1 linux/amd64", EngineSHA256: resticDigest, Limits: []string{"local repository only; no rest-server/TLS/append-only qualification", "no source-read or network-byte measurement", "no LUKS, full-media or physical crash qualification", "no production adapter/agent or backup readiness"}}
+	report := nativeReport{Host: host, Kernel: strings.TrimSpace(string(kernel)), At: time.Now().UTC(), Engine: "restic 0.19.1 ubos.1 linux/amd64 (Go 1.27.3, pinned dependency profile)", EngineSHA256: resticDigest, Limits: []string{"local repository only; no rest-server/TLS/append-only qualification", "no source-read or network-byte measurement", "no LUKS, full-media or physical crash qualification", "no production adapter/agent or backup readiness"}}
 	source := filepath.Join(l.root, "source")
 	generateDataset(t, source)
 	initial, e := manifest(source)

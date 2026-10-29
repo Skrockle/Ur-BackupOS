@@ -1,0 +1,52 @@
+{
+  "format": 1,
+  "status": "development-only",
+  "profiles": [
+    {
+      "name": "restic",
+      "upstream_version": "0.19.1",
+      "profile": "restic-0.19.1-ubos.1",
+      "platform": "linux/amd64",
+      "source_url": "https://github.com/restic/restic/releases/download/v0.19.1/restic-0.19.1.tar.gz",
+      "source_sha256": "bb9b1a19040744d26d8a79be029d4e6b189c45ccc9d8831d7fe367d3c33df725",
+      "source_signature_fingerprint": "CF8F18F2844575973F79D4E191A6868BD3F7A907",
+      "go_version": "go1.27.3",
+      "cgo_enabled": false,
+      "entry": "./cmd/restic",
+      "build_flags": [
+        "-trimpath",
+        "-buildvcs=false",
+        "-ldflags",
+        "-buildid= -X main.version=0.19.1"
+      ],
+      "module_file": "restic-0.19.1-ubos.1.mod",
+      "module_sha256": "bdb9d55809f2da2016779a456dc55c287e19c246fe652a725015c1136022e3f2",
+      "module_sum_sha256": "4435d6e71807eaed375b9bfc192905974f689022a8e82bf02b0f936451bc3774",
+      "binary_sha256": "0196ad084c189da99b47cc6dfab3a738d5196949864034851faa86d0b233800e",
+      "binary_bytes": 62096896
+    },
+    {
+      "name": "rest-server",
+      "upstream_version": "0.14.0",
+      "profile": "rest-server-0.14.0-ubos.1",
+      "platform": "linux/amd64",
+      "source_url": "https://github.com/restic/rest-server/releases/download/v0.14.0/rest-server-0.14.0.tar.gz",
+      "source_sha256": "6c23d0c7020b375ae4307f3776fa634fd4a7e86ccc493d0ccdf4934c9e5d8311",
+      "source_signature_fingerprint": "CF8F18F2844575973F79D4E191A6868BD3F7A907",
+      "go_version": "go1.27.3",
+      "cgo_enabled": false,
+      "entry": "./cmd/rest-server",
+      "build_flags": [
+        "-trimpath",
+        "-buildvcs=false",
+        "-ldflags",
+        "-buildid= -X main.version=0.14.0-ubos.1"
+      ],
+      "module_file": "rest-server-0.14.0-ubos.1.mod",
+      "module_sha256": "f0b8107ca396dcce22dec8a1f538b48a1ad70235a5ca1b30fd72608de373e611",
+      "module_sum_sha256": "96703812a15dfec9d15c99cf62e286686d8464e1033e784fecfee333102a29ac",
+      "binary_sha256": "a6f15013b142666ca3d046b8d862b00a9651c3683900a54654633a56ecca6aff",
+      "binary_bytes": 18305386
+    }
+  ]
+}

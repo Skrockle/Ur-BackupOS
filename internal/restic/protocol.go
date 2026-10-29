@@ -22,7 +22,7 @@ var ErrUnavailable = errors.New("native execution unavailable")
 var ErrStartWindow = errors.New("native start window closed")
 
 const Version = "0.19.1"
-const LinuxAMD64Digest = "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639"
+const LinuxAMD64Digest = "0196ad084c189da99b47cc6dfab3a738d5196949864034851faa86d0b233800e"
 const maxOutput = 4 << 20
 const maxSnapshots = 4096
 

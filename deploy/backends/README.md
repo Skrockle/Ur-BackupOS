@@ -1,0 +1,25 @@
+# Native Entwicklungsbuilds
+
+`profiles.json` fixiert die signaturgeprüften Herstellerquellen, Go-Version, alternative Modul-/Sumdateien, Buildflags und erwarteten Linux/amd64-Binärdigests. Die Herstellerquellen bleiben unverändert; nur das aufgezeichnete Modulprofil und der Compiler werden ersetzt. Kein eigenes Backupformat und keine neue produktive Sprache. Beide ursprünglichen Herstellerbinärdateien wurden aufgrund der aktuellen Schwachstellenprüfung für neue Entwicklungsproben durch diese Builds ersetzt; historische Berichte bleiben unveränderte tatsächliche Nachweise ihres damaligen Binärstands.
+
+Quellen vor Entpacken gegen die **GPG-geprüfte** `SHA256SUMS` des jeweiligen Releases und den Manifestdigest prüfen. Signaturschlüssel-Fingerprint: `CF8F18F2844575973F79D4E191A6868BD3F7A907`. Einen unbekannten heruntergeladenen Schlüssel nicht allein wegen der dazu passenden Signatur als vertrauenswürdig behandeln. Hier wurde derselbe bereits separat geprüfte Release-Schlüssel der nativen Vorprüfung verwendet.
+
+Reproduktion mit exakt Go 1.27.3, Linux/amd64, im jeweiligen entpackten Herstellerquellverzeichnis; `URBACKUPOS_REPO` bezeichnet diesen Checkout, `URBACKUPOS_BUILD` ein neues isoliertes Ausgabeverzeichnis. Buildausgaben dürfen keine vorhandene aktive Engine überschreiben.
+
+```bash
+CGO_ENABLED=0 GOTOOLCHAIN=local go build \
+  -modfile="$URBACKUPOS_REPO/deploy/backends/restic-0.19.1-ubos.1.mod" \
+  -trimpath -buildvcs=false -ldflags '-buildid= -X main.version=0.19.1' \
+  -o "$URBACKUPOS_BUILD/restic-ubos.1" ./cmd/restic
+```
+
+```bash
+CGO_ENABLED=0 GOTOOLCHAIN=local go build \
+  -modfile="$URBACKUPOS_REPO/deploy/backends/rest-server-0.14.0-ubos.1.mod" \
+  -trimpath -buildvcs=false -ldflags '-buildid= -X main.version=0.14.0-ubos.1' \
+  -o "$URBACKUPOS_BUILD/rest-server-ubos.1" ./cmd/rest-server
+```
+
+Vor Ausführung Binärdigest gegen Manifest prüfen und die neuen lokalen Dateien auf 0700 setzen. Native Tests verlangen weiterhin ausdrückliches Opt-in und isolierten synthetischen Laborparent. Diese Profile sind kein Installationsauftrag, kein Applianceupdate und keine Betriebsfreigabe. Alte Laufzeitjournale mit anderem Enginepin dürfen nicht still übernommen werden; die kompatible Betriebs-/Updatemigration ist noch zu qualifizieren. Das native Repositoryformat bleibt unverändert.
+
+Die bekannte Schwachstellenprüfung ist zeitgebunden und muss vor jeder Lieferung wiederholt werden. Scan ohne bekannte betroffene Symbole beweist keine allgemeine Fehlerfreiheit. [Prüfbericht und verbleibende Grenzen](../../docs/development/2026-10-30-rest-gateway.md).

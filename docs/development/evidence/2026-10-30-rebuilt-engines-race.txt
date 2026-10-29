@@ -1,0 +1,42 @@
+Rocky10 (192.168.1.119), 2026-10-30; not laboratory VM 192.168.1.173.
+Go 1.27.3, race detector, verified Zig 0.17.0 cc.
+Native opt-ins: restic 0.19.1 ubos.1 + rest-server 0.14.0 ubos.1; pinned profile digests.
+
+Complete combined suite: go test -race -count=1 ./...
+?   	ur-backupos/cmd/urbackupos-check	[no test files]
+ok  	ur-backupos/cmd/urbackupos-release	1.049s
+ok  	ur-backupos/cmd/urbackupos-server	3.633s
+ok  	ur-backupos/cmd/urbackupos-update	1.026s
+ok  	ur-backupos/cmd/urbackupos-witness	1.033s
+ok  	ur-backupos/internal/access	1.051s
+ok  	ur-backupos/internal/archives	1.017s
+?   	ur-backupos/internal/auditnet	[no test files]
+ok  	ur-backupos/internal/auditwire	1.007s
+?   	ur-backupos/internal/buildinfo	[no test files]
+ok  	ur-backupos/internal/cli	1.031s
+ok  	ur-backupos/internal/clients	1.008s
+?   	ur-backupos/internal/identifiers	[no test files]
+ok  	ur-backupos/internal/jobs	10.319s
+ok  	ur-backupos/internal/load	1.008s
+ok  	ur-backupos/internal/monitoring	1.125s
+ok  	ur-backupos/internal/nativelab	113.414s
+?   	ur-backupos/internal/netguard	[no test files]
+ok  	ur-backupos/internal/pki	1.135s
+ok  	ur-backupos/internal/power	1.009s
+ok  	ur-backupos/internal/privatefs	1.013s
+ok  	ur-backupos/internal/restgateway	1.016s
+ok  	ur-backupos/internal/restic	5.158s
+ok  	ur-backupos/internal/secrets	1.029s
+ok  	ur-backupos/internal/server	5.945s
+ok  	ur-backupos/internal/state	51.873s
+ok  	ur-backupos/internal/storage	1.009s
+?   	ur-backupos/internal/strictjson	[no test files]
+ok  	ur-backupos/internal/updates	2.091s
+ok  	ur-backupos/internal/witness	1.042s
+
+After final namespace/trust checks: go test -race ./internal/nativelab -run ^TestNativeRESTGateway -v -count=1 -timeout=3m
+=== RUN   TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation
+    gateway_test.go:378: native mTLS backup/restore, scoped routing, header isolation, append-only overwrite rejection, quota, per-request revocation and missing/foreign certificate checks passed
+--- PASS: TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation (6.42s)
+PASS
+ok  	ur-backupos/internal/nativelab	7.442s

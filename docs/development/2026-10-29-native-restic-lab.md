@@ -60,3 +60,7 @@ Der Bericht muss anschließend den tatsächlich ausgeführten VM-Host zeigen; ei
 Der erste Locktest schlug als echter Regressionstest fehl: Native parallele Backups besitzen kompatible Append-Locks. Das versionierte Engineoriginal bestätigt `openWithAppendLock` für backup und `openWithExclusiveLock` für check. Die korrigierte Probe prüft exklusiven check gegen eine laufende native Streaming-Sicherung. Eigene Controllerlocks bleiben unverändert strenger. [Bereinigtes tatsächliches Ergebnis](evidence/2026-10-29-restic-rocky10.json).
 
 Offen: rest-server/mTLS/Append-only, produktiver Job-/Vault-/Fencingadapter und lange Jobs, echtes Vollmedium, Netzwerk-/Quellreadmessung, vollständige Plattform-/ACL-/Eigentümermatrix und physische Ausfälle. Normale Go-Tests/Vet/Format wurden lokal geprüft. Eine neue GitHub-CI-Prüfung ist durch den aktuellen Konto-/Abrechnungshinweis gesperrt und wird nicht als bestanden behauptet.
+
+## Aktueller Werkzeugstand ab 30. Oktober
+
+Der Bericht oben dokumentiert den tatsächlichen ursprünglichen Herstellerbinärstand. Die aktuellen Tests verlangen jetzt das [aktualisierte reproduzierbare Engineprofil](../../deploy/backends/README.md) mit neuem fixiertem Digest; die alte Herstellerdatei ist für neue Teststände nicht mehr zugelassen. Der [Netz-/Lieferkettennachweis](2026-10-30-rest-gateway.md) dokumentiert erneute reale Tests und verbleibende Grenzen. Alte bereits erzeugte Transferpakete gehören zu ihrem damaligen Commit und sind keine aktuelle Freigabe.

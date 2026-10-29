@@ -22,6 +22,8 @@ const (
 type Action string
 
 const (
+	// NativeRepository is agent-only access to the bounded append-only transport.
+	NativeRepository    Action = "repository.native"
 	ReadStatus          Action = "status.read"
 	ReadMetrics         Action = "metrics.read"
 	ReadObject          Action = "object.read"
@@ -93,6 +95,8 @@ func (p Principal) Allows(action Action, scope Scope) bool {
 	}
 	global := scope.SourceID == "" && len(scope.RepositoryIDs) == 0
 	switch action {
+	case NativeRepository:
+		return p.Role == Agent && scope.SourceID == p.SourceIDs[0] && len(scope.RepositoryIDs) == 1 && scope.RepositoryIDs[0] == p.RepositoryIDs[0]
 	case ReadStatus:
 		return global && (p.Role == Administrator || p.Role == BackupOperator || p.Role == Auditor || p.Role == DevelopmentStatus)
 	case ReadMetrics:
