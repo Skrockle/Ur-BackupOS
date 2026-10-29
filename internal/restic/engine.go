@@ -6,10 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
+	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/strictjson"
 )
@@ -43,18 +43,8 @@ func openEngine(binary, runtimeDir string, guard *os.File) (*engine, error) {
 	if !platformSupported() {
 		return nil, ErrUnavailable
 	}
-	f, err := privatefs.OpenPrivate(binary, 64<<20)
+	f, err := nativeexec.OpenBinary(binary, LinuxAMD64Digest)
 	if err != nil {
-		return nil, ErrUnavailable
-	}
-	h := sha256.New()
-	n, err := io.Copy(h, io.LimitReader(f, 64<<20+1))
-	if err != nil || n > 64<<20 || hex.EncodeToString(h.Sum(nil)) != LinuxAMD64Digest {
-		f.Close()
-		return nil, ErrUnavailable
-	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		f.Close()
 		return nil, ErrUnavailable
 	}
 	return &engine{f, guard, runtimeDir}, nil

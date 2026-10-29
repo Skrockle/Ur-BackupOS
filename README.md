@@ -112,3 +112,5 @@ Der [aktuelle v1-Stand mit offenen Releasegates und getrennten VM-Nachweisen](do
 Der [gemeinsame native Runnerpfad](docs/development/2026-10-30-native-runner.md) verbindet jetzt das lokale Linux/amd64-Entwicklungsprofil mit Store/Vault, erneuerbaren Claims und geschützten nativen Abschlussbelegen. Echte Backup-/Restore- und Wiederanlaufproben sind lokal auch unter dem Race-Detector bestanden. Noch keine produktive Serverregistrierung, öffentliche Restorebedienung oder Netzwerk-/Append-only-Freigabe.
 
 Der [isolierte native Netzwerkpfad und die aktualisierten Enginebuilds](docs/development/2026-10-30-rest-gateway.md) ergänzen echte mTLS-/Append-only-/Quoten-/Restoreproben. [Lieferprofile](deploy/backends/README.md) fixieren Herstellerquellen, Modulstände und reproduzierte Binärdigests. Der Anschluss dieses Pfades an produktive Serveridentität/Agentjobs bleibt offen.
+
+Der [kontrollierte native Empfangsprozess](docs/development/2026-10-30-native-receiver.md) setzt das geprüfte Append-only-/Quotenprofil selbst und teilt Prozess-/Deskriptorlogik mit restic. Die echte Netzprobe läuft durch diesen Owner; der dauerhafte Server-/Jobanschluss bleibt offen.

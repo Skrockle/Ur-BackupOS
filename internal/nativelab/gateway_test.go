@@ -20,20 +20,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
 	"ur-backupos/internal/access"
-	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restgateway"
+	"ur-backupos/internal/restreceiver"
 )
-
-const restServerDigest = "a6f15013b142666ca3d046b8d862b00a9651c3683900a54654633a56ecca6aff"
 
 type networkCertificate struct {
 	certificate tls.Certificate
@@ -91,73 +87,17 @@ func startNativeREST(t *testing.T, l nativeLab, root string) (string, func()) {
 	if bin == "" {
 		t.Skip("explicit native rest-server binary opt-in required")
 	}
-	file, e := privatefs.OpenPrivate(bin, 64<<20)
+	receiver, e := restreceiver.Initialize(context.Background(), restreceiver.Config{Binary: bin, DataDirectory: root, RuntimeDirectory: filepath.Join(l.root, "rx"), QuotaBytes: 20 << 20})
 	if e != nil {
-		t.Fatal("private native server binary required")
+		t.Fatal("qualified native receiver startup failed", e)
 	}
-	defer file.Close()
-	digest := sha256.New()
-	io.Copy(digest, file)
-	if hex.EncodeToString(digest.Sum(nil)) != restServerDigest {
-		t.Fatal("native server binary digest rejected")
-	}
-	if _, e = file.Seek(0, io.SeekStart); e != nil {
-		t.Fatal(e)
-	}
-	socket := filepath.Join(l.root, "native.sock")
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, "/proc/self/fd/3", "--path", root, "--listen", "unix:"+socket, "--proxy-auth-username", restgateway.NativeIdentityHeader, "--private-repos", "--append-only", "--max-size", "20971520")
-	cmd.ExtraFiles = []*os.File{file}
-	cmd.Dir = l.root
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + l.root, "TMPDIR=" + filepath.Join(l.root, "tmp"), "GOMAXPROCS=2"}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		e := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		if e == syscall.ESRCH {
-			return os.ErrProcessDone
-		}
-		return e
-	}
-	cmd.WaitDelay = 3 * time.Second
-	out := &cappedOutput{}
-	cmd.Stdout = out
-	cmd.Stderr = out
-	if e = cmd.Start(); e != nil {
-		cancel()
-		t.Fatal("native server failed to start")
-	}
-	done := make(chan struct{})
-	go func() { cmd.Wait(); close(done) }()
 	stop := func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("native server did not stop")
-		}
-		if syscall.Kill(-cmd.Process.Pid, 0) != syscall.ESRCH {
-			t.Error("native server group still active")
+		if e := receiver.Close(); e != nil {
+			t.Error("native receiver did not become quiescent", e)
 		}
 	}
 	t.Cleanup(stop)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		info, e := os.Lstat(socket)
-		if e == nil && info.Mode()&os.ModeSocket != 0 {
-			if e = os.Chmod(socket, 0o600); e != nil {
-				t.Fatal(e)
-			}
-			return socket, stop
-		}
-		select {
-		case <-done:
-			t.Fatal("native server exited before socket creation")
-		default:
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("native server socket did not appear")
-	return "", stop
+	return receiver.Socket(), stop
 }
 func runNetworkRestic(t *testing.T, l nativeLab, caFile string, certificate networkCertificate, args ...string) []byte {
 	t.Helper()
