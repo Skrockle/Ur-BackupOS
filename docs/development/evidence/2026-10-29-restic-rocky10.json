@@ -1,0 +1,73 @@
+{
+  "Host": "Rocky10",
+  "Kernel": "6.12.0-211.60.1.el10_2.x86_64",
+  "Engine": "restic 0.19.1 linux/amd64",
+  "EngineSHA256": "20d4142678d0d95ec11a4759def1b73fd9190abc9ca19e4b62d067c0b387e639",
+  "At": "2026-10-29T21:49:43.07865716Z",
+  "FileEntries": 264,
+  "LogicalBytes": 40257114,
+  "Phases": [
+    {
+      "Name": "initial",
+      "Summary": {
+        "message_type": "summary",
+        "snapshot_id": "6a7df172441b940e2a68736e6dc1637efa31a743a4ba3d26371c54cf1b18c6e0",
+        "files_new": 262,
+        "files_changed": 0,
+        "files_unmodified": 0,
+        "data_added": 39977878,
+        "data_added_packed": 12594592,
+        "total_files_processed": 262,
+        "total_bytes_processed": 40257114,
+        "total_duration": 0.787152464
+      },
+      "RepositoryGrowth": 12596768
+    },
+    {
+      "Name": "unchanged",
+      "Summary": {
+        "message_type": "summary",
+        "snapshot_id": "3bf366ac3554d41a3d53027ab8d00f85bee240468399bbf61b919dcf146d9691",
+        "files_new": 0,
+        "files_changed": 0,
+        "files_unmodified": 262,
+        "data_added": 0,
+        "data_added_packed": 0,
+        "total_files_processed": 262,
+        "total_bytes_processed": 40257114,
+        "total_duration": 0.694610644
+      },
+      "RepositoryGrowth": 478
+    },
+    {
+      "Name": "partial-change",
+      "Summary": {
+        "message_type": "summary",
+        "snapshot_id": "e681b413e9c2a67d793e1d5e1c1cba7914c22c9710c498fe8c4307a6f8630321",
+        "files_new": 0,
+        "files_changed": 1,
+        "files_unmodified": 261,
+        "data_added": 3023833,
+        "data_added_packed": 3019737,
+        "total_files_processed": 262,
+        "total_bytes_processed": 40257114,
+        "total_duration": 0.722622229
+      },
+      "RepositoryGrowth": 3021061
+    }
+  ],
+  "Checks": [
+    "initial and changed snapshots independently inventoried and restored without original source; SHA256/size/type/mode/mtime/xattr/hardlink/symlink match",
+    "wrong key exit 12; no restored data",
+    "unreadable source exit 3 rejected as partial; missing repository exit 10",
+    "native exclusive check rejects live append lock with exit 11; streaming backup process group killed and waited; no new snapshot; normal stale-only unlock after own process quiescence",
+    "native full repository read/check passed",
+    "damaged pack in separate repository copy detected; healthy original full check still passed"
+  ],
+  "Limits": [
+    "local repository only; no rest-server/TLS/append-only qualification",
+    "no source-read or network-byte measurement",
+    "no LUKS, full-media or physical crash qualification",
+    "no production adapter/agent or backup readiness"
+  ]
+}

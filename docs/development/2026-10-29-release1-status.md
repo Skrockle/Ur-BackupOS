@@ -1,0 +1,60 @@
+# Release 1: tatsächlicher Stand und Laborlücke
+
+Stand 29. Oktober 2026. Einstieg: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
+
+## Was implementiert ist
+
+Gemeinsame Go-Codebasis, persistenter State/Claims/Locks/Scheduler, Rollen und Zertifikatsbindungen, Vault/Recovery und unabhängiger Auditdienst, signierter Entwicklungsupdater für den bisherigen Entwicklungssatz. Go-Webverwaltung für tatsächliche Metadaten/Identitäten/Pläne/Jobpools auf Deutsch/Englisch und Dark/Light/System. Lesende Energieplanung und lastabhängige Jobpoolsteuerung. Das sind reale Grundlagen und Bedienabläufe; sie ersetzen keinen durchgängigen produktiven Sicherungs-/Restorepfad.
+
+## Was für v1 noch fehlt
+
+| Bereich | Fehlende Umsetzung bzw. Abnahme | Pakete |
+| --- | --- | --- |
+| Backupkern | Native produktive restic-/rest-server-Adapter, eigener Repository-/Schlüsselkontext pro Quelle, Append-only-Clientrechte, sicherer Backendabgleich, lange Jobs mit Leaseverlängerung und Prozess-/Fehlerbehandlung | #14, Restumfang #13 |
+| Wiederherstellung | Durchgängige Auswahl/Vorschau/Rechte/Restorebedienung, Quelltyp-/Metadaten-/Funktionsnachweise, unabhängige Wiederherstellung der Appliance samt Schlüsselkontext | #17, #30 |
+| Quellen/Clients | Vollständig integrierte und qualifizierte Linux-/Windows-Dateiclients, VSS und Windows-Metadaten, QNAP QTS/QuTS hero samt QPKG, Unraid/VMs, Docker/Anwendungen und Datenbanken/PITR | #15/#16/#20–#23 |
+| Speicher/Archive | Geräteinventar und sichere Einrichtung von RAID6/LUKS/LVM/XFS, USB-Medienidentität/Rotation und eigenständige Rettung, S3-Anbindung/Rechte/Restore | #24–#26 |
+| Retention | Native geschützte Bereinigung mit Abhängigkeiten, Schutzfristen, laufenden Restore-/Archivjobs und fehlgeschlagenen Kopien | #18 |
+| Produktbedienung | Tatsächliche Agentanbindung, Dateiauswahl, Backend-/Credentialkonfiguration, Backup/Restore/Archive/Updates vollständig in derselben UI | #19 |
+| Betrieb/Sicherheit | Reale Host-/Unixrechte-/Verschlüsselungstrennung, Infrastrukturzertifikate/Rotation, unabhängiger Sicherheitsreview, reale Fachmetriken und Alarm-/Ausfalltests | #13/#27 |
+| Energie/Netz/Leistung | Sichere Hostnetzänderungen/Rückfall, echte Last-/Leerlaufmessungen, atomarer Schlafkoordinator, Wake-/Entsperr-/Wiederanlaufnachweise und vergleichbare W/Wh-Messung | #28 |
+| Installation/Release | Reproduzierbares Appliancepaket/-image, vollständige signierte Produktupdates inklusive kompatibler Migration und Rückfall, Betriebs-/Rettungsdokumentation | #29/#31 |
+| Gesamtabnahme | Restore- und Ausfallmatrix, Platzmangel, beschädigte Medien, Netz-/Stromausfall, Dauerbetrieb und Sicherheitsabnahme für die freizugebenden Kombinationen | #32 |
+
+QNAP bleibt v1-Pflicht. Proxmox kommt nach v1 ausschließlich als Clientteil, kein PBS-Server. macOS-Client folgt ebenfalls später. Modell-/Buildunterstützung ist keine Clientfreigabe.
+
+## Zwei getrennte Maschinen, zwei getrennte Nachweise
+
+**Rocky10 (192.168.1.119):** hier läuft der Checkout. Hier wurden die jüngsten Go-/Browser-/Migrations-/Recoverytests sowie jetzt der native restic-Vorlauf ausgeführt. Die Testserver sind bedarfsgesteuerte synthetische TLS-Fixtures und werden nach Tests beendet. Es wurde keine dauerhaft installierte produktive Appliance als vorhanden behauptet. `/proc/pressure/io` fehlt hier; automatische Poolstarts bleiben ohne vollständige Lastmessung gesperrt.
+
+**Separate Labor-VM 192.168.1.173:** früherer [Bootstrap-/Monitoringnachweis](../superpowers/plans/2026-10-25-m0b-bootstrap-progress.md) belegt SSH-Benutzer `backupdev`, eingeschränkten Entwicklungszugang vom damaligen Rechner 192.168.1.129, rootless Podman-Smoke und mTLS-Node-Exporter. Er belegt keine neue Sicherung oder Restoreprüfung. Der alte private Schlüssel/SSH-Profilpfad ist auf dem jetzt verbundenen Rocky10 nicht vorhanden; der Agent besitzt keine Identität. Die VM antwortet auf SSH; ihr ED25519-Fingerprint stimmt mit dem früher dokumentierten SHA256:h2RNLZ7mbR1nO3Ma0T9xco3j0vK/m1NEw0DcLXsy97c überein. Authentifizierung ohne passenden Schlüssel scheitert. Eine Browser-/VNC-Verbindung steht diesem Arbeitsplatz nicht zur Verfügung. Der Nutzer hat aktuell ebenfalls keinen VM-Konsolenzugriff.
+
+Die Zugangslücke ist ein Übergabefehler zwischen früherem Bootstrap und jetzigem Arbeitsplatz. Kein Passwort wurde damals als verfügbar dokumentiert. Benutzer/Einrichtung nicht erneut raten, keine Hostkey-/SSH-Schutzprüfung abschalten und keine erneuten Benutzerfragen nach der eigenen Einrichtung. Ein neu erzeugter lokaler Schlüssel ist nur vorbereitet, noch **nicht** auf der VM autorisiert. Wiederherstellung erfordert den bestehenden Zugang vom ursprünglichen Rechner oder einen vorhandenen authentifizierten VM-/Hypervisoradministrationsweg. Keine fremden Systeme zur Überbrückung durchsuchen oder Zugänge ausprobieren.
+
+## Neuer realer restic-Vorlauf auf Rocky10
+
+[Native Laborentscheidung](../architecture/2026-10-29-native-restic-lab.md), ausführbarer Go-Test `internal/nativelab`, [maschinenlesbarer bereinigter Bericht](evidence/2026-10-29-restic-rocky10.json). Offizielles restic 0.19.1, GPG-Signatur und signierte Prüfsumme vor Ausführung geprüft; eigener Binärdigest fixiert. Der Nutzerauftrag autorisiert nur neue isolierte synthetische Testdaten, keine Sicherung von Home-/Produktionsdaten oder Hostgeräten.
+
+| Lauf | Logische Bytes | Neue native Daten unkomprimiert | Native Daten gepackt | Zusätzliche Repositorydateibytes |
+| --- | ---: | ---: | ---: | ---: |
+| Erstbackup | 40257114 | 39977878 | 12594592 | 12596768 |
+| Unveränderte Wiederholung | 40257114 | 0 | 0 | 478 |
+| 512 KiB Teiländerung einer Datei | 40257114 | 3023833 | 3019737 | 3021061 |
+
+262 Dateien, 264 Manifesteinträge einschließlich Verzeichnis/Symlink. Beide getrennten Restorepunkte bestehen nach Umbenennen/Entzug der Originalquelle den SHA256-/Größen-/Typ-/Rechte-/mtime-/user-xattr-/Hardlink-/Symlinkvergleich. Gemessene Restoreaufrufe ca. 0,79/0,84 Sekunden; vollständiger Testlauf 15,27 Sekunden. Datensatz frisch erzeugt und im Betriebssystemcache, keine allgemeine Platten-/NAS-Durchsatz- oder Wh-Qualifikation. Quellreads und Netzwerkbytes wurden nicht gemessen; lokale Repositorydateibytes sind keine Netzwerkbytes und keine physisch belegten Blockbytes.
+
+Falscher Schlüssel (Exit 12, kein Klartextrestore), fehlendes Repository (10), unlesbare Quelldatei (3, partieller Snapshot niemals gesund), echtes natives Lock (exklusiver check gegen laufenden Append-Backup-Lock, Exit 11), abgebrochene native Prozessgruppe mit bestätigtem Wait und ohne zusätzlichen Snapshot, normales stale-only unlock nach eigener Prozessquieszenz, vollständiges check --read-data und Bitkorruption ausschließlich in einer neuen Repositorykopie geprüft. Gesunder Originalcheck bleibt erfolgreich. Keine forget-/prune-/repair-Operation, kein Aufweichen von Locks im produktiven Controller.
+
+Kein produktiver Serveradapter dadurch freigeschaltet. rest-server/TLS/Append-only, vollständige ACLs/Eigentümer-/Plattformmatrix, volle/unerreichbare Netzwerkziele, LUKS, echte Strom-/Datenträgerausfälle und native Ausführung auf 192.168.1.173 bleiben offen.
+
+## Nächste nachvollziehbare Schritte
+
+1. Bestehenden authentifizierten Laborzugang wieder verfügbar machen; vorbereitetes opt-in Testpaket auf **192.168.1.173** übertragen und denselben nativen Test dort ausführen. Bericht muss den tatsächlichen Host benennen. Bis dahin VM-Test offen lassen.
+2. Den nativen Backendvertrag an Vault-Pipe, Repositoryidentität und dauerhafte Job-/Reconciliationsteuerung anbinden; rest-server/mTLS/Append-only zuerst isoliert qualifizieren. Keine Freigabe aus Exitcode allein.
+3. Ersten vollständigen Quell-/Server-/Restoreablauf in derselben Produktbedienung liefern. Danach Quellplattformen, Archive und Ausfallmatrix darauf aufbauen.
+
+AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zieht keine Freigabe vor. AP04/AP08 werden wegen dieses Teilergebnisses nicht geschlossen.
+
+## CI-Stand
+
+Die Jobpoolstände [ed3e948 / 40768839259](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40768839259) und [abb7690 / 40769670357](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40769670357) haben jeweils alle acht Jobs bestanden, einschließlich echter Linux-Browserprobe und Linux-/macOS-Race. Der spätere [geplante Lauf 40853728332](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40853728332) wurde vor Ausführung wegen fehlgeschlagener Kontozahlungen bzw. Ausgabenlimit abgewiesen (GitHub-Checkannotation). Kein neuer Codefehler daraus belegt. Abrechnung/Ausgabenlimits wurden nicht verändert. Weitere Pushprüfungen werden bis zu einem belegten erfolgreichen Lauf ausdrücklich nicht als bestanden bezeichnet.
