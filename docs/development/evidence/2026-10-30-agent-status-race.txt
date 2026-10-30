@@ -1,0 +1,36 @@
+Rocky10; Go 1.27.3; verified Zig cc; go test -race -count=1 ./...
+Native engine opt-ins absent: actual engine tests skipped in this general run.
+
+?   	ur-backupos/cmd/urbackupos-check	[no test files]
+ok  	ur-backupos/cmd/urbackupos-release	1.022s
+ok  	ur-backupos/cmd/urbackupos-server	3.422s
+ok  	ur-backupos/cmd/urbackupos-update	1.020s
+ok  	ur-backupos/cmd/urbackupos-witness	1.021s
+ok  	ur-backupos/internal/access	1.045s
+ok  	ur-backupos/internal/agentwire	1.010s
+ok  	ur-backupos/internal/archives	1.009s
+?   	ur-backupos/internal/auditnet	[no test files]
+ok  	ur-backupos/internal/auditwire	1.008s
+?   	ur-backupos/internal/buildinfo	[no test files]
+ok  	ur-backupos/internal/cli	1.019s
+ok  	ur-backupos/internal/clients	1.007s
+?   	ur-backupos/internal/identifiers	[no test files]
+ok  	ur-backupos/internal/jobs	10.401s
+ok  	ur-backupos/internal/load	1.007s
+ok  	ur-backupos/internal/monitoring	1.113s
+?   	ur-backupos/internal/nativeexec	[no test files]
+ok  	ur-backupos/internal/nativelab	1.035s
+?   	ur-backupos/internal/netguard	[no test files]
+ok  	ur-backupos/internal/pki	1.135s
+ok  	ur-backupos/internal/power	1.011s
+ok  	ur-backupos/internal/privatefs	1.012s
+ok  	ur-backupos/internal/restgateway	1.024s
+ok  	ur-backupos/internal/restic	5.481s
+ok  	ur-backupos/internal/restreceiver	1.008s
+ok  	ur-backupos/internal/secrets	1.026s
+ok  	ur-backupos/internal/server	6.147s
+ok  	ur-backupos/internal/state	52.829s
+ok  	ur-backupos/internal/storage	1.012s
+?   	ur-backupos/internal/strictjson	[no test files]
+ok  	ur-backupos/internal/updates	2.094s
+ok  	ur-backupos/internal/witness	1.045s
