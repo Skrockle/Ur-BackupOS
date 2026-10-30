@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 8
+const SchemaVersion = 9
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -97,7 +97,7 @@ var poolSchema = map[string]string{
 	"pool_runs":    `CREATE TABLE pool_runs (pool_id TEXT NOT NULL REFERENCES job_pools(id) ON DELETE RESTRICT, day TEXT NOT NULL CHECK(length(day)=10), opens INTEGER NOT NULL CHECK(opens>0), closes INTEGER NOT NULL CHECK(closes>opens), PRIMARY KEY(pool_id,day)) STRICT`,
 	"pool_jobs":    `CREATE TABLE pool_jobs (job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT, pool_id TEXT NOT NULL, day TEXT NOT NULL, FOREIGN KEY(pool_id,day) REFERENCES pool_runs(pool_id,day) ON DELETE RESTRICT) STRICT`,
 }
-var tables = func() map[string]string {
+var tablesV8 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV7 {
 		r[k] = v
@@ -141,6 +141,15 @@ func migrateSecurityTx(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+var tables = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV8 {
+		r[k] = v
+	}
+	r["agent_dispatches"] = dispatchTable
+	return r
+}()
+
 func migrateInitial(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -164,6 +173,9 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
+	}
+	if _, err = tx.ExecContext(ctx, dispatchTable); err != nil {
+		return err
 	}
 	for _, name := range vaultTables {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
@@ -206,6 +218,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV6
 	} else if expected == 7 {
 		definitions = tablesV7
+	} else if expected == 8 {
+		definitions = tablesV8
 	}
 	var app, version int
 	var pageSize int
@@ -285,6 +299,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 8 {
 		if err = validatePools(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 9 {
+		if err = validateDispatches(ctx, db); err != nil {
 			return err
 		}
 	}

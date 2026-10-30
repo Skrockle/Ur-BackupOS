@@ -14,7 +14,7 @@ import (
 )
 
 func TestLegacyRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing.T) {
-	for _, version := range []int{4, 5, 6, 7} {
+	for _, version := range []int{4, 5, 6, 7, 8} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) { testLegacyRecoveryArchive(t, version) })
 	}
 }
@@ -29,6 +29,8 @@ func testLegacyRecoveryArchive(t *testing.T, version int) {
 		if _, err := source.db.Exec("PRAGMA user_version=4"); err != nil {
 			t.Fatal(err)
 		}
+	} else if version == 8 {
+		makeSchemaEight(t, source)
 	} else if version == 7 {
 		makeSchemaSeven(t, source)
 	} else if version == 6 {

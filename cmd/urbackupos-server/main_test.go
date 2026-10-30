@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestExplicitMigrationCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, query := range []string{"DROP TABLE pool_jobs", "DROP TABLE pool_runs", "DROP TABLE pool_members", "DROP TABLE job_pools", "DROP TABLE audit_receipts", "DROP TABLE audit_pending", "DROP TABLE audit_control", "DROP TABLE vault_events", "DROP TABLE vault_versions", "DROP TABLE vault_secrets", "DROP TABLE vault_config", "DROP TABLE identity_denials", "DROP TABLE identity_events", "DROP TABLE identity_invitations", "DROP TABLE identity_credentials", "DROP TABLE identity_repositories", "DROP TABLE identity_sources", "DROP TABLE identities", "DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
+	for _, query := range []string{"DROP TABLE agent_dispatches", "DROP TABLE pool_jobs", "DROP TABLE pool_runs", "DROP TABLE pool_members", "DROP TABLE job_pools", "DROP TABLE audit_receipts", "DROP TABLE audit_pending", "DROP TABLE audit_control", "DROP TABLE vault_events", "DROP TABLE vault_versions", "DROP TABLE vault_secrets", "DROP TABLE vault_config", "DROP TABLE identity_denials", "DROP TABLE identity_events", "DROP TABLE identity_invitations", "DROP TABLE identity_credentials", "DROP TABLE identity_repositories", "DROP TABLE identity_sources", "DROP TABLE identities", "DROP TABLE schedules", "DROP TABLE job_locks", "DROP TABLE job_runs", "PRAGMA user_version=1"} {
 		if _, err = db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
@@ -50,8 +51,8 @@ func TestExplicitMigrationCLI(t *testing.T) {
 	if !strings.Contains(out.String(), `"migrated":true`) {
 		t.Fatal("missing migration result")
 	}
-	if !strings.Contains(out.String(), `"schema":8`) {
-		t.Fatal("migration CLI reports a stale schema instead of actual schema 8")
+	if !strings.Contains(out.String(), `"schema":`+strconv.Itoa(state.SchemaVersion)) {
+		t.Fatal("migration CLI reports a stale schema instead of current schema")
 	}
 	opened, err := state.Open(ctx, dir)
 	if err != nil {

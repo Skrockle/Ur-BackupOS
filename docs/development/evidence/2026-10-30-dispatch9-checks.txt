@@ -1,0 +1,39 @@
+Rocky10, 2026-10-30. General race suite (native opt-ins absent):
+?   	ur-backupos/cmd/urbackupos-check	[no test files]
+ok  	ur-backupos/cmd/urbackupos-release	1.025s
+ok  	ur-backupos/cmd/urbackupos-server	3.764s
+ok  	ur-backupos/cmd/urbackupos-update	1.016s
+ok  	ur-backupos/cmd/urbackupos-witness	1.025s
+ok  	ur-backupos/internal/access	1.045s
+ok  	ur-backupos/internal/agentwire	1.010s
+ok  	ur-backupos/internal/archives	1.009s
+?   	ur-backupos/internal/auditnet	[no test files]
+ok  	ur-backupos/internal/auditwire	1.007s
+?   	ur-backupos/internal/buildinfo	[no test files]
+ok  	ur-backupos/internal/cli	1.023s
+ok  	ur-backupos/internal/clients	1.007s
+?   	ur-backupos/internal/identifiers	[no test files]
+ok  	ur-backupos/internal/jobs	10.397s
+ok  	ur-backupos/internal/load	1.008s
+ok  	ur-backupos/internal/monitoring	1.117s
+?   	ur-backupos/internal/nativeexec	[no test files]
+ok  	ur-backupos/internal/nativelab	1.032s
+?   	ur-backupos/internal/netguard	[no test files]
+ok  	ur-backupos/internal/pki	1.129s
+ok  	ur-backupos/internal/power	1.007s
+ok  	ur-backupos/internal/privatefs	1.013s
+ok  	ur-backupos/internal/restgateway	1.019s
+ok  	ur-backupos/internal/restic	5.319s
+ok  	ur-backupos/internal/restreceiver	1.009s
+ok  	ur-backupos/internal/secrets	1.039s
+ok  	ur-backupos/internal/server	6.638s
+ok  	ur-backupos/internal/state	60.240s
+ok  	ur-backupos/internal/storage	1.010s
+?   	ur-backupos/internal/strictjson	[no test files]
+ok  	ur-backupos/internal/updates	2.444s
+ok  	ur-backupos/internal/witness	1.051s
+
+Separate actual native race matrix with both pinned engines explicitly opted in:
+ok  	ur-backupos/internal/nativelab	125.082s
+
+Additional concurrent/restart/corruption observation race regressions passed after strengthening prior-receipt validation. Vet and Windows/amd64 + macOS/arm64 cross-builds passed. No VM .173 evidence.
