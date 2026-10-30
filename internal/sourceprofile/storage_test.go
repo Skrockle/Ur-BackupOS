@@ -36,6 +36,11 @@ func TestPrivateSourceBundlePinsRootAndProtectsState(t *testing.T) {
 	if e = handle.Check(); e != nil {
 		t.Fatal(e)
 	}
+	rootFD, e := handle.DuplicateRootForExec()
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer rootFD.Close()
 	if e = os.Rename(source, filepath.Join(base, "old-source")); e != nil {
 		t.Fatal(e)
 	}
@@ -44,6 +49,10 @@ func TestPrivateSourceBundlePinsRootAndProtectsState(t *testing.T) {
 	}
 	if handle.Check() == nil {
 		t.Fatal("replacement source accepted")
+	}
+	if replacementFD, e := handle.DuplicateRootForExec(); e == nil {
+		replacementFD.Close()
+		t.Fatal("replacement source descriptor accepted")
 	}
 	if changed, e := Open(bundle, binding, []string{state}); e == nil {
 		changed.Close()
@@ -60,6 +69,10 @@ func TestPrivateSourceBundlePinsRootAndProtectsState(t *testing.T) {
 	}
 	if handle.Check() == nil {
 		t.Fatal("closed source accepted")
+	}
+	if closedFD, e := handle.DuplicateRootForExec(); e == nil {
+		closedFD.Close()
+		t.Fatal("closed source exported a descriptor")
 	}
 }
 

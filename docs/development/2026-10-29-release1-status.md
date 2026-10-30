@@ -69,6 +69,8 @@ AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zie
 
 ## CI-Stand
 
+AP05: [Kernelgrenze für native Quelldateizugriffe](2026-10-30-source-process-boundary.md) verbindet den privaten Profilowner über gehaltene Deskriptoren mit einer isoliert geprüften Landlock-/nativen Enginegrenze. Direkte fremde Datei, Zwischenlinkausbruch und Root-Ersatz werden im echten Backupversuch abgewiesen; gültiger Punkt praktisch restauriert. Kein ausgelieferter Helperdienst, Freeze-/Snapshot-/Mount- oder v1-Abschluss daraus.
+
 AP05: [Agent-Watchdog und realer Backupabbruch](2026-10-30-agent-watchdog.md) ergänzen die lokale Lease-/Gesamtlaufzeitgrenze am bestehenden Go-mTLS-Client. Rotation/Widerruf stoppen aktive Beobachtungen, ohne Controllerlocks zu lösen. Isolierter nativer Streamabbruch nach Controllerfehler und Restore des vorherigen Sicherungspunktes geprüft. Unabhängiger Freeze-/Snapshothelper, native Produktionsintegration und restliche v1-Gates bleiben offen.
 
 Die Jobpoolstände [ed3e948 / 40768839259](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40768839259) und [abb7690 / 40769670357](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40769670357) haben jeweils alle acht Jobs bestanden, einschließlich echter Linux-Browserprobe und Linux-/macOS-Race. Der spätere [geplante Lauf 40853728332](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40853728332) wurde vor Ausführung wegen fehlgeschlagener Kontozahlungen bzw. Ausgabenlimit abgewiesen (GitHub-Checkannotation). Kein neuer Codefehler daraus belegt. Abrechnung/Ausgabenlimits wurden nicht verändert. Weitere Pushprüfungen werden bis zu einem belegten erfolgreichen Lauf ausdrücklich nicht als bestanden bezeichnet.

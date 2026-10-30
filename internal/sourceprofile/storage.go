@@ -123,6 +123,32 @@ func openProfile(p Profile) (*Handle, error) {
 func (h *Handle) Check() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.checkLocked()
+}
+
+// DuplicateRootForExec hands a trusted native owner a separately owned read-only
+// descriptor after current profile checks. It grants no dispatch/secret/helper
+// permission. The owner must close it after confirmed process quiescence and
+// apply a qualified process boundary, never reopen the source by pathname.
+func (h *Handle) DuplicateRootForExec() (*os.File, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.checkLocked() != nil {
+		return nil, ErrProfile
+	}
+	file, e := h.root.Open(".")
+	if e != nil {
+		return nil, ErrProfile
+	}
+	actual, e := file.Stat()
+	if e != nil || !os.SameFile(actual, h.identity) {
+		file.Close()
+		return nil, ErrProfile
+	}
+	return file, nil
+}
+
+func (h *Handle) checkLocked() error {
 	if h.closed {
 		return ErrProfile
 	}

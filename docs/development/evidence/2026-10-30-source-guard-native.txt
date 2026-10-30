@@ -1,0 +1,20 @@
+=== RUN   TestBoundaryInIsolatedProcess
+    guard_linux_test.go:68: Landlock ABI 6: held-root read, separate writes, source write/truncate, foreign content, symlink escape and TCP denial checked in child
+--- PASS: TestBoundaryInIsolatedProcess (2.10s)
+=== RUN   TestBoundaryChild
+--- PASS: TestBoundaryChild (0.00s)
+PASS
+ok  	ur-backupos/internal/sourceguard	3.150s
+=== RUN   TestSourceProfilesRequireLocalBindingAndExplicitConsistency
+--- PASS: TestSourceProfilesRequireLocalBindingAndExplicitConsistency (0.00s)
+=== RUN   TestPrivateSourceBundlePinsRootAndProtectsState
+--- PASS: TestPrivateSourceBundlePinsRootAndProtectsState (0.01s)
+=== RUN   TestSourceSelectionCannotTraverseOutsideHeldRoot
+--- PASS: TestSourceSelectionCannotTraverseOutsideHeldRoot (0.01s)
+PASS
+ok  	ur-backupos/internal/sourceprofile	1.065s
+=== RUN   TestNativeSourceGuardBackupAndForeignReadDenial
+    source_guard_test.go:144: Landlock ABI 6: pinned native exec, held-root replacement, backup/restore, external content denial exit3, healthy repository
+--- PASS: TestNativeSourceGuardBackupAndForeignReadDenial (6.79s)
+PASS
+ok  	ur-backupos/internal/nativelab	7.851s

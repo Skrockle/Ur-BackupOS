@@ -1,0 +1,29 @@
+# Kernelgrenze für native Quelldateizugriffe
+
+AP05/#15, REQ-CLIENT-002, SEC-006/008/011/016/017. 30. Oktober 2026, **Rocky10 192.168.1.119**, Kernel 6.12.0-211.69.1.el10_2.x86_64, Landlock ABI 6, unprivilegierter Benutzer admin. Keine Ausführung auf Labor-VM 192.168.1.173. [Entscheidung und Sicherheitsgrenzen](../architecture/2026-10-30-source-process-boundary.md).
+
+Der gemeinsame lokale Profilowner kann nach erneuter Prüfung seine gehaltene Quellwurzel als getrennt zu schließenden Lesedeskriptor an einen vertrauenswürdigen nativen Owner übergeben. Roottausch oder geschlossener Profilhandle verweigern weitere Übergaben. Das ist weder Startfreigabe noch Secret-/Freezeberechtigung.
+
+`internal/sourceguard` bildet eine zusätzliche Dateizugriffsgrenze vor exec. Der isolierte Launcher erhält gehaltene Deskriptoren für Quelle, Repository, private Runtime und zuvor fixiert geprüftes Programm. Kanonische, getrennte Verzeichnisrollen und reguläres Programm sind Pflicht. Quelle darf über neue Dateizugriffe gelesen werden; Schreiben/Truncate sind gesperrt. Repository/Runtime erlauben die benötigten Datei-/Verzeichnisoperationen, keine Geräte-/Socket-/FIFOerzeugung. Nur das konkrete Programm erhält Ausführungsrecht. TCP-Bind/Connect und abstrakte Unix-Sockets außerhalb der Domain sind für dieses erste lokale Profil gesperrt.
+
+Die Restriktion betrifft ausschließlich den aufrufenden isolierten Launcherthread und dessen Nachfolger. `SealForExec` bindet diesen Thread dauerhaft; danach muss direkt exec oder Prozessende folgen. Die native Prüfung ersetzt den Go-Testlauncher unmittelbar durch das fixierte restic-0.19.1-ubos.1-Programm auf dem eingeschränkten Thread. Kein Eingriff in den Controller-/Entwicklungshostprozess, keine Systemkonfiguration, kein Mount oder Rechtewechsel.
+
+## Tatsächliche Fälle
+
+Isolierte Kindprozesse bestätigen vor der Restriktion zunächst den normalen Zugriff auf eine synthetische fremde Datei. Nach der Restriktion: Lesen der gehaltenen Quelle nach Root-Pfadtausch erlaubt, fremder Inhalt und Zwischenlinkausbruch verweigert, Sourcewrite und Truncate verweigert, Repository-/Runtimewrites erlaubt und TCP-Connect zur selbst angelegten Loopback-Testadresse verweigert. Überlappende Rollen werden vor Aktivierung verworfen. Kein Zugriff auf echte Benutzerdateien oder Hostgeräte.
+
+Der native Test verwendet die tatsächlichen privaten `sourceprofile.Initialize/Open`- und `DuplicateRootForExec`-Pfade. Nach Descriptorübergabe wird die Quelle umbenannt und am alten Pfad fremder Ersatz angelegt. Die feste Auswahl `payload` und `outside-link` unter dem gehaltenen Deskriptor erzeugt einen vollständigen Snapshot der ursprünglichen Datei und des unverfolgten Symlinks. Danach werden drei unzulässige native Quellauswahlen versucht: direkte fremde Datei, fremde Datei durch einen Zwischenlink unter der gehaltenen Wurzel und Ersatzdatei am alten Quellpfad. Alle enden mit Exit 3; kein Ergebnis besteht die vollständige Dateierfolgsprüfung. Eventuelle partielle native Snapshots sind keine gesunden gemeinsamen Jobreferenzen.
+
+Anschließend vollständiges `check --read-data` und Restore des gültigen Punktes in ein neues Ziel mit `--verify --overwrite never`; Inhalt-/Typ-/Metadatenmanifest stimmt überein. Eigene Prozessgruppe wird nach jedem nativen Aufruf als beendet bestätigt. Passwort ausschließlich über Pipe, geprüfte Programmdeskriptoren über gemeinsamen `nativeexec`-Pin. Keine Backenddaten oder Fehlerausgaben mit Secrets im Bericht.
+
+## Prüfstand und nächste Integration
+
+Go 1.27.3: `go vet ./...` und vollständiges `go test -race ./...` bestanden. Quellenprofil-/Kernel-/native Tests explizit erneut mit Race-Detector bestanden. [Kernel-/Profil-/nativer Nachweis](evidence/2026-10-30-source-guard-native.txt), [vollständiger Racepaketnachweis](evidence/2026-10-30-source-guard-race.txt). Windows/amd64- und Darwin/arm64-Cross-Builds bestanden; dieser Kernelpfad bleibt ausschließlich Linux/amd64. Fehlende ABI-Unterstützung überspringt nur reguläre Entwicklungsproben ausdrücklich; die gewählte native Laborqualifikation schlägt dann fehl.
+
+Die tatsächliche Hostprüfung ergab inzwischen Kernel `6.12.0-211.69.1.el10_2.x86_64`. Deshalb zusätzlich die **vollständige native Matrix** mit beiden fixierten restic-/rest-server-Programmen auf diesem Stand erneut unter Race-Detector ausgeführt: alle Fälle bestanden, 145,987 s. [Vollständiger nativer Nachweis mit aufgezeichnetem Host/Kernel](evidence/2026-10-30-source-guard-full-native.txt). Keine Kernel-/Paket-/Hostkonfiguration durch diesen Entwicklungsblock verändert. Auch `go test ./...` ohne Race bestand.
+
+Der vorhandene vorbereitete SSH-Schlüssel wurde erneut ausschließlich gegen backupdev@192.168.1.173 mit BatchMode und strikter Hostschlüsselprüfung versucht. Der gespeicherte Hostfingerprint stimmt mit `SHA256:h2RNLZ7mbR1nO3Ma0T9xco3j0vK/m1NEw0DcLXsy97c` überein; Authentifizierung weiterhin abgewiesen. Keine entfernte Testausführung und keine Zugangsdaten geraten.
+
+Dies ist eine integrierte Profil-/Kernel-/Engineprüfung mit einem isolierten Testlauncher, noch kein ausgelieferter Agent-/Helperdienst. Ein produktiver Launcher muss die komplette Descriptor-Whitelist, Profile/Dispatch/Mount vor und nach Ausführung, Watchdog, Secretübergabe und gemeinsamen Backendabschluss verbinden. Landlock erfasst nicht sämtliche Metadatenaktionen oder vorher geöffnete Inhalts-FDs und ersetzt keine Rechte-/Hosttrennung. Ein späterer Netzwerkpfad braucht ein gesondertes, qualifiziertes Profil; hier sind TCP-Verbindungen absichtlich gesperrt.
+
+Unabhängige Sessioninvalidierung, Helperabsturz/-neustart, tatsächliches Freeze/Thaw, Snapshot-/Mountidentität, vollständige Metadaten-/Quellplattformmatrix und reale VM-/Hardwarequalifikation bleiben offen. Kein Snapshotprofil, kein AP05-Abschluss und keine v1-Freigabe aus diesem Baustein.
