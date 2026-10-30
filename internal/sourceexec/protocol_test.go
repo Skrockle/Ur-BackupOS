@@ -68,3 +68,35 @@ func TestHeartbeatCannotSwitchExecutionRewindOrSkip(t *testing.T) {
 		}
 	}
 }
+
+func TestLauncherStartWindowExpiresOnlyBeforeNativeStart(t *testing.T) {
+	p := testPlan(t)
+	now := time.Now()
+	for _, deadline := range []time.Time{now, now.Add(-time.Nanosecond), time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		p.StartBefore = deadline
+		data, _ := json.Marshal(p)
+		if _, err := DecodePlan(data, now); err == nil {
+			t.Fatal("expired or unsupported launch deadline accepted")
+		}
+	}
+	p.StartBefore = now.Add(time.Second)
+	data, _ := json.Marshal(p)
+	if _, err := DecodePlan(data, now); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := startCutoff(p, now)
+	if !startPermitted(p, cutoff, now.Add(time.Second-time.Nanosecond)) {
+		t.Fatal("open window rejected")
+	}
+	if startPermitted(p, cutoff, now.Add(time.Second)) {
+		t.Fatal("window equality accepted")
+	}
+	// A backwards wall clock must not extend the already captured local cutoff.
+	if startPermitted(p, cutoff, now.Add(2*time.Second)) {
+		t.Fatal("local cutoff extended")
+	}
+	p.StartBefore = time.Time{}
+	if !startPermitted(p, startCutoff(p, now), now.Add(24*time.Hour)) {
+		t.Fatal("unpooled job acquired an implicit start window")
+	}
+}

@@ -278,9 +278,41 @@ func stopNativeWorker(t *testing.T, f launcherFixture, parent int) int {
 					t.Fatal("native worker can gain new privileges")
 				}
 				e = unix.PidfdSendSignal(pidfd, unix.SIGSTOP, nil, 0)
-				unix.Close(pidfd)
 				if e != nil {
+					unix.Close(pidfd)
 					t.Fatal("native worker stop failed")
+				}
+				// Sending SIGSTOP does not confirm delivery. In particular,
+				// /proc/exe can expose the new exec before CLOEXEC processing
+				// finishes. Inspect content capabilities only after this
+				// exact owned process has entered the confirmed group stop.
+				stopped := false
+				stopDeadline := time.Now().Add(time.Second)
+				for time.Now().Before(stopDeadline) {
+					data, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+					if err != nil {
+						break
+					}
+					state, observedParent := "", ""
+					for _, line := range strings.Split(string(data), "\n") {
+						parts := strings.Fields(line)
+						if len(parts) >= 2 && parts[0] == "State:" {
+							state = parts[1]
+						}
+						if len(parts) == 2 && parts[0] == "PPid:" {
+							observedParent = parts[1]
+						}
+					}
+					exe, err := os.Stat(fmt.Sprintf("/proc/%d/exe", pid))
+					if state == "T" && observedParent == strconv.Itoa(parent) && err == nil && os.SameFile(want, exe) {
+						stopped = true
+						break
+					}
+					time.Sleep(time.Millisecond)
+				}
+				unix.Close(pidfd)
+				if !stopped {
+					t.Fatal("owned native worker stop was not confirmed")
 				}
 				return pid
 			}
@@ -375,7 +407,7 @@ func TestNativeSourceLauncherIndependentStopsAndMalformedControl(t *testing.T) {
 				descriptors, _ := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", worker))
 				for _, path := range descriptors {
 					if info, e := os.Stat(path); e == nil && os.SameFile(info, forbidden) {
-						t.Fatal("unexpected content descriptor reached native worker")
+						t.Fatalf("unexpected content descriptor reached native worker: fd %s", filepath.Base(path))
 					}
 				}
 			}
@@ -508,4 +540,76 @@ func TestNativeSourceLauncherRejectsInheritedAuthorityAliases(t *testing.T) {
 		})
 	}
 	t.Log("actual launcher rejected wrong pin, writable engine, secret/control aliases, inherited stdio files, wrong root/guard and free arguments without snapshots")
+}
+
+func TestNativeSourceLauncherRejectsExpiredStartWindow(t *testing.T) {
+	f := newSourceLauncher(t)
+	f.plan.StartBefore = time.Now().Add(-time.Second).UTC()
+	_, writer, done := f.command(t)
+	if err := json.NewEncoder(writer).Encode(f.plan); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the control pipe open: rejection must be the plan boundary, not EOF.
+	launcherWait(t, done, 126)
+	if len(f.l.snapshots(t)) != 0 {
+		t.Fatal("expired start window produced native snapshot")
+	}
+	locks, err := os.ReadDir(filepath.Join(f.l.repo, "locks"))
+	if err != nil || len(locks) != 0 {
+		t.Fatal("expired start window left native locks", err)
+	}
+}
+
+func TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup(t *testing.T) {
+	f := newSourceLauncher(t)
+	file, err := os.Create(filepath.Join(f.plan.Profile.Root, "large-synthetic.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Truncate(2 << 30); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	file.Close()
+	f.plan.StartBefore = time.Now().Add(3 * time.Second).UTC()
+	c, writer, done := f.command(t)
+	feedCtx, cancel := context.WithCancel(context.Background())
+	feedDone := make(chan error, 1)
+	go func() {
+		feedDone <- sourceexec.Feed(feedCtx, writer, f.plan, func() (agentwire.Offer, error) { return f.plan.Offer, nil })
+	}()
+	t.Cleanup(func() { cancel(); <-feedDone })
+	worker := stopNativeWorker(t, f, c.cmd.Process.Pid)
+	if !time.Now().Before(f.plan.StartBefore) {
+		t.Fatal("engine was not observed inside start window")
+	}
+	pidfd, err := unix.PidfdOpen(worker, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(pidfd)
+	// Signal only this stopped test-owned engine. Parent watchdog remains live.
+	time.Sleep(time.Until(f.plan.StartBefore) + 250*time.Millisecond)
+	select {
+	case result := <-done:
+		done <- result
+		t.Fatal("running backup stopped at start-window close")
+	default:
+	}
+	if err = unix.PidfdSendSignal(pidfd, unix.SIGCONT, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	launcherWait(t, done, 0)
+	summary, err := parseSummary(c.out.Bytes())
+	if err != nil || !nativeID(summary.SnapshotID) {
+		t.Fatal("no native completion after window close", err)
+	}
+	var points []snapshot
+	if err = json.Unmarshal(f.l.run(t, 0, "snapshots"), &points); err != nil {
+		t.Fatal(err)
+	}
+	if len(points) != 1 || points[0].ID != summary.SnapshotID || !nativeID(points[0].Tree) || points[0].Hostname != f.plan.Profile.SourceID || !reflect.DeepEqual(points[0].Paths, []string{f.plan.Profile.Root}) {
+		t.Fatal("independent inventory differs after window close")
+	}
+	t.Log("actual native engine started before deadline and completed after deadline under live heartbeat supervision")
 }

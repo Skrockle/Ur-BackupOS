@@ -5,6 +5,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 	"ur-backupos/internal/agentwire"
 )
 
@@ -40,5 +41,17 @@ func TestFeedMustConfirmObservationBeforeEmittingStartPlan(t *testing.T) {
 	}
 	if !writer.closed {
 		t.Fatal("failed observation retained control pipe")
+	}
+}
+
+func TestFeedRejectsExpiredStartWindowWithoutPlanBytes(t *testing.T) {
+	p := testPlan(t)
+	p.StartBefore = time.Now().Add(-time.Second)
+	writer := &recordedControl{}
+	if err := Feed(context.Background(), writer, p, func() (agentwire.Offer, error) { return p.Offer, nil }); err == nil {
+		t.Fatal("expired launch plan emitted")
+	}
+	if writer.buffer.Len() != 0 || !writer.closed {
+		t.Fatal("expired start emitted bytes or retained pipe")
 	}
 }

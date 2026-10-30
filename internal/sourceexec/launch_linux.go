@@ -4,8 +4,8 @@ package sourceexec
 
 import (
 	"bufio"
-	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,6 +17,7 @@ import (
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/sourceguard"
+	"ur-backupos/internal/strictjson"
 
 	"golang.org/x/sys/unix"
 )
@@ -186,6 +187,11 @@ func Run(ctx context.Context) int {
 	if e != nil {
 		return reject("supervisor-roles-" + e.Error())
 	}
+	// Unknown inherited capabilities must not reach even the private worker
+	// executable. Repeat the whitelist again before the final native exec.
+	if markUnknownCloseOnExec() != nil {
+		return reject("supervisor-descriptors")
+	}
 	// Register the inherited pipe with Go's poller so Close cancels its reader.
 	controlFD, e := unix.FcntlInt(9, unix.F_DUPFD_CLOEXEC, 11)
 	if e != nil {
@@ -212,9 +218,19 @@ func Run(ctx context.Context) int {
 	if initial.err != nil {
 		return 126
 	}
-	p, e := DecodePlan(initial.data, time.Now().UTC())
+	observed := time.Now()
+	p, e := DecodePlan(initial.data, observed)
 	if e != nil || !sourceMatches(p, f) {
 		return reject("supervisor-plan")
+	}
+	cutoff := startCutoff(p, observed)
+	tick, e := captureStartTick(cutoff)
+	if e != nil {
+		return reject("supervisor-start-window")
+	}
+	frame, e := json.Marshal(workerStart{Plan: initial.data, StartTick: tick})
+	if e != nil || len(frame) > MaxPlanBytes+1024 {
+		return reject("supervisor-worker-frame")
 	}
 	started := time.Now()
 	maximum := started.Add(time.Duration(p.MaximumMillis) * time.Millisecond)
@@ -239,11 +255,14 @@ func Run(ctx context.Context) int {
 	}
 	worker.SysProcAttr.Pdeathsig = unix.SIGKILL
 	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
+	if !startPermitted(p, cutoff, time.Now()) {
+		return reject("supervisor-start-window")
+	}
 	if e = worker.Start(); e != nil {
 		return 126
 	}
 	request.Close()
-	go func() { _, _ = writer.Write(append(initial.data, '\n')); writer.Close() }()
+	go func() { _, _ = writer.Write(frame); writer.Close() }()
 	done := make(chan error, 1)
 	go func() { done <- worker.Wait() }()
 	stop := func() int {
@@ -305,8 +324,14 @@ func Run(ctx context.Context) int {
 	}
 }
 
-func closeForExec() error {
+func markUnknownCloseOnExec() error {
 	if unix.CloseRange(11, uint(^uint32(0)), unix.CLOSE_RANGE_CLOEXEC) != nil {
+		return ErrPlan
+	}
+	return nil
+}
+func closeForExec() error {
+	if markUnknownCloseOnExec() != nil {
 		return ErrPlan
 	}
 	unix.CloseOnExec(3)
@@ -327,14 +352,20 @@ func Worker() int {
 	if e != nil || se != nil || os.Getppid() <= 1 || !os.SameFile(parent, self) {
 		return reject("worker-parent")
 	}
-	data, e := io.ReadAll(io.LimitReader(f.at(9), MaxPlanBytes+2))
+	data, e := io.ReadAll(io.LimitReader(f.at(9), MaxPlanBytes+1025))
 	if e != nil {
 		return 126
 	}
-	p, e := DecodePlan(bytes.TrimSuffix(data, []byte{'\n'}), time.Now().UTC())
+	var frame workerStart
+	if len(data) > MaxPlanBytes+1024 || strictjson.Decode(data, &frame) != nil {
+		return reject("worker-frame")
+	}
+	observed := time.Now()
+	p, e := DecodePlan(frame.Plan, observed)
 	if e != nil || !sourceMatches(p, f) {
 		return reject("worker-plan")
 	}
+	cutoff := startCutoff(p, observed)
 	args := arguments(p)
 	env := []string{"PATH=/usr/bin:/bin", "HOME=/proc/self/fd/8", "TMPDIR=/proc/self/fd/8/tmp", "GOMAXPROCS=2", "TZ=UTC"}
 	if closeForExec() != nil {
@@ -343,6 +374,9 @@ func Worker() int {
 	boundary := sourceguard.Files{Binary: f.at(4), Source: f.at(6), Repository: f.at(7), Runtime: f.at(8)}
 	if sourceguard.SealForExec(boundary) != nil {
 		return reject("worker-boundary")
+	}
+	if !startPermitted(p, cutoff, time.Now()) || !startTickPermitted(p, frame.StartTick) {
+		return reject("worker-start-window")
 	}
 	err := unix.Exec("/proc/self/fd/4", args, env)
 	runtime.KeepAlive(f)
@@ -356,4 +390,42 @@ func Worker() int {
 func reject(stage string) int {
 	fmt.Fprintln(os.Stderr, "source-launcher:", stage)
 	return 126
+}
+
+// workerStart is private supervisor-to-worker framing, never an agent request.
+// CLOCK_MONOTONIC shares one kernel timebase across both processes; retaining
+// this cutoff prevents a clock rollback between stages from extending starts.
+type workerStart struct {
+	Plan      json.RawMessage `json:"plan"`
+	StartTick int64           `json:"start_tick"`
+}
+
+func monotonicTick() (int64, error) {
+	var ts unix.Timespec
+	if unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts) != nil || ts.Nano() <= 0 {
+		return 0, ErrPlan
+	}
+	return ts.Nano(), nil
+}
+func captureStartTick(cutoff time.Time) (int64, error) {
+	if cutoff.IsZero() {
+		return 0, nil
+	}
+	tick, err := monotonicTick()
+	if err != nil {
+		return 0, err
+	}
+	remaining := time.Until(cutoff)
+	deadline := tick + int64(remaining)
+	if remaining <= 0 || deadline <= tick {
+		return 0, ErrPlan
+	}
+	return deadline, nil
+}
+func startTickPermitted(p Plan, deadline int64) bool {
+	if p.StartBefore.IsZero() {
+		return deadline == 0
+	}
+	tick, err := monotonicTick()
+	return err == nil && deadline > 0 && tick < deadline
 }

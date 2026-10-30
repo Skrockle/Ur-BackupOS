@@ -25,6 +25,7 @@ type Plan struct {
 	Binding       agentwire.Binding     `json:"binding"`
 	Offer         agentwire.Offer       `json:"offer"`
 	MaximumMillis int64                 `json:"maximum_millis"`
+	StartBefore   time.Time             `json:"start_before,omitempty"`
 }
 type Heartbeat struct {
 	Format      int       `json:"format"`
@@ -35,7 +36,7 @@ type Heartbeat struct {
 
 func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	var p Plan
-	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID {
+	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID || (!p.StartBefore.IsZero() && (p.StartBefore.Year() < 2000 || p.StartBefore.Year() >= 2200 || !now.Before(p.StartBefore))) {
 		return Plan{}, ErrPlan
 	}
 	wire, e := json.Marshal([]agentwire.Offer{p.Offer})
@@ -67,4 +68,16 @@ func arguments(p Plan) []string {
 		args = append(args, filepath.Join(p.Profile.Root, filepath.FromSlash(name)))
 	}
 	return args
+}
+
+// startCutoff retains a monotonic local deadline after accepting the wall-clock
+// deadline. A backwards clock correction cannot grant more local start time.
+func startCutoff(p Plan, observed time.Time) time.Time {
+	if p.StartBefore.IsZero() {
+		return time.Time{}
+	}
+	return observed.Add(p.StartBefore.Sub(observed))
+}
+func startPermitted(p Plan, cutoff, now time.Time) bool {
+	return p.StartBefore.IsZero() || (!cutoff.IsZero() && now.Before(p.StartBefore) && now.Before(cutoff))
 }

@@ -43,3 +43,7 @@ Der [detaillierte Scan](evidence/2026-10-30-source-launcher-vuln-verbose.txt) id
 Der Launcher selbst ist keine Claim-/Secret-/Commitautorität. Die gemeinsame dauerhafte Job-/Dispatch-/Profil-/Mount-/Vault-/Receiptkette muss den Produktstart noch vollständig anbinden; keine Jobfreigabe aus PID oder Exitcode. Ein privilegierter unabhängiger Freeze-/Snapshothelper mit atomarer Sessioninvalidierung und nachgewiesenem Thaw ist weiterhin offen. Dieses erste Profil läuft ohne Root/Capabilities und ersetzt keine erforderlichen privilegierten Lese-/Snapshotprofile.
 
 Agent-/Hostabsturz und Wiederanlauf einschließlich fehlender Hardware, vollständige Metadaten-/Plattformmatrix, Netzwerkbackendprofil, gesicherte Installation/Updates, reale VM- und Sicherheits-/Betriebsabnahmen bleiben Pflicht. Kein AP03-/AP04-/AP05-Abschluss und keine v1-Freigabe aus diesem Entwicklungsblock.
+
+## Native Startfrist und verschärfte Messgrenze
+
+[Startfensterblock](2026-10-30-source-start-window.md): private StartBefore-Frist vor dem eigentlichen Engine-exec und gemeinsame monotone Kernel-Frist über beide Prozesse. Laufende Backups werden beim Fensterende nicht abgebrochen. Unbekannte FDs werden zusätzlich vor dem Workerübergang begrenzt; die native Messung bestätigt jetzt den tatsächlichen SIGSTOP vor FDprüfung. Erster fehlgeschlagener Gesamtlauf und untersuchte Grenzen bleiben dokumentiert, anschließende vollständige native Racematrix bestanden. Dauerhafte Remote-Fristbindung und Agent-/Poolfreigabe bleiben offen.
