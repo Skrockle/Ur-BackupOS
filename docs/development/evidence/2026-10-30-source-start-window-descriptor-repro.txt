@@ -1,0 +1,20 @@
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor
+=== NAME  TestNativeSourceLauncherIndependentStopsAndMalformedControl
+    source_launcher_test.go:449: actual launcher: EOF, missing heartbeat, lease, fixed maximum, foreign execution, supervisor death after native exec, malformed plan; workers quiescent, no committed snapshot
+--- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl (4.88s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor (1.75s)
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor
+=== NAME  TestNativeSourceLauncherIndependentStopsAndMalformedControl
+    source_launcher_test.go:449: actual launcher: EOF, missing heartbeat, lease, fixed maximum, foreign execution, supervisor death after native exec, malformed plan; workers quiescent, no committed snapshot
+--- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl (5.81s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor (1.92s)
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor
+=== NAME  TestNativeSourceLauncherIndependentStopsAndMalformedControl
+    source_launcher_test.go:449: actual launcher: EOF, missing heartbeat, lease, fixed maximum, foreign execution, supervisor death after native exec, malformed plan; workers quiescent, no committed snapshot
+--- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl (5.91s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor (1.93s)
+PASS
+ok  	ur-backupos/internal/nativelab	17.629s

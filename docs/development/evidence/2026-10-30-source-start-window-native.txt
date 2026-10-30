@@ -1,0 +1,10 @@
+=== RUN   TestNativeSourceLauncherWholeRootLiteralExclusionAndRestore
+    source_launcher_test.go:218: actual source launcher: pinned supervisor/worker/engine, whole root, literal exclusion with bracket root, independent snapshot and isolated restore passed
+--- PASS: TestNativeSourceLauncherWholeRootLiteralExclusionAndRestore (5.04s)
+=== RUN   TestNativeSourceLauncherRejectsExpiredStartWindow
+--- PASS: TestNativeSourceLauncherRejectsExpiredStartWindow (4.58s)
+=== RUN   TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup
+    source_launcher_test.go:614: actual native engine started before deadline and completed after deadline under live heartbeat supervision
+--- PASS: TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup (7.13s)
+PASS
+ok  	ur-backupos/internal/nativelab	16.762s
