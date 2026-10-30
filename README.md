@@ -116,3 +116,5 @@ Der [isolierte native Netzwerkpfad und die aktualisierten Enginebuilds](docs/dev
 Der [kontrollierte native Empfangsprozess](docs/development/2026-10-30-native-receiver.md) setzt das geprüfte Append-only-/Quotenprofil selbst und teilt Prozess-/Deskriptorlogik mit restic. Die echte Netzprobe läuft durch diesen Owner; der dauerhafte Server-/Jobanschluss bleibt offen.
 
 Der [interne native Serveranschluss](docs/development/2026-10-30-managed-native-server.md) verbindet den kontrollierten Receiver mit der bestehenden dauerhaften mTLS-Agentenaufnahme und dem aktuellen Widerruf. Echte Sicherung/Restore und Serviceausfall sind geprüft; öffentliche Aktivierung und Agentauftrag-/Secret-/Commitfluss bleiben offen. Die Dedup-Probe unterscheidet jetzt native Dateidatenblöcke und Verzeichnismetadaten.
+
+[Gebundener Agentenabruf und Statusannahme](docs/development/2026-10-30-agent-work-endpoints.md) ergänzen die bestehende mTLS-Verwaltung. Angebote enthalten ausschließlich bereits gebundene aktuelle Metadaten, keine Secrets oder Startberechtigung. Durchgängiger Agentenlauf und unabhängiger nativer Jobabschluss bleiben offen.

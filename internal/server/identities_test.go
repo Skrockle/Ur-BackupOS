@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
@@ -191,6 +192,66 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	}
 	call(oldClient, "POST", "/api/v1/identities/enroll", map[string]string{"token": token}, 200)
 	call(oldClient, "POST", "/api/v1/identities/enroll", map[string]string{"token": token}, 403)
+	claim, e := server.state.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = server.state.BindAgentDispatch(ctx, claim, "agent", time.Now().UTC()); e != nil {
+		t.Fatal(e)
+	}
+	offers := call(oldClient, "GET", "/api/v1/agent/offers", nil, 200)
+	var assigned []agentwire.Offer
+	if json.Unmarshal(offers, &assigned) != nil || len(assigned) != 1 || assigned[0].ExecutionID != claim.ExecutionID || bytes.Contains(offers, []byte(claim.Token)) {
+		t.Fatal("invalid or secret-bearing offer")
+	}
+	call(adminClient, "GET", "/api/v1/agent/offers", nil, 403)
+	observation := agentwire.Status{ProtocolVersion: 1, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "uploading"}
+	call(oldClient, "POST", "/api/v1/agent/status", observation, 204)
+	conflict := observation
+	conflict.BytesObserved = 1
+	call(oldClient, "POST", "/api/v1/agent/status", conflict, 403)
+	success := observation
+	success.Sequence = 2
+	success.Phase = "committed"
+	call(oldClient, "POST", "/api/v1/agent/status", success, 403)
+	// Oversized requests may deliberately close a connection. Keep destructive
+	// input probes separate from the connection used to prove live revocation.
+	boundaryClient := clientFor(first)
+	for _, tc := range []struct {
+		method, path, body, origin string
+		want                       int
+	}{
+		{"GET", "/api/v1/agent/offers?source=foreign", "", "", 400},
+		{"POST", "/api/v1/agent/offers", "{}", "", 405},
+		{"GET", "/api/v1/agent/offers", "", "https://untrusted.invalid", 400},
+		{"POST", "/api/v1/agent/status", strings.Repeat(" ", agentwire.MaxStatusBytes) + "{}", "", 400},
+		{"POST", "/api/v1/agent/status", `{"command":"untrusted"}`, "", 400},
+		{"POST", "/api/v1/agent/status", `{"protocol_version":1,"protocol_version":1}`, "", 400},
+		{"POST", "/api/v1/agent/status", "{}", "https://untrusted.invalid", 400},
+	} {
+		request, e := http.NewRequest(tc.method, "https://"+listener.Addr().String()+tc.path, strings.NewReader(tc.body))
+		if e != nil {
+			t.Fatal(e)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		if tc.origin != "" {
+			request.Header.Set("Origin", tc.origin)
+		}
+		response, e := boundaryClient.Do(request)
+		if e != nil {
+			t.Fatal(e)
+		}
+		io.Copy(io.Discard, response.Body)
+		response.Body.Close()
+		if response.StatusCode != tc.want {
+			t.Fatalf("agent boundary %s: %d want %d", tc.path, response.StatusCode, tc.want)
+		}
+	}
+	call(oldClient, "POST", "/api/v1/agent/status", observation, 204)
+	inventory, e := server.state.Inventory(ctx)
+	if e != nil || inventory[0].State != "running" || inventory[0].Reference != "" {
+		t.Fatal("wire observation fabricated success", e)
+	}
 	call(oldClient, "GET", "/api/v1/jobs/job", nil, 200)
 	call(oldClient, "GET", "/api/v1/status", nil, 403)
 	call(oldClient, "GET", "/metrics", nil, 403)
@@ -207,8 +268,11 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	call(newClient, "POST", "/api/v1/identities/enroll", map[string]string{"token": rotation.Token}, 200)
 	call(oldClient, "GET", "/api/v1/jobs/job", nil, 401)
 	call(newClient, "GET", "/api/v1/jobs/job", nil, 200)
+	call(newClient, "GET", "/api/v1/agent/offers", nil, 200)
+	call(oldClient, "GET", "/api/v1/agent/offers", nil, 401)
 	call(adminClient, "POST", "/api/v1/identities/revoke", map[string]string{"id": "agent"}, 200)
 	call(newClient, "GET", "/api/v1/jobs/job", nil, 401)
+	call(newClient, "GET", "/api/v1/agent/offers", nil, 401)
 	audit, err := server.state.IdentityAudit(ctx)
 	if err != nil {
 		t.Fatal(err)

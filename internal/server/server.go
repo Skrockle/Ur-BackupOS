@@ -312,6 +312,23 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			serveRotation(w, r, persistent, roots, principals)
 			return
 		}
+		if cfg.ManagedIdentities && (r.URL.Path == "/api/v1/agent/offers" || r.URL.Path == "/api/v1/agent/status") {
+			if principal.Role != access.Agent {
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			}
+			fp, e := verifyPeer(r.TLS)
+			if e != nil {
+				http.Error(w, "client authentication required", http.StatusUnauthorized)
+				return
+			}
+			if r.URL.Path == "/api/v1/agent/offers" {
+				serveAgentOffers(w, r, persistent, fp)
+			} else {
+				serveAgentStatus(w, r, persistent, fp)
+			}
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, restgateway.Prefix) {
 			if repositories == nil {
 				http.Error(w, "route not found", http.StatusNotFound)
