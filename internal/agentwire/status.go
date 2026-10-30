@@ -3,7 +3,6 @@
 package agentwire
 
 import (
-	"encoding/hex"
 	"errors"
 	"math"
 	"ur-backupos/internal/identifiers"
@@ -34,8 +33,7 @@ func DecodeStatus(data []byte) (Status, error) {
 	if len(data) < 2 || len(data) > MaxStatusBytes || strictjson.Decode(data, &s) != nil {
 		return Status{}, ErrMessage
 	}
-	execution, e := hex.DecodeString(s.ExecutionID)
-	if s.ProtocolVersion != Version || !identifiers.Valid(s.JobID) || e != nil || len(execution) != 16 || hex.EncodeToString(execution) != s.ExecutionID || s.Sequence == 0 || s.Sequence > math.MaxInt64 || s.FilesObserved > math.MaxInt64 || s.BytesObserved > math.MaxInt64 {
+	if s.ProtocolVersion != Version || !identifiers.Valid(s.JobID) || !validExecutionID(s.ExecutionID) || s.Sequence == 0 || s.Sequence > math.MaxInt64 || s.FilesObserved > math.MaxInt64 || s.BytesObserved > math.MaxInt64 {
 		return Status{}, ErrMessage
 	}
 	switch s.Phase {

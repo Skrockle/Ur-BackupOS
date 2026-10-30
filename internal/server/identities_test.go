@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/agentclient"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/secrets"
@@ -44,10 +45,15 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	second := issue(t, &ca, 11, x509.ExtKeyUsageClientAuth, false)
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(ca.certPEM)
+	clientConfigs := map[string]agentclient.Config{}
 	if offline {
 		// Server TLS and client issuance have independent trust roots. CA and
 		// client encryption identities are deliberately different as in deployment.
 		base := t.TempDir()
+		serverCAFile := filepath.Join(base, "server-ca.pem")
+		if e := os.WriteFile(serverCAFile, ca.certPEM, 0o600); e != nil {
+			t.Fatal(e)
+		}
 		issuerKeys := filepath.Join(base, "issuer-keys")
 		clientKeys := filepath.Join(base, "client-keys")
 		authority := filepath.Join(base, "authority")
@@ -83,6 +89,7 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			clientConfigs[name] = agentclient.Config{ServerCAFile: serverCAFile, ClientCAFile: cfg.ClientCAFile, RequestDirectory: request, IdentityFile: filepath.Join(clientKeys, "identity.txt"), CertificateFile: certFile, Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"policy"}}}
 			return certificateFixture{cert: client, der: client.Certificate[0], certPEM: data}
 		}
 		first, second, bootstrap = generate("first"), generate("second"), generate("admin")
@@ -206,6 +213,23 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	}
 	call(adminClient, "GET", "/api/v1/agent/offers", nil, 403)
 	observation := agentwire.Status{ProtocolVersion: 1, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "uploading"}
+	var productFirst, productSecond *agentclient.Client
+	if offline {
+		local := clientConfigs["first"]
+		local.ControllerURL = "https://" + listener.Addr().String()
+		productFirst, e = agentclient.New(local)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(productFirst.Close)
+		work, e := productFirst.Poll(ctx)
+		if e != nil || len(work) != 1 {
+			t.Fatal("actual agent could not poll managed server", e)
+		}
+		if e = productFirst.Report(ctx, work[0], observation); e != nil {
+			t.Fatal("actual agent could not report progress", e)
+		}
+	}
 	call(oldClient, "POST", "/api/v1/agent/status", observation, 204)
 	conflict := observation
 	conflict.BytesObserved = 1
@@ -270,7 +294,28 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	call(newClient, "GET", "/api/v1/jobs/job", nil, 200)
 	call(newClient, "GET", "/api/v1/agent/offers", nil, 200)
 	call(oldClient, "GET", "/api/v1/agent/offers", nil, 401)
+	if offline {
+		if _, e = productFirst.Poll(ctx); e == nil {
+			t.Fatal("rotated product client retained access")
+		}
+		local := clientConfigs["second"]
+		local.ControllerURL = "https://" + listener.Addr().String()
+		productSecond, e = agentclient.New(local)
+		if e != nil {
+			t.Fatal(e)
+		}
+		t.Cleanup(productSecond.Close)
+		work, e := productSecond.Poll(ctx)
+		if e != nil || len(work) != 1 {
+			t.Fatal("rotated product client lost valid dispatch", e)
+		}
+	}
 	call(adminClient, "POST", "/api/v1/identities/revoke", map[string]string{"id": "agent"}, 200)
+	if offline {
+		if _, e = productSecond.Poll(ctx); e == nil {
+			t.Fatal("revoked product client retained access")
+		}
+	}
 	call(newClient, "GET", "/api/v1/jobs/job", nil, 401)
 	call(newClient, "GET", "/api/v1/agent/offers", nil, 401)
 	audit, err := server.state.IdentityAudit(ctx)

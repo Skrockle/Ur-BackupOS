@@ -1,0 +1,13 @@
+# Gemeinsamer Go-Agentenclient: geschlossener Metadatentransport
+
+AP05/#15 mit AP03/#13, 30. Oktober 2026. Noch kein ausführender Backupagent oder v1-Release.
+
+`internal/agentclient` verwendet das bestehende verschlüsselte PKI-Requestbundle und `pki.LoadClient`, separate Server-/Client-CA und TLS 1.3. Festes HTTPS-Ziel ohne Userinfo, Query, Fragment oder freie Pfade; kein Umgebungsproxy, keine Umleitung, keine Cookies oder Transportpasswörter. Maximal zwei Verbindungen, fünf Sekunden je Anfrage und begrenzte Header/Antwortgrößen. Close cancelt laufende Anfragen und schließt inaktive Verbindungen. Fehler bleiben generisch und enthalten keine Roh-URL oder Schlüsselwerte.
+
+Der gemeinsame Offerdecoder akzeptiert höchstens acht Angebote/16 KiB und prüft vollständig gegen die geschützte lokale Source-/Repository-/Policybindung, eindeutige Job-/Execution-IDs, bekannte Operation und lebende begrenzte Lease. Unbekannte/mehrdeutige Felder und ungültige Folgeangebote verwerfen die gesamte Antwort. Negative Einzelbedingungen werden mit verschiedenen gültigen Identitäten geprüft, damit kein Duplikatfehler die eigentliche Prüfung verdeckt. Report bindet Status an genau das erneut geprüfte Angebot; fremde Job-/Execution-ID wird vor Netzwerkzugriff abgewiesen.
+
+Echte mTLS-Clientprobe mit frisch erzeugter verschlüsselter PKI: Poll/Report, fremde/übergroße Antwort, Redirect ohne Folgeanfrage, falsches Serververtrauen, Schließen während Anfrage und keine Wiederverwendung nach Close. Zusätzlich nutzt die tatsächliche verwaltete Serverintegration denselben Go-Client: Abruf und Status für persistente Dispatchbindung, Zertifikatsrotation auf neue lokale verschlüsselte Identität, Sperre des alten Clients und erneuter Widerruf der neuen Identität. Keine fingierte Server-/Client-Implementierung anstelle dieser Integration.
+
+Vollständiger allgemeiner Race-Gesamtlauf bestanden (Agentclient 1,052 s, Server 7,014 s, State 56,856 s), danach verstärkte Offer-/Client-Racefälle erneut bestanden. Vet/Format und Windows/amd64-/macOS/arm64-Cross-Builds bestanden. [Paketresultate](evidence/2026-10-30-agent-client-race.txt). Native Engine-Opt-ins in diesem Metadatenlauf aus; reale Schema-9-Backup-/Restorebelege bleiben getrennt. Keine VM-.173-/plattformweite Freigabe.
+
+Offen: registrierte lokale Quell-/Konsistenzprofile mit ausdrücklichem Liveprofil, begrenzter ausführender Agentenlauf, lokale Watchdogs/Helper, konkrete Empfänger-/Secret-/Recoverybindung und unabhängiger nativer Commitabgleich. Ein Angebot ist keine Startfreigabe, und ein Report niemals state.Outcome. Keine neue Secret- oder Kommando-API. AP05 bleibt vollständig offen bis zu seinen realen Abnahmen.
