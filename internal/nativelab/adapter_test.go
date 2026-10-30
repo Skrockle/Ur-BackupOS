@@ -434,3 +434,158 @@ func TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary(t *testing.T) {
 		})
 	}
 }
+
+// Two native repositories share one controller, Vault, worker limit and startup
+// barrier. Both completions must come from native receipts, then real restores.
+func TestNativeRouterTwoAdaptersShareRunnerAndRestore(t *testing.T) {
+	f := newAdapterFixture(t, false)
+	l := newLab(t)
+	ctx := context.Background()
+	source := filepath.Join(l.root, "source")
+	if err := os.WriteFile(filepath.Join(source, "second.txt"), bytes.Repeat([]byte("second synthetic source\n"), 1024), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l.run(t, 0, "init", "--repository-version", "2")
+	var repository struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(l.run(t, 0, "cat", "config"), &repository); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(l.repo, "config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(raw)
+	for _, err := range []error{
+		f.store.CreateSource(ctx, state.Source{ID: "second-source", Kind: "linux"}),
+		f.store.CreateTarget(ctx, state.Target{ID: "second-repo", Kind: "local"}),
+		f.store.CreatePolicy(ctx, state.Policy{ID: "second-policy", SourceID: "second-source", TargetID: "second-repo"}),
+		f.store.CreatePolicy(ctx, state.Policy{ID: "unsupported-policy", SourceID: "second-source", TargetID: "second-repo"}),
+		f.store.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "second-password", SourceID: "second-source", RepositoryID: "second-repo", Purpose: "restic-password"}, 0, bytes.TrimSpace(l.password)),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	secondConfig := native.Config{Store: f.store, Binary: l.bin, RuntimeDirectory: filepath.Join(l.root, "router-runtime"), VaultIdentity: f.config.VaultIdentity, Bindings: []native.Binding{{PolicyID: "second-policy", SourceID: "second-source", RepositoryID: "second-repo", NativeRepositoryID: repository.ID, NativeConfigSHA256: hex.EncodeToString(digest[:]), SourcePath: source, RepositoryPath: l.repo, Password: state.VaultReference{ID: "second-password", Version: 1}}}}
+	second, err := native.Initialize(ctx, secondConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { second.Close() })
+	router, err := jobs.NewRouter(f.adapter, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []state.Job{{ID: "first-routed", PolicyID: "lab-daily"}, {ID: "second-routed", PolicyID: "second-policy"}, {ID: "unsupported-routed", PolicyID: "unsupported-policy"}} {
+		if err = f.store.Enqueue(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runner := jobs.Runner{Store: f.store, Adapter: router, Workers: 2, OperationTimeout: time.Minute, LeaseDuration: 2 * time.Second}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(runCtx) }()
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		select {
+		case err := <-done:
+			if err != context.Canceled {
+				t.Error("runner shutdown", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("runner did not stop")
+		}
+	}
+	t.Cleanup(stop)
+	awaitNativeJob(t, f.store, "first-routed", "succeeded")
+	awaitNativeJob(t, f.store, "second-routed", "succeeded")
+	inventory, err := f.store.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range inventory {
+		if c.ID == "unsupported-routed" {
+			if c.Attempt != 0 || c.State != "queued" {
+				t.Fatal("unsupported job claimed")
+			}
+			continue
+		}
+		selected := f.lab
+		if c.ID == "second-routed" {
+			selected = l
+		}
+		original := filepath.Join(selected.root, "source")
+		want, err := manifest(original)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hidden := filepath.Join(selected.root, "original-unavailable")
+		if err = os.Rename(original, hidden); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(selected.root, "routed-restore")
+		if err = os.Mkdir(target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		selected.run(t, 0, "restore", c.Reference+":"+original, "--target", target, "--verify", "--overwrite", "never")
+		got, err := manifest(target)
+		if err != nil || !reflect.DeepEqual(want, got) {
+			t.Fatal("routed restore mismatch", err)
+		}
+		if err = os.Rename(hidden, original); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s: native receipt, isolated restore and %d manifest entries verified", c.ID, len(got))
+	}
+	stop()
+	if err = f.adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = second.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	firstConfig := f.config
+	firstConfig.Store = reopened
+	secondConfig.Store = reopened
+	firstAgain, err := native.Open(ctx, firstConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer firstAgain.Close()
+	secondAgain, err := native.Open(ctx, secondConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer secondAgain.Close()
+	again, err := jobs.NewRouter(firstAgain, secondAgain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterRestart, err := reopened.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = again.Recover(ctx, afterRestart); err != nil {
+		t.Fatal("routed native recovery", err)
+	}
+	if !reflect.DeepEqual(inventory, afterRestart) {
+		t.Fatal("restart changed completed or unsupported jobs")
+	}
+	t.Log("both native inventories accepted after controller and adapter restart; completed references and untouched queue preserved")
+
+}

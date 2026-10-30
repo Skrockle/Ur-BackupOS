@@ -35,3 +35,7 @@ Einzelmatrix ohne Race: alle Szenarien bestanden, 88,736 Sekunden. Anschließend
 Der bisher fehlende C-Compiler wurde als unprivilegiertes lokales Entwicklungswerkzeug ergänzt: offizielles Zig 0.17.0, Archiv-SHA256 `1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026`, gegen den Herstellerindex geprüft. Go 1.27.3 verwendet `CC='/absoluter/pfad/zig cc' CGO_ENABLED=1` für den Race-Detector. Keine Änderung von Systempaketen oder produktiven Laufzeitabhängigkeiten.
 
 GitHub Actions ist weiterhin wegen der dokumentierten Konto-/Ausgabenlimit-Abweisung vor Jobstart offen; lokaler Race-Nachweis ersetzt keine gestartete CI oder reale VM-/Plattformabnahme. VM-Zugang, rest-server/mTLS/Append-only, vollständige native Restorebedienung, Ausfall-/Hardware-/Sicherheitsabnahmen bleiben v1-Gates.
+
+## Mehrere Adapter unter gemeinsamer Admission
+
+Der [Routerblock vom 30. Oktober](2026-10-30-adapter-routing.md) ergänzt eine einmalige globale Recoverybarriere und eindeutige Policyzuordnung im vorhandenen Runner. Zwei native Adapter mit gemeinsamer State-/Vaultinstanz, echten isolierten Restores und Controller-/Adapterneustart geprüft. Remoteagenten sind dadurch noch nicht als Abschlussowner angebunden; kein Paket-/Releaseabschluss.
