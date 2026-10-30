@@ -1,5 +1,6 @@
-// Package agentwire defines bounded untrusted agent messages. These messages
-// never grant claims, release secrets, or establish a native backup completion.
+// Package agentwire defines bounded agent metadata and secret-delivery payloads.
+// Syntax/context checks never grant claims, source permission or backup success.
+// Secret payloads require recipient encryption and authenticated server transport.
 package agentwire
 
 import (

@@ -37,6 +37,10 @@ func (s *Store) RecordAgentStatus(ctx context.Context, fingerprint string, data 
 		if e != nil {
 			return errDispatch
 		}
+		previous, e := checkedDispatchObservation(sequence, previousHash, payload, report.JobID, report.ExecutionID)
+		if e != nil {
+			return errDispatch
+		}
 		if report.Sequence == uint64(sequence) {
 			if digest == previousHash && string(canonical) == payload {
 				return nil
@@ -47,15 +51,6 @@ func (s *Store) RecordAgentStatus(ctx context.Context, fingerprint string, data 
 			return errDispatch
 		}
 		if sequence > 0 {
-			previous, e := agentwire.DecodeStatus([]byte(payload))
-			if e != nil {
-				return errDispatch
-			}
-			encoded, e := json.Marshal(previous)
-			priorHash := sha256.Sum256(encoded)
-			if e != nil || string(encoded) != payload || hex.EncodeToString(priorHash[:]) != previousHash || previous.Sequence != uint64(sequence) || previous.JobID != report.JobID || previous.ExecutionID != report.ExecutionID {
-				return errDispatch
-			}
 			if previous.Phase == "failed" || previous.Phase == "awaiting_reconciliation" || report.FilesObserved < previous.FilesObserved || report.BytesObserved < previous.BytesObserved || (previous.Phase == "uploading" && report.Phase == "scanning") {
 				return errDispatch
 			}

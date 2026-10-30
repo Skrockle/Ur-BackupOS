@@ -17,6 +17,28 @@ func migrateDispatchTx(ctx context.Context, tx *sql.Tx) error {
 	_, e := tx.ExecContext(ctx, "PRAGMA user_version=9")
 	return e
 }
+
+func checkedDispatchObservation(sequence int64, digest, payload, job, execution string) (agentwire.Status, error) {
+	if sequence == 0 {
+		if digest == "" && payload == "" {
+			return agentwire.Status{}, nil
+		}
+		return agentwire.Status{}, errDispatch
+	}
+	report, e := agentwire.DecodeStatus([]byte(payload))
+	if e != nil || sequence < 0 || report.JobID != job || report.ExecutionID != execution || report.Sequence != uint64(sequence) {
+		return agentwire.Status{}, errDispatch
+	}
+	canonical, e := json.Marshal(report)
+	if e != nil || string(canonical) != payload {
+		return agentwire.Status{}, errDispatch
+	}
+	hash := sha256.Sum256(canonical)
+	if hex.EncodeToString(hash[:]) != digest {
+		return agentwire.Status{}, errDispatch
+	}
+	return report, nil
+}
 func validateDispatches(ctx context.Context, db schemaReader) error {
 	rejected := errors.New("dispatch state rejected")
 	var count int
@@ -36,22 +58,7 @@ func validateDispatches(ctx context.Context, db schemaReader) error {
 			return rejected
 		}
 		seen++
-		if sequence == 0 {
-			if digest != "" || payload != "" {
-				return rejected
-			}
-			continue
-		}
-		report, e := agentwire.DecodeStatus([]byte(payload))
-		if e != nil || report.JobID != job || report.ExecutionID != execution || report.Sequence != uint64(sequence) {
-			return rejected
-		}
-		canonical, e := json.Marshal(report)
-		if e != nil || string(canonical) != payload {
-			return rejected
-		}
-		hash := sha256.Sum256(canonical)
-		if hex.EncodeToString(hash[:]) != digest {
+		if _, e := checkedDispatchObservation(sequence, digest, payload, job, execution); e != nil {
 			return rejected
 		}
 	}

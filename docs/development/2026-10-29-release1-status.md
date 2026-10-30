@@ -69,6 +69,8 @@ AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zie
 
 ## CI-Stand
 
+AP03/AP05: [Gebundene Vault-/Agentenübergabe](2026-10-30-agent-secret-grants.md) mit immutable privater Empfängerregistrierung, aktuellem Dispatch/Claim, atomarem Agent-/Jobaudit und vollständiger Kontextprüfung. Echte Grantpasswort-Pipe am Source-Launcher einschließlich Backup/Restore geprüft. Keine öffentliche Secret-/Startfreigabe oder erfundener gemeinsamer Jobcommit; Registrierungsprovisionierung/-recovery und die übrigen v1-Gates bleiben offen.
+
 AP05: [Eigenständiger Quelllauncher mit Supervisor](2026-10-30-source-launcher.md) verbindet den vorhandenen Agent-Watchdog über eine begrenzte Steuerpipe mit gehaltenem Profilroot und gepinnter Engine. Ganze Rootauswahl/literale Ausschlüsse/Restore und unabhängige Fehlergrenzen werden am tatsächlichen Programm geprüft. Kein privilegierter Freeze-/Snapshothelper oder vollständiger produktiver Agent daraus; die v1-Gates bleiben offen.
 
 AP05: [Kernelgrenze für native Quelldateizugriffe](2026-10-30-source-process-boundary.md) verbindet den privaten Profilowner über gehaltene Deskriptoren mit einer isoliert geprüften Landlock-/nativen Enginegrenze. Direkte fremde Datei, Zwischenlinkausbruch und Root-Ersatz werden im echten Backupversuch abgewiesen; gültiger Punkt praktisch restauriert. Kein ausgelieferter Helperdienst, Freeze-/Snapshot-/Mount- oder v1-Abschluss daraus.

@@ -12,6 +12,7 @@ import (
 	"filippo.io/age"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/auditwire"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/strictjson"
@@ -21,7 +22,7 @@ const maxVaultSecrets = 256
 const maxVaultVersions = 1024
 const maxSecretVersions = 32
 const maxVaultEvents = 8192
-const MaxSecretBytes = 4096
+const MaxSecretBytes = agentwire.MaxRepositorySecretBytes
 
 var errVault = errors.New("vault operation rejected")
 var vaultTables = []string{"vault_config", "vault_secrets", "vault_versions", "vault_events"}
@@ -85,6 +86,13 @@ func migrateVaultTx(ctx context.Context, tx *sql.Tx) error {
 
 func vaultActor(ctx context.Context, tx *sql.Tx, c VaultCaller, now time.Time) (access.Principal, error) {
 	if c.job != nil {
+		if c.Fingerprint != "" {
+			principal, e := authenticateIdentity(ctx, tx, c.Fingerprint, now)
+			if e != nil || principal.Role != access.Agent {
+				return access.Principal{}, errVault
+			}
+			return principal, nil
+		}
 		return access.Principal{ID: "job-worker"}, nil
 	}
 	if c.local && c.Principal.ID == "local-admin" && c.Principal.Role == access.Administrator && c.Principal.Validate() == nil && c.Fingerprint == "" && !c.Bootstrap {

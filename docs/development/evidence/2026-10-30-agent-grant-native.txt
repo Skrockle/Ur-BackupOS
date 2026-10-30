@@ -1,0 +1,5 @@
+=== RUN   TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe
+    agent_grant_test.go:124: actual Vault/dispatch/opaque registry/age recipient/password pipe/source launcher backup and isolated restore; controller claim remains protected, no fabricated commit
+--- PASS: TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe (5.35s)
+PASS
+ok  	ur-backupos/internal/nativelab	6.378s

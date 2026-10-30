@@ -78,6 +78,7 @@ func unseal(ciphertext []byte, identity string, maxPlain, maxCipher int) ([]byte
 	// before final EOF: truncation or a corrupt final chunk must yield no secret.
 	plaintext, err := io.ReadAll(io.LimitReader(reader, int64(maxPlain)+1))
 	if err != nil || len(plaintext) == 0 || len(plaintext) > maxPlain {
+		clear(plaintext)
 		return nil, reject
 	}
 	return plaintext, nil
