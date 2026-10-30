@@ -53,12 +53,12 @@ Der [Entwicklungsnachweis vom 30. Oktober](2026-10-30-native-runner.md) ergänzt
 
 ## Isolierter nativer Netzwerkpfad
 
-[Gateway-/Lieferkettennachweis](2026-10-30-rest-gateway.md): echter mTLS-Backup-/Restorepfad vor privatem nativem rest-server, Scope-/Header-/Append-only-/Quoten-/Dienstverlusttests. Reproduzierbare aktualisierte Enginebuilds mit fixierten Modulprofilen ersetzen die zunächst geprüften Herstellerbinärdateien nach konkretem Schwachstellenscan. Noch kein Anschluss dieses Transportpfads an dauerhafte Serveridentität und produktive Agentjobausführung.
+[Gateway-/Lieferkettennachweis](2026-10-30-rest-gateway.md): echter mTLS-Backup-/Restorepfad vor privatem nativem rest-server, Scope-/Header-/Append-only-/Quoten-/Dienstverlusttests. Reproduzierbare aktualisierte Enginebuilds mit fixierten Modulprofilen ersetzen die zunächst geprüften Herstellerbinärdateien nach konkretem Schwachstellenscan. Der [interne tatsächliche Serveranschluss](2026-10-30-managed-native-server.md) nutzt inzwischen die dauerhafte Agenteneinladung/-aufnahme und den aktuellen Widerruf auf bestehenden Verbindungen; echte native Sicherung/Restore sind darüber geprüft. Öffentliche Konfiguration/Bedienung und produktive Agentauftrag-/Secret-/Commitsteuerung bleiben offen.
 
 ## Nächste nachvollziehbare Schritte
 
 1. Bestehenden authentifizierten Laborzugang wieder verfügbar machen; vorbereitetes opt-in Testpaket auf **192.168.1.173** übertragen und denselben nativen Test dort ausführen. Bericht muss den tatsächlichen Host benennen. Bis dahin VM-Test offen lassen.
-2. Den jetzt isoliert geprüften rest-server-/mTLS-/Append-only-Pfad an die gemeinsame dauerhafte Serveridentität und Jobsteuerung anschließen und weiter qualifizieren. Keine Freigabe aus Exitcode allein.
+2. Den jetzt an die dauerhafte Serveridentität angeschlossenen rest-server-/mTLS-/Append-only-Pfad um Agentauftrag-/Secretübergabe und bestätigte gemeinsame Jobabschlüsse erweitern und qualifizieren. Keine Freigabe aus Exitcode allein.
 3. Ersten vollständigen Quell-/Server-/Restoreablauf in derselben Produktbedienung liefern. Danach Quellplattformen, Archive und Ausfallmatrix darauf aufbauen.
 
 AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zieht keine Freigabe vor. AP04/AP08 werden wegen dieses Teilergebnisses nicht geschlossen.

@@ -39,6 +39,7 @@ type manifest struct {
 	QuotaBytes    int64  `json:"quota_bytes"`
 }
 type Receiver struct {
+	config                          Config
 	socket                          string
 	command                         *exec.Cmd
 	binary, runtimeGuard, dataGuard *os.File
@@ -77,7 +78,7 @@ func open(ctx context.Context, c Config, create bool) (result *Receiver, err err
 	if e != nil {
 		return nil, ErrUnavailable
 	}
-	r := &Receiver{binary: binary, done: make(chan struct{})}
+	r := &Receiver{config: c, binary: binary, done: make(chan struct{})}
 	// Before process launch every retained resource can be released directly.
 	launched := false
 	defer func() {
@@ -220,6 +221,9 @@ func removeStaleSocket(path string) error {
 func (r *Receiver) Socket() string        { return r.socket }
 func (r *Receiver) Done() <-chan struct{} { return r.done }
 func (r *Receiver) Available() bool {
+	if r == nil || r.lifetime == nil {
+		return false
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed || r.lifetime.Err() != nil {
@@ -272,3 +276,6 @@ func (r *Receiver) Close() error {
 
 // ProcessID is diagnostic only; it grants no authority to signal or unlock.
 func (r *Receiver) ProcessID() int { return r.command.Process.Pid }
+
+// Configuration is an immutable copy containing no secret values.
+func (r *Receiver) Configuration() Config { return r.config }

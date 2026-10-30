@@ -175,6 +175,8 @@ type backupSummary struct {
 	FilesNew        uint64  `json:"files_new"`
 	FilesChanged    uint64  `json:"files_changed"`
 	FilesUnmodified uint64  `json:"files_unmodified"`
+	DataBlobs       uint64  `json:"data_blobs"`
+	TreeBlobs       uint64  `json:"tree_blobs"`
 	DataAdded       uint64  `json:"data_added"`
 	DataPacked      uint64  `json:"data_added_packed"`
 	TotalFiles      uint64  `json:"total_files_processed"`
@@ -447,8 +449,8 @@ func TestNativeResticBackupRestore(t *testing.T) {
 		report.Phases = append(report.Phases, phaseResult{name, summary, size - last})
 		last = size
 	}
-	if report.Phases[1].Summary.DataAdded != 0 || report.Phases[1].Summary.FilesChanged != 0 {
-		t.Fatal("unchanged backup uploaded new data")
+	if !unchangedFileData(report.Phases[0].Summary, report.Phases[1].Summary) {
+		t.Fatalf("unchanged source file-data invariant failed: %+v", report.Phases[1].Summary)
 	}
 	if report.Phases[2].Summary.FilesChanged != 1 || report.Phases[2].Summary.DataAdded >= report.Phases[0].Summary.DataAdded {
 		t.Fatal("partial change not incremental")
@@ -649,6 +651,61 @@ func TestNativeSummaryRejectsAmbiguousOrUncommittedOutput(t *testing.T) {
 	for _, raw := range []string{`{"message_type":"summary","snapshot_id":"abcd"}`, `{"message_type":"summary","message_type":"status"}`, `{"message_type":"error"}`, `{`, strings.Repeat("x", 1<<20+1)} {
 		if _, e := parseSummary([]byte(raw)); e == nil {
 			t.Fatal("untrusted summary accepted")
+		}
+	}
+}
+
+func unchangedFileData(initial, repeat backupSummary) bool {
+	return repeat.DataBlobs == 0 && repeat.FilesNew == 0 && repeat.FilesChanged == 0 && repeat.FilesUnmodified == repeat.TotalFiles && repeat.TotalFiles == initial.TotalFiles && repeat.TotalBytes == initial.TotalBytes
+}
+
+func TestNativeUnchangedDataDespiteAncestorMetadataChange(t *testing.T) {
+	l := newLab(t)
+	source := filepath.Join(l.root, "source")
+	if e := os.WriteFile(filepath.Join(source, "file.txt"), bytes.Repeat([]byte("synthetic-file-content"), 4096), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	want, e := manifest(source)
+	if e != nil {
+		t.Fatal(e)
+	}
+	l.run(t, 0, "init", "--repository-version", "2")
+	initial := l.backup(t)
+	info, e := os.Stat(l.root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	changed := info.ModTime().Add(2 * time.Second)
+	if e = os.Chtimes(l.root, changed, changed); e != nil {
+		t.Fatal(e)
+	}
+	repeat := l.backup(t)
+	got, e := manifest(source)
+	if e != nil || !reflect.DeepEqual(want, got) {
+		t.Fatal("source changed during metadata-only regression", e)
+	}
+	if repeat.TreeBlobs == 0 || repeat.DataAdded == 0 {
+		t.Fatal("fixture did not change archived ancestor metadata")
+	}
+	if !unchangedFileData(initial, repeat) {
+		t.Fatalf("metadata-only delta misclassified as file-data upload: %+v", repeat)
+	}
+}
+
+func TestUnchangedFileDataRequiresNativeDataAndFileCounters(t *testing.T) {
+	initial := backupSummary{TotalFiles: 2, TotalBytes: 700}
+	repeat := backupSummary{TotalFiles: 2, TotalBytes: 700, FilesUnmodified: 2, TreeBlobs: 3, DataAdded: 420}
+	if !unchangedFileData(initial, repeat) {
+		t.Fatal("metadata-only change rejected")
+	}
+	for _, change := range []func(*backupSummary){
+		func(s *backupSummary) { s.DataBlobs = 1 }, func(s *backupSummary) { s.FilesNew = 1 }, func(s *backupSummary) { s.FilesChanged = 1 },
+		func(s *backupSummary) { s.FilesUnmodified = 1 }, func(s *backupSummary) { s.TotalFiles = 1 }, func(s *backupSummary) { s.TotalBytes = 701 },
+	} {
+		invalid := repeat
+		change(&invalid)
+		if unchangedFileData(initial, invalid) {
+			t.Fatal("file-data/counter regression hidden by metadata allowance")
 		}
 	}
 }

@@ -1,0 +1,18 @@
+Rocky10, 2026-10-30; actual native synthetic regression.
+Only owned ancestor-directory metadata changed; original source manifest unchanged.
+
+Before correction:
+=== RUN   TestNativeUnchangedDataDespiteAncestorMetadataChange
+    restic_test.go:691: metadata-only delta misclassified as file-data upload: {MessageType:summary SnapshotID:7d98a32dc7bacdac0b2d553d8a24171755c147a605e57b270b66b763a9f414f4 FilesNew:0 FilesChanged:0 FilesUnmodified:1 DataBlobs:0 TreeBlobs:9 DataAdded:4431 DataPacked:3476 TotalFiles:1 TotalBytes:90112 Duration:0.708263472}
+--- FAIL: TestNativeUnchangedDataDespiteAncestorMetadataChange (5.82s)
+FAIL
+FAIL	ur-backupos/internal/nativelab	5.824s
+FAIL
+
+After correction with race detector and strict counter negatives:
+=== RUN   TestNativeUnchangedDataDespiteAncestorMetadataChange
+--- PASS: TestNativeUnchangedDataDespiteAncestorMetadataChange (5.68s)
+=== RUN   TestUnchangedFileDataRequiresNativeDataAndFileCounters
+--- PASS: TestUnchangedFileDataRequiresNativeDataAndFileCounters (0.00s)
+PASS
+ok  	ur-backupos/internal/nativelab	6.703s

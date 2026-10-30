@@ -26,6 +26,8 @@ import (
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
 	"ur-backupos/internal/netguard"
+	"ur-backupos/internal/restgateway"
+	"ur-backupos/internal/restreceiver"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/updates"
 )
@@ -51,6 +53,8 @@ type Config struct {
 }
 
 type Server struct {
+	receiver      *restreceiver.Receiver
+	repositories  *restgateway.Gateway
 	http          *http.Server
 	state         *state.Store
 	witness       *auditnet.Client
@@ -59,7 +63,18 @@ type Server struct {
 
 // New validates all trust inputs before opening any socket. The initial
 // development server deliberately accepts only explicit loopback IP addresses.
-func New(cfg Config) (result *Server, err error) {
+func New(cfg Config) (*Server, error) { return newServer(cfg, nil, nil) }
+
+// NewWithReceiver transfers an already qualified internal receiver on success.
+// It adds no arbitrary socket URL or new unauthenticated configuration surface.
+func NewWithReceiver(cfg Config, receiver *restreceiver.Receiver, bindings []restgateway.Binding) (*Server, error) {
+	if receiver == nil || !receiver.Available() {
+		return nil, errors.New("qualified receiver required")
+	}
+	return newServer(cfg, receiver, bindings)
+}
+
+func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgateway.Binding) (result *Server, err error) {
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")
@@ -206,6 +221,21 @@ func New(cfg Config) (result *Server, err error) {
 		}
 		return access.Principal{}, errors.New("client identity not allowed")
 	}
+	var repositories *restgateway.Gateway
+	if receiver != nil {
+		if !cfg.ManagedIdentities || persistent == nil || recoveryAdmin {
+			return nil, errors.New("repository transport requires active managed state")
+		}
+		repositories, err = newRepositoryGateway(cfg, persistent, witnessClient, receiver, bindings)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if err != nil {
+				repositories.Close()
+			}
+		}()
+	}
 	metrics, err := monitoring.NewHandler(monitoring.NewStore())
 	if err != nil {
 		return nil, err
@@ -280,6 +310,18 @@ func New(cfg Config) (result *Server, err error) {
 				return
 			}
 			serveRotation(w, r, persistent, roots, principals)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, restgateway.Prefix) {
+			if repositories == nil {
+				http.Error(w, "route not found", http.StatusNotFound)
+				return
+			}
+			if !receiver.Available() {
+				http.Error(w, "native receiver unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			repositories.ServeAgent(w, r, principal)
 			return
 		}
 		if r.Method != http.MethodGet {
@@ -390,7 +432,7 @@ func New(cfg Config) (result *Server, err error) {
 			return err
 		},
 	}
-	return &Server{http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
+	return &Server{receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -454,6 +496,12 @@ type auditProgress struct {
 
 func (s *Server) Close() error {
 	err := s.http.Close()
+	if s.repositories != nil {
+		s.repositories.Close()
+	}
+	if s.receiver != nil {
+		err = errors.Join(err, s.receiver.Close())
+	}
 	if s.state != nil {
 		err = errors.Join(err, s.state.Close())
 	}
@@ -499,9 +547,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		}()
 		defer func() { cancel(); <-done }()
 	}
+	if s.receiver != nil && !s.receiver.Available() {
+		_ = listener.Close()
+		return errors.New("native receiver unavailable")
+	}
 	if ctx.Err() != nil {
 		_ = listener.Close()
 		return ctx.Err()
+	}
+	var receiverDone <-chan struct{}
+	if s.receiver != nil {
+		receiverDone = s.receiver.Done()
 	}
 	stopped := make(chan struct{})
 	shutdown := make(chan error, 1)
@@ -515,6 +571,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 				_ = s.http.Close()
 			}
 			shutdown <- err
+		case <-receiverDone:
+			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e := s.http.Shutdown(limit)
+			if e != nil {
+				_ = s.http.Close()
+			}
+			if ctx.Err() == nil {
+				e = errors.Join(e, errors.New("native receiver stopped unexpectedly"))
+			}
+			shutdown <- e
 		case <-stopped:
 			shutdown <- nil
 		}

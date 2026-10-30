@@ -149,6 +149,11 @@ func (b *limitedResponse) Read(p []byte) (int, error) {
 // No request certificate, role, query or header is interpreted as a principal.
 func (g *Gateway) ServeAgent(w http.ResponseWriter, r *http.Request, principal access.Principal) {
 	deny := func() { http.Error(w, "repository route unavailable", http.StatusNotFound) }
+	// Agent transport follows the common non-browser identity contract.
+	if len(r.Header.Values("Origin")) != 0 || len(r.Header.Values("Sec-Fetch-Site")) != 0 {
+		deny()
+		return
+	}
 	id, suffix, ok := nativeRoute(r)
 	b, exists := g.bindings[id]
 	if !ok || !exists || !principal.Allows(access.NativeRepository, access.Scope{SourceID: b.SourceID, RepositoryIDs: []string{b.RepositoryID}}) {
@@ -182,6 +187,16 @@ func (g *Gateway) ServeAgent(w http.ResponseWriter, r *http.Request, principal a
 	default:
 		http.Error(w, "native backend busy", http.StatusServiceUnavailable)
 		return
+	}
+	// The shared management server has short default body/write deadlines.
+	// Only an authorized bounded native request receives its longer IO window.
+	deadline := time.Now().Add(5 * time.Minute)
+	controller := http.NewResponseController(w)
+	for _, e := range []error{controller.SetReadDeadline(deadline), controller.SetWriteDeadline(deadline)} {
+		if e != nil && !errors.Is(e, http.ErrNotSupported) {
+			http.Error(w, "native connection unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()

@@ -37,6 +37,7 @@ type ClientConfig struct {
 	KeyFile         string `json:"key_file"`
 }
 type Client struct {
+	trustFiles       []string
 	http             *http.Client
 	url, fingerprint string
 }
@@ -99,7 +100,7 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: trust, Certificates: []tls.Certificate{pair}, NextProtos: []string{"http/1.1"}}, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxConnsPerHost: 2, DisableKeepAlives: true}
 	u.Path = ""
 	u.RawPath = ""
-	return &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return rejected }}, url: u.String(), fingerprint: hex.EncodeToString(sum[:])}, nil
+	return &Client{trustFiles: []string{cfg.CAFile, cfg.CertificateFile, cfg.KeyFile}, http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return rejected }}, url: u.String(), fingerprint: hex.EncodeToString(sum[:])}, nil
 }
 func (c *Client) Fingerprint() string             { return c.fingerprint }
 func (c *Client) SameEndpoint(other *Client) bool { return c.url == other.url }
@@ -299,3 +300,7 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 	return s.Serve(ctx, listener)
 }
+
+// TrustFiles identifies protected local inputs for shared path isolation.
+// The returned copy contains paths only, never key or certificate contents.
+func (c *Client) TrustFiles() []string { return append([]string(nil), c.trustFiles...) }

@@ -1,0 +1,79 @@
+{
+  "Host": "Rocky10",
+  "Kernel": "6.12.0-211.69.1.el10_2.x86_64",
+  "Engine": "restic 0.19.1 ubos.1 linux/amd64 (Go 1.27.3, pinned dependency profile)",
+  "EngineSHA256": "0196ad084c189da99b47cc6dfab3a738d5196949864034851faa86d0b233800e",
+  "At": "2026-10-30T09:11:42.832933196Z",
+  "FileEntries": 264,
+  "LogicalBytes": 40257114,
+  "Phases": [
+    {
+      "Name": "initial",
+      "Summary": {
+        "message_type": "summary",
+        "snapshot_id": "e7f60c8d53ab57a0f65f56ae00131709bd6d92618048f9d4cedd618b691c5593",
+        "files_new": 262,
+        "files_changed": 0,
+        "files_unmodified": 0,
+        "data_blobs": 13,
+        "tree_blobs": 12,
+        "data_added": 39977522,
+        "data_added_packed": 12594231,
+        "total_files_processed": 262,
+        "total_bytes_processed": 40257114,
+        "total_duration": 0.805445186
+      },
+      "RepositoryGrowth": 12596165
+    },
+    {
+      "Name": "unchanged",
+      "Summary": {
+        "message_type": "summary",
+        "snapshot_id": "5a72a8370571445950bb779748a3d3c35b45ebeb2a0cb5dbf1c01522a8b24046",
+        "files_new": 0,
+        "files_changed": 0,
+        "files_unmodified": 262,
+        "data_blobs": 0,
+        "tree_blobs": 0,
+        "data_added": 0,
+        "data_added_packed": 0,
+        "total_files_processed": 262,
+        "total_bytes_processed": 40257114,
+        "total_duration": 0.682310725
+      },
+      "RepositoryGrowth": 479
+    },
+    {
+      "Name": "partial-change",
+      "Summary": {
+        "message_type": "summary",
+        "snapshot_id": "deab210880452811c00ddaf1908dafc25323189474b59a5e2bb63ded3156003e",
+        "files_new": 0,
+        "files_changed": 1,
+        "files_unmodified": 261,
+        "data_blobs": 1,
+        "tree_blobs": 11,
+        "data_added": 729564,
+        "data_added_packed": 725584,
+        "total_files_processed": 262,
+        "total_bytes_processed": 40257114,
+        "total_duration": 0.710361628
+      },
+      "RepositoryGrowth": 726904
+    }
+  ],
+  "Checks": [
+    "initial and changed snapshots independently inventoried and restored without original source; SHA256/size/type/mode/mtime/xattr/hardlink/symlink match",
+    "wrong key exit 12; no restored data",
+    "unreadable source exit 3 rejected as partial; missing repository exit 10",
+    "native exclusive check rejects live append lock with exit 11; streaming backup process group killed and waited; no new snapshot; normal stale-only unlock after own process quiescence",
+    "native full repository read/check passed",
+    "damaged pack in separate repository copy detected; healthy original full check still passed"
+  ],
+  "Limits": [
+    "local repository only; no rest-server/TLS/append-only qualification",
+    "no source-read or network-byte measurement",
+    "no LUKS, full-media or physical crash qualification",
+    "no production adapter/agent or backup readiness"
+  ]
+}

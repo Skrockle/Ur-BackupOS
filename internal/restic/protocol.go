@@ -48,6 +48,8 @@ type Summary struct {
 	FilesNew        uint64    `json:"files_new"`
 	FilesChanged    uint64    `json:"files_changed"`
 	FilesUnmodified uint64    `json:"files_unmodified"`
+	DataBlobs       uint64    `json:"data_blobs"`
+	TreeBlobs       uint64    `json:"tree_blobs"`
 	DataAdded       uint64    `json:"data_added"`
 	DataPacked      uint64    `json:"data_added_packed"`
 	TotalFiles      uint64    `json:"total_files_processed"`

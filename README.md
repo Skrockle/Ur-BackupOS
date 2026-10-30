@@ -114,3 +114,5 @@ Der [gemeinsame native Runnerpfad](docs/development/2026-10-30-native-runner.md)
 Der [isolierte native Netzwerkpfad und die aktualisierten Enginebuilds](docs/development/2026-10-30-rest-gateway.md) ergänzen echte mTLS-/Append-only-/Quoten-/Restoreproben. [Lieferprofile](deploy/backends/README.md) fixieren Herstellerquellen, Modulstände und reproduzierte Binärdigests. Der Anschluss dieses Pfades an produktive Serveridentität/Agentjobs bleibt offen.
 
 Der [kontrollierte native Empfangsprozess](docs/development/2026-10-30-native-receiver.md) setzt das geprüfte Append-only-/Quotenprofil selbst und teilt Prozess-/Deskriptorlogik mit restic. Die echte Netzprobe läuft durch diesen Owner; der dauerhafte Server-/Jobanschluss bleibt offen.
+
+Der [interne native Serveranschluss](docs/development/2026-10-30-managed-native-server.md) verbindet den kontrollierten Receiver mit der bestehenden dauerhaften mTLS-Agentenaufnahme und dem aktuellen Widerruf. Echte Sicherung/Restore und Serviceausfall sind geprüft; öffentliche Aktivierung und Agentauftrag-/Secret-/Commitfluss bleiben offen. Die Dedup-Probe unterscheidet jetzt native Dateidatenblöcke und Verzeichnismetadaten.

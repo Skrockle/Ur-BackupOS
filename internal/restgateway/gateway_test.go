@@ -241,3 +241,44 @@ func TestNativeNamespaceCannotConfuseReservedObjectTypes(t *testing.T) {
 		t.Fatal("valid reserved application ID could not reach safe native namespace")
 	}
 }
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (w *deadlineRecorder) SetReadDeadline(t time.Time) error  { w.read = t; return nil }
+func (w *deadlineRecorder) SetWriteDeadline(t time.Time) error { w.write = t; return nil }
+func TestOnlyAuthorizedNativeRequestsExtendIODeadline(t *testing.T) {
+	g := fixture(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	now := time.Now()
+	w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	g.ServeAgent(w, httptest.NewRequest("GET", Prefix+"repo/config", nil), agent())
+	if w.Code != 204 || w.read.Before(now.Add(4*time.Minute)) || w.read.After(now.Add(5*time.Minute+time.Second)) || !w.write.Equal(w.read) {
+		t.Fatal("native IO window not bounded and applied")
+	}
+	p := agent()
+	p.RepositoryIDs = []string{"foreign"}
+	w = &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+	g.ServeAgent(w, httptest.NewRequest("GET", Prefix+"repo/config", nil), p)
+	if w.Code != 404 || !w.read.IsZero() || !w.write.IsZero() {
+		t.Fatal("denied request extended connection deadline")
+	}
+}
+
+func TestNativeTransportRejectsBrowserContextBeforeUpload(t *testing.T) {
+	var reached atomic.Int32
+	g := fixture(t, func(w http.ResponseWriter, _ *http.Request) { reached.Add(1); w.WriteHeader(204) })
+	for _, header := range []string{"Origin", "Sec-Fetch-Site"} {
+		r := httptest.NewRequest("POST", Prefix+"repo/data/"+strings.Repeat("d", 64), strings.NewReader("encrypted blob"))
+		r.Header.Set(header, "https://untrusted.invalid")
+		w := httptest.NewRecorder()
+		g.ServeAgent(w, r, agent())
+		if w.Code != 404 {
+			t.Error("browser-context native request accepted", header, w.Code)
+		}
+	}
+	if reached.Load() != 0 {
+		t.Fatal("browser-context request reached native receiver")
+	}
+}
