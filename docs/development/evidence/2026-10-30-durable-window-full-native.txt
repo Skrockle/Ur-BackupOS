@@ -1,0 +1,134 @@
+=== RUN   TestNativeAdapterUsesVaultClaimsAndDurableReceipt
+    adapter_test.go:196: native job completed once, reference=e0a023560b4a8536f58b979e548e43a5b8ad7431651692a3bd74a501a05df1a4, secret releases=3, restore entries=264; durable restart accepted
+--- PASS: TestNativeAdapterUsesVaultClaimsAndDurableReceipt (11.00s)
+=== RUN   TestNativeAdapterRejectsPartialSnapshotsAsSuccessfulJobs
+    adapter_test.go:274: three native exit-3 snapshots retained, job failed after bounded retries, zero successful reference; rejected artifacts survive restart
+--- PASS: TestNativeAdapterRejectsPartialSnapshotsAsSuccessfulJobs (25.48s)
+=== RUN   TestNativeAdapterRecoversCommitBeforeControllerCompletion
+    adapter_test.go:316: native receipt existed before controller completion; restart reconciled exactly one point without re-execution
+--- PASS: TestNativeAdapterRecoversCommitBeforeControllerCompletion (11.06s)
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints/old-controller
+    adapter_test.go:375: startup blocked without secret release: old-controller
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints/foreign-point
+    adapter_test.go:375: startup blocked without secret release: foreign-point
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints/missing-receipt
+    adapter_test.go:375: startup blocked without secret release: missing-receipt
+--- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints (26.05s)
+    --- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints/old-controller (9.24s)
+    --- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints/foreign-point (8.07s)
+    --- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints/missing-receipt (8.75s)
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/uuid
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/binary
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-state-overlap
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-key-overlap
+--- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary (14.98s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/uuid (4.97s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/binary (3.02s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-state-overlap (3.59s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-key-overlap (3.41s)
+=== RUN   TestNativeRouterTwoAdaptersShareRunnerAndRestore
+    adapter_test.go:546: first-routed: native receipt, isolated restore and 1 manifest entries verified
+    adapter_test.go:546: second-routed: native receipt, isolated restore and 1 manifest entries verified
+    adapter_test.go:590: both native inventories accepted after controller and adapter restart; completed references and untouched queue preserved
+--- PASS: TestNativeRouterTwoAdaptersShareRunnerAndRestore (13.16s)
+=== RUN   TestNativeAdmissionMigrationPreservesCommittedRestore
+    adapter_test.go:656: actual native point, explicit schema-9 to 10 migration with before-copy, unknown historical start binding, protected inventory and isolated manifest restore passed
+--- PASS: TestNativeAdmissionMigrationPreservesCommittedRestore (9.56s)
+=== RUN   TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe
+    agent_grant_test.go:136: actual durable finite pool admission (synthetic load sample)/Vault/dispatch/opaque registry/age recipient/password pipe/source launcher backup and isolated restore; controller claim remains protected, no fabricated commit
+--- PASS: TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe (5.31s)
+=== RUN   TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation
+    gateway_test.go:318: native mTLS backup/restore, scoped routing, header isolation, append-only overwrite rejection, quota, per-request revocation and missing/foreign certificate checks passed
+--- PASS: TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation (6.15s)
+=== RUN   TestNativeReceiverOwnsGuardsAndRejectsChangedRuntime
+--- PASS: TestNativeReceiverOwnsGuardsAndRejectsChangedRuntime (0.15s)
+=== RUN   TestNativeResticBackupRestore
+    restic_test.go:491: restore phase 0: 264 entries, 0.865s; content/mode/mtime/xattr/link match
+    restic_test.go:491: restore phase 2: 264 entries, 0.873s; content/mode/mtime/xattr/link match
+    restic_test.go:553: initial: files=262 logical=40257114 added=39977567 packed=12594461 repo_growth=12596594 duration=0.819s
+    restic_test.go:553: unchanged: files=262 logical=40257114 added=0 packed=0 repo_growth=476 duration=0.766s
+    restic_test.go:553: partial-change: files=262 logical=40257114 added=2525466 packed=2521380 repo_growth=2522705 duration=0.772s
+    restic_test.go:555: host=Rocky10; native qualification passed; no product readiness
+--- PASS: TestNativeResticBackupRestore (16.03s)
+=== RUN   TestNativeSummaryRejectsAmbiguousOrUncommittedOutput
+--- PASS: TestNativeSummaryRejectsAmbiguousOrUncommittedOutput (0.01s)
+=== RUN   TestNativeUnchangedDataDespiteAncestorMetadataChange
+--- PASS: TestNativeUnchangedDataDespiteAncestorMetadataChange (5.84s)
+=== RUN   TestUnchangedFileDataRequiresNativeDataAndFileCounters
+--- PASS: TestUnchangedFileDataRequiresNativeDataAndFileCounters (0.00s)
+=== RUN   TestNativeManagedServerUsesDurableAgentIdentity
+    server_test.go:235: actual managed server: pending invitation denied, enrollment, scoped native backup/restore, admin denial, readiness held, durable revoke on same TLS connection, receiver failure and healthy repository check passed
+--- PASS: TestNativeManagedServerUsesDurableAgentIdentity (6.30s)
+=== RUN   TestNativeBackupThroughHeldSourceDescriptor
+    source_descriptor_test.go:124: bare descriptor rejected as file backup; explicit children preserved original content and symlink after root replacement
+--- PASS: TestNativeBackupThroughHeldSourceDescriptor (6.69s)
+=== RUN   TestNativeSourceGuardBackupAndForeignReadDenial
+    source_guard_test.go:152: host=Rocky10 kernel=6.12.0-211.69.1.el10_2.x86_64 Landlock ABI 6: pinned native exec, held-root replacement, backup/restore, direct/intermediate-link/replacement denial exit3, healthy repository
+--- PASS: TestNativeSourceGuardBackupAndForeignReadDenial (7.68s)
+=== RUN   TestNativeSourceGuardExecHelper
+--- PASS: TestNativeSourceGuardExecHelper (0.00s)
+=== RUN   TestNativeSourceLauncherWholeRootLiteralExclusionAndRestore
+    source_launcher_test.go:218: actual source launcher: pinned supervisor/worker/engine, whole root, literal exclusion with bracket root, independent snapshot and isolated restore passed
+--- PASS: TestNativeSourceLauncherWholeRootLiteralExclusionAndRestore (5.54s)
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/eof
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/lease
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/maximum
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat-keeps-live
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/controller-loss
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/wrong-execution
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/supervisor-death
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/invalid-plan
+=== NAME  TestNativeSourceLauncherIndependentStopsAndMalformedControl
+    source_launcher_test.go:481: actual launcher: EOF, missing heartbeat, lease, fixed maximum, foreign execution, supervisor death after native exec, malformed plan; workers quiescent, no committed snapshot
+--- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl (32.72s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/eof (1.68s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat (6.19s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/lease (4.15s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/maximum (4.17s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat-keeps-live (7.29s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/controller-loss (2.23s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/wrong-execution (1.27s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor (1.26s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/supervisor-death (1.29s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/invalid-plan (0.05s)
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/engine-pin
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/writable-engine
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/secret-file
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-type
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/pipe-alias
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdin-file
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdout-file
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/root-mismatch
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/free-argument
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/worker-bypass
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-path
+=== NAME  TestNativeSourceLauncherRejectsInheritedAuthorityAliases
+    source_launcher_test.go:542: actual launcher rejected wrong pin, writable engine, secret/control aliases, inherited stdio files, wrong root/guard and free arguments without snapshots
+--- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases (10.41s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/engine-pin (0.68s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/writable-engine (0.67s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/secret-file (0.72s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-type (0.70s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/pipe-alias (0.70s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdin-file (0.70s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdout-file (0.68s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/root-mismatch (0.77s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/free-argument (0.69s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/worker-bypass (0.74s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-path (0.71s)
+=== RUN   TestNativeSourceLauncherRejectsExpiredStartWindow
+--- PASS: TestNativeSourceLauncherRejectsExpiredStartWindow (3.38s)
+=== RUN   TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup
+    source_launcher_test.go:616: actual native engine started before deadline and completed after deadline under live heartbeat supervision
+--- PASS: TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup (7.09s)
+=== RUN   TestNativeAgentWatchdogStopsUncommittedStream
+    watch_test.go:107: encrypted-PKI mTLS controller loss stopped actual streaming backup; Wait completed, no new snapshot, previous point checked and restored
+--- PASS: TestNativeAgentWatchdogStopsUncommittedStream (8.44s)
+PASS
+ok  	ur-backupos/internal/nativelab	234.087s

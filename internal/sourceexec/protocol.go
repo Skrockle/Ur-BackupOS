@@ -36,7 +36,7 @@ type Heartbeat struct {
 
 func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	var p Plan
-	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID || (!p.StartBefore.IsZero() && (p.StartBefore.Year() < 2000 || p.StartBefore.Year() >= 2200 || !now.Before(p.StartBefore))) {
+	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID || !p.StartBefore.Equal(p.Offer.StartBefore) || (!p.StartBefore.IsZero() && (p.StartBefore.Year() < 2000 || p.StartBefore.Year() >= 2200 || !now.Before(p.StartBefore))) {
 		return Plan{}, ErrPlan
 	}
 	wire, e := json.Marshal([]agentwire.Offer{p.Offer})

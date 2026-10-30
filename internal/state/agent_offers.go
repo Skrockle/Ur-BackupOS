@@ -43,6 +43,9 @@ func (s *Store) AgentOffers(ctx context.Context, fingerprint string, now time.Ti
 			return errDispatch
 		}
 		for _, c := range claims {
+			if e = loadAdmission(ctx, tx, &c); e != nil {
+				return errDispatch
+			}
 			if _, e = s.checkedClaim(ctx, tx, c, now); e != nil {
 				return errDispatch
 			}
@@ -50,7 +53,7 @@ func (s *Store) AgentOffers(ctx context.Context, fingerprint string, now time.Ti
 			if tx.QueryRowContext(ctx, "SELECT source_id,target_id FROM policies WHERE id=?", c.PolicyID).Scan(&source, &repository) != nil || !principal.Allows(access.NativeRepository, access.Scope{SourceID: source, RepositoryIDs: []string{repository}}) {
 				return errDispatch
 			}
-			offers = append(offers, agentwire.Offer{ProtocolVersion: agentwire.Version, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: source, RepositoryID: repository, Operation: "backup", LeaseUntil: c.LeaseUntil})
+			offers = append(offers, agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: source, RepositoryID: repository, Operation: "backup", LeaseUntil: c.LeaseUntil, StartBefore: c.StartBefore})
 		}
 		return nil
 	})

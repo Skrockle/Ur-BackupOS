@@ -12,7 +12,7 @@ import (
 
 func testPlan(t *testing.T) Plan {
 	now := time.Now().UTC()
-	return Plan{Format: 1, MaximumMillis: 60000, Profile: sourceprofile.Profile{Format: 1, PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Root: filepath.Join(t.TempDir(), "source[one]"), Consistency: "live-files", ExplicitLive: true, Paths: []string{"."}, ExcludePaths: []string{"cache"}}, Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}, Offer: agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: now.Add(time.Minute)}}
+	return Plan{Format: 1, MaximumMillis: 60000, Profile: sourceprofile.Profile{Format: 1, PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Root: filepath.Join(t.TempDir(), "source[one]"), Consistency: "live-files", ExplicitLive: true, Paths: []string{"."}, ExcludePaths: []string{"cache"}}, Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: now.Add(time.Minute)}}
 }
 
 func TestBoundedLauncherPlanAndLiteralArguments(t *testing.T) {
@@ -74,12 +74,14 @@ func TestLauncherStartWindowExpiresOnlyBeforeNativeStart(t *testing.T) {
 	now := time.Now()
 	for _, deadline := range []time.Time{now, now.Add(-time.Nanosecond), time.Date(1999, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC)} {
 		p.StartBefore = deadline
+		p.Offer.StartBefore = deadline
 		data, _ := json.Marshal(p)
 		if _, err := DecodePlan(data, now); err == nil {
 			t.Fatal("expired or unsupported launch deadline accepted")
 		}
 	}
 	p.StartBefore = now.Add(time.Second)
+	p.Offer.StartBefore = p.StartBefore
 	data, _ := json.Marshal(p)
 	if _, err := DecodePlan(data, now); err != nil {
 		t.Fatal(err)
@@ -96,7 +98,25 @@ func TestLauncherStartWindowExpiresOnlyBeforeNativeStart(t *testing.T) {
 		t.Fatal("local cutoff extended")
 	}
 	p.StartBefore = time.Time{}
+	p.Offer.StartBefore = time.Time{}
 	if !startPermitted(p, startCutoff(p, now), now.Add(24*time.Hour)) {
 		t.Fatal("unpooled job acquired an implicit start window")
+	}
+}
+
+func TestLauncherStartWindowMustMatchBoundOffer(t *testing.T) {
+	p := testPlan(t)
+	p.Offer.StartBefore = time.Now().Add(time.Minute)
+	for _, deadline := range []time.Time{time.Time{}, p.Offer.StartBefore.Add(time.Second), p.Offer.StartBefore.Add(-time.Second)} {
+		p.StartBefore = deadline
+		raw, _ := json.Marshal(p)
+		if _, err := DecodePlan(raw, time.Now()); err == nil {
+			t.Fatal("launcher changed or removed bound offer deadline")
+		}
+	}
+	p.StartBefore = p.Offer.StartBefore
+	raw, _ := json.Marshal(p)
+	if _, err := DecodePlan(raw, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

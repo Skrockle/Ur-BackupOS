@@ -49,7 +49,7 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	if !roots.AppendCertsFromPEM(public) {
 		t.Fatal("client CA fixture invalid")
 	}
-	offer := agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}
+	offer := agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}
 	var mode, calls atomic.Int32
 	started, stopped := make(chan struct{}), make(chan struct{})
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

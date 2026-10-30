@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -588,4 +589,69 @@ func TestNativeRouterTwoAdaptersShareRunnerAndRestore(t *testing.T) {
 	}
 	t.Log("both native inventories accepted after controller and adapter restart; completed references and untouched queue preserved")
 
+}
+
+func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
+	f := newAdapterFixture(t, false)
+	ctx := context.Background()
+	_, reference := f.backup(t, "before-admission-upgrade", true)
+	source := f.config.Bindings[0].SourcePath
+	want, err := manifest(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(f.lab.root, "controller")
+	// Build an exact schema-9 metadata fixture around this actual native point.
+	// Only this test-created controller is changed, with its owner closed.
+	old, err := sql.Open("sqlite", filepath.Join(directory, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"DROP TABLE execution_admissions", "PRAGMA user_version=9"} {
+		if _, err = old.Exec(q); err != nil {
+			old.Close()
+			t.Fatal(err)
+		}
+	}
+	if err = old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = state.Migrate(ctx, directory, filepath.Join(f.lab.root, "before-schema-ten")); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := state.Open(ctx, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	inventory, err := controller.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].Reference != reference || inventory[0].State != "succeeded" || inventory[0].StartBeforeKnown {
+		t.Fatal("migration changed point or invented historical admission", err)
+	}
+	cfg := f.config
+	cfg.Store = controller
+	adapter, err := native.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer adapter.Close()
+	if err = adapter.Recover(ctx, inventory); err != nil {
+		t.Fatal("migrated native inventory rejected", err)
+	}
+	if err = os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(f.lab.root, "migrated-restore")
+	f.lab.run(t, 0, "restore", reference+":"+source, "--target", target, "--verify", "--overwrite", "never")
+	got, err := manifest(target)
+	if err != nil || !reflect.DeepEqual(want, got) {
+		t.Fatal("native restore changed after admission migration", err)
+	}
+	t.Log("actual native point, explicit schema-9 to 10 migration with before-copy, unknown historical start binding, protected inventory and isolated manifest restore passed")
 }

@@ -9,12 +9,13 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/secrets"
 )
 
 func TestLegacyRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing.T) {
-	for _, version := range []int{4, 5, 6, 7, 8} {
+	for _, version := range []int{4, 5, 6, 7, 8, 9} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) { testLegacyRecoveryArchive(t, version) })
 	}
 }
@@ -29,6 +30,9 @@ func testLegacyRecoveryArchive(t *testing.T, version int) {
 		if _, err := source.db.Exec("PRAGMA user_version=4"); err != nil {
 			t.Fatal(err)
 		}
+	} else if version == 9 {
+		mustClaim(t, source, time.Now().UTC())
+		makeSchemaNine(t, source)
 	} else if version == 8 {
 		makeSchemaEight(t, source)
 	} else if version == 7 {
@@ -96,6 +100,12 @@ func testLegacyRecoveryArchive(t *testing.T, version int) {
 	status, err := restored.AuditStatus(ctx)
 	if err != nil || status.RestoreID == "" || status.Snapshot != snapshotHash(database) {
 		t.Fatal("missing new recovery binding", err)
+	}
+	if version == 9 {
+		inv, e := restored.Inventory(ctx)
+		if e != nil || len(inv) != 1 || !inv[0].Reconciling || inv[0].StartBeforeKnown {
+			t.Fatal("legacy recovery invented known start admission", e)
+		}
 	}
 	pending, err := restored.VaultRecoveryPending(ctx)
 	if err != nil || !pending {

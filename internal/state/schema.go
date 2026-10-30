@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 9
+const SchemaVersion = 10
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -141,12 +141,21 @@ func migrateSecurityTx(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-var tables = func() map[string]string {
+var tablesV9 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV8 {
 		r[k] = v
 	}
 	r["agent_dispatches"] = dispatchTable
+	return r
+}()
+
+var tables = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV9 {
+		r[k] = v
+	}
+	r["execution_admissions"] = admissionTable
 	return r
 }()
 
@@ -175,6 +184,9 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	if _, err = tx.ExecContext(ctx, dispatchTable); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, admissionTable); err != nil {
 		return err
 	}
 	for _, name := range vaultTables {
@@ -220,6 +232,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV7
 	} else if expected == 8 {
 		definitions = tablesV8
+	} else if expected == 9 {
+		definitions = tablesV9
 	}
 	var app, version int
 	var pageSize int
@@ -304,6 +318,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 9 {
 		if err = validateDispatches(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 10 {
+		if err = validateAdmissions(ctx, db); err != nil {
 			return err
 		}
 	}

@@ -42,6 +42,9 @@ func (s *Store) checkAgentObservationTx(ctx context.Context, tx *sql.Tx, fingerp
 	if e != nil || current.State != "running" || current.Kind != "backup" || current.ExecutionID != report.ExecutionID {
 		return rejected
 	}
+	if loadAdmission(ctx, tx, &current) != nil {
+		return rejected
+	}
 	if _, e = s.checkedClaim(ctx, tx, current, now); e != nil {
 		return rejected
 	}

@@ -84,7 +84,7 @@ func newSourceLauncher(t *testing.T) launcherFixture {
 	scratch, e := os.Open(directory)
 	must(e)
 	t.Cleanup(func() { scratch.Close() })
-	plan := sourceexec.Plan{Format: 1, Profile: profile, Binding: binding, MaximumMillis: 60000, Offer: agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}}
+	plan := sourceexec.Plan{Format: 1, Profile: profile, Binding: binding, MaximumMillis: 60000, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}}
 	return launcherFixture{l: l, launcher: launcher, engine: engine, root: root, repo: repo, scratch: scratch, guard: guard, directory: directory, plan: plan}
 }
 
@@ -545,6 +545,7 @@ func TestNativeSourceLauncherRejectsInheritedAuthorityAliases(t *testing.T) {
 func TestNativeSourceLauncherRejectsExpiredStartWindow(t *testing.T) {
 	f := newSourceLauncher(t)
 	f.plan.StartBefore = time.Now().Add(-time.Second).UTC()
+	f.plan.Offer.StartBefore = f.plan.StartBefore
 	_, writer, done := f.command(t)
 	if err := json.NewEncoder(writer).Encode(f.plan); err != nil {
 		t.Fatal(err)
@@ -572,6 +573,7 @@ func TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup(t *testing.T)
 	}
 	file.Close()
 	f.plan.StartBefore = time.Now().Add(3 * time.Second).UTC()
+	f.plan.Offer.StartBefore = f.plan.StartBefore
 	c, writer, done := f.command(t)
 	feedCtx, cancel := context.WithCancel(context.Background())
 	feedDone := make(chan error, 1)

@@ -60,7 +60,7 @@ func (s *Store) SealAgentJobSecret(ctx context.Context, c Claim, fingerprint str
 			return errVault
 		}
 		defer clear(plain)
-		offer := agentwire.Offer{ProtocolVersion: agentwire.Version, JobID: current.ID, ExecutionID: current.ExecutionID, PolicyID: current.PolicyID, SourceID: source, RepositoryID: repository, Operation: "backup", LeaseUntil: current.LeaseUntil}
+		offer := agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: current.ID, ExecutionID: current.ExecutionID, PolicyID: current.PolicyID, SourceID: source, RepositoryID: repository, Operation: "backup", LeaseUntil: current.LeaseUntil, StartBefore: current.StartBefore}
 		payload, e := json.Marshal(agentwire.SecretPayload{Format: 1, AgentID: principal.ID, Offer: offer, Purpose: "restic-password", NativeRepositoryID: binding.NativeRepositoryID(), NativeConfigSHA256: binding.NativeConfigSHA256(), Value: plain})
 		if e != nil {
 			return errVault

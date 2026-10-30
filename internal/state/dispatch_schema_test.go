@@ -42,7 +42,7 @@ func TestDispatchSchemaStagingRejectsUnboundOrIncompleteRows(t *testing.T) {
 
 func makeSchemaEight(t *testing.T, s *Store) {
 	t.Helper()
-	for _, q := range []string{"DROP TABLE agent_dispatches", "PRAGMA user_version=8"} {
+	for _, q := range []string{"DROP TABLE execution_admissions", "DROP TABLE agent_dispatches", "PRAGMA user_version=8"} {
 		if _, e := s.db.Exec(q); e != nil {
 			t.Fatal(e)
 		}

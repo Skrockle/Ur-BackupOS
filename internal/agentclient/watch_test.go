@@ -11,7 +11,7 @@ import (
 )
 
 func watchOffer() agentwire.Offer {
-	return agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Second)}
+	return agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Second)}
 }
 
 func TestWatchLeaseTimerInterruptsBlockedPoll(t *testing.T) {
@@ -40,7 +40,7 @@ func TestWatchLeaseTimerInterruptsBlockedPoll(t *testing.T) {
 }
 
 func TestWatchNeverRevivesOrExtendsLocalMaximum(t *testing.T) {
-	for _, failure := range []string{"missing", "replacement", "regression", "transport", "maximum"} {
+	for _, failure := range []string{"missing", "replacement", "regression", "transport", "maximum", "start-window"} {
 		t.Run(failure, func(t *testing.T) {
 			offer := watchOffer()
 			var calls atomic.Int32
@@ -50,6 +50,8 @@ func TestWatchNeverRevivesOrExtendsLocalMaximum(t *testing.T) {
 					switch failure {
 					case "missing":
 						return nil, nil
+					case "start-window":
+						current.StartBefore = time.Now().Add(time.Minute)
 					case "replacement":
 						current.ExecutionID = strings.Repeat("b", 32)
 					case "regression":

@@ -1,6 +1,6 @@
 # Nächster Integrationsblock: dauerhafte Startfrist pro Ausführung
 
-30. Oktober 2026, AP04 #14 / AP05 #15 / AP18 #28; REQ-JOB-001/003, REQ-ARCH-002; SEC-008/011/012/019/020/021. Status: vorgeschlagener Arbeitsvertrag für den nächsten Block, noch keine angenommene Migration oder Implementierung. Vor Implementierung Architekturentscheidung und Sicherheitsprüfung konkretisieren.
+30. Oktober 2026, AP04 #14 / AP05 #15 / AP18 #28; REQ-JOB-001/003, REQ-ARCH-002; SEC-008/011/012/019/020/021. Status: in Entwicklung gemäß [Entscheidung und Sicherheitsprüfung](../../architecture/2026-10-30-durable-start-window.md). [Aktueller Nachweis und Grenzen](../../development/2026-10-30-durable-start-window.md). Die folgenden Anforderungen bleiben der Arbeitsvertrag; kein Paket-/v1-Abschluss aus diesem Block.
 
 ## Problem und Integration
 

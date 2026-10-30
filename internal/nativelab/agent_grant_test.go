@@ -18,6 +18,7 @@ import (
 	"ur-backupos/internal/agentbinding"
 	"ur-backupos/internal/agentgrant"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/load"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/sourceexec"
 	"ur-backupos/internal/state"
@@ -54,7 +55,10 @@ func TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe(t *testing.T) {
 	must(e)
 	_, e = s.EnrollIdentity(ctx, token, credential, time.Now().UTC())
 	must(e)
-	claim, e := s.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	admissionAt := time.Now().UTC()
+	must(s.CreateJobPool(ctx, state.LocalVaultCaller(), state.JobPool{ID: "grant-pool", Zone: "UTC", Hour: admissionAt.Hour(), Minute: admissionAt.Minute(), WindowMinutes: 5, MaxParallel: 1, CPU: 75, Memory: 85, IOPressure: 10, NetworkMbps: 800, StartGapSeconds: 5, PolicyIDs: []string{"daily"}}))
+	admissionAt = time.Now().UTC()
+	claim, e := s.ClaimNextObserved(ctx, admissionAt, 1, time.Minute, load.Sample{At: admissionAt, CPU: 20, Memory: 20, IOPressure: 1, NetworkBytesPerSecond: 1, Valid: true})
 	must(e)
 	must(s.BindAgentDispatch(ctx, claim, "agent", time.Now().UTC()))
 	var nativeConfig struct {
@@ -70,7 +74,15 @@ func TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe(t *testing.T) {
 	must(e)
 	binding, e := registry.Lookup("agent", "daily")
 	must(e)
-	f.plan.Offer = agentwire.Offer{ProtocolVersion: 1, JobID: claim.ID, ExecutionID: claim.ExecutionID, PolicyID: claim.PolicyID, SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: claim.LeaseUntil}
+	offers, e := s.AgentOffers(ctx, credential.Fingerprint(), time.Now().UTC())
+	must(e)
+	if len(offers) != 1 || claim.StartBefore.IsZero() || !claim.StartBeforeKnown || !offers[0].StartBefore.Equal(claim.StartBefore) {
+		t.Fatal("native grant lost durable admission")
+	}
+	f.plan.Offer = offers[0]
+	f.plan.StartBefore = claim.StartBefore
+	claim, e = s.InspectClaim(ctx, claim, time.Now().UTC())
+	must(e)
 	sealed, e := s.SealAgentJobSecret(ctx, claim, credential.Fingerprint(), binding, filepath.Join(serverKeys, "identity.txt"))
 	must(e)
 	identity, e := secrets.ReadIdentity(filepath.Join(agentKeys, "identity.txt"))
@@ -117,9 +129,9 @@ func TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe(t *testing.T) {
 	}
 	current, e := s.InspectClaim(ctx, claim, time.Now().UTC())
 	must(e)
-	if current.State != "running" || current.ExecutionID != claim.ExecutionID {
+	if current.State != "running" || current.ExecutionID != claim.ExecutionID || !current.StartBeforeKnown || !current.StartBefore.Equal(f.plan.StartBefore) {
 		t.Fatal("grant fabricated job completion")
 	}
 	f.l.run(t, 0, "check", "--read-data")
-	t.Log("actual Vault/dispatch/opaque registry/age recipient/password pipe/source launcher backup and isolated restore; controller claim remains protected, no fabricated commit")
+	t.Log("actual durable finite pool admission (synthetic load sample)/Vault/dispatch/opaque registry/age recipient/password pipe/source launcher backup and isolated restore; controller claim remains protected, no fabricated commit")
 }

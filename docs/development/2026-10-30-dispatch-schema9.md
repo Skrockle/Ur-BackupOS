@@ -13,3 +13,7 @@ Der interne `BindAgentDispatch` bindet ausschließlich aktuelle laufende geschü
 Die Beobachtung bleibt untrusted. Keine Änderung von Lease, Locks, Jobstatus oder Backendreferenz. Sequenzüberleben bei Neustart, alte Epochen, parallele identische Wiederholungen und beschädigte persistierte Digests sind geprüft. Neue Secretfreigabe und nativer Abschluss benötigen weiterhin eigene unabhängige Belege.
 
 Allgemeine Race-Gesamtprüfung und Vet bestanden; nach zusätzlicher Integritätskorrektur betroffene Race-Regressionen erneut geprüft. Die echte native Schema-9-Backup-/Restorematrix mit beiden gepinnten Engines hat unter Race bestanden (125,082 Sekunden). [Prüfresultate](evidence/2026-10-30-dispatch9-checks.txt). Vet, Format und Cross-Builds Windows/amd64 sowie macOS/arm64 bestanden; diese Builds ersetzen keine native Plattformabnahme. CI-/Commitstand wird im Arbeitspaket ergänzt. Keine Produkt-/VM-/Plattformfreigabe daraus.
+
+## Nachfolgender Stand: dauerhafte Admission
+
+[Schema 10 und Angebotsformat 2](2026-10-30-durable-start-window.md) ergänzen die dauerhafte konkrete Startfrist, explizite Migration aus 1–9 und isolierte alte Recoveryarchive. Angebote, Watchdog, verschlüsselter Secretpayload und privater Launcherplan binden denselben Wert. Format-1-Statusbeobachtungen bleiben erhalten. Die zuvor beschriebene flüchtige Claimfrist ist damit im gemeinsamen Store behoben; konkrete Remoteausführung und Betriebsfreigabe bleiben offen. Die oben genannten Commit-/Teststände bleiben historische Nachweise.

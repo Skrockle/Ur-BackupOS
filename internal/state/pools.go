@@ -397,7 +397,7 @@ func (s *Store) ExecutionPermitted(ctx context.Context, c Claim, now time.Time, 
 		if err != nil {
 			return err
 		}
-		if current.Reconciling {
+		if current.Reconciling || (!current.StartBefore.IsZero() && !now.Before(current.StartBefore)) {
 			return nil
 		}
 		p, err := poolForJob(ctx, tx, c.ID)
@@ -436,6 +436,9 @@ func (s *Store) DeferUnstarted(ctx context.Context, c Claim, now time.Time, o Ou
 			return err
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE job_runs SET state='queued',attempt=attempt-1,execution_id='',claim_token='',owner_epoch='',lease_until=0,next_run=? WHERE job_id=?", now.Add(5*time.Second).UnixNano(), c.ID)
+		if err == nil {
+			err = deleteAdmission(ctx, tx, current)
+		}
 		return err
 	})
 }

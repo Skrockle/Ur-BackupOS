@@ -23,6 +23,8 @@ type Claim struct {
 	Reconciling bool
 	Reference   string
 	StartBefore time.Time
+	// StartBeforeKnown distinguishes legacy unknown admission from known no-limit.
+	StartBeforeKnown bool
 }
 
 type OutcomeStatus string
@@ -281,6 +283,7 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 					continue
 				}
 				c.StartBefore = deadline
+				c.StartBeforeKnown = true
 				if !deadline.IsZero() {
 					if _, e = tx.ExecContext(ctx, "UPDATE job_pools SET last_start=? WHERE id=(SELECT pool_id FROM pool_jobs WHERE job_id=?)", now.UnixNano(), c.ID); e != nil {
 						return e
@@ -295,11 +298,21 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 					}
 				}
 			}
+			if c.Reconciling {
+				if e = loadAdmission(ctx, tx, &c); e != nil {
+					return e
+				}
+			}
 			c.Token = randomID()
 			c.Epoch = s.epoch
 			c.LeaseUntil = now.Add(lease)
 			if _, e = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,attempt=?,execution_id=?,claim_token=?,owner_epoch=?,lease_until=? WHERE job_id=?", c.State, c.Attempt, c.ExecutionID, c.Token, c.Epoch, c.LeaseUntil.UnixNano(), c.ID); e != nil {
 				return e
+			}
+			if !c.Reconciling {
+				if e = writeAdmission(ctx, tx, c); e != nil {
+					return e
+				}
 			}
 			result = c
 			return nil
@@ -364,6 +377,9 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 			}
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,execution_id=?,claim_token='',owner_epoch=?,lease_until=0,next_run=?,backend_ref=? WHERE job_id=?", state, execution, epoch, next, ref, c.ID)
+		if err == nil && state == "queued" {
+			err = deleteAdmission(ctx, tx, current)
+		}
 		return err
 	})
 }
@@ -372,6 +388,12 @@ func (s *Store) checkedClaim(ctx context.Context, db schemaReader, c Claim, now 
 	current, err := scanClaim(db.QueryRowContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON r.job_id=j.id WHERE j.id=?", c.ID))
 	if err != nil || c.PolicyID != current.PolicyID || c.Kind != current.Kind || c.ArchiveTargetID != current.ArchiveTargetID || c.Attempt != current.Attempt || c.Epoch != s.epoch || c.Epoch != current.Epoch || !validRandomID(c.Token) || c.Token != current.Token || c.ExecutionID != current.ExecutionID || !now.Before(current.LeaseUntil) || (current.State != "running" && current.State != "reconciling") {
 		return Claim{}, errors.New("stale job claim")
+	}
+	if err = loadAdmission(ctx, db, &current); err != nil {
+		return Claim{}, err
+	}
+	if c.StartBeforeKnown != current.StartBeforeKnown || !c.StartBefore.Equal(current.StartBefore) || (current.State == "running" && !current.StartBeforeKnown) {
+		return Claim{}, errAdmission
 	}
 	locks, err := resources(ctx, db, current)
 	if err != nil {
@@ -489,7 +511,19 @@ func (s *Store) Inventory(ctx context.Context) ([]Claim, error) {
 			c.Reconciling = c.State == "reconciling"
 			result = append(result, c)
 		}
-		return rows.Err()
+		rowErr := rows.Err()
+		rows.Close()
+		if rowErr != nil {
+			return rowErr
+		}
+		if s.schema >= 10 {
+			for i := range result {
+				if err = loadAdmission(ctx, tx, &result[i]); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 	return result, err
 }

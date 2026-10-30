@@ -21,7 +21,7 @@ type agentSecretFixture struct {
 	binding                               agentbinding.Binding
 }
 
-func newAgentSecretFixture(t *testing.T) agentSecretFixture {
+func newAgentSecretFixture(t *testing.T, finite ...bool) agentSecretFixture {
 	t.Helper()
 	ctx := context.Background()
 	s, directory, key := vaultFixture(t)
@@ -39,7 +39,18 @@ func newAgentSecretFixture(t *testing.T) agentSecretFixture {
 	must(e)
 	_, e = s.EnrollIdentity(ctx, token, credential, now)
 	must(e)
-	claim := mustClaim(t, s, now)
+	var claim Claim
+	if len(finite) > 0 && finite[0] {
+		p := testPool()
+		p.Hour = now.Hour()
+		p.Minute = now.Minute()
+		p.WindowMinutes = 1
+		must(s.createJobPoolAt(ctx, LocalVaultCaller(), p, now.Add(-time.Second)))
+		claim, e = s.ClaimNextObserved(ctx, now, 1, 10*time.Minute, poolSample(now))
+		must(e)
+	} else {
+		claim = mustClaim(t, s, now)
+	}
 	must(s.BindAgentDispatch(ctx, claim, agentPrincipal().ID, now))
 	keys := filepath.Join(t.TempDir(), "agent-keys")
 	must(secrets.InitializeIdentity(keys))
@@ -55,7 +66,7 @@ func newAgentSecretFixture(t *testing.T) agentSecretFixture {
 	return agentSecretFixture{s, directory, key, agentKey, credential.Fingerprint(), claim, binding}
 }
 func (f agentSecretFixture) offer() agentwire.Offer {
-	return agentwire.Offer{ProtocolVersion: 1, JobID: f.claim.ID, ExecutionID: f.claim.ExecutionID, PolicyID: f.claim.PolicyID, SourceID: f.binding.SourceID(), RepositoryID: f.binding.RepositoryID(), Operation: "backup", LeaseUntil: f.claim.LeaseUntil}
+	return agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: f.claim.ID, ExecutionID: f.claim.ExecutionID, PolicyID: f.claim.PolicyID, SourceID: f.binding.SourceID(), RepositoryID: f.binding.RepositoryID(), Operation: "backup", LeaseUntil: f.claim.LeaseUntil, StartBefore: f.claim.StartBefore}
 }
 
 func TestAgentSecretRejectsTerminalDispatchAndRecoveryWithoutMutation(t *testing.T) {
@@ -145,7 +156,7 @@ func TestAgentSecretGrantBindsContextAndCommitsAuditBeforeDelivery(t *testing.T)
 }
 
 func TestAgentSecretDeniesLostAuthorityAndUnauditedDelivery(t *testing.T) {
-	for _, failure := range []string{"token", "lease", "dispatch", "epoch", "locks", "revoked", "scope", "corrupt-observation", "audit-full", "version", "restart"} {
+	for _, failure := range []string{"token", "lease", "dispatch", "epoch", "locks", "revoked", "scope", "corrupt-observation", "admission", "audit-full", "version", "restart"} {
 		t.Run(failure, func(t *testing.T) {
 			f := newAgentSecretFixture(t)
 			ctx := context.Background()
@@ -166,6 +177,8 @@ func TestAgentSecretDeniesLostAuthorityAndUnauditedDelivery(t *testing.T) {
 				e = f.store.RevokeIdentity(ctx, f.binding.AgentID(), time.Now().UTC())
 			case "scope":
 				_, e = f.store.db.Exec("DELETE FROM identity_repositories WHERE identity_id=?", f.binding.AgentID())
+			case "admission":
+				_, e = f.store.db.Exec("DELETE FROM execution_admissions")
 			case "corrupt-observation":
 				_, e = f.store.db.Exec("UPDATE agent_dispatches SET last_sequence=1,observation_hash=?,observation_json='{}'", strings.Repeat("a", 64))
 			case "audit-full":
@@ -198,13 +211,15 @@ func TestAgentGrantRejectsRecipientCorruptionAndEveryContextMismatch(t *testing.
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, field := range []string{"agent", "job", "execution", "policy", "source", "repository", "native-id", "config", "expiry", "corruption", "recipient"} {
+	for _, field := range []string{"agent", "job", "execution", "policy", "source", "repository", "native-id", "config", "expiry", "start-window", "corruption", "recipient"} {
 		t.Run(field, func(t *testing.T) {
 			offer := f.offer()
 			agent, repo, config, key := f.binding.AgentID(), f.binding.NativeRepositoryID(), f.binding.NativeConfigSHA256(), f.agentKey
 			cipher := append([]byte(nil), sealed...)
 			now := time.Now().UTC()
 			switch field {
+			case "start-window":
+				offer.StartBefore = time.Now().Add(time.Minute)
 			case "agent":
 				agent = "other-agent"
 			case "job":
@@ -240,5 +255,40 @@ func TestAgentGrantRejectsRecipientCorruptionAndEveryContextMismatch(t *testing.
 				t.Fatal("mismatched grant disclosed plaintext", field)
 			}
 		})
+	}
+}
+
+func TestAgentGrantAndOfferCarryPersistedStartWindow(t *testing.T) {
+	f := newAgentSecretFixture(t, true)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	offers, err := f.store.AgentOffers(ctx, f.fingerprint, now)
+	if err != nil || len(offers) != 1 || offers[0].StartBefore.IsZero() || !offers[0].StartBefore.Equal(f.claim.StartBefore) {
+		t.Fatal("offer lost durable start window", err)
+	}
+	cipher, err := f.store.SealAgentJobSecret(ctx, f.claim, f.fingerprint, f.binding, f.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := agentgrant.Open(cipher, f.agentKey, offers[0], f.binding.AgentID(), f.binding.NativeRepositoryID(), f.binding.NativeConfigSHA256(), now)
+	if err != nil || len(value) == 0 {
+		t.Fatal("bound start-window grant rejected", err)
+	}
+	clear(value)
+	for _, deadline := range []time.Time{time.Time{}, f.claim.StartBefore.Add(time.Second), f.claim.StartBefore.Add(-time.Second)} {
+		altered := offers[0]
+		altered.StartBefore = deadline
+		if value, err = agentgrant.Open(cipher, f.agentKey, altered, f.binding.AgentID(), f.binding.NativeRepositoryID(), f.binding.NativeConfigSHA256(), now); err == nil || len(value) != 0 {
+			t.Fatal("grant accepted removed or changed start window")
+		}
+	}
+	after, err := f.store.AgentOffers(ctx, f.fingerprint, f.claim.StartBefore.Add(time.Second))
+	if err != nil || len(after) != 1 || !after[0].StartBefore.Equal(f.claim.StartBefore) {
+		t.Fatal("window close removed running dispatch", err)
+	}
+	bad := f.claim
+	bad.StartBefore = time.Time{}
+	if cipher, err = f.store.SealAgentJobSecret(ctx, bad, f.fingerprint, f.binding, f.key); err == nil || len(cipher) != 0 {
+		t.Fatal("forged claim window released grant")
 	}
 }

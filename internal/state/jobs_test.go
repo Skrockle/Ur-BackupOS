@@ -97,7 +97,7 @@ func TestClaimLimitAndDuplicateAtFullCapacity(t *testing.T) {
 }
 
 func TestCorruptJobLocksAndReceiptsRejectOpenUnchanged(t *testing.T) {
-	for _, tamper := range []string{"DELETE FROM job_locks WHERE resource LIKE 'source:%'", "UPDATE job_locks SET execution_id='ffffffffffffffffffffffffffffffff'", "UPDATE job_runs SET claim_token=''", "UPDATE job_runs SET state='succeeded'", "DELETE FROM job_locks; DELETE FROM job_runs"} {
+	for _, tamper := range []string{"DELETE FROM job_locks WHERE resource LIKE 'source:%'", "UPDATE job_locks SET execution_id='ffffffffffffffffffffffffffffffff'", "UPDATE job_runs SET claim_token=''", "UPDATE job_runs SET state='succeeded'", "DELETE FROM execution_admissions; DELETE FROM job_locks; DELETE FROM job_runs"} {
 		t.Run(tamper, func(t *testing.T) {
 			s, dir := testStore(t)
 			seed(t, s)

@@ -1,7 +1,9 @@
 package agentwire
 
 import (
+	"bytes"
 	"encoding/hex"
+	"encoding/json"
 	"time"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/strictjson"
@@ -45,13 +47,21 @@ func DecodeOffers(data []byte, b Binding, now time.Time) ([]Offer, error) {
 	if strictjson.Decode(data, &offers) != nil || offers == nil || len(offers) > 8 {
 		return nil, ErrMessage
 	}
+	var fields []map[string]json.RawMessage
+	if json.Unmarshal(data, &fields) != nil || len(fields) != len(offers) {
+		return nil, ErrMessage
+	}
 	jobs, executions := map[string]bool{}, map[string]bool{}
 	allowed := map[string]bool{}
 	for _, id := range b.PolicyIDs {
 		allowed[id] = true
 	}
-	for _, offer := range offers {
-		if offer.ProtocolVersion != Version || !identifiers.Valid(offer.JobID) || !validExecutionID(offer.ExecutionID) || !allowed[offer.PolicyID] || offer.SourceID != b.SourceID || offer.RepositoryID != b.RepositoryID || offer.Operation != "backup" || !now.Before(offer.LeaseUntil) || offer.LeaseUntil.After(now.Add(10*time.Minute)) || jobs[offer.JobID] || executions[offer.ExecutionID] {
+	for index, offer := range offers {
+		raw, present := fields[index]["start_before"]
+		if !present || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			return nil, ErrMessage
+		}
+		if offer.ProtocolVersion != OfferVersion || (!offer.StartBefore.IsZero() && (offer.StartBefore.Year() < 2000 || offer.StartBefore.Year() >= 2200)) || !identifiers.Valid(offer.JobID) || !validExecutionID(offer.ExecutionID) || !allowed[offer.PolicyID] || offer.SourceID != b.SourceID || offer.RepositoryID != b.RepositoryID || offer.Operation != "backup" || !now.Before(offer.LeaseUntil) || offer.LeaseUntil.After(now.Add(10*time.Minute)) || jobs[offer.JobID] || executions[offer.ExecutionID] {
 			return nil, ErrMessage
 		}
 		jobs[offer.JobID] = true

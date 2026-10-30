@@ -27,7 +27,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 8)
+	s, err := openVersion(ctx, canonical, false, 9)
+	if err != nil {
+		s, err = openVersion(ctx, canonical, false, 8)
+	}
 	if err != nil {
 		s, err = openVersion(ctx, canonical, false, 7)
 	}
@@ -100,7 +103,12 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("job pool schema migration rejected")
 		}
 	}
-	if err = migrateDispatchTx(ctx, tx); err != nil {
+	if s.schema <= 8 {
+		if err = migrateDispatchTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if err = migrateAdmissionTx(ctx, tx); err != nil {
 		return err
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {

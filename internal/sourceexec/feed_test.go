@@ -47,6 +47,7 @@ func TestFeedMustConfirmObservationBeforeEmittingStartPlan(t *testing.T) {
 func TestFeedRejectsExpiredStartWindowWithoutPlanBytes(t *testing.T) {
 	p := testPlan(t)
 	p.StartBefore = time.Now().Add(-time.Second)
+	p.Offer.StartBefore = p.StartBefore
 	writer := &recordedControl{}
 	if err := Feed(context.Background(), writer, p, func() (agentwire.Offer, error) { return p.Offer, nil }); err == nil {
 		t.Fatal("expired launch plan emitted")

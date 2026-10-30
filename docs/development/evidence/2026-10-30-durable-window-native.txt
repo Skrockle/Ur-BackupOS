@@ -1,0 +1,11 @@
+=== RUN   TestNativeAdmissionMigrationPreservesCommittedRestore
+    adapter_test.go:656: actual native point, explicit schema-9 to 10 migration with before-copy, unknown historical start binding, protected inventory and isolated manifest restore passed
+--- PASS: TestNativeAdmissionMigrationPreservesCommittedRestore (10.47s)
+=== RUN   TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe
+    agent_grant_test.go:136: actual durable finite pool admission (synthetic load sample)/Vault/dispatch/opaque registry/age recipient/password pipe/source launcher backup and isolated restore; controller claim remains protected, no fabricated commit
+--- PASS: TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe (6.11s)
+=== RUN   TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup
+    source_launcher_test.go:616: actual native engine started before deadline and completed after deadline under live heartbeat supervision
+--- PASS: TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup (7.48s)
+PASS
+ok  	ur-backupos/internal/nativelab	24.067s

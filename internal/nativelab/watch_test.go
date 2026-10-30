@@ -77,7 +77,7 @@ func TestNativeAgentWatchdogStopsUncommittedStream(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	offer := agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}
+	offer := agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}
 	client, unavailable := metadataAgent(t, l, offer)
 	source := filepath.Join(l.root, "source")
 	must(os.WriteFile(filepath.Join(source, "approved.txt"), []byte("synthetic-known-healthy-backup"), 0o600))
