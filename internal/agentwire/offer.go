@@ -15,3 +15,8 @@ type Offer struct {
 	Operation       string    `json:"operation"`
 	LeaseUntil      time.Time `json:"lease_until"`
 }
+
+// SameExecution compares metadata bindings only; it grants no operation rights.
+func SameExecution(a, b Offer) bool {
+	return a.ProtocolVersion == b.ProtocolVersion && a.JobID == b.JobID && a.ExecutionID == b.ExecutionID && a.PolicyID == b.PolicyID && a.SourceID == b.SourceID && a.RepositoryID == b.RepositoryID && a.Operation == b.Operation
+}

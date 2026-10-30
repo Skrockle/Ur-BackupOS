@@ -1,7 +1,7 @@
 GO ?= go
 DIST := .build/dist
 
-.PHONY: check fmt-check vet test race fuzz dist server clean
+.PHONY: check fmt-check vet test race fuzz dist server source-exec clean
 
 check: fmt-check vet race
 
@@ -40,3 +40,8 @@ clean:
 server:
 	@mkdir -p .build
 	$(GO) build -trimpath -buildvcs=true -o .build/urbackupos-server ./cmd/urbackupos-server
+
+# Local Linux/amd64 launcher; not part of the signed checker/update set yet.
+source-exec:
+	@mkdir -p .build
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -buildvcs=true -o .build/urbackupos-source-exec ./cmd/urbackupos-source-exec

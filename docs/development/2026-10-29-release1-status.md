@@ -69,6 +69,8 @@ AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zie
 
 ## CI-Stand
 
+AP05: [Eigenständiger Quelllauncher mit Supervisor](2026-10-30-source-launcher.md) verbindet den vorhandenen Agent-Watchdog über eine begrenzte Steuerpipe mit gehaltenem Profilroot und gepinnter Engine. Ganze Rootauswahl/literale Ausschlüsse/Restore und unabhängige Fehlergrenzen werden am tatsächlichen Programm geprüft. Kein privilegierter Freeze-/Snapshothelper oder vollständiger produktiver Agent daraus; die v1-Gates bleiben offen.
+
 AP05: [Kernelgrenze für native Quelldateizugriffe](2026-10-30-source-process-boundary.md) verbindet den privaten Profilowner über gehaltene Deskriptoren mit einer isoliert geprüften Landlock-/nativen Enginegrenze. Direkte fremde Datei, Zwischenlinkausbruch und Root-Ersatz werden im echten Backupversuch abgewiesen; gültiger Punkt praktisch restauriert. Kein ausgelieferter Helperdienst, Freeze-/Snapshot-/Mount- oder v1-Abschluss daraus.
 
 AP05: [Agent-Watchdog und realer Backupabbruch](2026-10-30-agent-watchdog.md) ergänzen die lokale Lease-/Gesamtlaufzeitgrenze am bestehenden Go-mTLS-Client. Rotation/Widerruf stoppen aktive Beobachtungen, ohne Controllerlocks zu lösen. Isolierter nativer Streamabbruch nach Controllerfehler und Restore des vorherigen Sicherungspunktes geprüft. Unabhängiger Freeze-/Snapshothelper, native Produktionsintegration und restliche v1-Gates bleiben offen.

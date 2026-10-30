@@ -23,8 +23,8 @@ import (
 	"ur-backupos/internal/secrets"
 )
 
-func TestNativeAgentWatchdogStopsUncommittedStream(t *testing.T) {
-	l := newLab(t)
+func metadataAgent(t *testing.T, l nativeLab, offer agentwire.Offer) (*agentclient.Client, func()) {
+	t.Helper()
 	must := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -44,7 +44,6 @@ func TestNativeAgentWatchdogStopsUncommittedStream(t *testing.T) {
 	if !roots.AppendCertsFromPEM(public) {
 		t.Fatal("invalid synthetic CA")
 	}
-	offer := agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}
 	var unavailable atomic.Bool
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || r.Method != "GET" || r.URL.Path != "/api/v1/agent/offers" {
@@ -61,12 +60,25 @@ func TestNativeAgentWatchdogStopsUncommittedStream(t *testing.T) {
 	}))
 	front.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert}
 	front.StartTLS()
-	defer front.Close()
+	t.Cleanup(front.Close)
 	serverCA := filepath.Join(l.root, "server-ca.pem")
 	must(os.WriteFile(serverCA, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: front.Certificate().Raw}), 0o600))
 	client, e := agentclient.New(agentclient.Config{ControllerURL: front.URL, ServerCAFile: serverCA, ClientCAFile: caFile, RequestDirectory: request, IdentityFile: identity, CertificateFile: filepath.Join(issued, "certificate.pem"), Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}})
 	must(e)
-	defer client.Close()
+	t.Cleanup(client.Close)
+	return client, func() { unavailable.Store(true) }
+}
+
+func TestNativeAgentWatchdogStopsUncommittedStream(t *testing.T) {
+	l := newLab(t)
+	must := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	offer := agentwire.Offer{ProtocolVersion: 1, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}
+	client, unavailable := metadataAgent(t, l, offer)
 	source := filepath.Join(l.root, "source")
 	must(os.WriteFile(filepath.Join(source, "approved.txt"), []byte("synthetic-known-healthy-backup"), 0o600))
 	want, e := manifest(source)
@@ -80,7 +92,7 @@ func TestNativeAgentWatchdogStopsUncommittedStream(t *testing.T) {
 	// The real native backup holds an append lock while blocked on synthetic
 	// stdin. Controller unavailability, rather than direct caller cancellation,
 	// must terminate its process group and leave the prior point restorable.
-	l.checkLockAbortWith(t, operation, cancel, func() { unavailable.Store(true) })
+	l.checkLockAbortWith(t, operation, cancel, unavailable)
 	if watch.Context().Err() == nil {
 		t.Fatal("native abort did not originate from watchdog")
 	}

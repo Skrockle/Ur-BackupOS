@@ -1,0 +1,70 @@
+// Package sourceexec owns the unprivileged, local live-file launcher protocol.
+// It supplies no independent source/dispatch/secret or backend-commit authority.
+package sourceexec
+
+import (
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"time"
+	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/sourceprofile"
+	"ur-backupos/internal/strictjson"
+)
+
+const MaxPlanBytes = 64 << 10
+const MaxHeartbeatBytes = 512
+const HeartbeatWindow = 5 * time.Second
+
+var ErrPlan = errors.New("source launcher request rejected")
+
+type Plan struct {
+	Format        int                   `json:"format"`
+	Profile       sourceprofile.Profile `json:"profile"`
+	Binding       agentwire.Binding     `json:"binding"`
+	Offer         agentwire.Offer       `json:"offer"`
+	MaximumMillis int64                 `json:"maximum_millis"`
+}
+type Heartbeat struct {
+	Format      int       `json:"format"`
+	ExecutionID string    `json:"execution_id"`
+	Sequence    uint64    `json:"sequence"`
+	LeaseUntil  time.Time `json:"lease_until"`
+}
+
+func DecodePlan(data []byte, now time.Time) (Plan, error) {
+	var p Plan
+	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID {
+		return Plan{}, ErrPlan
+	}
+	wire, e := json.Marshal([]agentwire.Offer{p.Offer})
+	if e != nil {
+		return Plan{}, ErrPlan
+	}
+	if _, e = agentwire.DecodeOffers(wire, p.Binding, now); e != nil {
+		return Plan{}, ErrPlan
+	}
+	return p, nil
+}
+func decodeHeartbeat(data []byte, plan Plan, sequence uint64, lease, now time.Time) (Heartbeat, error) {
+	var h Heartbeat
+	if sequence >= 604800 || len(data) == 0 || len(data) > MaxHeartbeatBytes || strictjson.Decode(data, &h) != nil || h.Format != 1 || h.ExecutionID != plan.Offer.ExecutionID || h.Sequence == 0 || h.Sequence != sequence+1 || h.Sequence > 604800 || h.LeaseUntil.Before(lease) || !now.Before(h.LeaseUntil) || h.LeaseUntil.After(now.Add(10*time.Minute)) {
+		return Heartbeat{}, ErrPlan
+	}
+	return h, nil
+}
+func literalPattern(path string) string {
+	return strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]").Replace(filepath.ToSlash(path))
+}
+func arguments(p Plan) []string {
+	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID, "--tag", "urbackupos-source-v1", "--tag", "urbackupos-execution:" + p.Offer.ExecutionID}
+	for _, name := range p.Profile.ExcludePaths {
+		args = append(args, "--exclude", literalPattern(filepath.Join(p.Profile.Root, filepath.FromSlash(name))))
+	}
+	args = append(args, "--")
+	for _, name := range p.Profile.Paths {
+		args = append(args, filepath.Join(p.Profile.Root, filepath.FromSlash(name)))
+	}
+	return args
+}

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -21,8 +22,8 @@ var ErrIdentity = errors.New("native repository identity rejected")
 var ErrUnavailable = errors.New("native execution unavailable")
 var ErrStartWindow = errors.New("native start window closed")
 
-const Version = "0.19.1"
-const LinuxAMD64Digest = "0196ad084c189da99b47cc6dfab3a738d5196949864034851faa86d0b233800e"
+const Version = nativeexec.ResticVersion
+const LinuxAMD64Digest = nativeexec.ResticLinuxAMD64Digest
 const maxOutput = 4 << 20
 const maxSnapshots = 4096
 

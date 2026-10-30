@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync/atomic"
 	"time"
 	"ur-backupos/internal/agentwire"
 )
@@ -17,9 +18,25 @@ type Watch struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
 	done   chan struct{}
+	offer  agentwire.Offer
+	lease  atomic.Int64
 }
 
 func (w *Watch) Context() context.Context { return w.ctx }
+
+// CurrentOffer copies only the most recently confirmed metadata binding. It is
+// not source/secret permission and cannot revive a stopped observation.
+func (w *Watch) CurrentOffer() (agentwire.Offer, error) {
+	if w.ctx.Err() != nil {
+		return agentwire.Offer{}, ErrWatch
+	}
+	current := w.offer
+	current.LeaseUntil = time.Unix(0, w.lease.Load()).UTC()
+	if !time.Now().Before(current.LeaseUntil) {
+		return agentwire.Offer{}, ErrWatch
+	}
+	return current, nil
+}
 func (w *Watch) Close() {
 	w.cancel(ErrWatch)
 	<-w.done
@@ -42,17 +59,13 @@ func (c *Client) Watch(ctx context.Context, offer agentwire.Offer, maximum time.
 	return startWatch(ctx, c.lifetime, offer, maximum, time.Second, c.Poll, func() { c.watches.Add(-1) })
 }
 
-func sameExecution(a, b agentwire.Offer) bool {
-	return a.ProtocolVersion == b.ProtocolVersion && a.JobID == b.JobID && a.ExecutionID == b.ExecutionID && a.PolicyID == b.PolicyID && a.SourceID == b.SourceID && a.RepositoryID == b.RepositoryID && a.Operation == b.Operation
-}
-
 func startWatch(parent, lifetime context.Context, offer agentwire.Offer, maximum, interval time.Duration, poll func(context.Context) ([]agentwire.Offer, error), release func()) (*Watch, error) {
 	if maximum < time.Millisecond || maximum > 7*24*time.Hour || interval <= 0 || poll == nil || !time.Now().Before(offer.LeaseUntil) {
 		release()
 		return nil, ErrWatch
 	}
 	ctx, cancel := context.WithCancelCause(parent)
-	w := &Watch{ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	w := &Watch{ctx: ctx, cancel: cancel, done: make(chan struct{}), offer: offer}
 	stopLifetime := context.AfterFunc(lifetime, func() { cancel(ErrWatch) })
 	maximumTimer := time.AfterFunc(maximum, func() { cancel(ErrWatch) })
 	// Convert the wire wall-clock deadline once to a local monotonic deadline.
@@ -74,7 +87,7 @@ func startWatch(parent, lifetime context.Context, offer agentwire.Offer, maximum
 			return false
 		}
 		for _, current := range offers {
-			if sameExecution(current, offer) {
+			if agentwire.SameExecution(current, offer) {
 				if current.LeaseUntil.Before(lastLease) || !time.Now().Before(current.LeaseUntil) {
 					return false
 				}
@@ -83,6 +96,7 @@ func startWatch(parent, lifetime context.Context, offer agentwire.Offer, maximum
 					lastLease = current.LeaseUntil
 					leaseTimer.Reset(time.Until(leaseDeadline))
 				}
+				w.lease.Store(current.LeaseUntil.UnixNano())
 				return ctx.Err() == nil
 			}
 		}

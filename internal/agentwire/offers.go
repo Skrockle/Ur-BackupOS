@@ -12,8 +12,9 @@ const MaxOffersBytes = 16 << 10
 // Binding comes from the agent's protected local source configuration, never
 // from the controller response. Policy IDs map to registered local profiles.
 type Binding struct {
-	SourceID, RepositoryID string
-	PolicyIDs              []string
+	SourceID     string   `json:"source_id"`
+	RepositoryID string   `json:"repository_id"`
+	PolicyIDs    []string `json:"policy_ids"`
 }
 
 func validExecutionID(value string) bool {

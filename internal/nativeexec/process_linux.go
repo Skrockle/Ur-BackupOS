@@ -15,6 +15,11 @@ import (
 
 func Supported() bool { return runtime.GOARCH == "amd64" }
 
+func readOnlyBinary(file *os.File) bool {
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, file.Fd(), syscall.F_GETFL, 0)
+	return errno == 0 && flags&syscall.O_ACCMODE == syscall.O_RDONLY
+}
+
 // Command assigns binary FD3; subsequent extra descriptors start at FD4.
 // The caller retains ownership until Wait and independent quiescence.
 func Command(ctx context.Context, binary *os.File, extra []*os.File, dir string, args []string) (*exec.Cmd, error) {

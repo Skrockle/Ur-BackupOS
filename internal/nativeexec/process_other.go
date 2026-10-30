@@ -8,6 +8,8 @@ import (
 	"os/exec"
 )
 
+func readOnlyBinary(*os.File) bool { return false }
+
 func Supported() bool { return false }
 func Command(context.Context, *os.File, []*os.File, string, []string) (*exec.Cmd, error) {
 	return nil, ErrUnavailable

@@ -1,0 +1,55 @@
+=== RUN   TestNativeSourceLauncherWholeRootLiteralExclusionAndRestore
+    source_launcher_test.go:218: actual source launcher: pinned supervisor/worker/engine, whole root, literal exclusion with bracket root, independent snapshot and isolated restore passed
+--- PASS: TestNativeSourceLauncherWholeRootLiteralExclusionAndRestore (5.19s)
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/eof
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/lease
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/maximum
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat-keeps-live
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/controller-loss
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/wrong-execution
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/supervisor-death
+=== RUN   TestNativeSourceLauncherIndependentStopsAndMalformedControl/invalid-plan
+=== NAME  TestNativeSourceLauncherIndependentStopsAndMalformedControl
+    source_launcher_test.go:449: actual launcher: EOF, missing heartbeat, lease, fixed maximum, foreign execution, supervisor death after native exec, malformed plan; workers quiescent, no committed snapshot
+--- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl (34.36s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/eof (1.84s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat (6.26s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/lease (4.31s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/maximum (4.29s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/heartbeat-keeps-live (7.42s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/controller-loss (2.24s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/wrong-execution (1.38s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/extra-descriptor (1.30s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/supervisor-death (1.35s)
+    --- PASS: TestNativeSourceLauncherIndependentStopsAndMalformedControl/invalid-plan (0.04s)
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/engine-pin
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/writable-engine
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/secret-file
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-type
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/pipe-alias
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdin-file
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdout-file
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/root-mismatch
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/free-argument
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/worker-bypass
+=== RUN   TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-path
+=== NAME  TestNativeSourceLauncherRejectsInheritedAuthorityAliases
+    source_launcher_test.go:510: actual launcher rejected wrong pin, writable engine, secret/control aliases, inherited stdio files, wrong root/guard and free arguments without snapshots
+--- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases (11.15s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/engine-pin (0.69s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/writable-engine (0.73s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/secret-file (0.69s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-type (0.78s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/pipe-alias (0.71s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdin-file (0.75s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/stdout-file (0.74s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/root-mismatch (0.74s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/free-argument (0.69s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/worker-bypass (0.81s)
+    --- PASS: TestNativeSourceLauncherRejectsInheritedAuthorityAliases/guard-path (0.70s)
+PASS
+ok  	ur-backupos/internal/nativelab	51.747s

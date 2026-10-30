@@ -125,6 +125,13 @@ jobs:
             echo 'The unsafe legacy OpenPGP package must not enter our binaries.'
             exit 1
           fi
+      - name: Keep the source launcher outside controller and key-storage dependencies
+        run: |
+          go list -deps ./cmd/urbackupos-source-exec > source-exec-dependencies.txt
+          if grep -Eq '^(ur-backupos/internal/(state|secrets|server|pki|access|restic)$|modernc.org/|filippo.io/)' source-exec-dependencies.txt; then
+            echo 'The source launcher must not import controller, issuer, or Vault storage code.'
+            exit 1
+          fi
 
   build:
     name: Cross-platform builds
