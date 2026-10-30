@@ -63,6 +63,10 @@ Der [Entwicklungsnachweis vom 30. Oktober](2026-10-30-native-runner.md) ergänzt
 
 AP03-Produktgates bleiben bestehen; eine sichere lokale Machbarkeitsprüfung zieht keine Freigabe vor. AP04/AP08 werden wegen dieses Teilergebnisses nicht geschlossen.
 
+## Lokale Agentenquellprofile
+
+[Lokale Quellprofile und nativer FD-Versuch](2026-10-30-source-profiles.md): private lokale Bindung und Roottauschprüfung einschließlich Wiederöffnung implementiert. Echter Versuch belegt sowohl die ungeeignete nackte Procfs-Linkquelle als auch den Restore einer festen Auswahl unter gehaltenem Verzeichnis. Rekursive Start-/Mount-/Snapshot-/Watchdogfreigaben bleiben offen; kein fertiger Agent daraus.
+
 ## CI-Stand
 
 Die Jobpoolstände [ed3e948 / 40768839259](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40768839259) und [abb7690 / 40769670357](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40769670357) haben jeweils alle acht Jobs bestanden, einschließlich echter Linux-Browserprobe und Linux-/macOS-Race. Der spätere [geplante Lauf 40853728332](https://github.com/Skrockle/Ur-BackupOS/actions/runs/40853728332) wurde vor Ausführung wegen fehlgeschlagener Kontozahlungen bzw. Ausgabenlimit abgewiesen (GitHub-Checkannotation). Kein neuer Codefehler daraus belegt. Abrechnung/Ausgabenlimits wurden nicht verändert. Weitere Pushprüfungen werden bis zu einem belegten erfolgreichen Lauf ausdrücklich nicht als bestanden bezeichnet.

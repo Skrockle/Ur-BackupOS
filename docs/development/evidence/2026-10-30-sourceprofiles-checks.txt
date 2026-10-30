@@ -1,0 +1,13 @@
+=== RUN   TestSourceProfilesRequireLocalBindingAndExplicitConsistency
+--- PASS: TestSourceProfilesRequireLocalBindingAndExplicitConsistency (0.00s)
+=== RUN   TestPrivateSourceBundlePinsRootAndProtectsState
+--- PASS: TestPrivateSourceBundlePinsRootAndProtectsState (0.00s)
+=== RUN   TestSourceSelectionCannotTraverseOutsideHeldRoot
+--- PASS: TestSourceSelectionCannotTraverseOutsideHeldRoot (0.00s)
+PASS
+ok  	ur-backupos/internal/sourceprofile	1.011s
+=== RUN   TestNativeBackupThroughHeldSourceDescriptor
+    source_descriptor_test.go:124: bare descriptor rejected as file backup; explicit children preserved original content and symlink after root replacement
+--- PASS: TestNativeBackupThroughHeldSourceDescriptor (6.18s)
+PASS
+ok  	ur-backupos/internal/nativelab	7.203s
