@@ -1,0 +1,21 @@
+=== RUN   TestNativeOwnedReceiptStaysOutsideEngineAndConfirmsStop
+    source_launcher_test.go:688: private receipt writer absent from stopped native engine; EOF caused qualified Wait/group quiescence and bounded exclusive receipt, no snapshot
+--- PASS: TestNativeOwnedReceiptStaysOutsideEngineAndConfirmsStop (3.77s)
+=== RUN   TestNativeOwnedReceiptRejectsStdoutAlias
+--- PASS: TestNativeOwnedReceiptRejectsStdoutAlias (3.71s)
+=== RUN   TestNativeOwnedReceiptExpiredWindowProvesNoWorker
+--- PASS: TestNativeOwnedReceiptExpiredWindowProvesNoWorker (3.66s)
+=== RUN   TestNativeSourceOwnerRunnerReceiptCommitRestoreAndRestart
+    source_runner_test.go:138: common Runner/Vault/source profile/pinned supervisor private receipt/native protected commit, restart and isolated restore passed (264 manifest entries)
+--- PASS: TestNativeSourceOwnerRunnerReceiptCommitRestoreAndRestart (11.60s)
+=== RUN   TestNativeSourceOwnerMissingReceiptPoisonsOwnerAndKeepsClaim
+    source_runner_test.go:182: missing private process receipt blocked inspect/re-execution without further Vault release; durable claim remains protected
+--- PASS: TestNativeSourceOwnerMissingReceiptPoisonsOwnerAndKeepsClaim (4.57s)
+=== RUN   TestNativeSourceOwnerPartialPointNeverBecomesSuccessful
+    source_runner_test.go:238: three confirmed source exit-3 receipts retained native rejected points, bounded retries failed job without a healthy reference; reopen inventory preserved
+--- PASS: TestNativeSourceOwnerPartialPointNeverBecomesSuccessful (25.71s)
+=== RUN   TestNativeMissingSourceReceiptStopsCommonRunner
+    source_runner_test.go:257: missing source process receipt persisted unknown/reconciling and stopped common Runner after one attempt
+--- PASS: TestNativeMissingSourceReceiptStopsCommonRunner (7.30s)
+PASS
+ok  	ur-backupos/internal/nativelab	60.311s

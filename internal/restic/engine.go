@@ -51,6 +51,9 @@ func openEngine(binary, runtimeDir string, guard *os.File) (*engine, error) {
 }
 func (e *engine) invoke(ctx context.Context, b Binding, password []byte, startBefore time.Time, args ...string) (nativeResult, error) {
 	failed := nativeResult{Exit: -1, Quiet: true}
+	if nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil {
+		return failed, ErrUnavailable
+	}
 	if len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") {
 		return failed, ErrUnavailable
 	}

@@ -120,3 +120,27 @@ func TestLauncherStartWindowMustMatchBoundOffer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestControllerSnapshotAttributionIsTyped(t *testing.T) {
+	p := testPlan(t)
+	p.Instance = strings.Repeat("b", 32)
+	raw, _ := json.Marshal(p)
+	if _, err := DecodePlan(raw, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	args := arguments(p)
+	found := map[string]bool{}
+	for i, arg := range args {
+		if arg == "--tag" && i+1 < len(args) {
+			found[args[i+1]] = true
+		}
+	}
+	if len(found) != 4 || !found["ubos-instance:"+p.Instance] || !found["ubos-job:"+p.Offer.JobID] || !found["ubos-policy:"+p.Offer.PolicyID] || !found["ubos-execution:"+p.Offer.ExecutionID] {
+		t.Fatal("controller attribution differs")
+	}
+	p.Instance = "../foreign"
+	raw, _ = json.Marshal(p)
+	if _, err := DecodePlan(raw, time.Now()); err == nil {
+		t.Fatal("free instance accepted")
+	}
+}

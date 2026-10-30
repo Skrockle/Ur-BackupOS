@@ -13,3 +13,8 @@ func Command(context.Context, *os.File, *os.File, *os.File, *os.File, *os.File, 
 }
 func Run(context.Context) int { return 126 }
 func Worker() int             { return 126 }
+
+func CommandOwned(context.Context, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, string) (*exec.Cmd, error) {
+	return nil, ErrPlan
+}
+func RunOwned(context.Context) int { return 126 }

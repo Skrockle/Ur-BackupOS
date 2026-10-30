@@ -9,9 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"strings"
 	"time"
-	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/strictjson"
 )
@@ -125,35 +124,15 @@ func parseSnapshots(data []byte) ([]Snapshot, error) {
 	}
 	return out, nil
 }
+
 func executionTags(instance, policy, job, execution string) []string {
-	return []string{"ubos-instance:" + instance, "ubos-policy:" + policy, "ubos-job:" + job, "ubos-execution:" + execution}
+	tags, _ := backuptags.New(instance, policy, job, execution)
+	return tags
 }
-func executionFromTags(tags []string) (instance, policy, job, execution string, err error) {
-	if len(tags) != 4 {
+func executionFromTags(tags []string) (string, string, string, string, error) {
+	i, p, j, e, err := backuptags.Parse(tags)
+	if err != nil {
 		return "", "", "", "", ErrProtocol
 	}
-	seen := map[string]bool{}
-	for _, tag := range tags {
-		key, value, ok := strings.Cut(tag, ":")
-		if !ok || seen[key] {
-			return "", "", "", "", ErrProtocol
-		}
-		seen[key] = true
-		switch key {
-		case "ubos-instance":
-			instance = value
-		case "ubos-policy":
-			policy = value
-		case "ubos-job":
-			job = value
-		case "ubos-execution":
-			execution = value
-		default:
-			return "", "", "", "", ErrProtocol
-		}
-	}
-	if !randomID(instance) || !randomID(execution) || !identifiers.Valid(policy) || !identifiers.Valid(job) {
-		return "", "", "", "", ErrProtocol
-	}
-	return instance, policy, job, execution, nil
+	return i, p, j, e, nil
 }

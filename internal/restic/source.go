@@ -1,0 +1,271 @@
+package restic
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/nativeexec"
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/sourceexec"
+	"ur-backupos/internal/sourceguard"
+	"ur-backupos/internal/sourceprofile"
+	"ur-backupos/internal/state"
+)
+
+// SourceProcessConfig is private controller configuration, never a wire input.
+// Scratch must not expose the protected execution journal to the native worker.
+type SourceProcessConfig struct {
+	Binary           string `json:"binary"`
+	SHA256           string `json:"sha256"`
+	ScratchDirectory string `json:"scratch_directory"`
+	MaximumMillis    int64  `json:"maximum_millis"`
+}
+type sourceProcess struct {
+	config                 SourceProcessConfig
+	binary, guard, scratch *os.File
+	root                   *os.Root
+	profiles               map[string]*sourceprofile.Handle
+}
+
+func validateSourceConfig(c Config) error {
+	s := c.SourceProcess
+	if c.Store == nil || s == nil || !filepath.IsAbs(s.Binary) || filepath.Clean(s.Binary) != s.Binary || !digestID(s.SHA256) || s.MaximumMillis < 1 || s.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) {
+		return ErrUnavailable
+	}
+	canonical, err := privatefs.Destination(s.ScratchDirectory)
+	if err != nil || canonical != s.ScratchDirectory || s.ScratchDirectory == string(filepath.Separator) {
+		return ErrUnavailable
+	}
+	for _, p := range []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, c.Binary, s.Binary} {
+		if contained(p, s.ScratchDirectory) || contained(s.ScratchDirectory, p) {
+			return ErrIdentity
+		}
+	}
+	return nil
+}
+func openSourceProcess(c Config, create bool) (owner *sourceProcess, result error) {
+	if c.SourceProcess == nil {
+		return nil, nil
+	}
+	if _, err := sourceguard.ABI(); err != nil {
+		return nil, ErrUnavailable
+	}
+	s := &sourceProcess{config: *c.SourceProcess, profiles: map[string]*sourceprofile.Handle{}}
+	defer func() {
+		if result != nil {
+			s.close()
+		}
+	}()
+	var err error
+	s.binary, err = nativeexec.OpenBinary(s.config.Binary, s.config.SHA256)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if create {
+		if err = os.Mkdir(s.config.ScratchDirectory, 0o700); err != nil {
+			return nil, ErrUnavailable
+		}
+		if err = os.Mkdir(filepath.Join(s.config.ScratchDirectory, "tmp"), 0o700); err != nil {
+			return nil, ErrUnavailable
+		}
+	}
+	if privateDirectory(s.config.ScratchDirectory) != nil || privateDirectory(filepath.Join(s.config.ScratchDirectory, "tmp")) != nil {
+		return nil, ErrUnavailable
+	}
+	s.root, err = os.OpenRoot(s.config.ScratchDirectory)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	s.guard, err = privatefs.Lock(s.root, "source-exec.guard")
+	if err != nil {
+		return nil, ErrUncertain
+	}
+	s.scratch, err = s.root.Open(".")
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	for _, b := range c.Bindings {
+		for _, protected := range []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, b.SourcePath, b.RepositoryPath, s.config.ScratchDirectory} {
+			if contained(b.SourceProfileDirectory, protected) || contained(protected, b.SourceProfileDirectory) {
+				return nil, ErrIdentity
+			}
+		}
+		if checkSourceDigest(b) != nil {
+			return nil, ErrIdentity
+		}
+		binding := agentwire.Binding{SourceID: b.SourceID, RepositoryID: b.RepositoryID, PolicyIDs: []string{b.PolicyID}}
+		handle, err := sourceprofile.Open(b.SourceProfileDirectory, binding, []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, b.RepositoryPath, s.config.ScratchDirectory, c.Binary, s.config.Binary})
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		s.profiles[b.PolicyID] = handle
+		profile, err := handle.Profile()
+		if err != nil || profile.Root != b.SourcePath || len(profile.Paths) != 1 || profile.Paths[0] != "." {
+			return nil, ErrIdentity
+		}
+	}
+	return s, nil
+}
+func checkSourceDigest(b Binding) error {
+	files, err := privatefs.ReadBundle(b.SourceProfileDirectory, "agent-source-profile-v1", []string{"profile.json"})
+	if err != nil {
+		return ErrIdentity
+	}
+	sum := sha256.Sum256(files["profile.json"])
+	if hex.EncodeToString(sum[:]) != b.SourceProfileSHA256 {
+		return ErrIdentity
+	}
+	return nil
+}
+func (s *sourceProcess) close() error {
+	if s == nil {
+		return nil
+	}
+	var result error
+	for _, h := range s.profiles {
+		result = errors.Join(result, h.Close())
+	}
+	for _, f := range []*os.File{s.binary, s.guard, s.scratch} {
+		if f != nil {
+			result = errors.Join(result, f.Close())
+		}
+	}
+	if s.root != nil {
+		result = errors.Join(result, s.root.Close())
+	}
+	return result
+}
+func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Store, b Binding, c state.Claim, instance string, password []byte) (nativeResult, error) {
+	failed := nativeResult{Exit: -1, Quiet: true}
+	if nativeexec.VerifyBinary(s.binary, s.config.SHA256) != nil || !c.StartBeforeKnown || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") || checkSourceDigest(b) != nil || verifyConfig(b) != nil {
+		return failed, ErrUnavailable
+	}
+	profile := s.profiles[b.PolicyID]
+	if profile == nil {
+		return failed, ErrUnavailable
+	}
+	selected, err := profile.Profile()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	source, err := profile.DuplicateRootForExec()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	defer source.Close()
+	repository, err := os.Open(b.RepositoryPath)
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	defer repository.Close()
+	passwordRead, passwordWrite, err := os.Pipe()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	defer passwordRead.Close()
+	secret := append(append([]byte(nil), password...), '\n')
+	_, err = passwordWrite.Write(secret)
+	clear(secret)
+	closed := passwordWrite.Close()
+	if err != nil || closed != nil {
+		return failed, ErrUnavailable
+	}
+	controlRead, controlWrite, err := os.Pipe()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	defer controlRead.Close()
+	defer controlWrite.Close()
+	receiptRead, receiptWrite, err := os.Pipe()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	defer receiptRead.Close()
+	defer receiptWrite.Close()
+	processCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd, err := sourceexec.CommandOwned(processCtx, s.binary, e.binary, passwordRead, source, repository, s.scratch, controlRead, s.guard, receiptWrite, s.config.ScratchDirectory)
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return cmd.Process.Signal(os.Interrupt)
+	}
+	progress := &progressOutput{cancel: cancel}
+	stderr := &boundedOutput{cancel: cancel}
+	cmd.Stdout, cmd.Stderr = progress, stderr
+	if ctx.Err() != nil {
+		return failed, ErrUnavailable
+	}
+	if !c.StartBefore.IsZero() && !time.Now().Before(c.StartBefore) {
+		return failed, ErrStartWindow
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err = cmd.Start(); err != nil {
+		return failed, ErrUnavailable
+	}
+	controlRead.Close()
+	receiptWrite.Close()
+	plan := sourceexec.Plan{Format: 1, Instance: instance, Profile: selected, Binding: agentwire.Binding{SourceID: b.SourceID, RepositoryID: b.RepositoryID, PolicyIDs: []string{b.PolicyID}}, MaximumMillis: s.config.MaximumMillis, StartBefore: c.StartBefore}
+	observe := func() (agentwire.Offer, error) {
+		current, err := store.InspectClaim(processCtx, c, time.Now().UTC())
+		if err != nil || current.Reconciling {
+			return agentwire.Offer{}, ErrUnavailable
+		}
+		return agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: current.ID, ExecutionID: current.ExecutionID, PolicyID: current.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "backup", LeaseUntil: current.LeaseUntil, StartBefore: current.StartBefore}, nil
+	}
+	plan.Offer, err = observe()
+	feedCtx, stopFeed := context.WithCancel(processCtx)
+	feedDone := make(chan error, 1)
+	go func() { feedDone <- sourceexec.Feed(feedCtx, controlWrite, plan, observe) }()
+	waitErr := cmd.Wait()
+	stopFeed()
+	<-feedDone
+	result := nativeResult{Exit: exitCode(waitErr), Started: true}
+	if receiptRead.SetReadDeadline(time.Now().Add(time.Second)) != nil {
+		return result, ErrUncertain
+	}
+	data, readErr := io.ReadAll(io.LimitReader(receiptRead, sourceexec.MaxReceiptBytes+1))
+	receipt, receiptErr := sourceexec.DecodeReceipt(data, c.ExecutionID, result.Exit)
+	if readErr != nil || receiptErr != nil || !platformQuiet(cmd.Process.Pid) {
+		return result, ErrUncertain
+	}
+	result = nativeReceiptResult(receipt)
+	if !result.Started {
+		if result.Quiet && !c.StartBefore.IsZero() && !time.Now().Before(c.StartBefore) {
+			return result, ErrStartWindow
+		}
+		return result, ErrEngine
+	}
+	if progress.finish() != nil {
+		return result, ErrProtocol
+	}
+	if bytes.Contains(progress.summary, password) || bytes.Contains(stderr.Bytes(), password) {
+		return result, ErrProtocol
+	}
+	result.Stdout = append([]byte(nil), progress.summary...)
+	if waitErr != nil || processCtx.Err() != nil || !result.Quiet {
+		return result, ErrEngine
+	}
+	return result, nil
+}
+
+func nativeReceiptResult(receipt sourceexec.Receipt) nativeResult {
+	exit := receipt.Exit
+	if !receipt.Started {
+		exit = -1
+	}
+	return nativeResult{Exit: exit, Started: receipt.Started, Quiet: receipt.Quiescent}
+}

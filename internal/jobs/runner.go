@@ -29,6 +29,9 @@ type Adapter interface {
 // ScopedAdapter advertises finite executor capabilities, not user permissions.
 type ScopedAdapter interface{ ClaimScope() state.ClaimScope }
 
+// ErrAdapterFenced requires a fresh owner before any further native work.
+var ErrAdapterFenced = errors.New("adapter owner fenced; restart and independent recovery required")
+
 var ErrShutdown = errors.New("adapter shutdown unconfirmed; resources remain protected")
 
 type Runner struct {
@@ -266,6 +269,7 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 	if err == nil && !c.Reconciling && observation.Status == state.Absent && observation.Quiescent && observation.NotStarted {
 		deferred = true
 	}
+	fenced := errors.Is(err, ErrAdapterFenced)
 	join()
 	if renewalError != nil {
 		err = renewalError
@@ -283,5 +287,11 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 		observation.Quiescent = false
 		observation.NotStarted = false
 	}
-	return r.Store.Resolve(persist, c, time.Now().UTC(), observation)
+	if err := r.Store.Resolve(persist, c, time.Now().UTC(), observation); err != nil {
+		return err
+	}
+	if fenced {
+		return ErrShutdown
+	}
+	return nil
 }

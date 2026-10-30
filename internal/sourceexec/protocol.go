@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/strictjson"
 )
@@ -20,6 +21,7 @@ const HeartbeatWindow = 5 * time.Second
 var ErrPlan = errors.New("source launcher request rejected")
 
 type Plan struct {
+	Instance      string                `json:"instance,omitempty"`
 	Format        int                   `json:"format"`
 	Profile       sourceprofile.Profile `json:"profile"`
 	Binding       agentwire.Binding     `json:"binding"`
@@ -38,6 +40,11 @@ func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	var p Plan
 	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID || !p.StartBefore.Equal(p.Offer.StartBefore) || (!p.StartBefore.IsZero() && (p.StartBefore.Year() < 2000 || p.StartBefore.Year() >= 2200 || !now.Before(p.StartBefore))) {
 		return Plan{}, ErrPlan
+	}
+	if p.Instance != "" {
+		if _, e := backuptags.New(p.Instance, p.Offer.PolicyID, p.Offer.JobID, p.Offer.ExecutionID); e != nil {
+			return Plan{}, ErrPlan
+		}
 	}
 	wire, e := json.Marshal([]agentwire.Offer{p.Offer})
 	if e != nil {
@@ -59,7 +66,15 @@ func literalPattern(path string) string {
 	return strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]").Replace(filepath.ToSlash(path))
 }
 func arguments(p Plan) []string {
-	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID, "--tag", "urbackupos-source-v1", "--tag", "urbackupos-execution:" + p.Offer.ExecutionID}
+	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}
+	if p.Instance == "" {
+		args = append(args, "--tag", "urbackupos-source-v1", "--tag", "urbackupos-execution:"+p.Offer.ExecutionID)
+	} else {
+		tags, _ := backuptags.New(p.Instance, p.Offer.PolicyID, p.Offer.JobID, p.Offer.ExecutionID)
+		for _, tag := range tags {
+			args = append(args, "--tag", tag)
+		}
+	}
 	for _, name := range p.Profile.ExcludePaths {
 		args = append(args, "--exclude", literalPattern(filepath.Join(p.Profile.Root, filepath.FromSlash(name))))
 	}

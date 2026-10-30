@@ -14,27 +14,31 @@ import (
 )
 
 type Binding struct {
-	PolicyID           string               `json:"policy_id"`
-	SourceID           string               `json:"source_id"`
-	RepositoryID       string               `json:"repository_id"`
-	NativeRepositoryID string               `json:"native_repository_id"`
-	NativeConfigSHA256 string               `json:"native_config_sha256"`
-	SourcePath         string               `json:"source_path"`
-	RepositoryPath     string               `json:"repository_path"`
-	Password           state.VaultReference `json:"password"`
+	PolicyID               string               `json:"policy_id"`
+	SourceID               string               `json:"source_id"`
+	RepositoryID           string               `json:"repository_id"`
+	NativeRepositoryID     string               `json:"native_repository_id"`
+	NativeConfigSHA256     string               `json:"native_config_sha256"`
+	SourcePath             string               `json:"source_path"`
+	RepositoryPath         string               `json:"repository_path"`
+	Password               state.VaultReference `json:"password"`
+	SourceProfileDirectory string               `json:"source_profile_directory,omitempty"`
+	SourceProfileSHA256    string               `json:"source_profile_sha256,omitempty"`
 }
 type Config struct {
 	Store                                   *state.Store
 	Binary, RuntimeDirectory, VaultIdentity string
 	Bindings                                []Binding
+	SourceProcess                           *SourceProcessConfig
 }
 type runtimeManifest struct {
-	AuthorityEpoch int64     `json:"authority_epoch"`
-	EngineVersion  string    `json:"engine_version"`
-	EngineDigest   string    `json:"engine_digest"`
-	Format         int       `json:"format"`
-	Instance       string    `json:"instance"`
-	Bindings       []Binding `json:"bindings"`
+	AuthorityEpoch int64                `json:"authority_epoch"`
+	EngineVersion  string               `json:"engine_version"`
+	EngineDigest   string               `json:"engine_digest"`
+	Format         int                  `json:"format"`
+	Instance       string               `json:"instance"`
+	Bindings       []Binding            `json:"bindings"`
+	SourceProcess  *SourceProcessConfig `json:"source_process,omitempty"`
 }
 
 func privateDirectory(path string) error {
@@ -90,10 +94,24 @@ func validateConfig(ctx context.Context, c Config) (runtimeManifest, error) {
 		return runtimeManifest{}, err
 	}
 	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: Version, EngineDigest: LinuxAMD64Digest, Format: 1, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
+	if c.SourceProcess != nil {
+		copy := *c.SourceProcess
+		out.SourceProcess = &copy
+		if validateSourceConfig(c) != nil {
+			return runtimeManifest{}, ErrUnavailable
+		}
+	}
 	sort.Slice(out.Bindings, func(i, j int) bool { return out.Bindings[i].PolicyID < out.Bindings[j].PolicyID })
 	seen := map[string]bool{}
 	for _, b := range out.Bindings {
 		if !identifiers.Valid(b.PolicyID) || !identifiers.Valid(b.SourceID) || !identifiers.Valid(b.RepositoryID) || !digestID(b.NativeRepositoryID) || !digestID(b.NativeConfigSHA256) || !identifiers.Valid(b.Password.ID) || b.Password.Version < 1 || b.Password.Version > 32 || seen[b.PolicyID] || seen["repo:"+b.RepositoryID] || seen["source:"+b.SourceID] {
+			return runtimeManifest{}, ErrUnavailable
+		}
+		if c.SourceProcess == nil {
+			if b.SourceProfileDirectory != "" || b.SourceProfileSHA256 != "" {
+				return runtimeManifest{}, ErrUnavailable
+			}
+		} else if !digestID(b.SourceProfileSHA256) || b.SourceProfileDirectory == "" {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		seen[b.PolicyID] = true
@@ -108,6 +126,13 @@ func validateConfig(ctx context.Context, c Config) (runtimeManifest, error) {
 		for _, p := range []string{b.SourcePath, b.RepositoryPath} {
 			if contained(p, c.RuntimeDirectory) || contained(c.RuntimeDirectory, p) {
 				return runtimeManifest{}, ErrUnavailable
+			}
+		}
+		if c.SourceProcess != nil {
+			for _, path := range []string{b.SourcePath, b.RepositoryPath, b.SourceProfileDirectory} {
+				if contained(path, c.SourceProcess.ScratchDirectory) || contained(c.SourceProcess.ScratchDirectory, path) {
+					return runtimeManifest{}, ErrUnavailable
+				}
 			}
 		}
 		if contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath) {

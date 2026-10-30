@@ -33,6 +33,42 @@ func Command(ctx context.Context, launcher, engine, password, source, repository
 	return cmd, nil
 }
 
+// CommandOwned adds a private supervisor-only receipt writer at FD11.
+func CommandOwned(ctx context.Context, launcher, engine, password, source, repository, scratch, control, guard, receipt *os.File, directory string) (*exec.Cmd, error) {
+	cmd, e := nativeexec.Command(ctx, launcher, []*os.File{engine, password, source, repository, scratch, control, guard, receipt}, directory, []string{"run-owned"})
+	if e != nil {
+		return nil, e
+	}
+	cmd.SysProcAttr.Pdeathsig = unix.SIGKILL
+	return cmd, nil
+}
+func RunOwned(ctx context.Context) int {
+	var held unix.Stat_t
+	flags, e := unix.FcntlInt(11, unix.F_GETFL, 0)
+	if e != nil || flags&unix.O_ACCMODE != unix.O_WRONLY || unix.Fstat(11, &held) != nil || held.Mode&unix.S_IFMT != unix.S_IFIFO {
+		return 126
+	}
+	for fd := 0; fd <= 10; fd++ {
+		var other unix.Stat_t
+		if unix.Fstat(fd, &other) == nil && other.Dev == held.Dev && other.Ino == held.Ino {
+			return 126
+		}
+	}
+	writer := os.NewFile(11, "supervisor-receipt")
+	defer writer.Close()
+	receipt := Receipt{Format: 1, Quiescent: true}
+	code := run(ctx, &receipt)
+	receipt.Exit = code
+	data, e := json.Marshal(receipt)
+	if e != nil || len(data) > MaxReceiptBytes {
+		return 126
+	}
+	if n, e := writer.Write(data); e != nil || n != len(data) {
+		return 126
+	}
+	return code
+}
+
 type roleError string
 
 func (e roleError) Error() string { return string(e) }
@@ -180,7 +216,8 @@ func events(ctx context.Context, file *os.File) <-chan event {
 
 // Run supervises a single existing live-file dispatch. Its exit is NOT a
 // backend receipt or authority to unlock/retry a shared job.
-func Run(ctx context.Context) int {
+func Run(ctx context.Context) int { return run(ctx, nil) }
+func run(ctx context.Context, receipt *Receipt) int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	f, e := inheritedFiles()
@@ -223,6 +260,9 @@ func Run(ctx context.Context) int {
 	if e != nil || !sourceMatches(p, f) {
 		return reject("supervisor-plan")
 	}
+	if receipt != nil {
+		receipt.ExecutionID = p.Offer.ExecutionID
+	}
 	cutoff := startCutoff(p, observed)
 	tick, e := captureStartTick(cutoff)
 	if e != nil {
@@ -258,6 +298,10 @@ func Run(ctx context.Context) int {
 	if !startPermitted(p, cutoff, time.Now()) {
 		return reject("supervisor-start-window")
 	}
+	if receipt != nil {
+		receipt.Started = true
+		receipt.Quiescent = false
+	}
 	if e = worker.Start(); e != nil {
 		return 126
 	}
@@ -273,6 +317,9 @@ func Run(ctx context.Context) int {
 			if !nativeexec.GroupQuiet(worker.Process.Pid) {
 				return 125
 			}
+			if receipt != nil {
+				receipt.Quiescent = true
+			}
 			return 125
 		case <-time.After(4 * time.Second):
 			return 125
@@ -287,7 +334,11 @@ func Run(ctx context.Context) int {
 	for {
 		select {
 		case result := <-done:
-			if !validDeadline() || !nativeexec.GroupQuiet(worker.Process.Pid) {
+			quiet := nativeexec.GroupQuiet(worker.Process.Pid)
+			if receipt != nil {
+				receipt.Quiescent = quiet
+			}
+			if !validDeadline() || !quiet {
 				return 125
 			}
 			code := nativeexec.ExitCode(result)

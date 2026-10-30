@@ -39,3 +39,7 @@ GitHub Actions ist weiterhin wegen der dokumentierten Konto-/Ausgabenlimit-Abwei
 ## Mehrere Adapter unter gemeinsamer Admission
 
 Der [Routerblock vom 30. Oktober](2026-10-30-adapter-routing.md) ergänzt eine einmalige globale Recoverybarriere und eindeutige Policyzuordnung im vorhandenen Runner. Zwei native Adapter mit gemeinsamer State-/Vaultinstanz, echten isolierten Restores und Controller-/Adapterneustart geprüft. Remoteagenten sind dadurch noch nicht als Abschlussowner angebunden; kein Paket-/Releaseabschluss.
+
+## Lokaler Quellprozess am selben Runner
+
+Der [Source-Ownerblock vom 30./31. Oktober](2026-10-30-source-runner-owner.md) verbindet den unprivilegierten Quelllauncher optional mit dem vorhandenen Adapter, Vault, geschütztem Journal und gemeinsamer Jobsteuerung. Ein privater Supervisorbeleg bestätigt nur lokale Prozessquieszenz; Commit bleibt beim unabhängigen nativen Inventar-/Journalowner. Fehlender Beleg fencet den Adapter und stoppt den Runner nach persistiertem Unknown. Native Backup-/Restore-/Wiederanlauf-/Teilfehlerproben bestanden; kein Remoteagent-/Paket-/v1-Abschluss.

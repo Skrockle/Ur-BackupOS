@@ -185,3 +185,16 @@ func (h *Handle) Close() error {
 	h.closed = true
 	return h.root.Close()
 }
+
+// Profile returns a checked immutable copy, not filesystem or launch authority.
+func (h *Handle) Profile() (Profile, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.checkLocked() != nil {
+		return Profile{}, ErrProfile
+	}
+	p := h.profile
+	p.Paths = append([]string(nil), p.Paths...)
+	p.ExcludePaths = append([]string(nil), p.ExcludePaths...)
+	return p, nil
+}

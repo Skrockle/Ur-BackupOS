@@ -1,0 +1,99 @@
+Fetching vulnerabilities from the database...
+
+Checking the code against the vulnerabilities...
+
+The package pattern matched the following 41 root packages:
+  ur-backupos/internal/archives
+  ur-backupos/internal/buildinfo
+  ur-backupos/internal/clients
+  ur-backupos/internal/storage
+  ur-backupos/internal/strictjson
+  ur-backupos/internal/cli
+  ur-backupos/cmd/urbackupos-check
+  ur-backupos/internal/updates
+  ur-backupos/cmd/urbackupos-release
+  ur-backupos/internal/identifiers
+  ur-backupos/internal/access
+  ur-backupos/internal/auditwire
+  ur-backupos/internal/netguard
+  ur-backupos/internal/privatefs
+  ur-backupos/internal/witness
+  ur-backupos/internal/auditnet
+  ur-backupos/internal/secrets
+  ur-backupos/internal/pki
+  ur-backupos/internal/power
+  ur-backupos/internal/agentwire
+  ur-backupos/internal/load
+  ur-backupos/internal/monitoring
+  ur-backupos/internal/restgateway
+  ur-backupos/internal/nativeexec
+  ur-backupos/internal/restreceiver
+  ur-backupos/internal/agentbinding
+  ur-backupos/internal/state
+  ur-backupos/internal/server
+  ur-backupos/cmd/urbackupos-server
+  ur-backupos/internal/backuptags
+  ur-backupos/internal/sourceguard
+  ur-backupos/internal/sourceprofile
+  ur-backupos/internal/sourceexec
+  ur-backupos/cmd/urbackupos-source-exec
+  ur-backupos/cmd/urbackupos-update
+  ur-backupos/cmd/urbackupos-witness
+  ur-backupos/internal/agentclient
+  ur-backupos/internal/agentgrant
+  ur-backupos/internal/jobs
+  ur-backupos/internal/nativelab
+  ur-backupos/internal/restic
+Govulncheck scanned the following 29 modules and the go1.27.3 standard library:
+  ur-backupos
+  filippo.io/age@v1.3.2
+  filippo.io/hpke@v0.4.0
+  github.com/beorn7/perks@v1.0.1
+  github.com/cenkalti/backoff/v5@v5.0.3
+  github.com/cespare/xxhash/v2@v2.3.0
+  github.com/dustin/go-humanize@v1.1.0
+  github.com/google/go-containerregistry@v0.20.7
+  github.com/google/uuid@v1.6.0
+  github.com/munnerz/goautoneg@v0.0.0-20191010083416-a7dc8b61c822
+  github.com/opencontainers/go-digest@v1.0.0
+  github.com/prometheus/client_golang@v1.25.0
+  github.com/prometheus/client_model@v0.6.3
+  github.com/prometheus/common@v0.72.0
+  github.com/prometheus/procfs@v0.22.0
+  github.com/remyoudompheng/bigfft@v0.0.0-20230129092748-24d4a6f8daec
+  github.com/secure-systems-lab/go-securesystemslib@v0.11.0
+  github.com/sigstore/protobuf-specs@v0.5.0
+  github.com/sigstore/sigstore@v1.10.6
+  github.com/theupdateframework/go-tuf/v2@v2.4.2
+  golang.org/x/crypto@v0.56.0
+  golang.org/x/sys@v0.49.0
+  golang.org/x/term@v0.45.0
+  google.golang.org/genproto/googleapis/api@v0.0.0-20250825161204-c5933d9347a5
+  google.golang.org/protobuf@v1.36.12
+  modernc.org/libc@v1.79.0
+  modernc.org/mathutil@v1.7.1
+  modernc.org/memory@v1.12.1
+  modernc.org/sqlite@v1.61.0
+
+=== Symbol Results ===
+
+No vulnerabilities found.
+
+=== Package Results ===
+
+No other vulnerabilities found.
+
+=== Module Results ===
+
+Vulnerability #1: GO-2026-5932
+    The golang.org/x/crypto/openpgp package is unmaintained, unsafe by design,
+    and has known security issues
+  More info: https://pkg.go.dev/vuln/GO-2026-5932
+  Module: golang.org/x/crypto
+    Found in: golang.org/x/crypto@v0.56.0
+    Fixed in: N/A
+
+Your code is affected by 0 vulnerabilities.
+This scan also found 0 vulnerabilities in packages you import and 1
+vulnerability in modules you require, but your code doesn't appear to call these
+vulnerabilities.

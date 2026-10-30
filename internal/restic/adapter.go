@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/state"
 )
 
@@ -19,6 +20,8 @@ type Adapter struct {
 	config            Config
 	manifest          runtimeManifest
 	engine            *engine
+	source            *sourceProcess
+	uncertain         map[string]bool
 	root              *os.Root
 	guard             *os.File
 	bindings          map[string]Binding
@@ -51,9 +54,18 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 		e.binary.Close()
 		return nil, err
 	}
+	c.Bindings = append([]Binding(nil), manifest.Bindings...)
+	c.SourceProcess = manifest.SourceProcess
+	source, err := openSourceProcess(c, create)
+	if err != nil {
+		e.binary.Close()
+		guard.Close()
+		root.Close()
+		return nil, err
+	}
 	e.guard = guard
 	lifetime, cancel := context.WithCancel(context.Background())
-	a := &Adapter{config: c, manifest: manifest, engine: e, root: root, guard: guard, bindings: map[string]Binding{}, ctx: lifetime, cancel: cancel, active: map[string]bool{}, closeDone: make(chan struct{})}
+	a := &Adapter{config: c, manifest: manifest, engine: e, root: root, guard: guard, bindings: map[string]Binding{}, ctx: lifetime, cancel: cancel, active: map[string]bool{}, uncertain: map[string]bool{}, source: source, closeDone: make(chan struct{})}
 	for _, b := range manifest.Bindings {
 		a.bindings[b.PolicyID] = b
 	}
@@ -78,7 +90,10 @@ func (a *Adapter) Close() error {
 		a.cancel()
 		go func() {
 			a.calls.Wait()
-			err := errors.Join(a.engine.binary.Close(), a.guard.Close(), a.root.Close())
+			err := errors.Join(a.source.close(), a.engine.binary.Close(), a.guard.Close(), a.root.Close())
+			if len(a.uncertain) > 0 {
+				err = errors.Join(err, ErrUncertain)
+			}
 			a.mu.Lock()
 			a.closeError = err
 			a.mu.Unlock()
@@ -269,8 +284,11 @@ func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, er
 		return outcome, err
 	}
 	a.mu.Lock()
-	ready, busy := a.recovered, a.active[c.ExecutionID]
+	ready, busy, fenced := a.recovered, a.active[c.ExecutionID], len(a.uncertain) > 0
 	a.mu.Unlock()
+	if fenced {
+		return outcome, jobs.ErrAdapterFenced
+	}
 	if !ready || busy {
 		return outcome, ErrUncertain
 	}
@@ -347,6 +365,10 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 		return ErrUnavailable
 	}
 	a.mu.Lock()
+	if len(a.uncertain) > 0 {
+		a.mu.Unlock()
+		return jobs.ErrAdapterFenced
+	}
 	if !a.recovered || a.active[c.ExecutionID] {
 		a.mu.Unlock()
 		return ErrUncertain
@@ -374,7 +396,19 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 			args = append(args, "--tag", tag)
 		}
 		args = append(args, "--", b.SourcePath)
-		native, runErr := a.engine.invoke(ctx, b, password, c.StartBefore, args...)
+		var native nativeResult
+		var runErr error
+		if a.source != nil {
+			native, runErr = a.source.invoke(ctx, a.engine, a.config.Store, b, c, a.manifest.Instance, password)
+		} else {
+			native, runErr = a.engine.invoke(ctx, b, password, c.StartBefore, args...)
+		}
+		if !native.Quiet {
+			a.mu.Lock()
+			a.uncertain[c.ExecutionID] = true
+			a.mu.Unlock()
+		}
+
 		result := resultRecord{Format: 1, RequestDigest: objectDigest(req), Exit: native.Exit, Started: native.Started}
 		if !native.Started {
 			result.Status = "absent"

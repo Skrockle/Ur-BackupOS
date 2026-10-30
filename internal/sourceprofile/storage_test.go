@@ -36,6 +36,15 @@ func TestPrivateSourceBundlePinsRootAndProtectsState(t *testing.T) {
 	if e = handle.Check(); e != nil {
 		t.Fatal(e)
 	}
+	p, e := handle.Profile()
+	if e != nil {
+		t.Fatal(e)
+	}
+	p.Paths[0] = "changed"
+	again, e := handle.Profile()
+	if e != nil || again.Paths[0] != "." {
+		t.Fatal("exported profile mutated owner", e)
+	}
 	rootFD, e := handle.DuplicateRootForExec()
 	if e != nil {
 		t.Fatal(e)

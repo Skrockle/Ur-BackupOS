@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -614,4 +615,134 @@ func TestNativeSourceLauncherStartWindowDoesNotCancelRunningBackup(t *testing.T)
 		t.Fatal("independent inventory differs after window close")
 	}
 	t.Log("actual native engine started before deadline and completed after deadline under live heartbeat supervision")
+}
+
+func TestNativeOwnedReceiptStaysOutsideEngineAndConfirmsStop(t *testing.T) {
+	f := newSourceLauncher(t)
+	file, err := os.Create(filepath.Join(f.plan.Profile.Root, "large-owned-receipt.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = file.Truncate(2 << 30); err != nil {
+		file.Close()
+		t.Fatal(err)
+	}
+	file.Close()
+	receiptRead, receiptWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer receiptRead.Close()
+	defer receiptWrite.Close()
+	protected, err := receiptWrite.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, control, done := f.command(t, func(cmd *exec.Cmd) { cmd.Args[1] = "run-owned"; cmd.ExtraFiles = append(cmd.ExtraFiles, receiptWrite) })
+	receiptWrite.Close()
+	feedCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	feedDone := make(chan error, 1)
+	go func() {
+		feedDone <- sourceexec.Feed(feedCtx, control, f.plan, func() (agentwire.Offer, error) { return f.plan.Offer, nil })
+	}()
+	t.Cleanup(func() { cancel(); <-feedDone })
+	worker := stopNativeWorker(t, f, c.cmd.Process.Pid)
+	heldGuard, err := f.guard.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeGuard, err := os.Stat(fmt.Sprintf("/proc/%d/fd/10", worker))
+	if err != nil || !os.SameFile(heldGuard, nativeGuard) {
+		t.Fatal("native engine lost cooperative scratch guard", err)
+	}
+	descriptors, err := filepath.Glob(fmt.Sprintf("/proc/%d/fd/*", worker))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range descriptors {
+		if info, err := os.Stat(path); err == nil && os.SameFile(info, protected) {
+			t.Fatal("private supervisor receipt writer reached engine")
+		}
+	}
+	cancel()
+	launcherWait(t, done, 125)
+	if err = receiptRead.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(io.LimitReader(receiptRead, sourceexec.MaxReceiptBytes+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := sourceexec.DecodeReceipt(data, f.plan.Offer.ExecutionID, 125)
+	if err != nil || !receipt.Started || !receipt.Quiescent {
+		t.Fatal("qualified supervisor did not confirm actual stop", err)
+	}
+	if !nativeexec.GroupQuiet(worker) {
+		t.Fatal("receipt preceded actual process group end")
+	}
+	f.l.run(t, 0, "unlock")
+	if len(f.l.snapshots(t)) != 0 {
+		t.Fatal("stopped receipt committed snapshot")
+	}
+	t.Log("private receipt writer absent from stopped native engine; EOF caused qualified Wait/group quiescence and bounded exclusive receipt, no snapshot")
+}
+
+func TestNativeOwnedReceiptRejectsStdoutAlias(t *testing.T) {
+	f := newSourceLauncher(t)
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	_, _, done := f.command(t, func(cmd *exec.Cmd) {
+		cmd.Args[1] = "run-owned"
+		cmd.ExtraFiles = append(cmd.ExtraFiles, writer)
+		cmd.Stdout = writer
+	})
+	writer.Close()
+	launcherWait(t, done, 126)
+	if err = reader.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, sourceexec.MaxReceiptBytes+1))
+	if err != nil || len(data) != 0 {
+		t.Fatal("aliased receipt pipe became trusted output", err)
+	}
+	if len(f.l.snapshots(t)) != 0 {
+		t.Fatal("aliased receipt launched backup")
+	}
+}
+
+func TestNativeOwnedReceiptExpiredWindowProvesNoWorker(t *testing.T) {
+	f := newSourceLauncher(t)
+	f.plan.StartBefore = time.Now().Add(-time.Second).UTC()
+	f.plan.Offer.StartBefore = f.plan.StartBefore
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	_, control, done := f.command(t, func(cmd *exec.Cmd) { cmd.Args[1] = "run-owned"; cmd.ExtraFiles = append(cmd.ExtraFiles, writer) })
+	writer.Close()
+	if err = json.NewEncoder(control).Encode(f.plan); err != nil {
+		t.Fatal(err)
+	}
+	launcherWait(t, done, 126)
+	if err = reader.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(io.LimitReader(reader, sourceexec.MaxReceiptBytes+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := sourceexec.DecodeReceipt(data, f.plan.Offer.ExecutionID, 126)
+	if err != nil || receipt.Started || !receipt.Quiescent {
+		t.Fatal("expired plan lost explicit no-worker proof", err)
+	}
+	if len(f.l.snapshots(t)) != 0 {
+		t.Fatal("expired owned plan created snapshot")
+	}
 }

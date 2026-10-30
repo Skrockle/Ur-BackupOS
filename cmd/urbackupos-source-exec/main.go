@@ -23,10 +23,13 @@ func main() {
 	if os.Args[1] == "--worker" {
 		os.Exit(sourceexec.Worker())
 	}
-	if os.Args[1] != "run" {
+	if os.Args[1] != "run" && os.Args[1] != "run-owned" {
 		os.Exit(126)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if os.Args[1] == "run-owned" {
+		os.Exit(sourceexec.RunOwned(ctx))
+	}
 	os.Exit(sourceexec.Run(ctx))
 }

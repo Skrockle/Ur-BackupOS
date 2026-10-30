@@ -623,3 +623,25 @@ func TestRunnerLeavesUnsupportedRestoreQueued(t *testing.T) {
 		t.Fatal("unsupported work disappeared from power observation", e)
 	}
 }
+
+type fencedAdapter struct{ executed atomic.Int32 }
+
+func (a *fencedAdapter) Recover(context.Context, []state.Claim) error { return nil }
+func (a *fencedAdapter) Inspect(_ context.Context, c state.Claim) (state.Outcome, error) {
+	return state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Unknown}, ErrAdapterFenced
+}
+func (a *fencedAdapter) Execute(context.Context, state.Claim) error { a.executed.Add(1); return nil }
+func TestFencedAdapterStopsRunnerAfterPersistingUnknown(t *testing.T) {
+	s, _ := store(t)
+	a := &fencedAdapter{}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: time.Second}
+	if err := r.Run(ctx); !errors.Is(err, ErrShutdown) {
+		t.Fatal("fenced adapter did not stop runner", err)
+	}
+	inv, err := s.Inventory(context.Background())
+	if err != nil || len(inv) != 1 || inv[0].State != "reconciling" || a.executed.Load() != 0 {
+		t.Fatal("fenced adapter released or executed work", err)
+	}
+}
