@@ -645,3 +645,54 @@ func TestFencedAdapterStopsRunnerAfterPersistingUnknown(t *testing.T) {
 		t.Fatal("fenced adapter released or executed work", err)
 	}
 }
+
+type readyBarrierAdapter struct {
+	synthetic
+	entered, release chan struct{}
+}
+
+func (a *readyBarrierAdapter) Recover(ctx context.Context, c []state.Claim) error {
+	close(a.entered)
+	select {
+	case <-a.release:
+		return a.synthetic.Recover(ctx, c)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func TestRunnerReadyWaitsForSuccessfulInventory(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		s, _ := store(t)
+		a := &readyBarrierAdapter{synthetic: synthetic{committed: map[string]string{}, recoveryErr: fail}, entered: make(chan struct{}), release: make(chan struct{})}
+		r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: time.Second}
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- r.Run(ctx) }()
+		<-a.entered
+		select {
+		case <-r.Ready():
+			t.Fatal("ready before recovery")
+		default:
+		}
+		close(a.release)
+		if fail {
+			if err := <-done; err == nil {
+				t.Fatal("inventory failure accepted")
+			}
+			select {
+			case <-r.Ready():
+				t.Fatal("failed inventory published ready")
+			default:
+			}
+		} else {
+			select {
+			case <-r.Ready():
+			case <-time.After(time.Second):
+				t.Fatal("successful inventory not published")
+			}
+			cancel()
+			<-done
+		}
+		cancel()
+	}
+}

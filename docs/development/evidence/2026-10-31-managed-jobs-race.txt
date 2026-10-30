@@ -1,0 +1,3 @@
+ok  	ur-backupos/internal/server	8.170s
+ok  	ur-backupos/internal/jobs	(cached)
+ok  	ur-backupos/internal/restic	(cached)

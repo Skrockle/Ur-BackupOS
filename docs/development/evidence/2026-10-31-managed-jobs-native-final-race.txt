@@ -1,0 +1,8 @@
+=== RUN   TestNativeServerOwnsLocalSourceJobsAndRestore
+    managed_jobs_test.go:149: actual mTLS server owned local source Runner/Vault/commit; status read over TLS, readiness held, clean owner/store join and isolated restore (264 entries)
+--- PASS: TestNativeServerOwnsLocalSourceJobsAndRestore (11.86s)
+=== RUN   TestNativeServerStopsOnUnconfirmedSourceProcess
+    managed_jobs_test.go:222: actual missing private receipt stopped server without external cancellation; one attempt, reconciling, no success reference, shared store released after callback join
+--- PASS: TestNativeServerStopsOnUnconfirmedSourceProcess (7.58s)
+PASS
+ok  	ur-backupos/internal/nativelab	20.472s

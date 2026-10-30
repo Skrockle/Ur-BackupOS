@@ -1,6 +1,7 @@
 // Package server provides the authenticated native development server, with an
 // optional managed-identity protocol and read-only backup/status APIs.
-// It does not execute backup jobs or claim that a running process protects data.
+// Only an explicitly provisioned private local job profile executes work.
+// Running processes and startup readiness do not prove protected data.
 package server
 
 import (
@@ -41,15 +42,16 @@ type Client struct {
 }
 
 type Config struct {
-	Listen            string   `json:"listen"`
-	CertificateFile   string   `json:"certificate_file"`
-	KeyFile           string   `json:"key_file"`
-	ClientCAFile      string   `json:"client_ca_file"`
-	Clients           []Client `json:"clients"`
-	StateDir          string   `json:"state_dir,omitempty"`
-	ManagedIdentities bool     `json:"managed_identities,omitempty"`
-	AuditWitnessFile  string   `json:"audit_witness_file,omitempty"`
-	BrowserOrigin     string   `json:"browser_origin,omitempty"`
+	Listen            string     `json:"listen"`
+	CertificateFile   string     `json:"certificate_file"`
+	KeyFile           string     `json:"key_file"`
+	ClientCAFile      string     `json:"client_ca_file"`
+	Clients           []Client   `json:"clients"`
+	StateDir          string     `json:"state_dir,omitempty"`
+	ManagedIdentities bool       `json:"managed_identities,omitempty"`
+	AuditWitnessFile  string     `json:"audit_witness_file,omitempty"`
+	BrowserOrigin     string     `json:"browser_origin,omitempty"`
+	LocalJobs         *LocalJobs `json:"local_jobs,omitempty"`
 }
 
 type Server struct {
@@ -59,6 +61,7 @@ type Server struct {
 	state         *state.Store
 	witness       *auditnet.Client
 	recoveryAdmin bool
+	jobs          *localJobService
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -449,7 +452,20 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return err
 		},
 	}
-	return &Server{receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
+	if cfg.LocalJobs != nil && receiver != nil {
+		for _, local := range cfg.LocalJobs.Bindings {
+			for _, remote := range bindings {
+				if local.SourceID == remote.SourceID || local.RepositoryID == remote.RepositoryID {
+					return nil, errors.New("local jobs and receiver require disjoint object scopes")
+				}
+			}
+		}
+	}
+	jobService, err := newLocalJobs(cfg, persistent, witnessClient, receiver, recoveryAdmin)
+	if err != nil {
+		return nil, err
+	}
+	return &Server{jobs: jobService, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -513,13 +529,16 @@ type auditProgress struct {
 
 func (s *Server) Close() error {
 	err := s.http.Close()
+	if s.jobs != nil {
+		err = errors.Join(err, s.jobs.Close())
+	}
 	if s.repositories != nil {
 		s.repositories.Close()
 	}
 	if s.receiver != nil {
 		err = errors.Join(err, s.receiver.Close())
 	}
-	if s.state != nil {
+	if s.state != nil && s.jobs.stopped() {
 		err = errors.Join(err, s.state.Close())
 	}
 	return err
@@ -572,6 +591,18 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		_ = listener.Close()
 		return ctx.Err()
 	}
+	jobCtx, stopJobs := context.WithCancel(ctx)
+	defer stopJobs()
+	if s.jobs != nil {
+		if err := s.jobs.start(jobCtx); err != nil {
+			_ = listener.Close()
+			return err
+		}
+	}
+	var jobsDone <-chan struct{}
+	if s.jobs != nil {
+		jobsDone = s.jobs.Done()
+	}
 	var receiverDone <-chan struct{}
 	if s.receiver != nil {
 		receiverDone = s.receiver.Done()
@@ -588,6 +619,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 				_ = s.http.Close()
 			}
 			shutdown <- err
+		case <-jobsDone:
+			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e := s.http.Shutdown(limit)
+			if e != nil {
+				_ = s.http.Close()
+			}
+			if ctx.Err() == nil {
+				e = errors.Join(e, errors.New("local job owner stopped unexpectedly"))
+			}
+			shutdown <- e
 		case <-receiverDone:
 			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -605,6 +647,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	}()
 	bounded := &limitedListener{Listener: listener, Slots: make(chan struct{}, 64)}
 	err := s.http.Serve(tls.NewListener(bounded, s.http.TLSConfig))
+	stopJobs()
 	close(stopped)
 	shutdownErr := <-shutdown
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

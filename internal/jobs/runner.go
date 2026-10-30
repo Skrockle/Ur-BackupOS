@@ -44,6 +44,15 @@ type Runner struct {
 	Load             load.Source
 	scope            *state.ClaimScope
 	started          atomic.Bool
+	readyOnce        sync.Once
+	ready            chan struct{}
+}
+
+// Ready closes only after successful startup inventory and initial planning.
+// It is not a product backup-readiness or release signal.
+func (r *Runner) Ready() <-chan struct{} {
+	r.readyOnce.Do(func() { r.ready = make(chan struct{}) })
+	return r.ready
 }
 
 // Run can be called once. Fixed workers call adapters directly: a callback
@@ -91,6 +100,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	if err = r.Store.PlanDue(ctx, time.Now().UTC()); err != nil {
 		return err
 	}
+	r.Ready()
+	close(r.ready)
 	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	failures := make(chan error, r.Workers+1)

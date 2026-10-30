@@ -111,6 +111,11 @@ func (a *Adapter) Close() error {
 		return ErrUncertain
 	}
 }
+
+// Done closes after callbacks joined and owned descriptors were closed, even
+// when Close reports uncertainty. It grants no backend commit/quiescence.
+func (a *Adapter) Done() <-chan struct{} { return a.closeDone }
+
 func (a *Adapter) binding(ctx context.Context, c state.Claim) (Binding, error) {
 	current, err := a.config.Store.InspectClaim(ctx, c, time.Now().UTC())
 	if err != nil {
