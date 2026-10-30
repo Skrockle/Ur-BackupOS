@@ -214,6 +214,7 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	call(adminClient, "GET", "/api/v1/agent/offers", nil, 403)
 	observation := agentwire.Status{ProtocolVersion: 1, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "uploading"}
 	var productFirst, productSecond *agentclient.Client
+	var firstWatch, secondWatch *agentclient.Watch
 	if offline {
 		local := clientConfigs["first"]
 		local.ControllerURL = "https://" + listener.Addr().String()
@@ -229,6 +230,11 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		if e = productFirst.Report(ctx, work[0], observation); e != nil {
 			t.Fatal("actual agent could not report progress", e)
 		}
+		firstWatch, e = productFirst.Watch(ctx, work[0], time.Minute)
+		if e != nil {
+			t.Fatal("actual agent could not watch managed dispatch", e)
+		}
+		t.Cleanup(firstWatch.Close)
 	}
 	call(oldClient, "POST", "/api/v1/agent/status", observation, 204)
 	conflict := observation
@@ -298,6 +304,11 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		if _, e = productFirst.Poll(ctx); e == nil {
 			t.Fatal("rotated product client retained access")
 		}
+		select {
+		case <-firstWatch.Context().Done():
+		case <-time.After(3 * time.Second):
+			t.Fatal("rotation did not stop existing dispatch watch")
+		}
 		local := clientConfigs["second"]
 		local.ControllerURL = "https://" + listener.Addr().String()
 		productSecond, e = agentclient.New(local)
@@ -309,11 +320,24 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		if e != nil || len(work) != 1 {
 			t.Fatal("rotated product client lost valid dispatch", e)
 		}
+		secondWatch, e = productSecond.Watch(ctx, work[0], time.Minute)
+		if e != nil {
+			t.Fatal("rotated agent could not watch dispatch", e)
+		}
+		t.Cleanup(secondWatch.Close)
 	}
 	call(adminClient, "POST", "/api/v1/identities/revoke", map[string]string{"id": "agent"}, 200)
 	if offline {
 		if _, e = productSecond.Poll(ctx); e == nil {
 			t.Fatal("revoked product client retained access")
+		}
+		select {
+		case <-secondWatch.Context().Done():
+		case <-time.After(3 * time.Second):
+			t.Fatal("revocation did not stop existing dispatch watch")
+		}
+		if current, e := server.state.InspectClaim(ctx, claim, time.Now().UTC()); e != nil || current.ExecutionID != claim.ExecutionID {
+			t.Fatal("watchdog changed controller ownership or released resource locks", e)
 		}
 	}
 	call(newClient, "GET", "/api/v1/jobs/job", nil, 401)

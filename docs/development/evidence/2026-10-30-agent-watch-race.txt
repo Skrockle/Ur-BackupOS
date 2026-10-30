@@ -1,0 +1,35 @@
+?   	ur-backupos/cmd/urbackupos-check	[no test files]
+ok  	ur-backupos/cmd/urbackupos-release	(cached)
+ok  	ur-backupos/cmd/urbackupos-server	4.096s
+ok  	ur-backupos/cmd/urbackupos-update	(cached)
+ok  	ur-backupos/cmd/urbackupos-witness	1.048s
+ok  	ur-backupos/internal/access	(cached)
+ok  	ur-backupos/internal/agentclient	1.764s
+ok  	ur-backupos/internal/agentwire	1.018s
+ok  	ur-backupos/internal/archives	(cached)
+?   	ur-backupos/internal/auditnet	[no test files]
+ok  	ur-backupos/internal/auditwire	(cached)
+?   	ur-backupos/internal/buildinfo	[no test files]
+ok  	ur-backupos/internal/cli	(cached)
+ok  	ur-backupos/internal/clients	(cached)
+?   	ur-backupos/internal/identifiers	[no test files]
+ok  	ur-backupos/internal/jobs	11.065s
+ok  	ur-backupos/internal/load	(cached)
+ok  	ur-backupos/internal/monitoring	(cached)
+?   	ur-backupos/internal/nativeexec	[no test files]
+ok  	ur-backupos/internal/nativelab	1.050s
+?   	ur-backupos/internal/netguard	[no test files]
+ok  	ur-backupos/internal/pki	(cached)
+ok  	ur-backupos/internal/power	(cached)
+ok  	ur-backupos/internal/privatefs	(cached)
+ok  	ur-backupos/internal/restgateway	1.027s
+ok  	ur-backupos/internal/restic	6.457s
+ok  	ur-backupos/internal/restreceiver	1.011s
+ok  	ur-backupos/internal/secrets	(cached)
+ok  	ur-backupos/internal/server	9.070s
+ok  	ur-backupos/internal/sourceprofile	1.020s
+ok  	ur-backupos/internal/state	60.818s
+ok  	ur-backupos/internal/storage	(cached)
+?   	ur-backupos/internal/strictjson	[no test files]
+ok  	ur-backupos/internal/updates	(cached)
+ok  	ur-backupos/internal/witness	(cached)

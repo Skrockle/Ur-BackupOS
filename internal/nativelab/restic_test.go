@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+	"ur-backupos/internal/nativeexec"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/strictjson"
 )
@@ -555,8 +556,15 @@ func TestNativeResticBackupRestore(t *testing.T) {
 }
 func (l nativeLab) checkLockAbort(t *testing.T) {
 	t.Helper()
-	before := len(l.snapshots(t))
 	ctx, cancel := context.WithCancel(context.Background())
+	l.checkLockAbortWith(t, ctx, cancel, cancel)
+}
+
+// checkLockAbortWith allows an actual agent watchdog to supply the cancellation
+// context. stop triggers the isolated fault; cancel is cleanup only.
+func (l nativeLab) checkLockAbortWith(t *testing.T, ctx context.Context, cancel context.CancelFunc, stop func()) {
+	t.Helper()
+	before := len(l.snapshots(t))
 	defer cancel()
 	c, e := l.command(ctx, "backup", "--host", "native-lab", "--tag", "qualification", "--stdin", "--stdin-filename", "blocked-stream")
 	if e != nil {
@@ -600,7 +608,7 @@ func (l nativeLab) checkLockAbort(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	l.run(t, 11, "check", "--read-data")
-	cancel()
+	stop()
 	select {
 	case e = <-done:
 		if e == nil {
@@ -611,6 +619,9 @@ func (l nativeLab) checkLockAbort(t *testing.T) {
 	}
 	// Signal the cleanup defer that Wait already completed.
 	done <- e
+	if !nativeexec.GroupQuiet(c.cmd.Process.Pid) {
+		t.Fatal("native process group remains live after Wait")
+	}
 	l.run(t, 0, "unlock")
 	if len(l.snapshots(t)) != before {
 		t.Fatal("cancelled stream committed a snapshot")

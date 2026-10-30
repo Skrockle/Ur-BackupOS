@@ -112,6 +112,41 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	}
 	status := agentwire.Status{ProtocolVersion: 1, JobID: offer.JobID, ExecutionID: offer.ExecutionID, Sequence: 1, Phase: "uploading"}
 	must(client.Report(context.Background(), offer, status))
+	// The public API shares the actual encrypted-PKI mTLS transport, caps
+	// concurrent monitors, and releases slots after caller cancellation.
+	watchParent, cancelWatches := context.WithCancel(context.Background())
+	defer cancelWatches()
+	var watches []*Watch
+	for range 8 {
+		watch, err := client.Watch(watchParent, offer, time.Minute)
+		must(err)
+		watches = append(watches, watch)
+		t.Cleanup(watch.Close)
+	}
+	beforeLimit := calls.Load()
+	if extra, err := client.Watch(watchParent, offer, time.Minute); err == nil {
+		extra.Close()
+		t.Fatal("watcher capacity exceeded")
+	}
+	if calls.Load() != beforeLimit {
+		t.Fatal("over-limit monitor reached network")
+	}
+	cancelWatches()
+	for _, watch := range watches {
+		watch.Close()
+	}
+	other, err := New(cfg)
+	must(err)
+	defer other.Close()
+	watch, err := other.Watch(context.Background(), offer, time.Minute)
+	must(err)
+	defer watch.Close()
+	other.Close()
+	select {
+	case <-watch.Context().Done():
+	case <-time.After(time.Second):
+		t.Fatal("client close left monitor active")
+	}
 	before := calls.Load()
 	wrong := status
 	wrong.JobID = "foreign"

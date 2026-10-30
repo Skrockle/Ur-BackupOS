@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync/atomic"
 	"time"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/pki"
@@ -32,6 +33,7 @@ type Client struct {
 	binding   agentwire.Binding
 	lifetime  context.Context
 	cancel    context.CancelFunc
+	watches   atomic.Int32
 }
 
 func readRoots(path string) (*x509.CertPool, error) {

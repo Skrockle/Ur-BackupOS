@@ -1,0 +1,60 @@
+=== RUN   TestNativeAdapterUsesVaultClaimsAndDurableReceipt
+    adapter_test.go:195: native job completed once, reference=342cba49a53c85226246cc5f1de56cd24b6979eb703ce5b16f905d747823b70f, secret releases=3, restore entries=264; durable restart accepted
+--- PASS: TestNativeAdapterUsesVaultClaimsAndDurableReceipt (9.01s)
+=== RUN   TestNativeAdapterRejectsPartialSnapshotsAsSuccessfulJobs
+    adapter_test.go:273: three native exit-3 snapshots retained, job failed after bounded retries, zero successful reference; rejected artifacts survive restart
+--- PASS: TestNativeAdapterRejectsPartialSnapshotsAsSuccessfulJobs (24.03s)
+=== RUN   TestNativeAdapterRecoversCommitBeforeControllerCompletion
+    adapter_test.go:315: native receipt existed before controller completion; restart reconciled exactly one point without re-execution
+--- PASS: TestNativeAdapterRecoversCommitBeforeControllerCompletion (12.39s)
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints/old-controller
+    adapter_test.go:374: startup blocked without secret release: old-controller
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints/foreign-point
+    adapter_test.go:374: startup blocked without secret release: foreign-point
+=== RUN   TestNativeAdapterBlocksOldControllerAndForeignPoints/missing-receipt
+    adapter_test.go:374: startup blocked without secret release: missing-receipt
+--- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints (27.91s)
+    --- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints/old-controller (9.18s)
+    --- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints/foreign-point (9.73s)
+    --- PASS: TestNativeAdapterBlocksOldControllerAndForeignPoints/missing-receipt (9.00s)
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/uuid
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/binary
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-state-overlap
+=== RUN   TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-key-overlap
+--- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary (15.01s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/uuid (4.82s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/binary (3.35s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-state-overlap (3.31s)
+    --- PASS: TestNativeAdapterRejectsWrongUUIDAndUntrustedBinary/source-key-overlap (3.54s)
+=== RUN   TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation
+    gateway_test.go:318: native mTLS backup/restore, scoped routing, header isolation, append-only overwrite rejection, quota, per-request revocation and missing/foreign certificate checks passed
+--- PASS: TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation (6.87s)
+=== RUN   TestNativeReceiverOwnsGuardsAndRejectsChangedRuntime
+--- PASS: TestNativeReceiverOwnsGuardsAndRejectsChangedRuntime (0.16s)
+=== RUN   TestNativeResticBackupRestore
+    restic_test.go:491: restore phase 0: 264 entries, 0.877s; content/mode/mtime/xattr/link match
+    restic_test.go:491: restore phase 2: 264 entries, 0.835s; content/mode/mtime/xattr/link match
+    restic_test.go:553: initial: files=262 logical=40257114 added=39977169 packed=12594399 repo_growth=12596418 duration=0.886s
+    restic_test.go:553: unchanged: files=262 logical=40257114 added=0 packed=0 repo_growth=479 duration=0.757s
+    restic_test.go:553: partial-change: files=262 logical=40257114 added=2271182 packed=2267184 repo_growth=2268510 duration=0.762s
+    restic_test.go:555: host=Rocky10; native qualification passed; no product readiness
+--- PASS: TestNativeResticBackupRestore (16.50s)
+=== RUN   TestNativeSummaryRejectsAmbiguousOrUncommittedOutput
+--- PASS: TestNativeSummaryRejectsAmbiguousOrUncommittedOutput (0.01s)
+=== RUN   TestNativeUnchangedDataDespiteAncestorMetadataChange
+--- PASS: TestNativeUnchangedDataDespiteAncestorMetadataChange (5.39s)
+=== RUN   TestUnchangedFileDataRequiresNativeDataAndFileCounters
+--- PASS: TestUnchangedFileDataRequiresNativeDataAndFileCounters (0.00s)
+=== RUN   TestNativeManagedServerUsesDurableAgentIdentity
+    server_test.go:235: actual managed server: pending invitation denied, enrollment, scoped native backup/restore, admin denial, readiness held, durable revoke on same TLS connection, receiver failure and healthy repository check passed
+--- PASS: TestNativeManagedServerUsesDurableAgentIdentity (6.40s)
+=== RUN   TestNativeBackupThroughHeldSourceDescriptor
+    source_descriptor_test.go:124: bare descriptor rejected as file backup; explicit children preserved original content and symlink after root replacement
+--- PASS: TestNativeBackupThroughHeldSourceDescriptor (6.05s)
+=== RUN   TestNativeAgentWatchdogStopsUncommittedStream
+    watch_test.go:95: encrypted-PKI mTLS controller loss stopped actual streaming backup; Wait completed, no new snapshot, previous point checked and restored
+--- PASS: TestNativeAgentWatchdogStopsUncommittedStream (8.68s)
+PASS
+ok  	ur-backupos/internal/nativelab	139.429s
