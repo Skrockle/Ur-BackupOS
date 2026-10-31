@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"strings"
 	"time"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/backuptags"
+	"ur-backupos/internal/literalpaths"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/strictjson"
 )
@@ -63,7 +63,7 @@ func decodeHeartbeat(data []byte, plan Plan, sequence uint64, lease, now time.Ti
 	return h, nil
 }
 func literalPattern(path string) string {
-	return strings.NewReplacer("\\", "\\\\", "*", "\\*", "?", "\\?", "[", "\\[", "]", "\\]").Replace(filepath.ToSlash(path))
+	return literalpaths.LiteralPattern(filepath.ToSlash(path))
 }
 func arguments(p Plan) []string {
 	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}

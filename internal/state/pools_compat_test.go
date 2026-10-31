@@ -8,6 +8,7 @@ import (
 func dropPoolTables(t *testing.T, s *Store) { t.Helper(); dropPoolTablesDB(t, s.db) }
 func dropPoolTablesDB(t *testing.T, db *sql.DB) {
 	t.Helper()
+	dropRestoreForLegacy(t, db)
 	for _, name := range []string{"execution_admissions", "agent_dispatches", "pool_jobs", "pool_runs", "pool_members", "job_pools"} {
 		if _, err := db.Exec("DROP TABLE IF EXISTS " + name); err != nil {
 			t.Fatal(err)

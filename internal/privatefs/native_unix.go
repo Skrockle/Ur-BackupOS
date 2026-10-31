@@ -3,14 +3,33 @@
 package privatefs
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
+	"runtime"
 	"syscall"
 
 	"golang.org/x/sys/unix"
 )
 
 func Supported() bool { return true }
+
+// DirectoryIdentity pins native device/inode identity across process restarts.
+// It is not a filesystem UUID, mount/snapshot qualification or access grant.
+// Keep the encoding stable: existing source profile bundles use this digest.
+func DirectoryIdentity(info os.FileInfo) (string, error) {
+	if info == nil {
+		return "", errors.New("native directory identity unavailable")
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || !info.IsDir() {
+		return "", errors.New("native directory identity unavailable")
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%d", runtime.GOOS, stat.Dev, stat.Ino)))
+	return hex.EncodeToString(sum[:]), nil
+}
 
 func TrustedDirectory(info os.FileInfo) bool {
 	st, ok := info.Sys().(*syscall.Stat_t)

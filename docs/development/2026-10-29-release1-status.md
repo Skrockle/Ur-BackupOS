@@ -10,6 +10,8 @@ Aktueller lokaler Anschluss: Der [privat provisionierte Serverjobowner](2026-10-
 
 Der neue [Restore-Prozessbaustein](2026-10-31-restore-process-boundary.md) prüft eine eigene User-/Mount-/Netzwerkansicht mit read-only Backupdaten/Metadaten, normalem nativem Locks-Unterverzeichnis und isoliertem noexec-Ziel. Dies ist eine echte native Integrationsprobe, noch kein vollständiger Restoreowner/Launcher. Die Prüfung hat zugleich die Grenzen der bisherigen Source-Landlockschicht konkretisiert: keine allgemeine Metadaten- oder UDP-Isolation daraus behaupten; vor Plattform-/Betriebsfreigabe ebenfalls schließen. Gesamter v1-Umfang und unabhängige Freigabegates bleiben unverändert.
 
+[Dauerhafte Restoreabsichten und private Zielprofile](2026-10-31-durable-restore-intents.md) ergänzen inzwischen Schema 11: frische Rollen-/Objektprüfung, Pointjob/-referenz, opake Zielbindung, literale Auswahl, atomarer Job/Intent/Audit und gemeinsame Destinationsperre. Explizite Migration 1–10 und isolierte alte Recoveryarchive geprüft. Echte native Punktbindung/Neustart und unabhängiger Readback sind nachgewiesen; der Restorejob bleibt vor Anschluss des ausführenden Owners korrekt queued/attempt 0. Keine öffentliche Restoreausführung oder native Pointqualifikation allein aus dieser Absicht.
+
 ## Was für v1 noch fehlt
 
 | Bereich | Fehlende Umsetzung bzw. Abnahme | Pakete |

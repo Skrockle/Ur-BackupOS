@@ -1,0 +1,8 @@
+ok  	ur-backupos/internal/state	76.443s
+ok  	ur-backupos/internal/restorebinding	1.033s
+ok  	ur-backupos/internal/privatefs	1.024s
+ok  	ur-backupos/internal/literalpaths	1.017s
+ok  	ur-backupos/internal/sourceprofile	1.016s
+ok  	ur-backupos/internal/sourceexec	1.021s
+ok  	ur-backupos/internal/auditwire	1.009s
+ok  	ur-backupos/internal/witness	1.053s

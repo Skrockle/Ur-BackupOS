@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 10
+const SchemaVersion = 11
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -111,11 +111,11 @@ var tablesV8 = func() map[string]string {
 
 func migratePoolsTx(ctx context.Context, tx *sql.Tx) error {
 	for _, name := range poolTables {
-		if _, err := tx.ExecContext(ctx, tables[name]); err != nil {
+		if _, err := tx.ExecContext(ctx, tablesV8[name]); err != nil {
 			return err
 		}
 	}
-	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_pool_events", tables["vault_events"], "INSERT INTO vault_events SELECT * FROM before_pool_events", "DROP TABLE before_pool_events", "PRAGMA user_version=8"} {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_pool_events", tablesV8["vault_events"], "INSERT INTO vault_events SELECT * FROM before_pool_events", "DROP TABLE before_pool_events", "PRAGMA user_version=8"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -150,7 +150,7 @@ var tablesV9 = func() map[string]string {
 	return r
 }()
 
-var tables = func() map[string]string {
+var tablesV10 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV9 {
 		r[k] = v
@@ -158,6 +158,18 @@ var tables = func() map[string]string {
 	r["execution_admissions"] = admissionTable
 	return r
 }()
+
+var tablesV11 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV10 {
+		r[k] = v
+	}
+	r["restore_requests"] = restoreRequestTable
+	r["vault_events"] = strings.Replace(tablesV10["vault_events"], "'configuration.pool-created'", "'configuration.pool-created','restore.requested'", 1)
+	return r
+}()
+
+var tables = tablesV11
 
 func migrateInitial(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -187,6 +199,9 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, admissionTable); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, restoreRequestTable); err != nil {
 		return err
 	}
 	for _, name := range vaultTables {
@@ -234,6 +249,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV8
 	} else if expected == 9 {
 		definitions = tablesV9
+	} else if expected == 10 {
+		definitions = tablesV10
 	}
 	var app, version int
 	var pageSize int
@@ -323,6 +340,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 10 {
 		if err = validateAdmissions(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 11 {
+		if err = validateRestoreRequests(ctx, db); err != nil {
 			return err
 		}
 	}

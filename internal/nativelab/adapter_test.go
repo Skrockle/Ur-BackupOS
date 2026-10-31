@@ -613,7 +613,17 @@ func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{"DROP TABLE execution_admissions", "PRAGMA user_version=9"} {
+	var eventDDL string
+	if err = old.QueryRow("SELECT sql FROM sqlite_schema WHERE name='vault_events'").Scan(&eventDDL); err != nil {
+		old.Close()
+		t.Fatal(err)
+	}
+	if !strings.Contains(eventDDL, "'restore.requested',") {
+		old.Close()
+		t.Fatal("current restore audit schema missing")
+	}
+	legacyEvents := strings.Replace(eventDDL, "'restore.requested',", "", 1)
+	for _, q := range []string{"DROP TABLE restore_requests", "ALTER TABLE vault_events RENAME TO before_restore_legacy_events", legacyEvents, "INSERT INTO vault_events SELECT * FROM before_restore_legacy_events", "DROP TABLE before_restore_legacy_events", "DROP TABLE execution_admissions", "PRAGMA user_version=9"} {
 		if _, err = old.Exec(q); err != nil {
 			old.Close()
 			t.Fatal(err)
@@ -653,5 +663,5 @@ func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("native restore changed after admission migration", err)
 	}
-	t.Log("actual native point, explicit schema-9 to 10 migration with before-copy, unknown historical start binding, protected inventory and isolated manifest restore passed")
+	t.Logf("actual native point, explicit schema-9 to %d migration with before-copy, unknown historical start binding, protected inventory and isolated manifest restore passed", state.SchemaVersion)
 }

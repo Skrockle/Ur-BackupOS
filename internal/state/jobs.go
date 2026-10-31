@@ -174,6 +174,21 @@ func resources(ctx context.Context, db schemaReader, c Claim) ([]string, error) 
 		return nil, err
 	}
 	result := []string{"source:" + source, "target:" + target}
+	if c.Kind == "restore" {
+		var available int
+		if db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name='restore_requests'").Scan(&available) != nil {
+			return nil, errRestoreRequest
+		}
+		if available != 0 {
+			var destination string
+			err := db.QueryRowContext(ctx, "SELECT destination_id FROM restore_requests WHERE job_id=?", c.ID).Scan(&destination)
+			if err == nil {
+				result = append(result, "restore:"+destination)
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, errRestoreRequest
+			}
+		}
+	}
 	if c.ArchiveTargetID != "" {
 		if target == c.ArchiveTargetID {
 			return nil, errors.New("archive repository equals primary")

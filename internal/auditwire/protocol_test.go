@@ -20,3 +20,26 @@ func TestBatchContract(t *testing.T) {
 		t.Fatal("free audit text accepted")
 	}
 }
+
+func TestRestoreAuditCannotLoseOrForgeJobBinding(t *testing.T) {
+	e := VaultEvent{Sequence: 1, Occurred: time.Now().UTC(), Actor: "operator", Subject: "restore-1", JobID: "restore-1", Action: "restore.requested", Accepted: true}
+	if !VaultValid(e) {
+		t.Fatal("bound restore audit rejected")
+	}
+	e.JobID = ""
+	if VaultValid(e) {
+		t.Fatal("accepted restore lost job binding")
+	}
+	e.JobID = "foreign"
+	if VaultValid(e) {
+		t.Fatal("accepted restore changed job identity")
+	}
+	e.Accepted = false
+	if VaultValid(e) {
+		t.Fatal("denied request acquired job binding")
+	}
+	e.JobID = ""
+	if !VaultValid(e) {
+		t.Fatal("sanitized denied request rejected")
+	}
+}

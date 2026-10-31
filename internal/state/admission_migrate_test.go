@@ -14,6 +14,7 @@ import (
 
 func makeSchemaNine(t *testing.T, s *Store) {
 	t.Helper()
+	dropRestoreForLegacy(t, s.db)
 	for _, q := range []string{"DROP TABLE execution_admissions", "PRAGMA user_version=9"} {
 		if _, err := s.db.Exec(q); err != nil {
 			t.Fatal(err)

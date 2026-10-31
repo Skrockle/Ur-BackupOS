@@ -1,0 +1,139 @@
+//go:build linux && amd64
+
+package nativelab
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+	"time"
+	"ur-backupos/internal/jobs"
+	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/state"
+)
+
+func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing.T) {
+	f := newSourceAdapterFixture(t, false)
+	ctx := context.Background()
+	if err := f.store.Enqueue(ctx, state.Job{ID: "intent-source-point", PolicyID: "lab-daily"}); err != nil {
+		t.Fatal(err)
+	}
+	runner := &jobs.Runner{Store: f.store, Adapter: f.adapter, Workers: 1, OperationTimeout: time.Minute, LeaseDuration: 2 * time.Second}
+	running, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(running) }()
+	joined := false
+	defer func() {
+		cancel()
+		if !joined {
+			select {
+			case <-done:
+			case <-time.After(7 * time.Second):
+				t.Error("native intent runner did not join")
+			}
+		}
+	}()
+	awaitNativeJob(t, f.store, "intent-source-point", "succeeded")
+	inventory, err := f.store.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || len(inventory[0].Reference) != 64 {
+		t.Fatal("real source point unavailable", err)
+	}
+	point := inventory[0].Reference
+	source := f.config.Bindings[0].SourcePath
+	want, err := manifest(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := filepath.Join(f.lab.root, "restore-parent")
+	if os.Mkdir(parent, 0700) != nil {
+		t.Fatal("mkdir")
+	}
+	profile := filepath.Join(f.lab.root, "restore-bindings")
+	protected := []string{f.store.Directory(), f.config.VaultIdentity, f.config.RuntimeDirectory, source, f.lab.repo, f.config.SourceProcess.ScratchDirectory, f.config.Bindings[0].SourceProfileDirectory}
+	if err := restorebinding.Initialize(profile, []restorebinding.Registration{{ID: "restore-volume", PolicyID: "lab-daily", SourceID: "lab-source", RepositoryID: "lab-repo", Root: parent}}, protected); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := restorebinding.Open(profile, protected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := registry.Lookup("restore-volume", "lab-daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := state.RestoreRequest{ID: "restore-intent", PolicyID: "lab-daily", PointJobID: "intent-source-point", PointReference: point, DestinationID: binding.ID(), Paths: []string{"."}}
+	if err := f.store.CreateRestoreRequest(ctx, state.LocalVaultCaller(), request, binding); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		joined = true
+		if err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
+	case <-time.After(7 * time.Second):
+		t.Fatal("runner did not stop")
+	}
+	if err := f.adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	stored, err := controller.RestoreRequest(ctx, state.LocalVaultCaller(), request.ID)
+	if err != nil || stored.PointReference != point || stored.DestinationDigest != binding.Fingerprint() || !reflect.DeepEqual(stored.Paths, []string{"."}) {
+		t.Fatal("intent changed at restart", err)
+	}
+	inventory, err = controller.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, claim := range inventory {
+		if claim.ID == request.ID {
+			found = true
+			if claim.State != "queued" || claim.Attempt != 0 || claim.Reference != "" || claim.ExecutionID != "" {
+				t.Fatal("intent minted execution/completion")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("restore job missing")
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil || len(entries) != 0 {
+		t.Fatal("metadata intent wrote restore target", err)
+	}
+	cfg := f.config
+	cfg.Store = controller
+	owner, err := native.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	if err := owner.Recover(ctx, inventory); err != nil {
+		t.Fatal("queued restore intent broke native backup inventory", err)
+	}
+	if err := os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	// Independent readback of the persisted point, not execution/commit of the
+	// queued restore job. Its future common native restore owner remains required.
+	target := filepath.Join(f.lab.root, "independent-intent-readback")
+	f.lab.run(t, 0, "restore", stored.PointReference+":"+source, "--target", target, "--verify", "--overwrite", "never")
+	got, err := manifest(target)
+	if err != nil || !reflect.DeepEqual(want, got) {
+		t.Fatal("persisted intent does not identify original data", err)
+	}
+	t.Logf("actual SourceProcess/Runner/Vault/native commit -> private destination binding -> atomic schema-%d restore intent -> controller/adapter restart and independent %d-entry restore; restore job remains queued attempt 0, no target writes or fabricated restore commit", state.SchemaVersion, len(got))
+}

@@ -171,6 +171,16 @@ func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action
 		if c.job != nil {
 			job = c.job.ID
 		}
+		if action == "restore.requested" {
+			job = ""
+			if decision == nil {
+				var count int
+				if tx.QueryRowContext(ctx, "SELECT count(*) FROM restore_requests WHERE job_id=?", subject).Scan(&count) != nil || count != 1 {
+					return errVault
+				}
+				job = subject
+			}
+		}
 		// Read-only metadata/audit polling does not consume the change ledger.
 		// Evidence remains readable at quota; no plaintext release uses this path.
 		if (action == "audit.read" || action == "metadata.read") && decision == nil {
@@ -349,7 +359,7 @@ func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, er
 		if p.Role != access.Administrator && p.Role != access.Auditor {
 			return errVault
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT e.seq,e.occurred,e.actor,e.subject,e.job_id,e.action,e.accepted,coalesce(s.source_id,''),coalesce(s.repository_id,'') FROM vault_events e LEFT JOIN vault_secrets s ON s.id=e.subject ORDER BY e.seq LIMIT 8193")
+		rows, err := tx.QueryContext(ctx, "SELECT e.seq,e.occurred,e.actor,e.subject,e.job_id,e.action,e.accepted,coalesce(s.source_id,''),coalesce(s.repository_id,''),coalesce(p.source_id,''),coalesce(p.target_id,'') FROM vault_events e LEFT JOIN vault_secrets s ON s.id=e.subject LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN policies p ON p.id=j.policy_id ORDER BY e.seq LIMIT 8193")
 		if err != nil {
 			return err
 		}
@@ -357,8 +367,8 @@ func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, er
 		for rows.Next() {
 			var e VaultEvent
 			var stamp int64
-			var source, repo string
-			if err = rows.Scan(&e.Sequence, &stamp, &e.Actor, &e.Subject, &e.JobID, &e.Action, &e.Accepted, &source, &repo); err != nil {
+			var source, repo, jobSource, jobRepo string
+			if err = rows.Scan(&e.Sequence, &stamp, &e.Actor, &e.Subject, &e.JobID, &e.Action, &e.Accepted, &source, &repo, &jobSource, &jobRepo); err != nil {
 				return err
 			}
 			e.Occurred = time.Unix(stamp, 0).UTC()
@@ -368,7 +378,8 @@ func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, er
 			// Global event subjects may coincide with secret IDs. Only actual
 			// secret actions inherit the referenced secret scope.
 			scoped := e.Action == "secret.stored" || e.Action == "secret.released" || e.Action == "metadata.read"
-			if p.Role == access.Administrator || (scoped && metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo})) {
+			restoreScoped := e.Action == "restore.requested" && e.Accepted && e.JobID != "" && metadataAllowed(p, VaultSecret{SourceID: jobSource, RepositoryID: jobRepo})
+			if p.Role == access.Administrator || restoreScoped || (scoped && metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo})) {
 				out = append(out, e)
 			}
 		}
