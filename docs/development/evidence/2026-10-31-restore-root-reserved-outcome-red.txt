@@ -1,0 +1,8 @@
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute
+    managed_restore_process_test.go:152: reserved root failure did not retain uncertainty in returned outcome native repository identity rejected
+--- FAIL: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (16.19s)
+    --- FAIL: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute (16.19s)
+FAIL
+FAIL	ur-backupos/internal/nativelab	16.200s
+FAIL

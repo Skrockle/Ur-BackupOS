@@ -35,6 +35,8 @@ Ein geeigneter nativer Metadatenpfad ist `cat tree <snapshot>:<parent>` für den
 
 ## Verbleibende Arbeit
 
+Folgeblock: Der [Rootmetadatenowner](2026-10-31-restore-root-metadata.md) ergänzt inzwischen die oben konkret nachgewiesene Rootlücke mit echter nativer Pointlesung und FDgebundener Anwendung/Prüfung. Der historische 0700-Befund bleibt der Nachweis für den reinen Prozessschritt. Rootbeleg weiterhin getrennt von vollständigem Inhalts-/Kindmetadatenabschluss und Jobcommit behandeln.
+
 Unabhängiger produktiver Inhalts-/Pflichtmetadatenabgleich einschließlich Root, dauerhafter Abschlussbeleg und atomarer Jobcommit; vollständige Target-/Prozessinventur und Recovery; tatsächlicher Restoreanschluss an Runner und UI/API. Erst danach darf das Entwicklungsprofil produktiv aktiviert werden. Source-unabhängige Runtimewiederöffnung, vollständige Auswahl, fremde Eigentümer/ACLs, Plattform-/NAS-/Medien-/Hardware-/Energie-/Dauermatrix und unabhängiger Sicherheits-/Betriebsreview bleiben offen. Bekannte Source-Metadaten-/UDPgrenzen unverändert. #17/#14 und v1 bleiben offen; aktuelle CI nach Push gesondert prüfen.
 
 ## Bereinigte Evidenz

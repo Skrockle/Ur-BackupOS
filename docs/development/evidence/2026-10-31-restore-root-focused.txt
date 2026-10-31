@@ -1,0 +1,72 @@
+=== RUN   TestRestoreRootJournalBindsStartProcessAndMetadata
+--- PASS: TestRestoreRootJournalBindsStartProcessAndMetadata (0.00s)
+=== RUN   TestRootMetadataRefusesModeChangeThatWouldRewriteProtectedACL
+--- PASS: TestRootMetadataRefusesModeChangeThatWouldRewriteProtectedACL (0.00s)
+=== RUN   TestRootMetadataHeldDescriptorAppliesAndChecks
+--- PASS: TestRootMetadataHeldDescriptorAppliesAndChecks (0.00s)
+=== RUN   TestRootMetadataRefusesUnsupportedBeforeMutation
+=== RUN   TestRootMetadataRefusesUnsupportedBeforeMutation/foreign-owner
+=== RUN   TestRootMetadataRefusesUnsupportedBeforeMutation/foreign-group
+=== RUN   TestRootMetadataRefusesUnsupportedBeforeMutation/unexpected-xattr
+=== RUN   TestRootMetadataRefusesUnsupportedBeforeMutation/protected-xattr
+=== RUN   TestRootMetadataRefusesUnsupportedBeforeMutation/unsearchable-mode
+--- PASS: TestRootMetadataRefusesUnsupportedBeforeMutation (0.00s)
+    --- PASS: TestRootMetadataRefusesUnsupportedBeforeMutation/foreign-owner (0.00s)
+    --- PASS: TestRootMetadataRefusesUnsupportedBeforeMutation/foreign-group (0.00s)
+    --- PASS: TestRootMetadataRefusesUnsupportedBeforeMutation/unexpected-xattr (0.00s)
+    --- PASS: TestRootMetadataRefusesUnsupportedBeforeMutation/protected-xattr (0.00s)
+    --- PASS: TestRootMetadataRefusesUnsupportedBeforeMutation/unsearchable-mode (0.00s)
+=== RUN   TestNativeRootMetadataDecodesNamesAndRequiredAttributes
+--- PASS: TestNativeRootMetadataDecodesNamesAndRequiredAttributes (0.00s)
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/uid-missing
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/uid-null
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/gid-null
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/mode-missing
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/mtime-null
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/atime-missing
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/subtree-invalid
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/content-missing
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/type-file
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/special-mode
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/generic-attributes
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/native-error
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/duplicate-node
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/duplicate-attribute
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/missing-attribute-value
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/invalid-utf8
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/oversize
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/unknown-field
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/duplicate-field
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/aliased-name
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/attribute-size
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/attribute-total
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/attribute-count
+=== RUN   TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/node-count
+--- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded (0.01s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/uid-missing (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/uid-null (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/gid-null (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/mode-missing (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/mtime-null (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/atime-missing (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/subtree-invalid (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/content-missing (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/type-file (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/special-mode (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/generic-attributes (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/native-error (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/duplicate-node (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/duplicate-attribute (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/missing-attribute-value (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/invalid-utf8 (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/oversize (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/unknown-field (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/duplicate-field (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/aliased-name (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/attribute-size (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/attribute-total (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/attribute-count (0.00s)
+    --- PASS: TestNativeRootMetadataRejectsIncompleteAmbiguousAndUnbounded/node-count (0.00s)
+PASS
+ok  	ur-backupos/internal/restic	0.015s

@@ -1,0 +1,16 @@
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process
+    managed_restore_process_test.go:270: actual common Runner backup -> current restore claim/Vault/native point/exclusive box -> pinned namespace process -> durable start/process facts and independent 264-entry test manifest/hardlink check without original; authenticated root metadata applied and durably checked, root mode 755 with mtime/user-xattr; unowned/wrong/repeated root checks released no secret; job remains running without reference
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-receipt
+    managed_restore_process_test.go:121: actual exact pinned supervisor loss: protected unknown process record, no claimed quiescence/inspection/commit, claim retained; exact owned engine terminated via parent-death signal
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute
+    managed_restore_process_test.go:152: actual native restore retained box/claim and root-check prefix; refused unexpected-root-attribute without root proof or job commit; repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-root-check
+    managed_restore_process_test.go:152: actual native restore retained box/claim and root-check prefix; refused incomplete-root-check without root proof or job commit; repeat released no secret
+--- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (70.67s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process (19.81s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-receipt (16.52s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute (18.23s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-root-check (16.12s)
+PASS
+ok  	ur-backupos/internal/nativelab	71.762s

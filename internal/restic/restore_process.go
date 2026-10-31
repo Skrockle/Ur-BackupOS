@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/privatefs"
@@ -23,6 +24,10 @@ type RestoreProcessObservation struct {
 	Error              string
 }
 type RestoreExecution struct {
+	mu          sync.Mutex
+	owner       *Adapter
+	start       restoreStartRecord
+	plan        sourceexec.RestorePlan
 	target      *restoretarget.Box
 	observation RestoreProcessObservation
 }
@@ -31,10 +36,17 @@ func (e *RestoreExecution) Process() RestoreProcessObservation {
 	if e == nil {
 		return RestoreProcessObservation{Exit: -1, Error: "unavailable"}
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	return e.observation
 }
 func (e *RestoreExecution) Target() (*os.Root, error) {
-	if e == nil || e.target == nil || !e.observation.Quiescent {
+	if e == nil {
+		return nil, ErrUnavailable
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.target == nil || !e.observation.Quiescent {
 		return nil, ErrUnavailable
 	}
 	return e.target.Root()
@@ -43,6 +55,8 @@ func (e *RestoreExecution) Close() error {
 	if e == nil {
 		return nil
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	return e.target.Close()
 }
 func (a *Adapter) fenceRestore(execution string) {
@@ -95,7 +109,7 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 	if err != nil {
 		return nil, err
 	}
-	execution = &RestoreExecution{target: box, observation: RestoreProcessObservation{ExecutionID: current.ExecutionID, Exit: -1, Error: "uncertain"}}
+	execution = &RestoreExecution{owner: a, target: box, observation: RestoreProcessObservation{ExecutionID: current.ExecutionID, Exit: -1, Error: "uncertain"}}
 	recorded := false
 	defer func() {
 		if !recorded {
@@ -156,6 +170,7 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 		if !validRestoreStart(start) || writeRestoreBundle(filepath.Join(journal, "start"), "restic-restore-start-v1", "start.json", start) != nil || readRestoreStart(filepath.Join(journal, "start"), start) != nil {
 			return ErrUncertain
 		}
+		execution.start, execution.plan = start, plan
 		target, err := box.TakeFresh()
 		if err != nil {
 			return ErrIdentity

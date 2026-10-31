@@ -1,0 +1,3 @@
+ok  	ur-backupos/internal/restic	5.806s
+ok  	ur-backupos/internal/restoretarget	(cached)
+ok  	ur-backupos/internal/restorebinding	(cached)

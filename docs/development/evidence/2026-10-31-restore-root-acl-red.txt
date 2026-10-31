@@ -1,0 +1,6 @@
+=== RUN   TestRootMetadataRefusesModeChangeThatWouldRewriteProtectedACL
+    root_metadata_linux_test.go:59: refused root chmod rewrote protected access ACL or metadata
+--- FAIL: TestRootMetadataRefusesModeChangeThatWouldRewriteProtectedACL (0.00s)
+FAIL
+FAIL	ur-backupos/internal/restic	0.003s
+FAIL

@@ -22,11 +22,12 @@ import (
 )
 
 func TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal(t *testing.T) {
-	for _, mode := range []string{"complete-process", "missing-receipt"} {
-		t.Run(mode, func(t *testing.T) { nativeManagedRestoreProcess(t, mode == "missing-receipt") })
+	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check"} {
+		t.Run(mode, func(t *testing.T) { nativeManagedRestoreProcess(t, mode) })
 	}
 }
-func nativeManagedRestoreProcess(t *testing.T, lostReceipt bool) {
+func nativeManagedRestoreProcess(t *testing.T, mode string) {
+	lostReceipt := mode == "missing-receipt"
 	f := newSourceAdapterFixtureWithTargets(t, false, true)
 	ctx := context.Background()
 	source := f.config.Bindings[0].SourcePath
@@ -46,6 +47,13 @@ func nativeManagedRestoreProcess(t *testing.T, lostReceipt bool) {
 	}
 	want, err := manifest(source)
 	if err != nil {
+		t.Fatal(err)
+	}
+	rootModified := time.Unix(1700000100, 123456789)
+	if err := unix.Setxattr(source, "user.urbackupos-root", []byte("synthetic-root-metadata"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(source, time.Unix(1700000100, 456789123), rootModified); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.store.Enqueue(ctx, state.Job{ID: "managed-restore-point", PolicyID: "lab-daily"}); err != nil {
@@ -140,6 +148,88 @@ func nativeManagedRestoreProcess(t *testing.T, lostReceipt bool) {
 	if err != nil || !os.SameFile(linked, other) {
 		t.Fatal("managed hardlink lost", err)
 	}
+	if mode == "unexpected-root-attribute" || mode == "incomplete-root-check" {
+		nativeRestoreRootNegative(t, f, claim, binding, execution, target, mode)
+		return
+	}
+	rootAuditBefore, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []*native.RestoreExecution{nil, {}} {
+		if _, err := f.adapter.VerifyRestoreRootMetadata(ctx, claim, binding, invalid); err == nil {
+			t.Fatal("unowned execution supplied root authority")
+		}
+	}
+	wrongClaim := claim
+	wrongClaim.ExecutionID = "00000000000000000000000000000000"
+	if _, err := f.adapter.VerifyRestoreRootMetadata(ctx, wrongClaim, binding, execution); err == nil {
+		t.Fatal("wrong execution supplied root authority")
+	}
+	rootAuditAfter, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil || len(rootAuditAfter) != len(rootAuditBefore) {
+		t.Fatal("rejected root inspection released secret", err)
+	}
+	rootObservation, err := f.adapter.VerifyRestoreRootMetadata(ctx, claim, binding, execution)
+	if err != nil || rootObservation.ExecutionID != claim.ExecutionID || len(rootObservation.MetadataDigest) != 64 {
+		t.Fatal("root metadata verification failed", err)
+	}
+	rootFile, err := target.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rootStat unix.Stat_t
+	if err := unix.Fstat(int(rootFile.Fd()), &rootStat); err != nil {
+		t.Fatal(err)
+	}
+	value := make([]byte, 128)
+	size, xattrErr := unix.Fgetxattr(int(rootFile.Fd()), "user.urbackupos-root", value)
+	rootFile.Close()
+	if rootStat.Mode&07777 != 0755 || rootStat.Mtim.Sec != rootModified.Unix() || rootStat.Mtim.Nsec != int64(rootModified.Nanosecond()) || xattrErr != nil || string(value[:size]) != "synthetic-root-metadata" {
+		t.Fatal("root metadata was not restored from point", xattrErr)
+	}
+	// Independent native CLI readback of the saved node also checks atime and
+	// numeric owners; the original source has already been moved away.
+	var savedRoot struct {
+		Nodes []struct {
+			Name       string    `json:"name"`
+			Mode       uint32    `json:"mode"`
+			UID        uint32    `json:"uid"`
+			GID        uint32    `json:"gid"`
+			AccessTime time.Time `json:"atime"`
+			ModTime    time.Time `json:"mtime"`
+		}
+	}
+	if err := json.Unmarshal(f.lab.run(t, 0, "cat", "tree", inventory[0].Reference+":"+filepath.Dir(source)), &savedRoot); err != nil {
+		t.Fatal("independent native root metadata unreadable")
+	}
+	found := false
+	for _, node := range savedRoot.Nodes {
+		if node.Name == filepath.Base(source) {
+			found = true
+			if node.UID != rootStat.Uid || node.GID != rootStat.Gid || uint32(os.FileMode(node.Mode).Perm()) != rootStat.Mode&0777 || node.AccessTime.Unix() != rootStat.Atim.Sec || int64(node.AccessTime.Nanosecond()) != rootStat.Atim.Nsec || node.ModTime.Unix() != rootStat.Mtim.Sec || int64(node.ModTime.Nanosecond()) != rootStat.Mtim.Nsec {
+				t.Fatal("root metadata differs from independent saved-node readback")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("independent saved root node missing")
+	}
+	rootJournal := filepath.Join(f.config.RuntimeDirectory, "restore-target-"+claim.ExecutionID, "root-metadata")
+	if _, err := privatefs.ReadBundle(rootJournal, "restic-restore-root-metadata-v1", []string{"root.json"}); err != nil {
+		t.Fatal("root proof missing", err)
+	}
+	rootAuditBefore, err = f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.adapter.VerifyRestoreRootMetadata(ctx, claim, binding, execution); err == nil {
+		t.Fatal("root metadata stage repeated")
+	}
+	rootAuditAfter, err = f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil || len(rootAuditAfter) != len(rootAuditBefore) {
+		t.Fatal("repeat root check released secret", err)
+	}
 	current, err := f.store.InspectClaim(ctx, claim, time.Now().UTC())
 	if err != nil || current.State != "running" || current.Reference != "" {
 		t.Fatal("process forged restore job commit", err)
@@ -177,7 +267,79 @@ func nativeManagedRestoreProcess(t *testing.T, lostReceipt bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("actual common Runner backup -> current restore claim/Vault/native point/exclusive box -> pinned namespace process -> durable start/process facts and independent %d-entry test manifest/hardlink check without original; target root mode %o; job remains running without reference, repeated invocation released no secret", len(got), rootInfo.Mode().Perm())
+	t.Logf("actual common Runner backup -> current restore claim/Vault/native point/exclusive box -> pinned namespace process -> durable start/process facts and independent %d-entry test manifest/hardlink check without original; authenticated root metadata applied and durably checked, root mode %o with mtime/user-xattr; unowned/wrong/repeated root checks released no secret; job remains running without reference", len(got), rootInfo.Mode().Perm())
+}
+
+func nativeRestoreRootNegative(t *testing.T, f adapterFixture, claim state.Claim, binding restorebinding.Binding, execution *native.RestoreExecution, target *os.Root, mode string) {
+	t.Helper()
+	ctx := context.Background()
+	journal := filepath.Join(f.config.RuntimeDirectory, "restore-target-"+claim.ExecutionID)
+	if mode == "unexpected-root-attribute" {
+		file, err := target.Open(".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = unix.Fsetxattr(int(file.Fd()), "user.unexpected-root", []byte("must-retain"), 0)
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err := os.Mkdir(filepath.Join(journal, "root-check"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.adapter.VerifyRestoreRootMetadata(ctx, claim, binding, execution); err == nil {
+		t.Fatal("invalid root check accepted")
+	} else if mode == "unexpected-root-attribute" && !errors.Is(err, native.ErrUncertain) {
+		t.Fatal("reserved root failure did not retain uncertainty in returned outcome", err)
+	}
+	after, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "incomplete-root-check" && len(before) != len(after) {
+		t.Fatal("incomplete root check released another secret")
+	}
+	if _, err := os.Lstat(filepath.Join(journal, "root-metadata")); !os.IsNotExist(err) {
+		t.Fatal("failed root check created proof")
+	}
+	if _, err := os.Lstat(filepath.Join(journal, "root-check")); err != nil {
+		t.Fatal("root reservation lost", err)
+	}
+	rootInfo, err := target.Stat(".")
+	if err != nil || rootInfo.Mode().Perm() != 0700 {
+		t.Fatal("refused root changed permissions", err)
+	}
+	if _, err := f.adapter.VerifyRestoreRootMetadata(ctx, claim, binding, execution); err == nil {
+		t.Fatal("failed root check retried")
+	}
+	repeated, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil || len(repeated) != len(after) {
+		t.Fatal("failed root retry released secret", err)
+	}
+	current, err := f.store.InspectClaim(ctx, claim, time.Now().UTC())
+	if err != nil || current.State != "running" || current.Reference != "" {
+		t.Fatal("failed root verification committed or released job", err)
+	}
+	if mode == "unexpected-root-attribute" {
+		file, err := target.Open(".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		buf := make([]byte, 64)
+		size, err := unix.Fgetxattr(int(file.Fd()), "user.unexpected-root", buf)
+		if err != nil || string(buf[:size]) != "must-retain" {
+			t.Fatal("unexpected root attribute removed", err)
+		}
+		if err := f.adapter.Close(); !errors.Is(err, native.ErrUncertain) {
+			t.Fatal("failed reserved root check did not fence adapter", err)
+		}
+	}
+	t.Log("actual native restore retained box/claim and root-check prefix; refused " + mode + " without root proof or job commit; repeat released no secret")
 }
 
 func nativeManagedRestoreLostReceipt(t *testing.T, f adapterFixture, claim state.Claim, binding restorebinding.Binding) {
@@ -264,6 +426,17 @@ func nativeManagedRestoreLostReceipt(t *testing.T, f adapterFixture, claim state
 	}
 	if _, err := result.execution.Target(); err == nil {
 		t.Fatal("unconfirmed process granted target inspection")
+	}
+	before, err := f.store.VaultAudit(context.Background(), state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.adapter.VerifyRestoreRootMetadata(context.Background(), claim, binding, result.execution); err == nil {
+		t.Fatal("unconfirmed process granted root metadata mutation")
+	}
+	after, err := f.store.VaultAudit(context.Background(), state.LocalVaultCaller())
+	if err != nil || len(before) != len(after) {
+		t.Fatal("unconfirmed process released root secret", err)
 	}
 	current, err := f.store.InspectClaim(context.Background(), claim, time.Now().UTC())
 	if err != nil || current.State != "running" || current.Reference != "" {
