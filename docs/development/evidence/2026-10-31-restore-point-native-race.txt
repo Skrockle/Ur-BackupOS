@@ -1,0 +1,5 @@
+=== RUN   TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart
+    restore_request_test.go:193: actual SourceProcess/Runner/Vault/native commit -> private destination binding -> atomic schema-11 restore intent -> controller/adapter restart -> current claim/Vault/native point qualification without original source; missing receipt, unbound destination and returned claim rejected; independent 264-entry restore; restore job remains queued attempt 0, no target writes or fabricated restore commit
+--- PASS: TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart (16.49s)
+PASS
+ok  	ur-backupos/internal/nativelab	17.525s

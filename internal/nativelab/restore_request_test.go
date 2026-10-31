@@ -127,6 +127,61 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 	if err := os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
 		t.Fatal(err)
 	}
+	// Explicit internal claim for qualification only: the adapter's advertised
+	// work scope still excludes restore execution.
+	claim, err := controller.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	qualified, err := owner.QualifyRestorePoint(ctx, claim, binding)
+	if err != nil || qualified.SnapshotID() != point || qualified.PointJobID() != request.PointJobID {
+		t.Fatal("native point qualification failed without original source", err)
+	}
+	if _, err := owner.QualifyRestorePoint(ctx, claim, restorebinding.Binding{}); err == nil {
+		t.Fatal("unbound destination acquired point qualification")
+	}
+	var pointExecution string
+	for _, job := range inventory {
+		if job.ID == request.PointJobID {
+			pointExecution = job.ExecutionID
+		}
+	}
+	if pointExecution == "" {
+		t.Fatal("point execution unavailable")
+	}
+	receipt := filepath.Join(cfg.RuntimeDirectory, "operations", pointExecution, "result")
+	heldReceipt := filepath.Join(f.lab.root, "temporarily-unavailable-point-receipt")
+	if err := os.Rename(receipt, heldReceipt); err != nil {
+		t.Fatal(err)
+	}
+	_, rejected := owner.QualifyRestorePoint(ctx, claim, binding)
+	if err := os.Rename(heldReceipt, receipt); err != nil {
+		t.Fatal(err)
+	}
+	if rejected == nil {
+		t.Fatal("native snapshot without completion receipt qualified")
+	}
+	if _, err := owner.QualifyRestorePoint(ctx, claim, binding); err != nil {
+		t.Fatal("healthy point failed after receipt restored", err)
+	}
+	if err := controller.DeferUnstarted(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Absent, Quiescent: true, NotStarted: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.QualifyRestorePoint(ctx, claim, binding); err == nil {
+		t.Fatal("expired claim retained point qualification")
+	}
+	after, err := controller.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range after {
+		if job.ID == request.ID && (job.State != "queued" || job.Attempt != 0 || job.Reference != "" || job.ExecutionID != "") {
+			t.Fatal("point observation changed restore completion or attempt")
+		}
+	}
+	if entries, err := os.ReadDir(parent); err != nil || len(entries) != 0 {
+		t.Fatal("point observation wrote destination", err)
+	}
 	// Independent readback of the persisted point, not execution/commit of the
 	// queued restore job. Its future common native restore owner remains required.
 	target := filepath.Join(f.lab.root, "independent-intent-readback")
@@ -135,5 +190,5 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("persisted intent does not identify original data", err)
 	}
-	t.Logf("actual SourceProcess/Runner/Vault/native commit -> private destination binding -> atomic schema-%d restore intent -> controller/adapter restart and independent %d-entry restore; restore job remains queued attempt 0, no target writes or fabricated restore commit", state.SchemaVersion, len(got))
+	t.Logf("actual SourceProcess/Runner/Vault/native commit -> private destination binding -> atomic schema-%d restore intent -> controller/adapter restart -> current claim/Vault/native point qualification without original source; missing receipt, unbound destination and returned claim rejected; independent %d-entry restore; restore job remains queued attempt 0, no target writes or fabricated restore commit", state.SchemaVersion, len(got))
 }
