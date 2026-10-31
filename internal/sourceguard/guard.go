@@ -15,3 +15,11 @@ var ErrBoundary = errors.New("qualified source process boundary unavailable")
 type Files struct {
 	Source, Repository, Runtime, Binary *os.File
 }
+
+// RestoreFiles separates a read-only repository from the writable restore
+// target. RepositoryLocks must be precisely the held repository's locks child.
+// It permits restic's normal reader lock without granting writes to backup data.
+// All inherited descriptors still require an independent launcher whitelist.
+type RestoreFiles struct {
+	Repository, RepositoryLocks, Target, Runtime, Binary *os.File
+}

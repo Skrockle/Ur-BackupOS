@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"unsafe"
+	"ur-backupos/internal/privatefs"
 
 	"golang.org/x/sys/unix"
 )
@@ -59,6 +60,65 @@ func overlap(a, b string) bool {
 // Never continue ordinary Go work, unlock the thread, or use os/exec afterward.
 // On ANY error the launcher must exit, never run the engine without the boundary.
 func SealForExec(files Files) error {
+	return sealForExec(files, nil)
+}
+
+// SealRestoreForExec must only run in a dedicated unprivileged launcher.
+// The calling thread stays locked on success and must exec or exit immediately.
+// Repository data stays read-only; only its verified locks child is writable.
+// Symlink creation is allowed solely in Target, never in Runtime or Repository.
+// A prepared private filesystem view is mandatory; this does not create it.
+func SealRestoreForExec(files RestoreFiles) error {
+	for _, role := range []struct {
+		file             *os.File
+		readonly, noexec bool
+	}{
+		{files.Repository, true, true}, {files.Binary, true, false},
+		{files.RepositoryLocks, false, true}, {files.Target, false, true}, {files.Runtime, false, true},
+	} {
+		var status unix.Statfs_t
+		if role.file == nil || unix.Fstatfs(int(role.file.Fd()), &status) != nil || (status.Flags&unix.ST_RDONLY != 0) != role.readonly || (status.Flags&unix.ST_NOEXEC != 0) != role.noexec {
+			return ErrBoundary
+		}
+	}
+	return sealForExec(Files{Source: files.Repository, Repository: files.Target, Runtime: files.Runtime, Binary: files.Binary}, &files)
+}
+
+// ValidateRestoreFiles validates held roots without changing thread rights.
+// It neither grants execution nor establishes a namespace or process boundary.
+func ValidateRestoreFiles(files RestoreFiles) error {
+	var names []string
+	for _, file := range []*os.File{files.Repository, files.Target, files.Runtime} {
+		name, err := directoryName(file)
+		if err != nil {
+			return ErrBoundary
+		}
+		for _, prior := range names {
+			if overlap(name, prior) || overlap(prior, name) {
+				return ErrBoundary
+			}
+		}
+		names = append(names, name)
+	}
+	for _, file := range []*os.File{files.Repository, files.RepositoryLocks, files.Target, files.Runtime} {
+		if file == nil {
+			return ErrBoundary
+		}
+		info, err := file.Stat()
+		if err != nil || !info.IsDir() || !privatefs.PrivateOwned(info) {
+			return ErrBoundary
+		}
+	}
+	lockName, err := directoryName(files.RepositoryLocks)
+	held, he := files.RepositoryLocks.Stat()
+	current, ce := os.Lstat(filepath.Join(names[0], "locks"))
+	if err != nil || he != nil || ce != nil || lockName != filepath.Join(names[0], "locks") || !current.IsDir() || !os.SameFile(current, held) {
+		return ErrBoundary
+	}
+	return nil
+}
+
+func sealForExec(files Files, restore *RestoreFiles) error {
 	runtime.LockOSThread()
 	ok := false
 	defer func() {
@@ -68,6 +128,25 @@ func SealForExec(files Files) error {
 	}()
 	if _, e := ABI(); e != nil {
 		return ErrBoundary
+	}
+	if restore != nil {
+		if os.Geteuid() == 0 {
+			return ErrBoundary
+		}
+		header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+		var caps [2]unix.CapUserData
+		if unix.Capget(&header, &caps[0]) != nil {
+			return ErrBoundary
+		}
+		for _, cap := range caps {
+			if cap.Effective != 0 || cap.Permitted != 0 {
+				return ErrBoundary
+			}
+		}
+		var empty [2]unix.CapUserData
+		if unix.Capset(&header, &empty[0]) != nil || unix.Capget(&header, &caps[0]) != nil || caps != empty {
+			return ErrBoundary
+		}
 	}
 	var names []string
 	for _, file := range []*os.File{files.Source, files.Repository, files.Runtime} {
@@ -81,6 +160,11 @@ func SealForExec(files Files) error {
 			}
 		}
 		names = append(names, name)
+	}
+	if restore != nil {
+		if ValidateRestoreFiles(*restore) != nil {
+			return ErrBoundary
+		}
 	}
 	if files.Binary == nil {
 		return ErrBoundary
@@ -100,6 +184,9 @@ func SealForExec(files Files) error {
 		if i == 1 || i == 2 {
 			rights = write
 		}
+		if restore != nil && i == 1 {
+			rights |= unix.LANDLOCK_ACCESS_FS_MAKE_SYM
+		}
 		if i == 3 {
 			rights = unix.LANDLOCK_ACCESS_FS_EXECUTE | unix.LANDLOCK_ACCESS_FS_READ_FILE
 		}
@@ -108,6 +195,13 @@ func SealForExec(files Files) error {
 			return ErrBoundary
 		}
 		runtime.KeepAlive(file)
+	}
+	if restore != nil {
+		rule := unix.LandlockPathBeneathAttr{Allowed_access: write, Parent_fd: int32(restore.RepositoryLocks.Fd())}
+		if _, _, errno := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, fd, unix.LANDLOCK_RULE_PATH_BENEATH, uintptr(unsafe.Pointer(&rule)), 0, 0, 0); errno != 0 {
+			return ErrBoundary
+		}
+		runtime.KeepAlive(restore)
 	}
 	if unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != nil {
 		return ErrBoundary

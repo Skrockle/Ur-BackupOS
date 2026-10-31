@@ -1,10 +1,14 @@
 # Release 1: tatsächlicher Stand und Laborlücke
 
-Stand 30. Oktober 2026. Einstieg: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
+Stand 31. Oktober 2026. Einstieg: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
 
 ## Was implementiert ist
 
 Gemeinsame Go-Codebasis, persistenter State/Claims/Locks/Scheduler, Rollen und Zertifikatsbindungen, Vault/Recovery und unabhängiger Auditdienst, signierter Entwicklungsupdater für den bisherigen Entwicklungssatz. Go-Webverwaltung für tatsächliche Metadaten/Identitäten/Pläne/Jobpools auf Deutsch/Englisch und Dark/Light/System. Lesende Energieplanung und lastabhängige Jobpoolsteuerung. Das sind reale Grundlagen und Bedienabläufe; sie ersetzen keinen durchgängigen produktiven Sicherungs-/Restorepfad.
+
+Aktueller lokaler Anschluss: Der [privat provisionierte Serverjobowner](2026-10-31-managed-local-jobs.md) führt über denselben Store/Vault/Runner geschützte Source-Backups bis zum unabhängig bestätigten Commit aus. Echter mTLS-Jobstatus, kontrolliertes Dienstende, Fencing ohne gültigen Prozessbeleg und isolierter Restore aller 264 Testeinträge sind auf Rocky10 geprüft. Öffentlicher Remoteagent, vollständige Provisionierung und Wiederherstellungsbedienung bleiben offen.
+
+Der neue [Restore-Prozessbaustein](2026-10-31-restore-process-boundary.md) prüft eine eigene User-/Mount-/Netzwerkansicht mit read-only Backupdaten/Metadaten, normalem nativem Locks-Unterverzeichnis und isoliertem noexec-Ziel. Dies ist eine echte native Integrationsprobe, noch kein vollständiger Restoreowner/Launcher. Die Prüfung hat zugleich die Grenzen der bisherigen Source-Landlockschicht konkretisiert: keine allgemeine Metadaten- oder UDP-Isolation daraus behaupten; vor Plattform-/Betriebsfreigabe ebenfalls schließen. Gesamter v1-Umfang und unabhängige Freigabegates bleiben unverändert.
 
 ## Was für v1 noch fehlt
 

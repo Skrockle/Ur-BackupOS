@@ -1,0 +1,6 @@
+=== RUN   TestNativeRestoreBoundaryPreservesRepositoryAndOriginal
+    restore_guard_test.go:131: actual restic engine stopped via pidfd and confirmed State T/executable before inspection: zero permitted/effective/inheritable/ambient capabilities, no-new-privileges, distinct user/mount/network namespaces, original PID namespace, read-only private root
+    restore_guard_test.go:213: actual pinned restic restore under distinct private user/mount/network view and read-only repository/verified locks-child/writable isolated target rights: 264 manifest entries, content/mode/mtime/xattr/symlink/hardlink verified; normal native locks enabled; repository/source writes and snapshot deletion denied; repository bytes and original preserved
+--- PASS: TestNativeRestoreBoundaryPreservesRepositoryAndOriginal (10.67s)
+PASS
+ok  	ur-backupos/internal/nativelab	10.681s
