@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -161,6 +162,20 @@ func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Stor
 		return failed, ErrUnavailable
 	}
 	defer source.Close()
+	plan := sourceexec.Plan{Format: 1, Instance: instance, Profile: selected, Binding: agentwire.Binding{SourceID: b.SourceID, RepositoryID: b.RepositoryID, PolicyIDs: []string{b.PolicyID}}, MaximumMillis: s.config.MaximumMillis, StartBefore: c.StartBefore}
+	return s.invokeOwned(ctx, e, store, b, c, password, source, ownedLaunch{backup: &plan})
+}
+
+type ownedLaunch struct {
+	backup  *sourceexec.Plan
+	restore *sourceexec.RestorePlan
+}
+
+func (s *sourceProcess) invokeOwned(ctx context.Context, e *engine, store *state.Store, b Binding, c state.Claim, password []byte, root *os.File, launch ownedLaunch) (nativeResult, error) {
+	failed := nativeResult{Exit: -1, Quiet: true}
+	if s == nil || root == nil || (launch.backup == nil) == (launch.restore == nil) || nativeexec.VerifyBinary(s.binary, s.config.SHA256) != nil || nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil || !c.StartBeforeKnown || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") || verifyConfig(b) != nil {
+		return failed, ErrUnavailable
+	}
 	repository, err := os.Open(b.RepositoryPath)
 	if err != nil {
 		return failed, ErrUnavailable
@@ -192,7 +207,12 @@ func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Stor
 	defer receiptWrite.Close()
 	processCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd, err := sourceexec.CommandOwned(processCtx, s.binary, e.binary, passwordRead, source, repository, s.scratch, controlRead, s.guard, receiptWrite, s.config.ScratchDirectory)
+	var cmd *exec.Cmd
+	if launch.restore != nil {
+		cmd, err = sourceexec.CommandRestoreOwned(processCtx, s.binary, e.binary, passwordRead, root, repository, s.scratch, controlRead, s.guard, receiptWrite, s.config.ScratchDirectory)
+	} else {
+		cmd, err = sourceexec.CommandOwned(processCtx, s.binary, e.binary, passwordRead, root, repository, s.scratch, controlRead, s.guard, receiptWrite, s.config.ScratchDirectory)
+	}
 	if err != nil {
 		return failed, ErrUnavailable
 	}
@@ -202,14 +222,39 @@ func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Stor
 		}
 		return cmd.Process.Signal(os.Interrupt)
 	}
-	progress := &progressOutput{cancel: cancel}
+	var progress *progressOutput
+	out := &boundedOutput{cancel: cancel}
 	stderr := &boundedOutput{cancel: cancel}
-	cmd.Stdout, cmd.Stderr = progress, stderr
+	cmd.Stdout, cmd.Stderr = out, stderr
+	if launch.backup != nil {
+		progress = &progressOutput{cancel: cancel}
+		cmd.Stdout = progress
+	}
 	if ctx.Err() != nil {
 		return failed, ErrUnavailable
 	}
 	if !c.StartBefore.IsZero() && !time.Now().Before(c.StartBefore) {
 		return failed, ErrStartWindow
+	}
+	operation := "backup"
+	if launch.restore != nil {
+		operation = "restore"
+	}
+	observe := func() (agentwire.Offer, error) {
+		current, err := store.InspectClaim(processCtx, c, time.Now().UTC())
+		if err != nil || current.Reconciling || current.Kind != operation || current.PolicyID != b.PolicyID || !current.StartBeforeKnown {
+			return agentwire.Offer{}, ErrUnavailable
+		}
+		return agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: current.ID, ExecutionID: current.ExecutionID, PolicyID: current.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: operation, LeaseUntil: current.LeaseUntil, StartBefore: current.StartBefore}, nil
+	}
+	currentOffer, err := observe()
+	if err != nil {
+		return failed, ErrUnavailable
+	}
+	if launch.backup != nil {
+		launch.backup.Offer = currentOffer
+	} else {
+		launch.restore.Offer = currentOffer
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -218,18 +263,15 @@ func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Stor
 	}
 	controlRead.Close()
 	receiptWrite.Close()
-	plan := sourceexec.Plan{Format: 1, Instance: instance, Profile: selected, Binding: agentwire.Binding{SourceID: b.SourceID, RepositoryID: b.RepositoryID, PolicyIDs: []string{b.PolicyID}}, MaximumMillis: s.config.MaximumMillis, StartBefore: c.StartBefore}
-	observe := func() (agentwire.Offer, error) {
-		current, err := store.InspectClaim(processCtx, c, time.Now().UTC())
-		if err != nil || current.Reconciling {
-			return agentwire.Offer{}, ErrUnavailable
-		}
-		return agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: current.ID, ExecutionID: current.ExecutionID, PolicyID: current.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "backup", LeaseUntil: current.LeaseUntil, StartBefore: current.StartBefore}, nil
-	}
-	plan.Offer, err = observe()
 	feedCtx, stopFeed := context.WithCancel(processCtx)
 	feedDone := make(chan error, 1)
-	go func() { feedDone <- sourceexec.Feed(feedCtx, controlWrite, plan, observe) }()
+	go func() {
+		if launch.restore != nil {
+			feedDone <- sourceexec.FeedRestore(feedCtx, controlWrite, *launch.restore, observe)
+		} else {
+			feedDone <- sourceexec.Feed(feedCtx, controlWrite, *launch.backup, observe)
+		}
+	}()
 	waitErr := cmd.Wait()
 	stopFeed()
 	<-feedDone
@@ -249,13 +291,16 @@ func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Stor
 		}
 		return result, ErrEngine
 	}
-	if progress.finish() != nil {
+	if progress != nil {
+		if progress.finish() != nil {
+			return result, ErrProtocol
+		}
+		out.Buffer.Write(progress.summary)
+	}
+	if bytes.Contains(out.Bytes(), password) || bytes.Contains(stderr.Bytes(), password) {
 		return result, ErrProtocol
 	}
-	if bytes.Contains(progress.summary, password) || bytes.Contains(stderr.Bytes(), password) {
-		return result, ErrProtocol
-	}
-	result.Stdout = append([]byte(nil), progress.summary...)
+	result.Stdout = append([]byte(nil), out.Bytes()...)
 	if waitErr != nil || processCtx.Err() != nil || !result.Quiet {
 		return result, ErrEngine
 	}

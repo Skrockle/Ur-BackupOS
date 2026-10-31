@@ -44,40 +44,21 @@ func (a *Adapter) QualifyRestorePoint(ctx context.Context, claim state.Claim, de
 		return QualifiedRestorePoint{}, ErrUncertain
 	}
 	defer func() { a.mu.Lock(); delete(a.active, current.ExecutionID); a.mu.Unlock() }()
-	inventory, err := a.config.Store.Inventory(ctx)
+	pointJob, err := a.restorePointJob(ctx, b, request)
 	if err != nil {
-		return QualifiedRestorePoint{}, ErrUnavailable
-	}
-	var pointJob state.Claim
-	for _, job := range inventory {
-		if job.ID == request.PointJobID {
-			pointJob = job
-		}
-	}
-	if pointJob.Kind != "backup" || pointJob.State != "succeeded" || pointJob.PolicyID != b.PolicyID || pointJob.Reference != request.PointReference {
-		return QualifiedRestorePoint{}, ErrUncertain
+		return QualifiedRestorePoint{}, err
 	}
 	var qualified QualifiedRestorePoint
 	err = a.withPassword(ctx, current, b, func(password []byte) error {
-		points, e := a.nativeInventory(ctx, b, password)
-		if e != nil {
-			return e
+		var err error
+		qualified, err = a.qualifyRestoreNative(ctx, b, request, pointJob, password)
+		if err != nil {
+			return err
 		}
-		for _, point := range points {
-			if point.ID != request.PointReference {
-				continue
-			}
-			op, e := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, pointJob.ExecutionID)
-			if e != nil || !matchesRestorePoint(op, a.manifest.Instance, b, pointJob, point) {
-				return ErrUncertain
-			}
-			if _, e = a.config.Store.InspectClaim(ctx, current, time.Now().UTC()); e != nil || destination.Check() != nil {
-				return ErrUnavailable
-			}
-			qualified = QualifiedRestorePoint{snapshot: point, jobID: pointJob.ID, digest: op.Result.SnapshotDigest}
-			return nil
+		if _, err = a.config.Store.InspectClaim(ctx, current, time.Now().UTC()); err != nil || destination.Check() != nil {
+			return ErrUnavailable
 		}
-		return ErrUncertain
+		return nil
 	})
 	if err != nil {
 		return QualifiedRestorePoint{}, err
@@ -91,4 +72,33 @@ func matchesRestorePoint(op *operation, instance string, b Binding, job state.Cl
 	}
 	owner, policy, id, execution, err := executionFromTags(point.Tags)
 	return err == nil && owner == instance && policy == b.PolicyID && id == job.ID && execution == job.ExecutionID && point.Hostname == b.SourceID && len(point.Paths) == 1 && point.Paths[0] == b.SourcePath
+}
+
+func (a *Adapter) restorePointJob(ctx context.Context, b Binding, request state.RestoreRequest) (state.Claim, error) {
+	inventory, err := a.config.Store.Inventory(ctx)
+	if err != nil {
+		return state.Claim{}, ErrUnavailable
+	}
+	for _, job := range inventory {
+		if job.ID == request.PointJobID && job.Kind == "backup" && job.State == "succeeded" && job.PolicyID == b.PolicyID && job.Reference == request.PointReference {
+			return job, nil
+		}
+	}
+	return state.Claim{}, ErrUncertain
+}
+func (a *Adapter) qualifyRestoreNative(ctx context.Context, b Binding, request state.RestoreRequest, job state.Claim, password []byte) (QualifiedRestorePoint, error) {
+	points, err := a.nativeInventory(ctx, b, password)
+	if err != nil {
+		return QualifiedRestorePoint{}, err
+	}
+	for _, point := range points {
+		if point.ID == request.PointReference {
+			op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, job.ExecutionID)
+			if err != nil || !matchesRestorePoint(op, a.manifest.Instance, b, job, point) {
+				return QualifiedRestorePoint{}, ErrUncertain
+			}
+			return QualifiedRestorePoint{snapshot: point, jobID: job.ID, digest: op.Result.SnapshotDigest}, nil
+		}
+	}
+	return QualifiedRestorePoint{}, ErrUncertain
 }

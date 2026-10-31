@@ -1,0 +1,71 @@
+=== RUN   TestNativeDescriptorHelper
+--- PASS: TestNativeDescriptorHelper (0.00s)
+=== RUN   TestNativeCommandProtectsDescriptorsEnvironmentAndProcessGroup
+--- PASS: TestNativeCommandProtectsDescriptorsEnvironmentAndProcessGroup (0.02s)
+=== RUN   TestNativeBinaryPinRejectsUnrecognizedProgram
+--- PASS: TestNativeBinaryPinRejectsUnrecognizedProgram (0.00s)
+=== RUN   TestDeferredNativeRequestSurvivesRestartWithoutConsumingAttempt
+--- PASS: TestDeferredNativeRequestSurvivesRestartWithoutConsumingAttempt (0.33s)
+=== RUN   TestResultRequiresIndependentFullCompletionReceipt
+--- PASS: TestResultRequiresIndependentFullCompletionReceipt (0.00s)
+=== RUN   TestAuthorityEpochChangeCannotReuseOldRuntimeBinding
+--- PASS: TestAuthorityEpochChangeCannotReuseOldRuntimeBinding (0.00s)
+=== RUN   TestNativeTemporaryLockArtifactIsNotQuiescentInventory
+--- PASS: TestNativeTemporaryLockArtifactIsNotQuiescentInventory (0.01s)
+=== RUN   TestLongProgressStreamKeepsOnlyFinalSummary
+--- PASS: TestLongProgressStreamKeepsOnlyFinalSummary (4.11s)
+=== RUN   TestProgressRejectsAmbiguousFinalOutputAndCancels
+--- PASS: TestProgressRejectsAmbiguousFinalOutputAndCancels (0.00s)
+=== RUN   TestSummaryAcceptsEmptySourceButRequiresSingleFinalDurablePoint
+--- PASS: TestSummaryAcceptsEmptySourceButRequiresSingleFinalDurablePoint (0.00s)
+=== RUN   TestTagsNeverAcceptForeignOrDuplicateIdentity
+--- PASS: TestTagsNeverAcceptForeignOrDuplicateIdentity (0.00s)
+=== RUN   TestRestorePointRequiresCommittedReceiptAndExactPointJob
+--- PASS: TestRestorePointRequiresCommittedReceiptAndExactPointJob (0.00s)
+=== RUN   TestRestoreProcessRecordRequiresBoundStartAndConservativeFacts
+--- PASS: TestRestoreProcessRecordRequiresBoundStartAndConservativeFacts (0.00s)
+=== RUN   TestRestorePlanDigestExcludesOnlyRenewableLease
+--- PASS: TestRestorePlanDigestExcludesOnlyRenewableLease (0.00s)
+=== RUN   TestRestoreProcessJournalReopensAndRejectsChangedOrExtraEvidence
+--- PASS: TestRestoreProcessJournalReopensAndRejectsChangedOrExtraEvidence (0.00s)
+=== RUN   TestRestoreTargetStageRequiresPinnedRuntimeOptIn
+--- PASS: TestRestoreTargetStageRequiresPinnedRuntimeOptIn (0.00s)
+=== RUN   TestRestoreTargetChecksActualAdapterRootsDespiteIncompleteRegistrationList
+--- PASS: TestRestoreTargetChecksActualAdapterRootsDespiteIncompleteRegistrationList (0.08s)
+=== RUN   TestRestoreTargetReservationRechecksJournalAfterPointObservation
+--- PASS: TestRestoreTargetReservationRechecksJournalAfterPointObservation (0.00s)
+=== RUN   TestSourceScratchGuardSurvivesOwnerCloseWhileInherited
+--- PASS: TestSourceScratchGuardSurvivesOwnerCloseWhileInherited (0.00s)
+=== RUN   TestNoWorkerReceiptCannotBecomeNativeExitCode
+--- PASS: TestNoWorkerReceiptCannotBecomeNativeExitCode (0.00s)
+PASS
+ok  	ur-backupos/internal/restic	5.589s
+=== RUN   TestFreshBoxIsExclusiveAndReopenCannotGrantFreshness
+--- PASS: TestFreshBoxIsExclusiveAndReopenCannotGrantFreshness (0.02s)
+=== RUN   TestIncompleteReservationAndPreexistingBoxNeverResume
+--- PASS: TestIncompleteReservationAndPreexistingBoxNeverResume (0.00s)
+=== RUN   TestBoxSwapAndParentSwapRejectHeldAndReopenedViews
+=== RUN   TestBoxSwapAndParentSwapRejectHeldAndReopenedViews/false
+=== RUN   TestBoxSwapAndParentSwapRejectHeldAndReopenedViews/true
+--- PASS: TestBoxSwapAndParentSwapRejectHeldAndReopenedViews (0.01s)
+    --- PASS: TestBoxSwapAndParentSwapRejectHeldAndReopenedViews/false (0.00s)
+    --- PASS: TestBoxSwapAndParentSwapRejectHeldAndReopenedViews/true (0.01s)
+=== RUN   TestTakeFreshIsSingleUseEvenWithConcurrentCallers
+--- PASS: TestTakeFreshIsSingleUseEvenWithConcurrentCallers (0.01s)
+=== RUN   TestFlushFailureRetainsReservationAndBox
+--- PASS: TestFlushFailureRetainsReservationAndBox (0.01s)
+=== RUN   TestSymlinkBoxAndOverlappingJournalAreRejected
+--- PASS: TestSymlinkBoxAndOverlappingJournalAreRejected (0.00s)
+=== RUN   TestMissingReadyJournalCannotReleaseFreshDescriptor
+--- PASS: TestMissingReadyJournalCannotReleaseFreshDescriptor (0.01s)
+=== RUN   TestTargetCrashHelper
+    box_test.go:235: dedicated crash child
+--- SKIP: TestTargetCrashHelper (0.00s)
+=== RUN   TestProcessLossAfterMkdirRetainsBlockedReservation
+--- PASS: TestProcessLossAfterMkdirRetainsBlockedReservation (1.03s)
+=== RUN   TestInvalidTargetBindingAndRequestHaveNoFilesystemEffect
+--- PASS: TestInvalidTargetBindingAndRequestHaveNoFilesystemEffect (0.00s)
+=== RUN   TestRestoredRootPermissionsPreserveInspectionButNeverFreshness
+--- PASS: TestRestoredRootPermissionsPreserveInspectionButNeverFreshness (0.03s)
+PASS
+ok  	ur-backupos/internal/restoretarget	2.164s

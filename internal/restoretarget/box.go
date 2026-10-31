@@ -85,7 +85,7 @@ func encodeBundle(path, kind, name string, value any) error {
 }
 func identity(root *os.Root) (string, error) {
 	info, err := root.Stat(".")
-	if err != nil || !privatefs.PrivateOwned(info) {
+	if err != nil {
 		return "", ErrTarget
 	}
 	value, err := privatefs.DirectoryIdentity(info)
@@ -233,6 +233,10 @@ func (b *Box) check(empty bool) error {
 		return ErrTarget
 	}
 	if empty {
+		info, err := b.root.Stat(".")
+		if err != nil || !privatefs.PrivateOwned(info) {
+			return ErrTarget
+		}
 		f, err := b.root.Open(".")
 		if err != nil {
 			return ErrTarget

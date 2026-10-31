@@ -301,3 +301,35 @@ func TestInvalidTargetBindingAndRequestHaveNoFilesystemEffect(t *testing.T) {
 		t.Fatal("invalid input wrote journal")
 	}
 }
+
+func TestRestoredRootPermissionsPreserveInspectionButNeverFreshness(t *testing.T) {
+	journal, _, binding, request := fixture(t)
+	box, err := Prepare(journal, binding, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer box.Close()
+	fd, err := box.TakeFresh()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd.Close()
+	root, err := box.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Chmod(".", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := box.Root(); err != nil {
+		t.Fatal("legitimate restored root permissions blocked held inspection", err)
+	}
+	reopened, err := Open(journal, binding, request)
+	if err != nil {
+		t.Fatal("restored root could not reopen for inspection", err)
+	}
+	defer reopened.Close()
+	if reopened.CheckFresh() == nil || box.CheckFresh() == nil {
+		t.Fatal("restored root minted new fresh authority")
+	}
+}
