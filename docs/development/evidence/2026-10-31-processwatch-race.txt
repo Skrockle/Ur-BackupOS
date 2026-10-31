@@ -1,0 +1,43 @@
+=== RUN   TestMonitorChild
+    monitor_linux_test.go:18: dedicated synthetic monitor child
+--- SKIP: TestMonitorChild (0.00s)
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/success
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/eof
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/lease
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/bad-heartbeat
+--- PASS: TestMonitorConfirmsNativeWaitAndQuiescence (1.19s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/success (1.06s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/eof (0.01s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/lease (0.11s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/bad-heartbeat (0.01s)
+=== RUN   TestHeartbeatRetainsExecutionSequenceAndBoundedLease
+--- PASS: TestHeartbeatRetainsExecutionSequenceAndBoundedLease (0.00s)
+=== RUN   TestFrameReaderEnforcesExactBound
+--- PASS: TestFrameReaderEnforcesExactBound (0.00s)
+=== RUN   TestInvalidLimitsNeverStartChild
+--- PASS: TestInvalidLimitsNeverStartChild (0.00s)
+=== RUN   TestUnqualifiedCommandIsRejectedBeforeNativeStart
+--- PASS: TestUnqualifiedCommandIsRejectedBeforeNativeStart (0.00s)
+PASS
+ok  	ur-backupos/internal/processwatch	2.248s
+=== RUN   TestFeedMustConfirmObservationBeforeEmittingStartPlan
+--- PASS: TestFeedMustConfirmObservationBeforeEmittingStartPlan (0.00s)
+=== RUN   TestFeedRejectsExpiredStartWindowWithoutPlanBytes
+--- PASS: TestFeedRejectsExpiredStartWindowWithoutPlanBytes (0.00s)
+=== RUN   TestBoundedLauncherPlanAndLiteralArguments
+--- PASS: TestBoundedLauncherPlanAndLiteralArguments (0.04s)
+=== RUN   TestHeartbeatCannotSwitchExecutionRewindOrSkip
+--- PASS: TestHeartbeatCannotSwitchExecutionRewindOrSkip (0.00s)
+=== RUN   TestLauncherStartWindowExpiresOnlyBeforeNativeStart
+--- PASS: TestLauncherStartWindowExpiresOnlyBeforeNativeStart (0.02s)
+=== RUN   TestLauncherStartWindowMustMatchBoundOffer
+--- PASS: TestLauncherStartWindowMustMatchBoundOffer (0.00s)
+=== RUN   TestControllerSnapshotAttributionIsTyped
+--- PASS: TestControllerSnapshotAttributionIsTyped (0.02s)
+=== RUN   TestOwnedReceiptIsBoundedAndNeverImpliesBackendCommit
+--- PASS: TestOwnedReceiptIsBoundedAndNeverImpliesBackendCommit (0.00s)
+=== RUN   TestPrivateWorkerCutoffCannotResetAcrossStages
+--- PASS: TestPrivateWorkerCutoffCannotResetAcrossStages (0.00s)
+PASS
+ok  	ur-backupos/internal/sourceexec	1.162s

@@ -10,13 +10,14 @@ import (
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/literalpaths"
+	"ur-backupos/internal/processwatch"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/strictjson"
 )
 
 const MaxPlanBytes = 64 << 10
-const MaxHeartbeatBytes = 512
-const HeartbeatWindow = 5 * time.Second
+const MaxHeartbeatBytes = processwatch.MaxHeartbeatBytes
+const HeartbeatWindow = processwatch.HeartbeatWindow
 
 var ErrPlan = errors.New("source launcher request rejected")
 
@@ -29,12 +30,7 @@ type Plan struct {
 	MaximumMillis int64                 `json:"maximum_millis"`
 	StartBefore   time.Time             `json:"start_before,omitempty"`
 }
-type Heartbeat struct {
-	Format      int       `json:"format"`
-	ExecutionID string    `json:"execution_id"`
-	Sequence    uint64    `json:"sequence"`
-	LeaseUntil  time.Time `json:"lease_until"`
-}
+type Heartbeat = processwatch.Heartbeat
 
 func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	var p Plan
@@ -56,12 +52,13 @@ func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	return p, nil
 }
 func decodeHeartbeat(data []byte, plan Plan, sequence uint64, lease, now time.Time) (Heartbeat, error) {
-	var h Heartbeat
-	if sequence >= 604800 || len(data) == 0 || len(data) > MaxHeartbeatBytes || strictjson.Decode(data, &h) != nil || h.Format != 1 || h.ExecutionID != plan.Offer.ExecutionID || h.Sequence == 0 || h.Sequence != sequence+1 || h.Sequence > 604800 || h.LeaseUntil.Before(lease) || !now.Before(h.LeaseUntil) || h.LeaseUntil.After(now.Add(10*time.Minute)) {
+	h, err := processwatch.DecodeHeartbeat(data, plan.Offer.ExecutionID, sequence, lease, now)
+	if err != nil {
 		return Heartbeat{}, ErrPlan
 	}
 	return h, nil
 }
+
 func literalPattern(path string) string {
 	return literalpaths.LiteralPattern(filepath.ToSlash(path))
 }

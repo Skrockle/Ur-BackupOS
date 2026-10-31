@@ -3,7 +3,6 @@
 package sourceexec
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"time"
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/processwatch"
 	"ur-backupos/internal/sourceguard"
 	"ur-backupos/internal/strictjson"
 
@@ -184,34 +184,10 @@ func sourceMatches(p Plan, f inherited) bool {
 	return e == nil && he == nil && current.IsDir() && os.SameFile(current, held)
 }
 
-type event struct {
-	data []byte
-	err  error
-}
+type event = processwatch.Frame
 
 func events(ctx context.Context, file *os.File) <-chan event {
-	channel := make(chan event, 1)
-	go func() {
-		defer close(channel)
-		scanner := bufio.NewScanner(file)
-		scanner.Buffer(make([]byte, 4096), MaxPlanBytes+2)
-		for scanner.Scan() {
-			select {
-			case channel <- event{data: append([]byte(nil), scanner.Bytes()...)}:
-			case <-ctx.Done():
-				return
-			}
-		}
-		err := scanner.Err()
-		if err == nil {
-			err = io.EOF
-		}
-		select {
-		case channel <- event{err: err}:
-		case <-ctx.Done():
-		}
-	}()
-	return channel
+	return processwatch.Frames(ctx, file, MaxPlanBytes)
 }
 
 // Run supervises a single existing live-file dispatch. Its exit is NOT a
@@ -252,11 +228,11 @@ func run(ctx context.Context, receipt *Receipt) int {
 	case <-ctx.Done():
 		return 125
 	}
-	if initial.err != nil {
+	if initial.Err != nil {
 		return 126
 	}
 	observed := time.Now()
-	p, e := DecodePlan(initial.data, observed)
+	p, e := DecodePlan(initial.Data, observed)
 	if e != nil || !sourceMatches(p, f) {
 		return reject("supervisor-plan")
 	}
@@ -268,19 +244,11 @@ func run(ctx context.Context, receipt *Receipt) int {
 	if e != nil {
 		return reject("supervisor-start-window")
 	}
-	frame, e := json.Marshal(workerStart{Plan: initial.data, StartTick: tick})
+	frame, e := json.Marshal(workerStart{Plan: initial.Data, StartTick: tick})
 	if e != nil || len(frame) > MaxPlanBytes+1024 {
 		return reject("supervisor-worker-frame")
 	}
 	started := time.Now()
-	maximum := started.Add(time.Duration(p.MaximumMillis) * time.Millisecond)
-	lease := started.Add(time.Until(p.Offer.LeaseUntil))
-	lastLease := p.Offer.LeaseUntil
-	heartbeatDeadline := started.Add(HeartbeatWindow)
-	maxTimer, leaseTimer, heartbeatTimer := time.NewTimer(time.Until(maximum)), time.NewTimer(time.Until(lease)), time.NewTimer(HeartbeatWindow)
-	defer maxTimer.Stop()
-	defer leaseTimer.Stop()
-	defer heartbeatTimer.Stop()
 	request, writer, e := os.Pipe()
 	if e != nil {
 		return 126
@@ -298,81 +266,14 @@ func run(ctx context.Context, receipt *Receipt) int {
 	if !startPermitted(p, cutoff, time.Now()) {
 		return reject("supervisor-start-window")
 	}
+	result := processwatch.Run(ctx, worker, cancel, stream, processwatch.Limits{ExecutionID: p.Offer.ExecutionID, Started: started, LeaseUntil: p.Offer.LeaseUntil, MaximumMillis: p.MaximumMillis}, func() {
+		request.Close()
+		go func() { _, _ = writer.Write(frame); writer.Close() }()
+	})
 	if receipt != nil {
-		receipt.Started = true
-		receipt.Quiescent = false
+		*receipt = result
 	}
-	if e = worker.Start(); e != nil {
-		return 126
-	}
-	request.Close()
-	go func() { _, _ = writer.Write(frame); writer.Close() }()
-	done := make(chan error, 1)
-	go func() { done <- worker.Wait() }()
-	stop := func() int {
-		cancel()
-		select {
-		case <-done:
-			// Unconfirmed quiescence is intentionally still an error.
-			if !nativeexec.GroupQuiet(worker.Process.Pid) {
-				return 125
-			}
-			if receipt != nil {
-				receipt.Quiescent = true
-			}
-			return 125
-		case <-time.After(4 * time.Second):
-			return 125
-		}
-	}
-	var sequence uint64
-	lastHeartbeat := started.Add(-time.Second)
-	validDeadline := func() bool {
-		now := time.Now()
-		return now.Before(maximum) && now.Before(lease) && now.Before(heartbeatDeadline)
-	}
-	for {
-		select {
-		case result := <-done:
-			quiet := nativeexec.GroupQuiet(worker.Process.Pid)
-			if receipt != nil {
-				receipt.Quiescent = quiet
-			}
-			if !validDeadline() || !quiet {
-				return 125
-			}
-			code := nativeexec.ExitCode(result)
-			if code < 0 || code > 255 {
-				return 125
-			}
-			return code
-		case <-ctx.Done():
-			return stop()
-		case <-maxTimer.C:
-			return stop()
-		case <-leaseTimer.C:
-			return stop()
-		case <-heartbeatTimer.C:
-			return stop()
-		case frame, open := <-stream:
-			if !open || frame.err != nil || !validDeadline() || time.Since(lastHeartbeat) < 100*time.Millisecond {
-				return stop()
-			}
-			h, e := decodeHeartbeat(frame.data, p, sequence, lastLease, time.Now().UTC())
-			if e != nil {
-				return stop()
-			}
-			if h.LeaseUntil.After(lastLease) {
-				lease = lease.Add(h.LeaseUntil.Sub(lastLease))
-				leaseTimer.Reset(time.Until(lease))
-				lastLease = h.LeaseUntil
-			}
-			sequence = h.Sequence
-			lastHeartbeat = time.Now()
-			heartbeatDeadline = lastHeartbeat.Add(HeartbeatWindow)
-			heartbeatTimer.Reset(HeartbeatWindow)
-		}
-	}
+	return result.Exit
 }
 
 func markUnknownCloseOnExec() error {

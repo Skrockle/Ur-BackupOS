@@ -88,3 +88,5 @@ Die Jobpoolstände [ed3e948 / 40768839259](https://github.com/Skrockle/Ur-Backup
 Native Restorepointprüfung am internen aktuellen Claim/Vault ergänzt: [Verhalten, echte native Prüfung und Grenzen](2026-10-31-restore-point-qualification.md). Beobachtung allein erzeugt weder Zielbox noch Restoreprozess oder Abschluss; #17/v1 bleiben offen.
 
 Exklusive journalgebundene Restorezielbox am intern ausdrücklich gepinnten Adapterprofil ergänzt: [Verhalten und native Nachweise](2026-10-31-restore-target-box.md). Zielanlage ist noch kein Restoreprozess oder Abschluss. Vorhandene Zieljournale sperren bis zum vollständigen Prozess-/Ergebnisowner die Recoverybarriere; Standard/Serverprofil bleibt aus. Restore-only-Wiederöffnung ohne Quellprofil bleibt separat offen.
+
+Gemeinsamer nativer Launcherwatchdog am tatsächlichen Source-Launcher angeschlossen: [Verhalten/Nachweise](2026-10-31-shared-launcher-watchdog.md). Erforderlicher gemeinsamer Baustein für den Restoreprozess, noch keine zusätzliche Restoreausführung oder Produktfreigabe.
