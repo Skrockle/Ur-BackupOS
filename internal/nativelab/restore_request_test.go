@@ -17,7 +17,7 @@ import (
 )
 
 func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing.T) {
-	f := newSourceAdapterFixture(t, false)
+	f := newSourceAdapterFixtureWithTargets(t, false, true)
 	ctx := context.Background()
 	if err := f.store.Enqueue(ctx, state.Job{ID: "intent-source-point", PolicyID: "lab-daily"}); err != nil {
 		t.Fatal(err)
@@ -191,4 +191,75 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 		t.Fatal("persisted intent does not identify original data", err)
 	}
 	t.Logf("actual SourceProcess/Runner/Vault/native commit -> private destination binding -> atomic schema-%d restore intent -> controller/adapter restart -> current claim/Vault/native point qualification without original source; missing receipt, unbound destination and returned claim rejected; independent %d-entry restore; restore job remains queued attempt 0, no target writes or fabricated restore commit", state.SchemaVersion, len(got))
+	t.Run("exclusive-target-stage-and-recovery-fence", func(t *testing.T) {
+		var current state.Claim
+		var err error
+		until := time.Now().Add(8 * time.Second)
+		for time.Now().Before(until) {
+			current, err = controller.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+			if !errors.Is(err, state.ErrNoJob) {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		box, err := owner.PrepareRestoreTarget(ctx, current, binding)
+		if err != nil {
+			t.Fatal("current claim/real point did not prepare exclusive box", err)
+		}
+		defer box.Close()
+		fd, err := box.TakeFresh()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fd.Close() // Qualification only: no restore process is started.
+		if again, err := box.TakeFresh(); err == nil {
+			again.Close()
+			t.Fatal("same box supplied a second launch descriptor")
+		}
+		entries, err := os.ReadDir(parent)
+		if err != nil || len(entries) != 1 || !entries[0].IsDir() {
+			t.Fatal("exclusive target missing", err)
+		}
+		box.Close()
+		if err := controller.DeferUnstarted(ctx, current, time.Now().UTC(), state.Outcome{JobID: current.ID, ExecutionID: current.ExecutionID, Status: state.Absent, Quiescent: true, NotStarted: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := owner.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := controller.Close(); err != nil {
+			t.Fatal(err)
+		}
+		reopened, err := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reopened.Close()
+		cfg.Store = reopened
+		// Reopening the current backup-capable runtime still requires its source
+		// profile. Restore-only runtime qualification remains a separate gate.
+		if err := os.Rename(filepath.Join(f.lab.root, "original-unavailable"), source); err != nil {
+			t.Fatal(err)
+		}
+		recovering, err := native.Open(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer recovering.Close()
+		jobs, err := reopened.Inventory(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := recovering.Recover(ctx, jobs); !errors.Is(err, native.ErrUncertain) {
+			t.Fatal("unfinished target stage bypassed global recovery barrier", err)
+		}
+		after, err := os.ReadDir(parent)
+		if err != nil || len(after) != 1 || after[0].Name() != entries[0].Name() {
+			t.Fatal("recovery altered target", err)
+		}
+		t.Log("actual adapter claim/Vault/native point qualification -> exclusive journaled box -> one live descriptor; no restore process/commit; pending target retained and recovery fenced even with queued job")
+	})
 }

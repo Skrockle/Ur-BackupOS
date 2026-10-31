@@ -169,6 +169,11 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 		return ErrUncertain
 	}
 	a.mu.Unlock()
+	// Restore target reservations must enter the same global recovery barrier.
+	// The process/result owner is not connected yet; never ignore these records.
+	if !a.restoreTargetsAbsent() {
+		return ErrUncertain
+	}
 	known := map[string]state.Claim{}
 	if len(inventory) > maxOperations {
 		return ErrUncertain

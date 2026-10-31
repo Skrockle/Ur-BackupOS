@@ -22,6 +22,9 @@ import (
 )
 
 func newSourceAdapterFixture(t *testing.T, wrongProgram bool) adapterFixture {
+	return newSourceAdapterFixtureWithTargets(t, wrongProgram, false)
+}
+func newSourceAdapterFixtureWithTargets(t *testing.T, wrongProgram, targets bool) adapterFixture {
 	t.Helper()
 	launcher, digest := os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256")
 	if launcher == "" || digest == "" {
@@ -32,6 +35,7 @@ func newSourceAdapterFixture(t *testing.T, wrongProgram bool) adapterFixture {
 		t.Fatal(err)
 	}
 	cfg := f.config
+	cfg.RestoreTargets = targets
 	cfg.Bindings = append([]native.Binding(nil), cfg.Bindings...)
 	cfg.RuntimeDirectory = filepath.Join(f.lab.root, "source-owner-journal")
 	cfg.SourceProcess = &native.SourceProcessConfig{Binary: launcher, SHA256: digest, ScratchDirectory: filepath.Join(f.lab.root, "source-owner-scratch"), MaximumMillis: 60000}

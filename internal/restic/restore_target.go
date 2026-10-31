@@ -1,0 +1,114 @@
+package restic
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"time"
+	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/restoretarget"
+	"ur-backupos/internal/state"
+)
+
+// PrepareRestoreTarget is an internal adapter stage, not a public restore API.
+// It requalifies the point under the actual claim before creating the exclusive
+// target. No process starts and no restore completion is inferred. Until the
+// process/result owner is connected, target journals fence recovery explicitly.
+func (a *Adapter) PrepareRestoreTarget(ctx context.Context, claim state.Claim, destination restorebinding.Binding) (*restoretarget.Box, error) {
+	if !a.config.RestoreTargets || !a.manifest.RestoreTargets {
+		return nil, ErrUnavailable
+	}
+	ctx, leave, err := a.enter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	if a.validateRestoreDestination(destination) != nil || !a.restoreTargetsAbsent() {
+		return nil, ErrUncertain
+	}
+	point, err := a.QualifyRestorePoint(ctx, claim, destination)
+	if err != nil {
+		return nil, err
+	}
+	if !a.reserveRestoreTarget(claim.ExecutionID) {
+		return nil, ErrUncertain
+	}
+	defer func() { a.mu.Lock(); delete(a.active, claim.ExecutionID); a.mu.Unlock() }()
+	current, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC())
+	if err != nil || current.Reconciling || current.Kind != "restore" {
+		return nil, ErrUnavailable
+	}
+	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
+	if err != nil || request.PointReference != point.SnapshotID() || request.PointJobID != point.PointJobID() || request.DestinationDigest != destination.Fingerprint() || destination.Check() != nil {
+		return nil, ErrIdentity
+	}
+	if ctx.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	if !current.StartBefore.IsZero() && !time.Now().Before(current.StartBefore) {
+		return nil, ErrStartWindow
+	}
+	box, err := restoretarget.Prepare(filepath.Join(a.config.RuntimeDirectory, "restore-target-"+current.ExecutionID), destination, restoretarget.Request{JobID: current.ID, PolicyID: current.PolicyID, ExecutionID: current.ExecutionID, Attempt: current.Attempt, IntentDigest: objectDigest(request)})
+	if err != nil {
+		// Reservation/target mutation may have happened. Do not retry this owner or
+		// discard the target merely because this stage returned no capability.
+		a.mu.Lock()
+		a.uncertain[current.ExecutionID] = true
+		a.mu.Unlock()
+		return nil, ErrUncertain
+	}
+	if _, err = a.config.Store.InspectClaim(ctx, current, time.Now().UTC()); err != nil || ctx.Err() != nil || destination.Check() != nil {
+		box.Close()
+		a.mu.Lock()
+		a.uncertain[current.ExecutionID] = true
+		a.mu.Unlock()
+		return nil, ErrUncertain
+	}
+	return box, nil
+}
+func (a *Adapter) restoreTargetsAbsent() bool {
+	entries, err := boundedEntries(a.config.RuntimeDirectory, maxOperations+8)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "restore-target-") {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *Adapter) validateRestoreDestination(destination restorebinding.Binding) error {
+	parent, err := destination.OpenParent()
+	if err != nil {
+		return ErrIdentity
+	}
+	defer parent.Close()
+	paths := []string{a.config.Store.Directory(), a.config.RuntimeDirectory, a.config.VaultIdentity, a.config.Binary}
+	for _, binding := range a.bindings {
+		paths = append(paths, binding.SourcePath, binding.RepositoryPath)
+		if binding.SourceProfileDirectory != "" {
+			paths = append(paths, binding.SourceProfileDirectory)
+		}
+	}
+	if a.config.SourceProcess != nil {
+		paths = append(paths, a.config.SourceProcess.Binary, a.config.SourceProcess.ScratchDirectory)
+	}
+	for _, path := range paths {
+		if path != "" && (contained(parent.Name(), path) || contained(path, parent.Name())) {
+			return ErrIdentity
+		}
+	}
+	return nil
+}
+
+func (a *Adapter) reserveRestoreTarget(execution string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.recovered || a.closed || len(a.active) != 0 || len(a.uncertain) != 0 || !a.restoreTargetsAbsent() {
+		return false
+	}
+	a.active[execution] = true
+	return true
+}
