@@ -85,6 +85,9 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 	if err := f.store.Close(); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
+		t.Fatal(err)
+	}
 	controller, err := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
 	if err != nil {
 		t.Fatal(err)
@@ -123,9 +126,6 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 	defer owner.Close()
 	if err := owner.Recover(ctx, inventory); err != nil {
 		t.Fatal("queued restore intent broke native backup inventory", err)
-	}
-	if err := os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
-		t.Fatal(err)
 	}
 	// Explicit internal claim for qualification only: the adapter's advertised
 	// work scope still excludes restore execution.
@@ -239,11 +239,8 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 		}
 		defer reopened.Close()
 		cfg.Store = reopened
-		// Reopening the current backup-capable runtime still requires its source
-		// profile. Restore-only runtime qualification remains a separate gate.
-		if err := os.Rename(filepath.Join(f.lab.root, "original-unavailable"), source); err != nil {
-			t.Fatal(err)
-		}
+		// Source-independent reopening must still retain the global fence for
+		// an unfinished target; no source restoration bypasses that inventory.
 		recovering, err := native.Open(ctx, cfg)
 		if err != nil {
 			t.Fatal(err)

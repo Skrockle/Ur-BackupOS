@@ -1,6 +1,8 @@
 package sourceprofile
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -14,6 +16,69 @@ import (
 type diskProfile struct {
 	Profile      Profile `json:"profile"`
 	RootIdentity string  `json:"root_identity"`
+}
+
+// Description is immutable private metadata, never a live source capability.
+type Description struct {
+	stored    diskProfile
+	digest    [32]byte
+	directory string
+	binding   agentwire.Binding
+	protected []string
+}
+
+func Describe(directory string, binding agentwire.Binding, protected []string) (*Description, error) {
+	files, e := privatefs.ReadBoundedBundle(directory, "agent-source-profile-v1", []string{"profile.json"}, 64<<10)
+	if e != nil {
+		return nil, ErrProfile
+	}
+	var stored diskProfile
+	if strictjson.Decode(files["profile.json"], &stored) != nil || stored.Profile.Validate(binding) != nil || !isolated(stored.Profile, directory, protected) {
+		return nil, ErrProfile
+	}
+	root, e := hex.DecodeString(stored.RootIdentity)
+	if e != nil || len(root) != 32 || hex.EncodeToString(root) != stored.RootIdentity {
+		return nil, ErrProfile
+	}
+	binding.PolicyIDs = append([]string(nil), binding.PolicyIDs...)
+	return &Description{stored, sha256.Sum256(files["profile.json"]), directory, binding, append([]string(nil), protected...)}, nil
+}
+func (d *Description) Profile() Profile {
+	if d == nil {
+		return Profile{}
+	}
+	p := d.stored.Profile
+	p.Paths = append([]string(nil), p.Paths...)
+	p.ExcludePaths = append([]string(nil), p.ExcludePaths...)
+	return p
+}
+
+// Fingerprint binds the exact private description bytes read by this owner.
+// It grants no live source authority.
+func (d *Description) Fingerprint() string {
+	if d == nil {
+		return ""
+	}
+	return hex.EncodeToString(d.digest[:])
+}
+func (d *Description) Open() (*Handle, error) {
+	if d == nil || d.directory == "" {
+		return nil, ErrProfile
+	}
+	current, e := Describe(d.directory, d.binding, d.protected)
+	if e != nil || current.digest != d.digest {
+		return nil, ErrProfile
+	}
+	handle, e := openProfile(current.stored.Profile)
+	if e != nil {
+		return nil, e
+	}
+	identity, e := directoryIdentity(handle.identity)
+	if e != nil || identity != current.stored.RootIdentity {
+		handle.Close()
+		return nil, ErrProfile
+	}
+	return handle, nil
 }
 
 type Handle struct {
@@ -72,24 +137,11 @@ func Initialize(destination string, p Profile, binding agentwire.Binding, protec
 	return nil
 }
 func Open(directory string, binding agentwire.Binding, protected []string) (*Handle, error) {
-	files, e := privatefs.ReadBundle(directory, "agent-source-profile-v1", []string{"profile.json"})
-	if e != nil {
-		return nil, ErrProfile
-	}
-	var stored diskProfile
-	if strictjson.Decode(files["profile.json"], &stored) != nil || stored.Profile.Validate(binding) != nil || !isolated(stored.Profile, directory, protected) {
-		return nil, ErrProfile
-	}
-	handle, e := openProfile(stored.Profile)
+	description, e := Describe(directory, binding, protected)
 	if e != nil {
 		return nil, e
 	}
-	identity, e := directoryIdentity(handle.identity)
-	if e != nil || identity != stored.RootIdentity {
-		handle.Close()
-		return nil, ErrProfile
-	}
-	return handle, nil
+	return description.Open()
 }
 func openProfile(p Profile) (*Handle, error) {
 	canonical, e := filepath.EvalSymlinks(p.Root)

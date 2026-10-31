@@ -67,7 +67,7 @@ func contained(a, b string) bool {
 func isParentRelative(rel string) bool {
 	return len(rel) >= 3 && rel[:3] == ".."+string(filepath.Separator)
 }
-func validateConfig(ctx context.Context, c Config) (runtimeManifest, error) {
+func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest, error) {
 	if c.Store == nil || len(c.Bindings) < 1 || len(c.Bindings) > 32 {
 		return runtimeManifest{}, ErrUnavailable
 	}
@@ -119,7 +119,11 @@ func validateConfig(ctx context.Context, c Config) (runtimeManifest, error) {
 		seen[b.PolicyID] = true
 		seen["repo:"+b.RepositoryID] = true
 		seen["source:"+b.SourceID] = true
-		if privateDirectory(b.SourcePath) != nil || privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+		deferredSource := !create && c.SourceProcess != nil
+		if !filepath.IsAbs(b.SourcePath) || filepath.Clean(b.SourcePath) != b.SourcePath || b.SourcePath == string(filepath.Separator) {
+			return runtimeManifest{}, ErrUnavailable
+		}
+		if !deferredSource && privateDirectory(b.SourcePath) != nil || privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		if contained(b.SourcePath, c.VaultIdentity) || contained(b.RepositoryPath, c.VaultIdentity) || contained(b.SourcePath, c.Store.Directory()) || contained(c.Store.Directory(), b.SourcePath) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath) {

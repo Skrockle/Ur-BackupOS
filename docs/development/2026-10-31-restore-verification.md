@@ -58,6 +58,8 @@ Kein Defaultopt-in, keine Standardpfade oder neue Secretbereitstellung durch die
 
 ## Offene v1-Arbeit
 
+Folgeblock: [Source-unabhängige Runtimewiederöffnung](2026-10-31-source-independent-runtime.md) beseitigt inzwischen die bisherige Bootstrapabhängigkeit von der Originalquelle. Alle neuen Managed-Restore-Proben schließen vor Quellenentzug tatsächlich Adapter und Store. Das ersetzt weiterhin weder Ergebnis-/Target-/Prozessrecovery noch einen atomaren Jobabschluss.
+
 Shared-Runner-Restorekind, dauerhafter Backendabschluss/atomarer Jobcommit und vollständige Target-/Prozess-/Ergebnisrecovery bleiben offen; vorhandene Restorepräfixe fencen weiterhin die globale Recoverybarriere. Source-unabhängige Runtimewiederöffnung, vollständige Auswahl und öffentlicher UI-/APIablauf folgen darauf. End-to-End-Restore-RTO und Darstellung des tatsächlich qualifizierten Quellzeitpunkts sind mit diesem Abschlussowner zu verbinden; die erfasste Verifizierdauer allein ist keine vollständige Restorezeit.
 
 Erstes Profil bleibt auf gleiche numerische Owner/Gruppe, gewöhnliche Linux-Modusbits, reguläre Dateien/Verzeichnisse/einfache Symlinks und reguläre Hardlinks, UTF-8 und begrenzte Graph-/Datenbudgets beschränkt. Sondertypen, hartverlinkte Symlinks, generische Attribute oder unqualifizierte Profile werden ausdrücklich verweigert. Vollständige Plattform-/ACL-/Fremdowner-/Byte-Namen-/Massendatenqualifikation bleibt Pflicht; keine Reduktion des v1-Ziels. Ein CLI-Prozess pro eindeutigem Baum und die bisherige Pinrevalidierung müssen für große Mengen und W/Wh bewertet werden; kein gemessener Stromsparnachweis aus dieser Probe.

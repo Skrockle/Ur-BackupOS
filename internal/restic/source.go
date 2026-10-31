@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/nativeexec"
@@ -30,10 +31,12 @@ type SourceProcessConfig struct {
 	MaximumMillis    int64  `json:"maximum_millis"`
 }
 type sourceProcess struct {
+	mu                     sync.Mutex
 	config                 SourceProcessConfig
 	binary, guard, scratch *os.File
 	root                   *os.Root
 	profiles               map[string]*sourceprofile.Handle
+	descriptions           map[string]*sourceprofile.Description
 }
 
 func validateSourceConfig(c Config) error {
@@ -59,7 +62,7 @@ func openSourceProcess(c Config, create bool) (owner *sourceProcess, result erro
 	if _, err := sourceguard.ABI(); err != nil {
 		return nil, ErrUnavailable
 	}
-	s := &sourceProcess{config: *c.SourceProcess, profiles: map[string]*sourceprofile.Handle{}}
+	s := &sourceProcess{config: *c.SourceProcess, profiles: map[string]*sourceprofile.Handle{}, descriptions: map[string]*sourceprofile.Description{}}
 	defer func() {
 		if result != nil {
 			s.close()
@@ -103,14 +106,27 @@ func openSourceProcess(c Config, create bool) (owner *sourceProcess, result erro
 			return nil, ErrIdentity
 		}
 		binding := agentwire.Binding{SourceID: b.SourceID, RepositoryID: b.RepositoryID, PolicyIDs: []string{b.PolicyID}}
-		handle, err := sourceprofile.Open(b.SourceProfileDirectory, binding, []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, b.RepositoryPath, s.config.ScratchDirectory, c.Binary, s.config.Binary})
+		description, err := sourceprofile.Describe(b.SourceProfileDirectory, binding, []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, b.RepositoryPath, s.config.ScratchDirectory, c.Binary, s.config.Binary})
 		if err != nil {
 			return nil, ErrUnavailable
 		}
-		s.profiles[b.PolicyID] = handle
-		profile, err := handle.Profile()
-		if err != nil || profile.Root != b.SourcePath || len(profile.Paths) != 1 || profile.Paths[0] != "." {
+		if description.Fingerprint() != b.SourceProfileSHA256 {
 			return nil, ErrIdentity
+		}
+		profile := description.Profile()
+		if profile.Root != b.SourcePath || len(profile.Paths) != 1 || profile.Paths[0] != "." {
+			return nil, ErrIdentity
+		}
+		s.descriptions[b.PolicyID] = description
+		// Keep healthy roots pinned as before. Source loss/replacement blocks
+		// backup capability, but not read-only recovery of the existing runtime.
+		handle, err := description.Open()
+		if err != nil {
+			if create || checkSourceDigest(b) != nil {
+				return nil, ErrUnavailable
+			}
+		} else {
+			s.profiles[b.PolicyID] = handle
 		}
 	}
 	return s, nil
@@ -130,6 +146,8 @@ func (s *sourceProcess) close() error {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var result error
 	for _, h := range s.profiles {
 		result = errors.Join(result, h.Close())
@@ -144,13 +162,37 @@ func (s *sourceProcess) close() error {
 	}
 	return result
 }
+
+func (s *sourceProcess) profile(b Binding) (*sourceprofile.Handle, error) {
+	if s == nil || checkSourceDigest(b) != nil {
+		return nil, ErrUnavailable
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h := s.profiles[b.PolicyID]; h != nil {
+		if h.Check() != nil {
+			return nil, ErrUnavailable
+		}
+		return h, nil
+	}
+	d := s.descriptions[b.PolicyID]
+	if d == nil {
+		return nil, ErrUnavailable
+	}
+	h, err := d.Open()
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	s.profiles[b.PolicyID] = h
+	return h, nil
+}
 func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Store, b Binding, c state.Claim, instance string, password []byte) (nativeResult, error) {
 	failed := nativeResult{Exit: -1, Quiet: true}
 	if nativeexec.VerifyBinary(s.binary, s.config.SHA256) != nil || !c.StartBeforeKnown || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") || checkSourceDigest(b) != nil || verifyConfig(b) != nil {
 		return failed, ErrUnavailable
 	}
-	profile := s.profiles[b.PolicyID]
-	if profile == nil {
+	profile, err := s.profile(b)
+	if err != nil {
 		return failed, ErrUnavailable
 	}
 	selected, err := profile.Profile()

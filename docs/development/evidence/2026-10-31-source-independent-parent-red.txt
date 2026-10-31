@@ -1,0 +1,8 @@
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process
+    managed_restore_process_test.go:114: restore runtime required original source after controller restart native execution unavailable
+--- FAIL: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (9.50s)
+    --- FAIL: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process (9.50s)
+FAIL
+FAIL	ur-backupos/internal/nativelab	9.510s
+FAIL

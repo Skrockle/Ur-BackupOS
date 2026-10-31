@@ -93,6 +93,35 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	if err != nil || len(inventory) != 1 {
 		t.Fatal("point unavailable", err)
 	}
+	if err := f.adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
+		t.Fatal(err)
+	}
+	controller, err := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controller.Close()
+	cfg := f.config
+	cfg.Store = controller
+	again, err := native.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal("restore runtime required original source after controller restart", err)
+	}
+	defer again.Close()
+	inventory, err = controller.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Recover(ctx, inventory); err != nil {
+		t.Fatal("native point recovery required original source", err)
+	}
+	f.store, f.adapter, f.config = controller, again, cfg
 	parent := filepath.Join(f.lab.root, "managed-restore-parent")
 	if os.Mkdir(parent, 0700) != nil {
 		t.Fatal("mkdir")
@@ -116,9 +145,6 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	}
 	claim, err := f.store.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(source, filepath.Join(f.lab.root, "original-unavailable")); err != nil {
 		t.Fatal(err)
 	}
 	if lostReceipt {
@@ -314,7 +340,7 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("actual common Runner backup -> current restore claim/Vault/native point/exclusive box -> pinned namespace process -> independent product content/metadata verification and durable journal; %d-entry test manifest/hardlink check without original; root mode %o with mtime/atime/user-xattr; exact synthetic password marker in backup content streamed safely; unowned/wrong/repeated root/content checks released no secret; job remains running without reference", len(got), rootInfo.Mode().Perm())
+	t.Logf("actual common Runner backup -> controller/adapter closed -> original source absent -> source-independent runtime reopened and native inventory recovered -> current restore claim/Vault/point/exclusive box -> pinned namespace process -> independent product content/metadata verification and durable journal; %d-entry test manifest/hardlink check without original; root mode %o with mtime/atime/user-xattr; exact synthetic password marker in backup content streamed safely; unowned/wrong/repeated root/content checks released no secret; job remains running without reference", len(got), rootInfo.Mode().Perm())
 }
 
 func nativeRestoreContentLostClaim(t *testing.T, f adapterFixture, claim state.Claim, binding restorebinding.Binding, execution *native.RestoreExecution) {

@@ -41,7 +41,7 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 	if !platformSupported() {
 		return nil, ErrUnavailable
 	}
-	manifest, err := validateConfig(ctx, c)
+	manifest, err := validateConfig(ctx, c, create)
 	if err != nil {
 		return nil, err
 	}
@@ -386,6 +386,11 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 	a.active[c.ExecutionID] = true
 	a.mu.Unlock()
 	defer func() { a.mu.Lock(); delete(a.active, c.ExecutionID); a.mu.Unlock() }()
+	if a.source != nil {
+		if _, err := a.source.profile(b); err != nil {
+			return ErrUnavailable
+		}
+	}
 	return a.withPassword(ctx, c, b, func(password []byte) error {
 		if !nativeLocksAbsent(b) {
 			return ErrUncertain
