@@ -57,30 +57,55 @@ func treeComponent(name string) bool {
 // or unsupported tree is refused, never truncated into an apparent success.
 func parseRootMetadata(raw []byte, name string) (rootMetadata, error) {
 	var empty rootMetadata
-	var tree struct {
-		Nodes []nativeTreeNode `json:"nodes"`
-	}
-	if len(raw) > maxOutput || !utf8.Valid(raw) || !treeComponent(name) || strictjson.Decode(raw, &tree) != nil || tree.Nodes == nil || len(tree.Nodes) > 4096 {
+	nodes, err := parseNativeTree(raw)
+	if err != nil || !treeComponent(name) {
 		return empty, ErrProtocol
 	}
-	seen := make(map[string]bool, len(tree.Nodes))
 	var selected *nativeTreeNode
-	for i := range tree.Nodes {
-		n := &tree.Nodes[i]
-		decoded, err := strconv.Unquote(`"` + n.Name + `"`)
-		if err != nil || !treeComponent(decoded) || seen[decoded] {
-			return empty, ErrProtocol
-		}
-		seen[decoded] = true
-		if decoded == name {
-			selected = n
+	for i := range nodes {
+		if nodes[i].Name == name {
+			selected = &nodes[i]
 		}
 	}
 	if selected == nil {
 		return empty, ErrIdentity
 	}
-	n := selected
-	if n.Type != "dir" || n.Mode == nil || *n.Mode & ^(os.ModeDir|os.ModePerm) != 0 || *n.Mode&os.ModeDir == 0 || n.UID == nil || n.GID == nil || n.ModTime == nil || n.AccessTime == nil || n.ModTime.IsZero() || n.AccessTime.IsZero() || n.Subtree == nil || !digestID(*n.Subtree) || !bytes.Equal(bytes.TrimSpace(n.Content), []byte("null")) || n.Error != "" || n.LinkTarget != "" || len(n.LinkTargetRaw) != 0 || n.Device != 0 || len(n.GenericAttributes) != 0 || len(n.Attributes) > 256 {
+	return directoryMetadata(*selected)
+}
+
+func parseNativeTree(raw []byte) ([]nativeTreeNode, error) {
+	var tree struct {
+		Nodes []nativeTreeNode `json:"nodes"`
+	}
+	if len(raw) > maxOutput || !utf8.Valid(raw) || strictjson.Decode(raw, &tree) != nil || tree.Nodes == nil || len(tree.Nodes) > 4096 {
+		return nil, ErrProtocol
+	}
+	seen := make(map[string]bool, len(tree.Nodes))
+	for i := range tree.Nodes {
+		n := &tree.Nodes[i]
+		decoded, err := strconv.Unquote(`"` + n.Name + `"`)
+		if err != nil || !treeComponent(decoded) || seen[decoded] {
+			return nil, ErrProtocol
+		}
+		seen[decoded] = true
+		n.Name = decoded
+	}
+	return tree.Nodes, nil
+}
+
+func directoryMetadata(node nativeTreeNode) (rootMetadata, error) {
+	var empty rootMetadata
+	n := &node
+	if n.Type != "dir" || n.Mode == nil || *n.Mode & ^(os.ModeDir|os.ModePerm) != 0 || *n.Mode&os.ModeDir == 0 || n.Subtree == nil || !digestID(*n.Subtree) || !bytes.Equal(bytes.TrimSpace(n.Content), []byte("null")) || n.LinkTarget != "" || len(n.LinkTargetRaw) != 0 || n.Device != 0 {
+		return empty, ErrProtocol
+	}
+	return requiredNodeMetadata(node)
+}
+
+func requiredNodeMetadata(node nativeTreeNode) (rootMetadata, error) {
+	var empty rootMetadata
+	n := &node
+	if n.Mode == nil || n.UID == nil || n.GID == nil || n.ModTime == nil || n.AccessTime == nil || n.ModTime.IsZero() || n.AccessTime.IsZero() || n.Error != "" || len(n.GenericAttributes) != 0 || len(n.Attributes) > 256 {
 		return empty, ErrProtocol
 	}
 	attrs := make(map[string]bool, len(n.Attributes))

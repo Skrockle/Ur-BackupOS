@@ -1,0 +1,17 @@
+=== RUN   TestRestoreVerificationJournalsRequireExplicitZeroFacts
+=== RUN   TestRestoreVerificationJournalsRequireExplicitZeroFacts/entries
+    restore_verification_test.go:43: missing explicit inventory counter accepted
+=== RUN   TestRestoreVerificationJournalsRequireExplicitZeroFacts/files
+    restore_verification_test.go:43: missing explicit inventory counter accepted
+=== RUN   TestRestoreVerificationJournalsRequireExplicitZeroFacts/bytes
+    restore_verification_test.go:43: missing explicit inventory counter accepted
+=== RUN   TestRestoreVerificationJournalsRequireExplicitZeroFacts/verification_millis
+    restore_verification_test.go:40: missing explicit verification time accepted
+--- FAIL: TestRestoreVerificationJournalsRequireExplicitZeroFacts (0.00s)
+    --- FAIL: TestRestoreVerificationJournalsRequireExplicitZeroFacts/entries (0.00s)
+    --- FAIL: TestRestoreVerificationJournalsRequireExplicitZeroFacts/files (0.00s)
+    --- FAIL: TestRestoreVerificationJournalsRequireExplicitZeroFacts/bytes (0.00s)
+    --- FAIL: TestRestoreVerificationJournalsRequireExplicitZeroFacts/verification_millis (0.00s)
+FAIL
+FAIL	ur-backupos/internal/restic	0.005s
+FAIL

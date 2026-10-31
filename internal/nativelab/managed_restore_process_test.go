@@ -3,6 +3,7 @@
 package nativelab
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,7 +23,7 @@ import (
 )
 
 func TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal(t *testing.T) {
-	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check"} {
+	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim"} {
 		t.Run(mode, func(t *testing.T) { nativeManagedRestoreProcess(t, mode) })
 	}
 }
@@ -31,6 +32,9 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	f := newSourceAdapterFixtureWithTargets(t, false, true)
 	ctx := context.Background()
 	source := f.config.Bindings[0].SourcePath
+	if err := os.WriteFile(filepath.Join(source, "synthetic-secret-as-backup-content.bin"), bytes.TrimSpace(f.lab.password), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(source, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -174,6 +178,49 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	if err != nil || rootObservation.ExecutionID != claim.ExecutionID || len(rootObservation.MetadataDigest) != 64 {
 		t.Fatal("root metadata verification failed", err)
 	}
+	if mode == "lost-content-claim" {
+		nativeRestoreContentLostClaim(t, f, claim, binding, execution)
+		return
+	}
+	if mode == "changed-content" || mode == "extra-content" || mode == "missing-content" || mode == "incomplete-content-check" {
+		nativeRestoreContentNegative(t, f, claim, binding, execution, target, mode)
+		return
+	}
+	contentAuditBefore, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []*native.RestoreExecution{nil, {}} {
+		if _, err := f.adapter.VerifyRestoreContents(ctx, claim, binding, invalid); err == nil {
+			t.Fatal("unowned content authority accepted")
+		}
+	}
+	if _, err := f.adapter.VerifyRestoreContents(ctx, wrongClaim, binding, execution); err == nil {
+		t.Fatal("wrong content execution accepted")
+	}
+	contentAuditAfter, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil || len(contentAuditAfter) != len(contentAuditBefore) {
+		t.Fatal("unowned content check released secret", err)
+	}
+	verification, err := f.adapter.VerifyRestoreContents(ctx, claim, binding, execution)
+	if err != nil || verification.ExecutionID != claim.ExecutionID || verification.Entries != len(want) || verification.Files == 0 || verification.Bytes == 0 || len(verification.ContentDigest) != 64 {
+		t.Fatal("product content/metadata verification failed", err)
+	}
+	verificationJournal := filepath.Join(f.config.RuntimeDirectory, "restore-target-"+claim.ExecutionID, "verification")
+	if _, err := privatefs.ReadBundle(verificationJournal, "restic-restore-verification-v1", []string{"result.json"}); err != nil {
+		t.Fatal("content verification proof missing", err)
+	}
+	contentAuditBefore, err = f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.adapter.VerifyRestoreContents(ctx, claim, binding, execution); err == nil {
+		t.Fatal("completed content check repeated")
+	}
+	contentAuditAfter, err = f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil || len(contentAuditBefore) != len(contentAuditAfter) {
+		t.Fatal("repeat content check released secret", err)
+	}
 	rootFile, err := target.Open(".")
 	if err != nil {
 		t.Fatal(err)
@@ -267,7 +314,233 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("actual common Runner backup -> current restore claim/Vault/native point/exclusive box -> pinned namespace process -> durable start/process facts and independent %d-entry test manifest/hardlink check without original; authenticated root metadata applied and durably checked, root mode %o with mtime/user-xattr; unowned/wrong/repeated root checks released no secret; job remains running without reference", len(got), rootInfo.Mode().Perm())
+	t.Logf("actual common Runner backup -> current restore claim/Vault/native point/exclusive box -> pinned namespace process -> independent product content/metadata verification and durable journal; %d-entry test manifest/hardlink check without original; root mode %o with mtime/atime/user-xattr; exact synthetic password marker in backup content streamed safely; unowned/wrong/repeated root/content checks released no secret; job remains running without reference", len(got), rootInfo.Mode().Perm())
+}
+
+func nativeRestoreContentLostClaim(t *testing.T, f adapterFixture, claim state.Claim, binding restorebinding.Binding, execution *native.RestoreExecution) {
+	t.Helper()
+	ctx := context.Background()
+	request, err := f.store.RestoreRequest(ctx, state.LocalVaultCaller(), claim.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binary, err := os.Stat(f.lab.bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, cancel := context.WithTimeout(ctx, 20*time.Second)
+	done := make(chan error, 1)
+	joined := false
+	defer func() {
+		cancel()
+		if !joined {
+			select {
+			case <-done:
+			case <-time.After(8 * time.Second):
+				t.Error("content callback did not join during cleanup")
+			}
+		}
+	}()
+	go func() { _, err := f.adapter.VerifyRestoreContents(op, claim, binding, execution); done <- err }()
+	pidfd, pid := -1, 0
+	until := time.Now().Add(8 * time.Second)
+	selector := []byte("\x00" + request.PointReference + ":" + f.config.Bindings[0].SourcePath + "\x00")
+	for time.Now().Before(until) && pidfd < 0 {
+		for _, candidate := range childrenOf(os.Getpid()) {
+			info, err := os.Stat(fmt.Sprintf("/proc/%d/exe", candidate))
+			if err != nil || !os.SameFile(info, binary) {
+				continue
+			}
+			args, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", candidate))
+			if err != nil || !bytes.Contains(args, []byte("\x00dump\x00")) || !bytes.Contains(args, selector) {
+				continue
+			}
+			locks, err := os.ReadDir(filepath.Join(f.lab.repo, "locks"))
+			if err != nil || !publishedNativeLock(locks) {
+				continue
+			}
+			held, err := unix.PidfdOpen(candidate, 0)
+			if err != nil {
+				continue
+			}
+			actual, err := os.Stat(fmt.Sprintf("/proc/%d/exe", candidate))
+			if err != nil || !os.SameFile(actual, binary) {
+				unix.Close(held)
+				continue
+			}
+			if err := unix.PidfdSendSignal(held, unix.SIGSTOP, nil, 0); err != nil {
+				unix.Close(held)
+				continue
+			}
+			pidfd, pid = held, candidate
+			break
+		}
+		if pidfd < 0 {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if pidfd < 0 {
+		t.Fatal("owned native dump not observed before completion")
+	}
+	defer unix.Close(pidfd)
+	stopped := false
+	for time.Now().Before(until) {
+		status, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+		if err == nil && bytes.Contains(status, []byte("State:\tT")) {
+			stopped = true
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !stopped {
+		t.Fatal("owned native dump stop unconfirmed")
+	}
+	if err := f.store.Resolve(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Unknown}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		joined = true
+		if !errors.Is(err, native.ErrUncertain) {
+			t.Fatal("lost claim did not retain uncertain verification", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("common claim observation did not stop actual dump")
+	}
+	if err := unix.Kill(-pid, 0); err != unix.ESRCH {
+		t.Fatal("native dump group not quiet after callback")
+	}
+	if _, err := f.store.InspectClaim(ctx, claim, time.Now().UTC()); err == nil {
+		t.Fatal("old claim remained authorized after unknown transition")
+	}
+	inventory, err := f.store.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, current := range inventory {
+		if current.ID == claim.ID {
+			found = true
+			if current.State != "reconciling" || current.Reference != "" || current.ExecutionID != claim.ExecutionID {
+				t.Fatal("claim loss committed or released restore")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("unknown restore disappeared")
+	}
+	energy, err := f.store.PowerObservation(ctx, time.Now().UTC())
+	if err != nil || energy.Reconciling != 1 || energy.Locks < 3 {
+		t.Fatal("unknown restore lost common resource/power inhibitors", err)
+	}
+	journal := filepath.Join(f.config.RuntimeDirectory, "restore-target-"+claim.ExecutionID)
+	if _, err := os.Stat(filepath.Join(journal, "verify-check")); err != nil {
+		t.Fatal("lost claim check reservation missing", err)
+	}
+	if _, err := os.Lstat(filepath.Join(journal, "verification")); !os.IsNotExist(err) {
+		t.Fatal("lost claim created verification success")
+	}
+	if err := f.adapter.Close(); !errors.Is(err, native.ErrUncertain) {
+		t.Fatal("lost claim did not fence adapter", err)
+	}
+	// Only after the exact reader's confirmed Wait/group quiet, remove native
+	// stale locks in this new fixture with the normal (never force) command.
+	f.lab.run(t, 0, "unlock")
+	f.lab.run(t, 0, "check", "--read-data")
+	t.Log("pidfd-confirmed owned native dump with published lock stopped after common claim became reconciling; heartbeat owner canceled stream, pipes/process joined and group quiet; reservation/claim retained without verification success; repository healthy after normal stale-only fixture unlock")
+}
+
+func nativeRestoreContentNegative(t *testing.T, f adapterFixture, claim state.Claim, binding restorebinding.Binding, execution *native.RestoreExecution, target *os.Root, mode string) {
+	t.Helper()
+	ctx := context.Background()
+	journal := filepath.Join(f.config.RuntimeDirectory, "restore-target-"+claim.ExecutionID)
+	rootInfo, err := target.Stat(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch mode {
+	case "changed-content":
+		info, err := target.Stat("small/file-000.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := target.OpenFile("small/file-000.txt", os.O_RDWR, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first [1]byte
+		_, err = file.ReadAt(first[:], 0)
+		if err == nil {
+			first[0] ^= 0xff
+			_, err = file.WriteAt(first[:], 0)
+		}
+		file.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Chtimes("small/file-000.txt", time.Now(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	case "extra-content":
+		if err := target.WriteFile("unexpected", []byte("retain synthetic extra"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Chtimes(".", time.Now(), rootInfo.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	case "missing-content":
+		parent, err := target.Stat("small")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Remove("small/file-001.txt"); err != nil {
+			t.Fatal(err)
+		}
+		if err := target.Chtimes("small", time.Now(), parent.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+	case "incomplete-content-check":
+		if err := os.Mkdir(filepath.Join(journal, "verify-check"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.adapter.VerifyRestoreContents(ctx, claim, binding, execution); !errors.Is(err, native.ErrUncertain) {
+		t.Fatal("invalid restore content did not retain uncertain outcome", err)
+	}
+	after, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode == "incomplete-content-check" && len(before) != len(after) {
+		t.Fatal("existing content prefix released secret")
+	}
+	if _, err := os.Lstat(filepath.Join(journal, "verification")); !os.IsNotExist(err) {
+		t.Fatal("failed content check created success proof")
+	}
+	if _, err := os.Stat(filepath.Join(journal, "verify-check")); err != nil {
+		t.Fatal("content reservation lost", err)
+	}
+	if _, err := f.adapter.VerifyRestoreContents(ctx, claim, binding, execution); err == nil {
+		t.Fatal("failed content verification retried")
+	}
+	repeated, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+	if err != nil || len(repeated) != len(after) {
+		t.Fatal("failed content retry released secret", err)
+	}
+	current, err := f.store.InspectClaim(ctx, claim, time.Now().UTC())
+	if err != nil || current.State != "running" || current.Reference != "" {
+		t.Fatal("failed content check committed or released claim", err)
+	}
+	if mode != "incomplete-content-check" {
+		if err := f.adapter.Close(); !errors.Is(err, native.ErrUncertain) {
+			t.Fatal("failed reserved content check did not fence adapter", err)
+		}
+	}
+	t.Log("actual native restore content check refused " + mode + " with retained target/check/claim; no success proof or job commit, repeat released no secret")
 }
 
 func nativeRestoreRootNegative(t *testing.T, f adapterFixture, claim state.Claim, binding restorebinding.Binding, execution *native.RestoreExecution, target *os.Root, mode string) {
@@ -433,6 +706,9 @@ func nativeManagedRestoreLostReceipt(t *testing.T, f adapterFixture, claim state
 	}
 	if _, err := f.adapter.VerifyRestoreRootMetadata(context.Background(), claim, binding, result.execution); err == nil {
 		t.Fatal("unconfirmed process granted root metadata mutation")
+	}
+	if _, err := f.adapter.VerifyRestoreContents(context.Background(), claim, binding, result.execution); err == nil {
+		t.Fatal("unconfirmed process granted content inspection")
 	}
 	after, err := f.store.VaultAudit(context.Background(), state.LocalVaultCaller())
 	if err != nil || len(before) != len(after) {

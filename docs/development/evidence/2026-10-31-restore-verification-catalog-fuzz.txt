@@ -1,0 +1,8 @@
+fuzz: elapsed: 0s, gathering baseline coverage: 0/3 completed
+fuzz: elapsed: 0s, gathering baseline coverage: 3/3 completed, now fuzzing with 2 workers
+fuzz: elapsed: 3s, execs: 36262 (12085/sec), new interesting: 54 (total: 57)
+fuzz: elapsed: 6s, execs: 63694 (9144/sec), new interesting: 123 (total: 126)
+fuzz: elapsed: 9s, execs: 75581 (3961/sec), new interesting: 129 (total: 132)
+fuzz: elapsed: 11s, execs: 75581 (0/sec), new interesting: 129 (total: 132)
+PASS
+ok  	ur-backupos/internal/restic	11.008s

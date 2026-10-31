@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
@@ -50,7 +52,20 @@ func openEngine(binary, runtimeDir string, guard *os.File) (*engine, error) {
 	return &engine{f, guard, runtimeDir}, nil
 }
 func (e *engine) invoke(ctx context.Context, b Binding, password []byte, startBefore time.Time, args ...string) (nativeResult, error) {
+	return e.invokeOutput(ctx, b, password, startBefore, nil, args...)
+}
+
+func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, startBefore time.Time, output io.Writer, args ...string) (nativeResult, error) {
 	failed := nativeResult{Exit: -1, Quiet: true}
+	if output != nil && (len(args) != 5 || args[0] != "dump" || args[1] != "--archive" || args[2] != "tar" || args[4] != "/") {
+		return failed, ErrProtocol
+	}
+	if output != nil {
+		snapshot, folder, ok := strings.Cut(args[3], ":")
+		if !ok || !digestID(snapshot) || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || strings.ContainsRune(folder, 0) {
+			return failed, ErrProtocol
+		}
+	}
 	if nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil {
 		return failed, ErrUnavailable
 	}
@@ -84,7 +99,9 @@ func (e *engine) invoke(ctx context.Context, b Binding, password []byte, startBe
 	}
 	out, stderr := &boundedOutput{cancel: cancelProcess}, &boundedOutput{cancel: cancelProcess}
 	var progress *progressOutput
-	if len(args) > 0 && args[0] == "backup" {
+	if output != nil {
+		cmd.Stdout = output
+	} else if len(args) > 0 && args[0] == "backup" {
 		progress = &progressOutput{cancel: cancelProcess}
 		cmd.Stdout = progress
 	} else {

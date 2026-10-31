@@ -1,0 +1,4 @@
+ok  	ur-backupos/internal/restic	5.686s
+ok  	ur-backupos/internal/restoretarget	(cached)
+ok  	ur-backupos/internal/processwatch	2.135s
+ok  	ur-backupos/internal/jobs	11.061s

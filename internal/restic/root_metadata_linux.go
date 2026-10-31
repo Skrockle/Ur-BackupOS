@@ -10,12 +10,15 @@ import (
 )
 
 func rootXattrs(fd int) (map[string][]byte, error) {
-	n, err := unix.Flistxattr(fd, nil)
+	return readBoundedXattrs(func(buf []byte) (int, error) { return unix.Flistxattr(fd, buf) }, func(name string, buf []byte) (int, error) { return unix.Fgetxattr(fd, name, buf) })
+}
+func readBoundedXattrs(list func([]byte) (int, error), get func(string, []byte) (int, error)) (map[string][]byte, error) {
+	n, err := list(nil)
 	if err != nil || n < 0 || n > 64<<10 {
 		return nil, ErrUnavailable
 	}
 	buf := make([]byte, n)
-	n, err = unix.Flistxattr(fd, buf)
+	n, err = list(buf)
 	if err != nil || n > len(buf) {
 		return nil, ErrUnavailable
 	}
@@ -32,7 +35,7 @@ func rootXattrs(fd int) (map[string][]byte, error) {
 		if _, exists := out[name]; exists {
 			return nil, ErrUnavailable
 		}
-		size, err := unix.Fgetxattr(fd, name, nil)
+		size, err := get(name, nil)
 		if err != nil || size < 0 || size > 64<<10 {
 			return nil, ErrUnavailable
 		}
@@ -41,7 +44,7 @@ func rootXattrs(fd int) (map[string][]byte, error) {
 			return nil, ErrUnavailable
 		}
 		value := make([]byte, size)
-		actual, err := unix.Fgetxattr(fd, name, value)
+		actual, err := get(name, value)
 		if err != nil || actual != size {
 			return nil, ErrUnavailable
 		}

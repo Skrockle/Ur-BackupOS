@@ -41,17 +41,8 @@ func validRestoreStart(r restoreStartRecord) bool {
 }
 func decodeRestoreProcess(raw []byte, start restoreStartRecord) (restoreProcessRecord, error) {
 	var r restoreProcessRecord
-	if !validRestoreStart(start) || len(raw) > 4096 || strictjson.Decode(raw, &r) != nil || r.Format != 1 || r.StartDigest != objectDigest(start) {
+	if !validRestoreStart(start) || decodeRestoreRecord(raw, &r, 6) != nil || r.Format != 1 || r.StartDigest != objectDigest(start) {
 		return r, ErrUncertain
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || len(fields) != 6 {
-		return r, ErrUncertain
-	}
-	for _, field := range fields {
-		if bytes.Equal(bytes.TrimSpace(field), []byte("null")) {
-			return r, ErrUncertain
-		}
 	}
 	switch r.Error {
 	case "", "engine", "protocol", "identity", "unavailable", "start-window", "uncertain":
@@ -62,6 +53,21 @@ func decodeRestoreProcess(raw []byte, start restoreStartRecord) (restoreProcessR
 		return r, ErrUncertain
 	}
 	return r, nil
+}
+func decodeRestoreRecord(raw []byte, destination any, count int) error {
+	if len(raw) > 4096 || strictjson.Decode(raw, destination) != nil {
+		return ErrUncertain
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil || len(fields) != count {
+		return ErrUncertain
+	}
+	for _, field := range fields {
+		if bytes.Equal(bytes.TrimSpace(field), []byte("null")) {
+			return ErrUncertain
+		}
+	}
+	return nil
 }
 func writeRestoreBundle(path, kind, member string, value any) error {
 	raw, err := json.Marshal(value)

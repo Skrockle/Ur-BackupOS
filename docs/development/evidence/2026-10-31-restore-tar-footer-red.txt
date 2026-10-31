@@ -1,0 +1,8 @@
+=== RUN   TestRestoreTarRequiresCompleteExactCatalogAndNoTrailingData
+=== RUN   TestRestoreTarRequiresCompleteExactCatalogAndNoTrailingData/truncated
+    restore_stream_test.go:74: invalid restore stream accepted
+--- FAIL: TestRestoreTarRequiresCompleteExactCatalogAndNoTrailingData (0.00s)
+    --- FAIL: TestRestoreTarRequiresCompleteExactCatalogAndNoTrailingData/truncated (0.00s)
+FAIL
+FAIL	ur-backupos/internal/restic	0.003s
+FAIL

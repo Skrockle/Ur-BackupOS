@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
@@ -30,68 +29,19 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 	}
 	execution.mu.Lock()
 	defer execution.mu.Unlock()
-	if !a.config.RestoreTargets || !a.manifest.RestoreTargets || execution.owner != a || execution.target == nil || !validRestoreStart(execution.start) || execution.observation.Error != "" || !execution.observation.Started || !execution.observation.Quiescent || execution.observation.Exit != 0 {
-		return observation, ErrUnavailable
-	}
-	ctx, leave, err := a.enter(ctx)
+	op, release, err := a.openRestoreInspection(ctx, claim, destination, execution)
 	if err != nil {
 		return observation, err
 	}
-	defer leave()
-	current, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC())
-	start := execution.start
-	if err != nil || current.Kind != "restore" || current.Reconciling || current.ID != start.JobID || current.PolicyID != start.PolicyID || current.ExecutionID != start.ExecutionID || current.Attempt != start.Attempt {
-		return observation, ErrUnavailable
-	}
-	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
-	b, ok := a.bindings[current.PolicyID]
-	if err != nil || !ok || objectDigest(request) != start.IntentDigest || !destination.Valid() || destination.Check() != nil || request.DestinationID != destination.ID() || request.DestinationDigest != destination.Fingerprint() || destination.Fingerprint() != start.DestinationDigest || destination.PolicyID() != b.PolicyID || destination.SourceID() != b.SourceID || destination.RepositoryID() != b.RepositoryID || filepath.Dir(b.SourcePath) == b.SourcePath {
-		return observation, ErrIdentity
-	}
-	a.mu.Lock()
-	ready := a.recovered && !a.closed && len(a.active) == 0 && len(a.uncertain) == 0
-	if ready {
-		a.active[current.ExecutionID] = true
-	}
-	a.mu.Unlock()
-	if !ready {
-		return observation, ErrUncertain
-	}
-	defer func() { a.mu.Lock(); delete(a.active, current.ExecutionID); a.mu.Unlock() }()
-	journal := filepath.Join(a.config.RuntimeDirectory, "restore-target-"+current.ExecutionID)
-	if readRestoreStart(filepath.Join(journal, "start"), start) != nil {
-		return observation, ErrUncertain
-	}
-	process, err := readRestoreProcess(filepath.Join(journal, "process"), start)
-	if err != nil || process.Error != "" || !process.Quiescent || !process.Started || process.Exit != 0 {
-		return observation, ErrUncertain
-	}
+	defer release()
+	ctx = op.ctx
+	current, start, process, journal := op.claim, op.start, op.process, op.journal
+	b, target := op.binding, op.target
 	if _, err := os.Lstat(filepath.Join(journal, "root-check")); !os.IsNotExist(err) {
 		return observation, ErrUncertain
 	}
 	if _, err := os.Lstat(filepath.Join(journal, "root-metadata")); !os.IsNotExist(err) {
 		return observation, ErrUncertain
-	}
-	root, err := execution.target.Root()
-	if err != nil {
-		return observation, ErrIdentity
-	}
-	target, err := root.Open(".")
-	if err != nil {
-		return observation, ErrIdentity
-	}
-	defer target.Close()
-	info, err := target.Stat()
-	if err != nil {
-		return observation, ErrIdentity
-	}
-	identity, err := privatefs.DirectoryIdentity(info)
-	if err != nil || identity != start.TargetIdentity {
-		return observation, ErrIdentity
-	}
-	pointJob, err := a.restorePointJob(ctx, b, request)
-	if err != nil {
-		return observation, err
 	}
 	reserved := false
 	defer func() {
@@ -101,12 +51,9 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 		}
 	}()
 	resultErr = a.withPassword(ctx, current, b, func(password []byte) error {
-		point, err := a.qualifyRestoreNative(ctx, b, request, pointJob, password)
+		point, err := a.qualifyRestoreInspection(op, execution, password)
 		if err != nil {
 			return err
-		}
-		if point.SnapshotID() != execution.plan.SnapshotID || point.digest != execution.plan.SnapshotDigest || restorePlanDigest(execution.plan) != start.PlanDigest {
-			return ErrIdentity
 		}
 		native, err := a.engine.invoke(ctx, b, password, time.Time{}, "cat", "tree", point.SnapshotID()+":"+filepath.Dir(b.SourcePath))
 		if !native.Quiet {
@@ -154,13 +101,20 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 }
 
 func readRestoreRoot(path, kind string, expected restoreRootRecord) error {
-	raw, err := readRestoreBundle(path, kind, "root.json")
-	if err != nil {
-		return err
-	}
-	var actual restoreRootRecord
-	if strictjson.Decode(raw, &actual) != nil || actual != expected || actual.Format != 1 || !digestID(actual.StartDigest) || !digestID(actual.ProcessDigest) || !digestID(actual.MetadataDigest) {
+	actual, err := loadRestoreRoot(path, kind)
+	if err != nil || actual != expected {
 		return ErrUncertain
 	}
 	return nil
+}
+func loadRestoreRoot(path, kind string) (restoreRootRecord, error) {
+	raw, err := readRestoreBundle(path, kind, "root.json")
+	if err != nil {
+		return restoreRootRecord{}, err
+	}
+	var actual restoreRootRecord
+	if strictjson.Decode(raw, &actual) != nil || actual.Format != 1 || !digestID(actual.StartDigest) || !digestID(actual.ProcessDigest) || !digestID(actual.MetadataDigest) {
+		return actual, ErrUncertain
+	}
+	return actual, nil
 }

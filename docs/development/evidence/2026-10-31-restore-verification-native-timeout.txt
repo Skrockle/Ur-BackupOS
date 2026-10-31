@@ -1,0 +1,17 @@
+First expanded full native race run: terminal default test-budget timeout.
+Excerpt only; stack omitted. New managed restore cases had passed; full run not counted as passed.
+
+--- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (185.60s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process (24.25s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-receipt (17.00s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute (18.14s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-root-check (16.04s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/changed-content (22.88s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/extra-content (21.89s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-content (22.19s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-content-check (18.47s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/lost-content-claim (24.74s)
+panic: test timed out after 10m0s
+	running tests:
+		TestNativeAgentWatchdogStopsUncommittedStream (7s)
+FAIL	ur-backupos/internal/nativelab	600.050s

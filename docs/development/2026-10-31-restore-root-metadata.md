@@ -27,6 +27,8 @@ Der unveränderte feste Launcher bleibt bei den zuvor qualifizierten Digests: De
 
 ## Grenzen und nächster Abschluss
 
+Folgeblock: Der [gemeinsame Inhalts-/Kindmetadatenabgleich](2026-10-31-restore-verification.md) vergleicht inzwischen das isolierte Ziel mit dem nativen Punkt und liefert einen zusätzlichen gebundenen Verifizierbeleg. Der Rootbaustein und seine oben dokumentierten Nachweise bleiben eine eigene Stufe; Ergebnis-/Recoveryowner und atomarer Jobabschluss sind dadurch weiterhin nicht ersetzt.
+
 Die Rootprüfung ist ausdrücklich noch kein vollständiger Inhalts-/Kindmetadatenabgleich und kein Restorejobcommit. Vollständiger unabhängiger Verifier, Ergebnis-/Recoveryowner, globale Target-/Prozessinventur und anschließender Runner-/UI-/APIanschluss folgen. Der bisherige Recoveryzaun bleibt bestehen; Server/Defaultprofil bleibt deaktiviert. Source-unabhängige Runtimewiederöffnung, volle Auswahl-/ACL-/Fremdowner-/Plattformprofile bleiben offen. ctime und ursprüngliche Inode-/Gerätenummer sind Quellinformationen und keine rekonstruierbaren neuen Dateisystemwerte.
 
 Nur neue synthetische private Testziele auf Rocky10/Linux 6.12 mit SELinux. Die separate Labor-VM 192.168.1.173 ist weiterhin ungeprüft. Hardware-/Medien-/NAS-/Windows-/Energie-/Dauerqualifikation und unabhängige Sicherheits-/Betriebsabnahme bleiben Releasegates. CI-Stand nach Push separat prüfen, GitHub-Abrechnung nicht ändern. #17/#14 und v1 bleiben offen.
