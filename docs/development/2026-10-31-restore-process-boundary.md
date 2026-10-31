@@ -46,8 +46,10 @@ Die für die Regression des bestehenden Source-Launchers aus 7f4acf5+dirty gebau
 | Source-Launcher, CGO=0 | `f4c60df6d4243a4f08f1e2590bd84ff6d9819971ee1160b8920dd8ee0674a3ba` |
 | Source-Launcher, Race | `6db3231ef690b6edbed079830215e57e05c5044901d3006608bd1cb0ee9524d0` |
 
-Externe Engines bleiben gemäß [Buildprofilen](../../deploy/backends/README.md) unverändert gepinnt. Letzter CI-Nachweis 41144997794 war vor Ausführung durch Kontozahlungs-/Ausgabenlimit blockiert; kein erfolgreicher CI-Gate, keine Abrechnungsänderung.
+Externe Engines bleiben gemäß [Buildprofilen](../../deploy/backends/README.md) unverändert gepinnt. Die tatsächliche [Code-CI 41186714908](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41186714908) zu 1faaea5 wurde vor Jobausführung durch Kontozahlungs-/Ausgabenlimit blockiert (Ubuntu-Checkannotation bestätigt). Keine ausgeführten Prüfschritte und kein erfolgreicher CI-Gate; keine Abrechnungsänderung. Der erfolgreiche Lauf 41153461361 war ausschließlich eine Dependabot-Graphaktualisierung, keine Codeabnahme.
 
 ## Bereinigte Prüfprotokolle
 
 [Go-Gesamttests](evidence/2026-10-31-restore-view-go.txt), [Race der betroffenen Kernel-/Namespacepakete](evidence/2026-10-31-restore-view-race.txt), [gezielter nativer Lauf](evidence/2026-10-31-restore-view-native.txt) und [vollständige native Racematrix](evidence/2026-10-31-restore-view-full-native-race.txt). Der Abhängigkeitsgraph des Namespacebausteins und Source-Launchers enthält weiterhin keinen State-/Vault-/age-/Ausstellercode. Keine Freigabe aus diesem Teilblock.
+
+Der nach dem Codecommit ausgeführte [govulncheck-Scan](evidence/2026-10-31-restore-view-vuln.txt) meldet 0 erreichbare betroffene Symbole und 0 betroffene importierte Packages. Ein Hinweis betrifft ein erforderliches Modul ohne festgestellte Nutzung der betroffenen Funktionalität. Das ersetzt keinen unabhängigen Review des eigenen Namespace-/Restorecodes und ist keine pauschale Schwachstellenfreiheit.
