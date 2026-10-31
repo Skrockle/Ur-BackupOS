@@ -49,22 +49,7 @@ func TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart(t *testing
 		t.Fatal(err)
 	}
 	parent := filepath.Join(f.lab.root, "restore-parent")
-	if os.Mkdir(parent, 0700) != nil {
-		t.Fatal("mkdir")
-	}
-	profile := filepath.Join(f.lab.root, "restore-bindings")
-	protected := []string{f.store.Directory(), f.config.VaultIdentity, f.config.RuntimeDirectory, source, f.lab.repo, f.config.SourceProcess.ScratchDirectory, f.config.Bindings[0].SourceProfileDirectory}
-	if err := restorebinding.Initialize(profile, []restorebinding.Registration{{ID: "restore-volume", PolicyID: "lab-daily", SourceID: "lab-source", RepositoryID: "lab-repo", Root: parent}}, protected); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := restorebinding.Open(profile, protected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := registry.Lookup("restore-volume", "lab-daily")
-	if err != nil {
-		t.Fatal(err)
-	}
+	binding := f.config.RestoreDestinations[0]
 	request := state.RestoreRequest{ID: "restore-intent", PolicyID: "lab-daily", PointJobID: "intent-source-point", PointReference: point, DestinationID: binding.ID(), Paths: []string{"."}}
 	if err := f.store.CreateRestoreRequest(ctx, state.LocalVaultCaller(), request, binding); err != nil {
 		t.Fatal(err)

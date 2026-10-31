@@ -68,7 +68,7 @@ func (a *Adapter) openRestoreInspection(ctx context.Context, claim state.Claim, 
 	}
 	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
 	b, ok := a.bindings[current.PolicyID]
-	if err != nil || !ok || objectDigest(request) != start.IntentDigest || !destination.Valid() || destination.Check() != nil || request.DestinationID != destination.ID() || request.DestinationDigest != destination.Fingerprint() || destination.Fingerprint() != start.DestinationDigest || destination.PolicyID() != b.PolicyID || destination.SourceID() != b.SourceID || destination.RepositoryID() != b.RepositoryID || filepath.Dir(b.SourcePath) == b.SourcePath {
+	if err != nil || !ok || objectDigest(request) != start.IntentDigest || a.validateRestoreDestination(destination) != nil || request.DestinationID != destination.ID() || request.DestinationDigest != destination.Fingerprint() || destination.Fingerprint() != start.DestinationDigest || destination.PolicyID() != b.PolicyID || destination.SourceID() != b.SourceID || destination.RepositoryID() != b.RepositoryID || filepath.Dir(b.SourcePath) == b.SourcePath {
 		return nil, nil, ErrIdentity
 	}
 	a.mu.Lock()

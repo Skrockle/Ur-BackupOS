@@ -1,0 +1,41 @@
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process
+    managed_restore_process_test.go:327: actual common Runner backup -> controller/adapter closed -> original source absent -> source-independent runtime reopened and native inventory recovered -> current restore claim/Vault/point/exclusive box -> pinned namespace process -> independent product content/metadata verification and durable journal; 265-entry test manifest/hardlink check without original; root mode 755 with mtime/atime/user-xattr; exact synthetic password marker in backup content streamed safely; unowned/wrong/repeated root/content checks released no secret; job remains running without reference
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-receipt
+    managed_restore_process_test.go:135: actual exact pinned supervisor loss: protected unknown process record, no claimed quiescence/inspection/commit, claim retained; exact owned engine terminated via parent-death signal
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute
+    managed_restore_process_test.go:166: actual native restore retained box/claim and root-check prefix; refused unexpected-root-attribute without root proof or job commit; repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-root-check
+    managed_restore_process_test.go:166: actual native restore retained box/claim and root-check prefix; refused incomplete-root-check without root proof or job commit; repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/changed-content
+    managed_restore_process_test.go:196: actual native restore content check refused changed-content with retained target/check/claim; no success proof or job commit, repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/extra-content
+    managed_restore_process_test.go:196: actual native restore content check refused extra-content with retained target/check/claim; no success proof or job commit, repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-content
+    managed_restore_process_test.go:196: actual native restore content check refused missing-content with retained target/check/claim; no success proof or job commit, repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-content-check
+    managed_restore_process_test.go:196: actual native restore content check refused incomplete-content-check with retained target/check/claim; no success proof or job commit, repeat released no secret
+=== RUN   TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/lost-content-claim
+    managed_restore_process_test.go:192: pidfd-confirmed owned native dump with published lock stopped after common claim became reconciling; heartbeat owner canceled stream, pipes/process joined and group quiet; reservation/claim retained without verification success; repository healthy after normal stale-only fixture unlock
+--- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (190.94s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/complete-process (24.72s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-receipt (20.38s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/unexpected-root-attribute (18.35s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-root-check (16.65s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/changed-content (23.05s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/extra-content (22.34s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/missing-content (22.23s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/incomplete-content-check (18.49s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/lost-content-claim (24.72s)
+=== RUN   TestNativeRestoreRuntimePinsDestinationsAcrossReopen
+    restore_destinations_test.go:126: destination rejection released secret <nil>
+--- FAIL: TestNativeRestoreRuntimePinsDestinationsAcrossReopen (9.46s)
+=== RUN   TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart
+    restore_request_test.go:178: actual SourceProcess/Runner/Vault/native commit -> private destination binding -> atomic schema-11 restore intent -> controller/adapter restart -> current claim/Vault/native point qualification without original source; missing receipt, unbound destination and returned claim rejected; independent 264-entry restore; restore job remains queued attempt 0, no target writes or fabricated restore commit
+=== RUN   TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart/exclusive-target-stage-and-recovery-fence
+    restore_request_test.go:245: actual adapter claim/Vault/native point qualification -> exclusive journaled box -> one live descriptor; no restore process/commit; pending target retained and recovery fenced even with queued job
+--- PASS: TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart (22.35s)
+    --- PASS: TestNativeRestoreIntentPinsRealPointAndSurvivesControllerRestart/exclusive-target-stage-and-recovery-fence (5.85s)
+FAIL
+FAIL	ur-backupos/internal/nativelab	222.789s
+FAIL

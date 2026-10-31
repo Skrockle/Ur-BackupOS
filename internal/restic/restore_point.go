@@ -31,7 +31,7 @@ func (a *Adapter) QualifyRestorePoint(ctx context.Context, claim state.Claim, de
 	}
 	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
 	b, ok := a.bindings[current.PolicyID]
-	if err != nil || !ok || !destination.Valid() || destination.Check() != nil || request.PolicyID != current.PolicyID || request.DestinationID != destination.ID() || request.DestinationDigest != destination.Fingerprint() || destination.PolicyID() != b.PolicyID || destination.SourceID() != b.SourceID || destination.RepositoryID() != b.RepositoryID {
+	if err != nil || !ok || a.validateRestoreDestination(destination) != nil || request.PolicyID != current.PolicyID || request.DestinationID != destination.ID() || request.DestinationDigest != destination.Fingerprint() || destination.PolicyID() != b.PolicyID || destination.SourceID() != b.SourceID || destination.RepositoryID() != b.RepositoryID {
 		return QualifiedRestorePoint{}, ErrIdentity
 	}
 	a.mu.Lock()

@@ -71,11 +71,11 @@ func TestRestoreTargetChecksActualAdapterRootsDespiteIncompleteRegistrationList(
 		t.Fatal(err)
 	}
 	adapter := &Adapter{config: Config{Store: store, RuntimeDirectory: filepath.Join(target, "protected-runtime")}}
-	if adapter.validateRestoreDestination(binding) == nil {
+	if validateRestoreDestinationRoots(adapter.config, binding) == nil {
 		t.Fatal("destination contained controller runtime")
 	}
 	adapter.config.RuntimeDirectory = filepath.Join(base, "separate-runtime")
-	if err := adapter.validateRestoreDestination(binding); err != nil {
+	if err := validateRestoreDestinationRoots(adapter.config, binding); err != nil {
 		t.Fatal("isolated root rejected", err)
 	}
 }

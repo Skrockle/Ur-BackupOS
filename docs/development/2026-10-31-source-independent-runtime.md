@@ -34,3 +34,5 @@ Device-/Mount-/Snapshotqualifikation, vollständige Auswahl, ACL-/Fremdowner-/Pl
 - [go](evidence/2026-10-31-source-independent-go.txt) — bestanden.
 - [race](evidence/2026-10-31-source-independent-race.txt) — bestanden.
 - [full-native-race](evidence/2026-10-31-source-independent-full-native-race.txt) — bestanden.
+
+Nächste Voraussetzung: [gepinntes privates Restorezielinventar](2026-10-31-restore-runtime-destinations.md) für den künftigen Ergebnis-/Recoveryowner. Der quellunabhängige Bootstrap umgeht dessen Targetbarriere weiterhin nicht.

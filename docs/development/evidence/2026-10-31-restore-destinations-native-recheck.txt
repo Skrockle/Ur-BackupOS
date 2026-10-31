@@ -1,0 +1,5 @@
+=== RUN   TestNativeRestoreRuntimePinsDestinationsAcrossReopen
+    restore_destinations_test.go:159: actual pinned SourceProcess runtime rejects missing/changed/duplicate private destinations and replacement root; exact original reopens and recovers; foreign binding creates no target and releases no secret
+--- PASS: TestNativeRestoreRuntimePinsDestinationsAcrossReopen (9.56s)
+PASS
+ok  	ur-backupos/internal/nativelab	10.585s

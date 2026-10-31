@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 	"ur-backupos/internal/jobs"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 )
 
@@ -55,6 +56,7 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 		return nil, err
 	}
 	c.Bindings = append([]Binding(nil), manifest.Bindings...)
+	c.RestoreDestinations = append([]restorebinding.Binding(nil), c.RestoreDestinations...)
 	c.SourceProcess = manifest.SourceProcess
 	source, err := openSourceProcess(c, create)
 	if err != nil {

@@ -80,20 +80,36 @@ func (a *Adapter) restoreTargetsAbsent() bool {
 }
 
 func (a *Adapter) validateRestoreDestination(destination restorebinding.Binding) error {
+	if !destination.Valid() {
+		return ErrIdentity
+	}
+	found := false
+	for _, pin := range a.manifest.RestoreDestinations {
+		if pin.ID == destination.ID() && pin.PolicyID == destination.PolicyID() && pin.Digest == destination.Fingerprint() {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return ErrIdentity
+	}
+	return validateRestoreDestinationRoots(a.config, destination)
+}
+func validateRestoreDestinationRoots(c Config, destination restorebinding.Binding) error {
 	parent, err := destination.OpenParent()
 	if err != nil {
 		return ErrIdentity
 	}
 	defer parent.Close()
-	paths := []string{a.config.Store.Directory(), a.config.RuntimeDirectory, a.config.VaultIdentity, a.config.Binary}
-	for _, binding := range a.bindings {
+	paths := []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, c.Binary}
+	for _, binding := range c.Bindings {
 		paths = append(paths, binding.SourcePath, binding.RepositoryPath)
 		if binding.SourceProfileDirectory != "" {
 			paths = append(paths, binding.SourceProfileDirectory)
 		}
 	}
-	if a.config.SourceProcess != nil {
-		paths = append(paths, a.config.SourceProcess.Binary, a.config.SourceProcess.ScratchDirectory)
+	if c.SourceProcess != nil {
+		paths = append(paths, c.SourceProcess.Binary, c.SourceProcess.ScratchDirectory)
 	}
 	for _, path := range paths {
 		if path != "" && (contained(parent.Name(), path) || contained(path, parent.Name())) {

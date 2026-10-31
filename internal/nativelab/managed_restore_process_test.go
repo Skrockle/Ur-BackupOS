@@ -122,23 +122,7 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 		t.Fatal("native point recovery required original source", err)
 	}
 	f.store, f.adapter, f.config = controller, again, cfg
-	parent := filepath.Join(f.lab.root, "managed-restore-parent")
-	if os.Mkdir(parent, 0700) != nil {
-		t.Fatal("mkdir")
-	}
-	profile := filepath.Join(f.lab.root, "managed-restore-profile")
-	protected := []string{f.store.Directory(), f.config.RuntimeDirectory, f.config.VaultIdentity, source, f.lab.repo, f.config.SourceProcess.ScratchDirectory, f.config.Bindings[0].SourceProfileDirectory}
-	if err := restorebinding.Initialize(profile, []restorebinding.Registration{{ID: "managed-restore-target", PolicyID: "lab-daily", SourceID: "lab-source", RepositoryID: "lab-repo", Root: parent}}, protected); err != nil {
-		t.Fatal(err)
-	}
-	registry, err := restorebinding.Open(profile, protected)
-	if err != nil {
-		t.Fatal(err)
-	}
-	binding, err := registry.Lookup("managed-restore-target", "lab-daily")
-	if err != nil {
-		t.Fatal(err)
-	}
+	binding := f.config.RestoreDestinations[0]
 	request := state.RestoreRequest{ID: "managed-restore-job", PolicyID: "lab-daily", PointJobID: inventory[0].ID, PointReference: inventory[0].Reference, DestinationID: binding.ID(), Paths: []string{"."}}
 	if err := f.store.CreateRestoreRequest(ctx, state.LocalVaultCaller(), request, binding); err != nil {
 		t.Fatal(err)

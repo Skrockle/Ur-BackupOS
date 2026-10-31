@@ -10,6 +10,7 @@ import (
 	"sort"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 )
 
@@ -30,17 +31,19 @@ type Config struct {
 	Binary, RuntimeDirectory, VaultIdentity string
 	Bindings                                []Binding
 	RestoreTargets                          bool
+	RestoreDestinations                     []restorebinding.Binding
 	SourceProcess                           *SourceProcessConfig
 }
 type runtimeManifest struct {
-	AuthorityEpoch int64                `json:"authority_epoch"`
-	EngineVersion  string               `json:"engine_version"`
-	EngineDigest   string               `json:"engine_digest"`
-	Format         int                  `json:"format"`
-	Instance       string               `json:"instance"`
-	Bindings       []Binding            `json:"bindings"`
-	SourceProcess  *SourceProcessConfig `json:"source_process,omitempty"`
-	RestoreTargets bool                 `json:"restore_targets,omitempty"`
+	AuthorityEpoch      int64                   `json:"authority_epoch"`
+	EngineVersion       string                  `json:"engine_version"`
+	EngineDigest        string                  `json:"engine_digest"`
+	Format              int                     `json:"format"`
+	Instance            string                  `json:"instance"`
+	Bindings            []Binding               `json:"bindings"`
+	SourceProcess       *SourceProcessConfig    `json:"source_process,omitempty"`
+	RestoreTargets      bool                    `json:"restore_targets,omitempty"`
+	RestoreDestinations []restoreDestinationPin `json:"restore_destinations,omitempty"`
 }
 
 func privateDirectory(path string) error {
@@ -173,6 +176,9 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 				}
 			}
 		}
+	}
+	if out.RestoreDestinations, err = restoreDestinationPins(c); err != nil {
+		return runtimeManifest{}, err
 	}
 	return out, nil
 }

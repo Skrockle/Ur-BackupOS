@@ -17,6 +17,7 @@ import (
 	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/privatefs"
 	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/state"
 )
@@ -56,6 +57,26 @@ func newSourceAdapterFixtureWithTargets(t *testing.T, wrongProgram, targets bool
 	}
 	sum := sha256.Sum256(files["profile.json"])
 	b.SourceProfileSHA256 = hex.EncodeToString(sum[:])
+	if targets {
+		parent := filepath.Join(f.lab.root, "restore-parent")
+		if err := os.Mkdir(parent, 0700); err != nil {
+			t.Fatal(err)
+		}
+		profile := filepath.Join(f.lab.root, "restore-bindings")
+		protected := []string{cfg.Store.Directory(), cfg.VaultIdentity, cfg.RuntimeDirectory, b.SourcePath, b.RepositoryPath, cfg.SourceProcess.ScratchDirectory, b.SourceProfileDirectory, cfg.Binary, cfg.SourceProcess.Binary}
+		if err := restorebinding.Initialize(profile, []restorebinding.Registration{{ID: "restore-volume", PolicyID: b.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Root: parent}}, protected); err != nil {
+			t.Fatal(err)
+		}
+		registry, err := restorebinding.Open(profile, protected)
+		if err != nil {
+			t.Fatal(err)
+		}
+		destination, err := registry.Lookup("restore-volume", b.PolicyID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.RestoreDestinations = []restorebinding.Binding{destination}
+	}
 	adapter, err := native.Initialize(context.Background(), cfg)
 	if err != nil {
 		t.Fatal("source owner initialization", err)
