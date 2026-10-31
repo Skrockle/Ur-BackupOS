@@ -20,14 +20,20 @@ func main() {
 	if len(os.Args) != 2 {
 		os.Exit(126)
 	}
+	if os.Args[1] == "--restore-worker" {
+		os.Exit(sourceexec.RestoreWorker())
+	}
 	if os.Args[1] == "--worker" {
 		os.Exit(sourceexec.Worker())
 	}
-	if os.Args[1] != "run" && os.Args[1] != "run-owned" {
+	if os.Args[1] != "run" && os.Args[1] != "run-owned" && os.Args[1] != "restore-owned" {
 		os.Exit(126)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if os.Args[1] == "restore-owned" {
+		os.Exit(sourceexec.RestoreRunOwned(ctx))
+	}
 	if os.Args[1] == "run-owned" {
 		os.Exit(sourceexec.RunOwned(ctx))
 	}

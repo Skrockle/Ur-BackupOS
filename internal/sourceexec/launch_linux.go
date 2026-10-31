@@ -16,6 +16,7 @@ import (
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/processwatch"
+	"ur-backupos/internal/restoreview"
 	"ur-backupos/internal/sourceguard"
 	"ur-backupos/internal/strictjson"
 
@@ -42,7 +43,9 @@ func CommandOwned(ctx context.Context, launcher, engine, password, source, repos
 	cmd.SysProcAttr.Pdeathsig = unix.SIGKILL
 	return cmd, nil
 }
-func RunOwned(ctx context.Context) int {
+func RunOwned(ctx context.Context) int        { return runOwnedMode(ctx, false) }
+func RestoreRunOwned(ctx context.Context) int { return runOwnedMode(ctx, true) }
+func runOwnedMode(ctx context.Context, restore bool) int {
 	var held unix.Stat_t
 	flags, e := unix.FcntlInt(11, unix.F_GETFL, 0)
 	if e != nil || flags&unix.O_ACCMODE != unix.O_WRONLY || unix.Fstat(11, &held) != nil || held.Mode&unix.S_IFMT != unix.S_IFIFO {
@@ -57,7 +60,7 @@ func RunOwned(ctx context.Context) int {
 	writer := os.NewFile(11, "supervisor-receipt")
 	defer writer.Close()
 	receipt := Receipt{Format: 1, Quiescent: true}
-	code := run(ctx, &receipt)
+	code := runMode(ctx, &receipt, restore)
 	receipt.Exit = code
 	data, e := json.Marshal(receipt)
 	if e != nil || len(data) > MaxReceiptBytes {
@@ -80,35 +83,38 @@ func readOnly(fd int) bool {
 	flags, e := unix.FcntlInt(uintptr(fd), unix.F_GETFL, 0)
 	return e == nil && flags&unix.O_ACCMODE == unix.O_RDONLY
 }
-func inheritedFiles() (inherited, error) {
+func inheritedFiles() (inherited, error) { return inheritedMode(false) }
+func inheritedMode(namespaceWorker bool) (inherited, error) {
 	var f inherited
 	fail := func(stage string) (inherited, error) { return f, roleError(stage) }
 	if os.Geteuid() == 0 {
 		return fail("uid")
 	}
-	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
-	var caps [2]unix.CapUserData
-	if unix.Capget(&header, &caps[0]) != nil {
-		return fail("cap-query")
-	}
-	for _, cap := range caps {
-		if cap.Effective != 0 || cap.Permitted != 0 {
+	if !namespaceWorker {
+		header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
+		var caps [2]unix.CapUserData
+		if unix.Capget(&header, &caps[0]) != nil {
+			return fail("cap-query")
+		}
+		for _, cap := range caps {
+			if cap.Effective != 0 || cap.Permitted != 0 {
+				return fail("capabilities")
+			}
+		}
+		// A login session may carry inert inheritable capabilities. Drop them on
+		// this dedicated, locked launcher thread rather than accepting propagation.
+		var empty [2]unix.CapUserData
+		if unix.Capset(&header, &empty[0]) != nil || unix.Capget(&header, &caps[0]) != nil {
 			return fail("capabilities")
 		}
-	}
-	// A login session may carry inert inheritable capabilities. Drop them on
-	// this dedicated, locked launcher thread rather than accepting propagation.
-	var empty [2]unix.CapUserData
-	if unix.Capset(&header, &empty[0]) != nil || unix.Capget(&header, &caps[0]) != nil {
-		return fail("capabilities")
-	}
-	for _, cap := range caps {
-		if cap.Effective != 0 || cap.Permitted != 0 || cap.Inheritable != 0 {
+		for _, cap := range caps {
+			if cap.Effective != 0 || cap.Permitted != 0 || cap.Inheritable != 0 {
+				return fail("capabilities")
+			}
+		}
+		if unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != nil {
 			return fail("capabilities")
 		}
-	}
-	if unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != nil {
-		return fail("capabilities")
 	}
 	for fd := 0; fd <= 10; fd++ {
 		var stat unix.Stat_t
@@ -192,8 +198,9 @@ func events(ctx context.Context, file *os.File) <-chan event {
 
 // Run supervises a single existing live-file dispatch. Its exit is NOT a
 // backend receipt or authority to unlock/retry a shared job.
-func Run(ctx context.Context) int { return run(ctx, nil) }
-func run(ctx context.Context, receipt *Receipt) int {
+func Run(ctx context.Context) int                   { return run(ctx, nil) }
+func run(ctx context.Context, receipt *Receipt) int { return runMode(ctx, receipt, false) }
+func runMode(ctx context.Context, receipt *Receipt, restore bool) int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	f, e := inheritedFiles()
@@ -232,9 +239,18 @@ func run(ctx context.Context, receipt *Receipt) int {
 		return 126
 	}
 	observed := time.Now()
-	p, e := DecodePlan(initial.Data, observed)
-	if e != nil || !sourceMatches(p, f) {
-		return reject("supervisor-plan")
+	var p Plan
+	if restore {
+		rp, err := DecodeRestorePlan(initial.Data, observed)
+		if err != nil || !restoreMatches(rp, f) {
+			return reject("restore-supervisor-plan")
+		}
+		p = Plan{Offer: rp.Offer, MaximumMillis: rp.MaximumMillis, StartBefore: rp.Offer.StartBefore}
+	} else {
+		p, e = DecodePlan(initial.Data, observed)
+		if e != nil || !sourceMatches(p, f) {
+			return reject("supervisor-plan")
+		}
 	}
 	if receipt != nil {
 		receipt.ExecutionID = p.Offer.ExecutionID
@@ -244,7 +260,11 @@ func run(ctx context.Context, receipt *Receipt) int {
 	if e != nil {
 		return reject("supervisor-start-window")
 	}
-	frame, e := json.Marshal(workerStart{Plan: initial.Data, StartTick: tick})
+	start := workerStart{Plan: initial.Data, StartTick: tick}
+	if restore {
+		start.ParentPID = os.Getpid()
+	}
+	frame, e := json.Marshal(start)
 	if e != nil || len(frame) > MaxPlanBytes+1024 {
 		return reject("supervisor-worker-frame")
 	}
@@ -257,9 +277,19 @@ func run(ctx context.Context, receipt *Receipt) int {
 	defer writer.Close()
 	operation, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	worker, e := nativeexec.Command(operation, f.at(3), []*os.File{f.at(4), f.at(5), f.at(6), f.at(7), f.at(8), request, f.at(10)}, "/proc/self/fd/8", []string{"--worker"})
+	mode := "--worker"
+	if restore {
+		mode = "--restore-worker"
+	}
+	worker, e := nativeexec.Command(operation, f.at(3), []*os.File{f.at(4), f.at(5), f.at(6), f.at(7), f.at(8), request, f.at(10)}, "/proc/self/fd/8", []string{mode})
 	if e != nil {
 		return 126
+	}
+	if restore {
+		worker.SysProcAttr, e = restoreview.Attributes()
+		if e != nil {
+			return reject("restore-attributes")
+		}
 	}
 	worker.SysProcAttr.Pdeathsig = unix.SIGKILL
 	worker.Stdout, worker.Stderr = os.Stdout, os.Stderr
@@ -348,6 +378,7 @@ func reject(stage string) int {
 // CLOCK_MONOTONIC shares one kernel timebase across both processes; retaining
 // this cutoff prevents a clock rollback between stages from extending starts.
 type workerStart struct {
+	ParentPID int             `json:"parent_pid,omitempty"`
 	Plan      json.RawMessage `json:"plan"`
 	StartTick int64           `json:"start_tick"`
 }

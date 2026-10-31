@@ -4,6 +4,7 @@ package nativelab
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -247,7 +248,7 @@ func stopNativeWorker(t *testing.T, f launcherFixture, parent int) int {
 		locks, _ := os.ReadDir(filepath.Join(f.l.repo, "locks"))
 		for _, pid := range childrenOf(parent) {
 			got, e := os.Stat(fmt.Sprintf("/proc/%d/exe", pid))
-			if e == nil && os.SameFile(want, got) && len(locks) > 0 {
+			if e == nil && os.SameFile(want, got) && publishedNativeLock(locks) {
 				pidfd, e := unix.PidfdOpen(pid, 0)
 				if e != nil {
 					continue
@@ -320,7 +321,7 @@ func stopNativeWorker(t *testing.T, f launcherFixture, parent int) int {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	t.Fatal("actual engine with append lock not observed before watchdog deadline")
+	t.Fatal("actual engine with published native lock not observed before watchdog deadline")
 	return 0
 }
 
@@ -745,4 +746,14 @@ func TestNativeOwnedReceiptExpiredWindowProvesNoWorker(t *testing.T) {
 	if len(f.l.snapshots(t)) != 0 {
 		t.Fatal("expired owned plan created snapshot")
 	}
+}
+
+func publishedNativeLock(entries []os.DirEntry) bool {
+	for _, entry := range entries {
+		decoded, err := hex.DecodeString(entry.Name())
+		if err == nil && len(decoded) == 32 && hex.EncodeToString(decoded) == entry.Name() && entry.Type().IsRegular() {
+			return true
+		}
+	}
+	return false
 }

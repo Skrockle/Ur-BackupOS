@@ -8,7 +8,7 @@ Vor dem produktiven Restorelauncher werden die bereits qualifizierten Heartbeat-
 
 Gemeinsam sind strikt begrenzte Frame-/Heartbeatdaten, monotone Maximal-/Heartbeat-/Leasefristen, unveränderte Sequenz-/Executionbindung und der unabhängige private Supervisorbeleg. Laufender Prozess wird nach Startfensterende nicht abgebrochen; diese Frist bleibt beim tatsächlichen Startowner und im Worker. Ein Controller-/Pipeverlust, falscher Heartbeat, abgelaufene Lease oder Maximalzeit bewirkt begrenzten Prozessgruppenabbruch und genau einen Wait. Nur bestätigter Wait plus GroupQuiet kann Quieszenz melden. Timeout oder fehlender Beleg erteilt keine Freigabe zum Unlock/Retry/Commit.
 
-Source-Planformat, Heartbeat-/Receiptbytes, Descriptorrollen und Agenten-/Claim-/Secretverträge bleiben unverändert. Der Source-Launcher verwendet denselben gemeinsamen Monitor. Danach wird ein separater gepinnter Restorelauncher mit dem bereits geprüften `restoreview` vor Landlock angeschlossen; kein Copy/Paste-Controller und kein Aufruf von Enter im Serverprozess. Ein Supervisorbeleg bleibt ein Prozessnachweis, kein unabhängiger Backup-/Restoreabschluss.
+Source-Planformat, Heartbeat-/Receiptbytes, Descriptorrollen und Agenten-/Claim-/Secretverträge bleiben unverändert. Der Source-Launcher verwendet denselben gemeinsamen Monitor. Danach wird ein eigener Restoreaufruf des gemeinsamen gepinnten Launcherprogramms mit dem bereits geprüften `restoreview` vor Landlock angeschlossen; kein Copy/Paste-Controller und kein Aufruf von Enter im Serverprozess. Ein Supervisorbeleg bleibt ein Prozessnachweis, kein unabhängiger Backup-/Restoreabschluss.
 
 ## Sicherheitsbewertung
 
@@ -21,3 +21,5 @@ Fehlerfälle: geschlossenes/übergroßes/mehrdeutiges Kontrollframe, falsche Exe
 Vorhandene Source-Parser-/Receipt-/Heartbeat-/Startfenster-/Feedtests beibehalten; gemeinsame Grenztests und echte Kindprozess-/Abbruch-/Waitfälle ergänzen. Gepinnten Source-Launcher neu bauen, Dependencygraph gegen Controller-/Vaultabhängigkeiten prüfen, tatsächliche native Source-/Watchdog-/Receipt-/Servermatrix mit neuem Digest wiederholen. Go/Vet/Race/Crossbuild getrennt von Plattformfreigabe führen. Ausschließlich neue private synthetische Fixtures, keine Produktionsdaten/Geräte/Hostaktionen.
 
 Keine Schema-, Runtimebundle- oder Backupformatänderung. Bei fehlerhaftem Launcherbuild nicht starten; alte geprüfte Artefakte bleiben unverändert, bis neue Nachweise vorliegen. Unabhängiger Review, vollständiger Restoreprozess/-abschluss und alle übrigen v1-Gates bleiben offen.
+
+Dieser eigene Restoreaufruf ist anschließend implementiert: [Entscheidung](2026-10-31-restore-launcher.md), [Nachweis und Grenzen](../development/2026-10-31-restore-launcher.md). Gemeinsamer Supervisor/Beleg/Watchdog, keine zweite Controllerimplementierung.

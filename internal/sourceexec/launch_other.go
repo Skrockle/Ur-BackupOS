@@ -18,3 +18,9 @@ func CommandOwned(context.Context, *os.File, *os.File, *os.File, *os.File, *os.F
 	return nil, ErrPlan
 }
 func RunOwned(context.Context) int { return 126 }
+
+func RestoreRunOwned(context.Context) int { return 126 }
+func RestoreWorker() int                  { return 126 }
+func CommandRestoreOwned(context.Context, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, string) (*exec.Cmd, error) {
+	return nil, ErrPlan
+}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/processwatch"
 )
 
 // Feed writes the existing plan and bounded heartbeats. observed normally comes
@@ -35,31 +36,15 @@ func Feed(ctx context.Context, writer io.WriteCloser, plan Plan, observed func()
 	if n, e := writer.Write(line); e != nil || n != len(line) {
 		return ErrPlan
 	}
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for sequence := uint64(1); sequence <= 604800; sequence++ {
-		select {
-		case <-ctx.Done():
-			return ErrPlan
-		case <-ticker.C:
-		}
+	err := processwatch.FeedHeartbeats(ctx, writer, plan.Offer.ExecutionID, plan.Offer.LeaseUntil, func() (time.Time, error) {
 		current, e := observed()
-		if e != nil || ctx.Err() != nil || !agentwire.SameExecution(current, plan.Offer) {
-			return ErrPlan
+		if e != nil || !agentwire.SameExecution(current, plan.Offer) {
+			return time.Time{}, ErrPlan
 		}
-		h := Heartbeat{Format: 1, ExecutionID: current.ExecutionID, Sequence: sequence, LeaseUntil: current.LeaseUntil}
-		data, e = json.Marshal(h)
-		if e != nil {
-			return ErrPlan
-		}
-		if _, e = decodeHeartbeat(data, plan, sequence-1, plan.Offer.LeaseUntil, time.Now().UTC()); e != nil {
-			return ErrPlan
-		}
-		line = append(data, '\n')
-		if n, e := writer.Write(line); e != nil || n != len(line) {
-			return ErrPlan
-		}
-		plan.Offer.LeaseUntil = current.LeaseUntil
+		return current.LeaseUntil, nil
+	})
+	if err != nil {
+		return ErrPlan
 	}
-	return ErrPlan
+	return nil
 }

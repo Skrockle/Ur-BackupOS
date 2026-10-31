@@ -41,3 +41,5 @@ Schema 11 verwendet einen neuen festen Audittyp `restore.requested`. Akzeptierte
 Der native Pointbaustein aus Schritt 2 ist anschließend am aktuellen internen Restoreclaim und gemeinsamen Vault angeschlossen worden; [Nachweis und Grenzen](../development/2026-10-31-restore-point-qualification.md). Die zurückgegebene Beobachtung ersetzt keine erneute Qualifikation beim eigentlichen Prozessstart. Schritte 4/5 und öffentlicher Ablauf bleiben offen.
 
 Der exklusive Zielboxbaustein aus Schritt 4 ist mit ausdrücklichem privatem Runtimeopt-in am aktuellen Adapterclaim/Pointowner angeschlossen; [Entscheidung und Entwicklungssperren](2026-10-31-restore-target-box.md), [Nachweise](../development/2026-10-31-restore-target-box.md). Targetjournale fencen derzeit Recovery ausdrücklich. Tatsächlicher Prozess-/Ergebnisowner und öffentlicher Ablauf bleiben offen.
+
+Der tatsächliche gepinnte Restoreprozess aus Schritt 5 ist als eigener Aufruf des gemeinsamen Launcherprogramms geprüft; [Nachweise und noch offener Job-/Vault-/Zieljournal-/Abschlussanschluss](../development/2026-10-31-restore-launcher.md). Noch keine Ausführung oder Commit wartender Produktjobs.

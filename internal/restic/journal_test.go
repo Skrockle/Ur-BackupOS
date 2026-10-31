@@ -117,3 +117,23 @@ func TestAuthorityEpochChangeCannotReuseOldRuntimeBinding(t *testing.T) {
 		t.Fatal("old authority runtime reused after recovery epoch change")
 	}
 }
+
+func TestNativeTemporaryLockArtifactIsNotQuiescentInventory(t *testing.T) {
+	if !privatefs.Supported() {
+		t.Skip("private filesystem unsupported")
+	}
+	repo := filepath.Join(t.TempDir(), "repo")
+	if os.Mkdir(repo, 0700) != nil || os.Mkdir(filepath.Join(repo, "locks"), 0700) != nil {
+		t.Fatal("mkdir")
+	}
+	binding := Binding{RepositoryPath: repo}
+	if !nativeLocksAbsent(binding) {
+		t.Fatal("fixture")
+	}
+	if err := os.WriteFile(filepath.Join(repo, "locks", strings.Repeat("a", 64)+"-tmp-1234"), []byte("synthetic interrupted native lock publication"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if nativeLocksAbsent(binding) {
+		t.Fatal("temporary native lock artifact bypassed inventory fence")
+	}
+}
