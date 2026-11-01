@@ -179,17 +179,15 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 			return err
 		}
 		defer clearRestoreTargetScratch(targetState)
-		var facts restoreContentFacts
-		native, err := a.engine.invokeStream(ctx, op.binding, password, func(r io.Reader) error {
-			var err error
-			facts, err = compareRestoreTar(ctx, r, catalog, func(name string, node nativeTreeNode, data io.Reader) (string, error) {
-				return compareRestoreFile(ctx, op.root, name, node, data, targetState)
-			})
+		facts, err := compareRestoreSelection(ctx, catalog, e.plan.Paths, func(selector string, consume func(io.Reader) error) error {
+			native, err := a.engine.invokeStream(ctx, op.binding, password, consume, "dump", "--archive", "tar", point.SnapshotID()+":"+op.binding.SourcePath, selector)
+			if !native.Quiet {
+				return ErrUncertain
+			}
 			return err
-		}, "dump", "--archive", "tar", point.SnapshotID()+":"+op.binding.SourcePath, "/")
-		if !native.Quiet {
-			return ErrUncertain
-		}
+		}, func(name string, node nativeTreeNode, data io.Reader) (string, error) {
+			return compareRestoreFile(ctx, op.root, name, node, data, targetState)
+		})
 		if err != nil {
 			return err
 		}

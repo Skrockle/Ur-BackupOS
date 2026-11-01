@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
+	"ur-backupos/internal/literalpaths"
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/strictjson"
@@ -57,14 +59,8 @@ func (e *engine) invoke(ctx context.Context, b Binding, password []byte, startBe
 
 func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, startBefore time.Time, output io.Writer, args ...string) (nativeResult, error) {
 	failed := nativeResult{Exit: -1, Quiet: true}
-	if output != nil && (len(args) != 5 || args[0] != "dump" || args[1] != "--archive" || args[2] != "tar" || args[4] != "/") {
+	if output != nil && !validNativeDump(args) {
 		return failed, ErrProtocol
-	}
-	if output != nil {
-		snapshot, folder, ok := strings.Cut(args[3], ":")
-		if !ok || !digestID(snapshot) || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || strings.ContainsRune(folder, 0) {
-			return failed, ErrProtocol
-		}
 	}
 	if nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil {
 		return failed, ErrUnavailable
@@ -136,6 +132,30 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, s
 		return result, ErrEngine
 	}
 	return result, nil
+}
+
+func validNativeDump(args []string) bool {
+	if len(args) != 5 || args[0] != "dump" || args[1] != "--archive" || args[2] != "tar" {
+		return false
+	}
+	snapshot, folder, ok := strings.Cut(args[3], ":")
+	if !ok || !digestID(snapshot) || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || len(folder) > 4096 || !utf8.ValidString(folder) || strings.ContainsAny(folder, "\\\x00") {
+		return false
+	}
+	for _, r := range folder {
+		if r < 32 || r == 127 {
+			return false
+		}
+	}
+	if args[4] == "/" {
+		return true
+	}
+	if !strings.HasPrefix(args[4], "/") {
+		return false
+	}
+	name := strings.TrimPrefix(args[4], "/")
+	canonical, err := literalpaths.CanonicalPaths([]string{name})
+	return err == nil && len(canonical) == 1 && canonical[0] == name && name != "."
 }
 func verifyConfig(b Binding) error {
 	data, err := privatefs.ReadPrivate(filepath.Join(b.RepositoryPath, "config"), 64<<10)
