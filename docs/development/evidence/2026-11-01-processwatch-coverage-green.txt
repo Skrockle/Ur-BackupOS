@@ -1,0 +1,24 @@
+=== RUN   TestMonitorChild
+    monitor_linux_test.go:20: dedicated synthetic monitor child
+--- SKIP: TestMonitorChild (0.00s)
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/success
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/eof
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/lease
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/bad-heartbeat
+--- PASS: TestMonitorConfirmsNativeWaitAndQuiescence (1.11s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/success (1.01s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/eof (0.00s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/lease (0.10s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/bad-heartbeat (0.00s)
+=== RUN   TestHeartbeatRetainsExecutionSequenceAndBoundedLease
+--- PASS: TestHeartbeatRetainsExecutionSequenceAndBoundedLease (0.00s)
+=== RUN   TestFrameReaderEnforcesExactBound
+--- PASS: TestFrameReaderEnforcesExactBound (0.00s)
+=== RUN   TestInvalidLimitsNeverStartChild
+--- PASS: TestInvalidLimitsNeverStartChild (0.00s)
+=== RUN   TestUnqualifiedCommandIsRejectedBeforeNativeStart
+--- PASS: TestUnqualifiedCommandIsRejectedBeforeNativeStart (0.00s)
+PASS
+coverage: 54.3% of statements
+ok  	ur-backupos/internal/processwatch	2.124s	coverage: 54.3% of statements

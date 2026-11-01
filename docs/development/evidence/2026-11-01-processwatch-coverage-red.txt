@@ -1,0 +1,17 @@
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/success
+    monitor_linux_test.go:80: wrong supervised result {1 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa true true 2}: PASS
+        error setting GOCOVERDIR: bad os.MkdirTemp return: stat <synthetic-private-temp>: no such file or directory
+        warning: GOCOVERDIR not set, no coverage data emitted
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/eof
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/lease
+=== RUN   TestMonitorConfirmsNativeWaitAndQuiescence/bad-heartbeat
+--- FAIL: TestMonitorConfirmsNativeWaitAndQuiescence (0.11s)
+    --- FAIL: TestMonitorConfirmsNativeWaitAndQuiescence/success (0.01s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/eof (0.00s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/lease (0.10s)
+    --- PASS: TestMonitorConfirmsNativeWaitAndQuiescence/bad-heartbeat (0.00s)
+FAIL
+coverage: 43.1% of statements
+FAIL	ur-backupos/internal/processwatch	0.120s
+FAIL

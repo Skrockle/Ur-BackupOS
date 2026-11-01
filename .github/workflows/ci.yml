@@ -38,6 +38,9 @@ jobs:
           cache: false
       - name: Unit tests
         run: go test -count=1 ./...
+      - name: Namespace availability and fail-closed probe
+        if: runner.os == 'Linux'
+        run: go test ./internal/restoreview -count=1 -v
       - name: Vet
         run: go vet ./...
       - name: Native browser administration with synthetic mTLS

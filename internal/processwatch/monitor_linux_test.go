@@ -3,8 +3,10 @@
 package processwatch
 
 import (
+	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -40,7 +42,11 @@ func TestMonitorConfirmsNativeWaitAndQuiescence(t *testing.T) {
 			defer null.Close()
 			operation, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			worker, err := nativeexec.Command(operation, binary, []*os.File{null}, t.TempDir(), []string{"-test.run=^TestMonitorChild$"})
+			scratch := t.TempDir()
+			if err := os.Mkdir(filepath.Join(scratch, "tmp"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			worker, err := nativeexec.Command(operation, binary, []*os.File{null}, scratch, []string{"-test.run=^TestMonitorChild$"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -49,6 +55,9 @@ func TestMonitorConfirmsNativeWaitAndQuiescence(t *testing.T) {
 				child = "success"
 			}
 			worker.Env = append(worker.Env, "URBACKUPOS_MONITOR_CHILD="+child)
+			var diagnostic bytes.Buffer
+			worker.Stdout = &diagnostic
+			worker.Stderr = &diagnostic
 			stream := make(chan Frame, 1)
 			now := time.Now()
 			lease := now.Add(4 * time.Second)
@@ -73,7 +82,7 @@ func TestMonitorConfirmsNativeWaitAndQuiescence(t *testing.T) {
 				want = 0
 			}
 			if receipt.Exit != want {
-				t.Fatal("wrong supervised result", receipt)
+				t.Fatalf("wrong supervised result %v: %s", receipt, diagnostic.String())
 			}
 		})
 	}

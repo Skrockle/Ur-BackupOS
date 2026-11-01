@@ -21,3 +21,14 @@ Die [offiziellen Ubuntu-24.04-Releasehinweise](https://documentation.ubuntu.com/
 Nur die vollständige Kombination aus exakt `unprivileged_userns (enforce)`, aktiviertem AppArmor, eingeschalteter Usernamespacebeschränkung, passenden Inheritable/Ambient-Werten und vollständig fehlenden Effective/Permitted-Werten gilt als bekannte nicht verfügbare Hostumgebung. Davor wird ausdrücklich geprüft, dass produktives `Enter` mit Namespacefehler vor Root-/Mountzugriff verweigert. Andere Profile, unvollständige Evidenz und unerwartete Rechte bleiben Fehler. Pure Negativtests decken jede unvollständige Klassifikationsbedingung ab.
 
 Der Verfügbarkeitstest läuft jetzt pro Variante als Subtest: Ein nachgewiesen gesperrtes positives Profil wird ausdrücklich nicht qualifiziert, während die fünf Namespace-/Mapping-/Capability-Negativfälle weiter ausgeführt werden. `URBACKUPOS_REQUIRE_RESTORE_NAMESPACE=1` macht auch bekannte Hostverweigerungen zum Fehler für echte Qualifikationsläufe. Lokal auf Rocky10 bestand diese strikte Prüfung einschließlich positivem Profil und aller Negativfälle. Produktive Namespace-/Capabilityregeln und Host-Sicherheitskonfiguration bleiben unverändert. Der nächste CI-Lauf muss die tatsächliche AppArmoridentität und den Gesamtstand noch belegen.
+
+## Nächster CI-Fortschritt und Coverage-Kindprozess
+
+[0134062 / Lauf 41287579395](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41287579395): macOS/Windows, Crossbuilds, Scan und Format/Fuzz bestanden. Ubuntu bestand nun Unit-Tests, Vet, die echte synthetische Browserprobe und den nativen Entwicklungsupdate-/Rollbacktest. Der anschließende Race-/Coverage-Schritt scheiterte an `processwatch`.
+
+Der Fehler wurde lokal mit denselben Race-/Coverageoptionen tatsächlich reproduziert. Der kontrollierte Go-Testkindprozess meldete zunächst PASS und dann Exit 2, weil sein von `nativeexec.Command` vorgegebenes privates TMPDIR `<scratch>/tmp` in der Fixture nicht existierte; Go konnte dort keine Coverage-Temporärdateien anlegen. Die Fixture erstellt nun dieses eigene Verzeichnis vor Start und erfasst Kinddiagnosen für künftige Fehler. Kein Exitcoderemapping, kein Abschalten der Instrumentierung und keine produktive Monitoränderung. Danach vollständige Processwatch-Race-/Coverageprüfung bestanden (2,124 s). Die CI protokolliert die Namespace-Verfügbarkeit zusätzlich ausführlich, damit ein nicht qualifiziertes Hostprofil sichtbar bleibt.
+
+Bereinigte lokale Coveragebelege:
+
+- [tatsächlicher Coveragefehler vor Fixturekorrektur](evidence/2026-11-01-processwatch-coverage-red.txt).
+- [Race-/Coverageprüfung nach Korrektur bestanden](evidence/2026-11-01-processwatch-coverage-green.txt).
