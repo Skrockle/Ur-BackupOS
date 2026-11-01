@@ -23,6 +23,7 @@ type Adapter struct {
 	engine            *engine
 	source            *sourceProcess
 	uncertain         map[string]bool
+	completedRestores map[string]restoreEvidence
 	root              *os.Root
 	guard             *os.File
 	bindings          map[string]Binding
@@ -171,20 +172,18 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 		return ErrUncertain
 	}
 	a.mu.Unlock()
-	// Restore target reservations must enter the same global recovery barrier.
-	// The process/result owner is not connected yet; never ignore these records.
-	if !a.restoreTargetsAbsent() {
-		return ErrUncertain
-	}
 	known := map[string]state.Claim{}
 	if len(inventory) > maxOperations {
 		return ErrUncertain
 	}
 	for _, c := range inventory {
 		if c.State == "running" || c.State == "reconciling" {
-			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" {
+			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) {
 				return ErrUnavailable
 			}
+		}
+		if _, duplicate := known[c.ID]; duplicate {
+			return ErrUncertain
 		}
 		known[c.ID] = c
 	}
@@ -255,7 +254,12 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 			}
 		}
 	}
+	completed, err := a.recoverRestoreTargets(ctx, known)
+	if err != nil {
+		return err
+	}
 	a.mu.Lock()
+	a.completedRestores = completed
 	a.recovered = true
 	a.mu.Unlock()
 	return nil
@@ -285,6 +289,9 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 	return points, nil
 }
 func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, error) {
+	if c.Kind == "restore" {
+		return a.inspectRestore(ctx, c)
+	}
 	outcome := state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Unknown}
 	ctx, leave, err := a.enter(ctx)
 	if err != nil {
@@ -363,6 +370,9 @@ func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, er
 	return outcome, err
 }
 func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
+	if c.Kind == "restore" {
+		return a.executeRestore(ctx, c)
+	}
 	ctx, leave, err := a.enter(ctx)
 	if err != nil {
 		return err

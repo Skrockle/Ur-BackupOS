@@ -1,0 +1,5 @@
+--- FAIL: TestRestoreEvidenceCacheRejectsReboundReadyIdentity (0.01s)
+    restore_completion_test.go:148: completion cache accepted rewritten ready binding to replacement target
+FAIL
+FAIL	ur-backupos/internal/restic	0.016s
+FAIL

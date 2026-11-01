@@ -99,12 +99,13 @@ func parseSummary(data []byte) (Summary, error) {
 }
 
 type Snapshot struct {
-	ID             string   `json:"id"`
-	Tree           string   `json:"tree"`
-	Paths          []string `json:"paths"`
-	Hostname       string   `json:"hostname"`
-	Tags           []string `json:"tags"`
-	ProgramVersion string   `json:"program_version"`
+	Time           time.Time `json:"time"`
+	ID             string    `json:"id"`
+	Tree           string    `json:"tree"`
+	Paths          []string  `json:"paths"`
+	Hostname       string    `json:"hostname"`
+	Tags           []string  `json:"tags"`
+	ProgramVersion string    `json:"program_version"`
 }
 
 func parseSnapshots(data []byte) ([]Snapshot, error) {

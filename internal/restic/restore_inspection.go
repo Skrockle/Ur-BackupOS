@@ -27,6 +27,9 @@ type restoreInspection struct {
 // Caller holds the live execution mutex. Root and content inspections share
 // this admission, identity and protected process-evidence owner.
 func (a *Adapter) openRestoreInspection(ctx context.Context, claim state.Claim, destination restorebinding.Binding, e *RestoreExecution) (op *restoreInspection, release func(), resultErr error) {
+	return a.openRestoreInspectionMode(ctx, claim, destination, e, false)
+}
+func (a *Adapter) openRestoreInspectionMode(ctx context.Context, claim state.Claim, destination restorebinding.Binding, e *RestoreExecution, reconciliation bool) (op *restoreInspection, release func(), resultErr error) {
 	if e == nil || a.source == nil || !a.config.RestoreTargets || !a.manifest.RestoreTargets || e.owner != a || e.target == nil || !validRestoreStart(e.start) || e.observation.Error != "" || !e.observation.Started || !e.observation.Quiescent || e.observation.Exit != 0 {
 		return nil, nil, ErrUnavailable
 	}
@@ -63,7 +66,7 @@ func (a *Adapter) openRestoreInspection(ctx context.Context, claim state.Claim, 
 	}()
 	current, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC())
 	start := e.start
-	if err != nil || current.Kind != "restore" || current.Reconciling || current.ArchiveTargetID != "" || current.ID != start.JobID || current.PolicyID != start.PolicyID || current.ExecutionID != start.ExecutionID || current.Attempt != start.Attempt {
+	if err != nil || current.Kind != "restore" || current.Reconciling && !reconciliation || current.ArchiveTargetID != "" || current.ID != start.JobID || current.PolicyID != start.PolicyID || current.ExecutionID != start.ExecutionID || current.Attempt != start.Attempt {
 		return nil, nil, ErrUnavailable
 	}
 	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
@@ -115,7 +118,7 @@ func (a *Adapter) openRestoreInspection(ctx context.Context, claim state.Claim, 
 	go func() {
 		err := processwatch.FeedHeartbeats(observeCtx, io.Discard, current.ExecutionID, current.LeaseUntil, func() (time.Time, error) {
 			fresh, err := a.config.Store.InspectClaim(observeCtx, current, time.Now().UTC())
-			if err != nil || fresh.Reconciling || fresh.Kind != "restore" || fresh.PolicyID != current.PolicyID || fresh.ArchiveTargetID != "" || !fresh.StartBeforeKnown || !fresh.StartBefore.Equal(current.StartBefore) || destination.Check() != nil {
+			if err != nil || fresh.Reconciling && !reconciliation || fresh.Kind != "restore" || fresh.PolicyID != current.PolicyID || fresh.ArchiveTargetID != "" || !fresh.StartBeforeKnown || !fresh.StartBefore.Equal(current.StartBefore) || destination.Check() != nil {
 				return time.Time{}, ErrUnavailable
 			}
 			return fresh.LeaseUntil, nil

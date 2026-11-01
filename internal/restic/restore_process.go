@@ -86,8 +86,8 @@ func restoreErrorClass(err error) string {
 // ExecuteRestoreProcess connects the actual current claim/Vault/point/target
 // owners to the pinned process. It never marks the restore job successful.
 // Caller owns lease renewal and must close the returned inspection handle even
-// on error. Until the independent completion/recovery owner is connected, the
-// target journal deliberately fences restart and prevents another preparation.
+// on error. Process-only journals fence restart; only the independent bound
+// completion/recovery owner may qualify a verified historical target.
 func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, destination restorebinding.Binding) (execution *RestoreExecution, resultErr error) {
 	if !a.config.RestoreTargets || !a.manifest.RestoreTargets || a.source == nil {
 		return nil, ErrUnavailable
@@ -157,7 +157,7 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 		if err != nil {
 			return ErrIdentity
 		}
-		plan := sourceexec.RestorePlan{Format: 1, Instance: a.manifest.Instance, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: current.ID, ExecutionID: current.ExecutionID, PolicyID: current.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "restore", LeaseUntil: current.LeaseUntil, StartBefore: current.StartBefore}, DestinationID: destination.ID(), DestinationDigest: destination.Fingerprint(), TargetIdentity: targetIdentity, IntentDigest: objectDigest(request), NativeConfigSHA256: b.NativeConfigSHA256, SnapshotID: point.SnapshotID(), SnapshotDigest: point.digest, SourceRoot: b.SourcePath, Paths: append([]string(nil), request.Paths...), MaximumMillis: a.source.config.MaximumMillis}
+		plan := a.restorePlan(b, current, request, destination, targetIdentity, point.SnapshotID(), point.digest)
 		raw, err := json.Marshal(plan)
 		if err != nil {
 			return ErrProtocol
@@ -205,4 +205,8 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 		return runErr
 	})
 	return execution, resultErr
+}
+
+func (a *Adapter) restorePlan(b Binding, c state.Claim, request state.RestoreRequest, destination restorebinding.Binding, targetIdentity, snapshot, digest string) sourceexec.RestorePlan {
+	return sourceexec.RestorePlan{Format: 1, Instance: a.manifest.Instance, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "restore", LeaseUntil: c.LeaseUntil, StartBefore: c.StartBefore}, DestinationID: destination.ID(), DestinationDigest: destination.Fingerprint(), TargetIdentity: targetIdentity, IntentDigest: objectDigest(request), NativeConfigSHA256: b.NativeConfigSHA256, SnapshotID: snapshot, SnapshotDigest: digest, SourceRoot: b.SourcePath, Paths: append([]string(nil), request.Paths...), MaximumMillis: a.source.config.MaximumMillis}
 }

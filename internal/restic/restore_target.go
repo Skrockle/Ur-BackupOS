@@ -12,8 +12,8 @@ import (
 
 // PrepareRestoreTarget is an internal adapter stage, not a public restore API.
 // It requalifies the point under the actual claim before creating the exclusive
-// target. No process starts and no restore completion is inferred. Until the
-// process/result owner is connected, target journals fence recovery explicitly.
+// target. No process starts and no restore completion is inferred. Unqualified
+// target journals fence recovery and new preparation explicitly.
 func (a *Adapter) PrepareRestoreTarget(ctx context.Context, claim state.Claim, destination restorebinding.Binding) (*restoretarget.Box, error) {
 	if !a.config.RestoreTargets || !a.manifest.RestoreTargets {
 		return nil, ErrUnavailable
@@ -66,14 +66,26 @@ func (a *Adapter) PrepareRestoreTarget(ctx context.Context, claim state.Claim, d
 	}
 	return box, nil
 }
+
+// Historical targets pass only after their complete evidence was qualified by
+// this owner. Unknown/changed/incomplete prefixes still block new preparation.
 func (a *Adapter) restoreTargetsAbsent() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.restoreTargetsReadyLocked()
+}
+func (a *Adapter) restoreTargetsReadyLocked() bool {
 	entries, err := boundedEntries(a.config.RuntimeDirectory, maxOperations+8)
 	if err != nil {
 		return false
 	}
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), "restore-target-") {
-			return false
+			execution := strings.TrimPrefix(entry.Name(), "restore-target-")
+			proof, ok := a.completedRestores[execution]
+			if !entry.IsDir() || !randomID(execution) || !ok || proof.completion == nil || !proof.unchanged(filepath.Join(a.config.RuntimeDirectory, entry.Name())) {
+				return false
+			}
 		}
 	}
 	return true
@@ -122,7 +134,7 @@ func validateRestoreDestinationRoots(c Config, destination restorebinding.Bindin
 func (a *Adapter) reserveRestoreTarget(execution string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.recovered || a.closed || len(a.active) != 0 || len(a.uncertain) != 0 || !a.restoreTargetsAbsent() {
+	if !a.recovered || a.closed || len(a.active) != 0 || len(a.uncertain) != 0 || !a.restoreTargetsReadyLocked() {
 		return false
 	}
 	a.active[execution] = true

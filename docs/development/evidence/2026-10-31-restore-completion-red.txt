@@ -1,0 +1,9 @@
+# ur-backupos/internal/restic [ur-backupos/internal/restic.test]
+internal/restic/restore_completion_test.go:12:136: undefined: restoreCompletionRecord
+internal/restic/restore_completion_test.go:18:8: undefined: restoreCompletionRecord
+internal/restic/restore_completion_test.go:25:12: undefined: decodeRestoreCompletion
+internal/restic/restore_completion_test.go:32:14: undefined: decodeRestoreCompletion
+internal/restic/restore_completion_test.go:35:28: undefined: restoreCompletionRecord
+internal/restic/restore_completion_test.go:36:54: undefined: decodeRestoreCompletion
+FAIL	ur-backupos/internal/restic [build failed]
+FAIL

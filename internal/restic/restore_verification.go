@@ -38,25 +38,68 @@ type restoreVerificationResult struct {
 }
 
 func (a *Adapter) VerifyRestoreContents(ctx context.Context, claim state.Claim, destination restorebinding.Binding, e *RestoreExecution) (observation RestoreVerificationObservation, resultErr error) {
+	return a.verifyRestoreContents(ctx, claim, destination, e, restoreVerificationMode{})
+}
+
+type restoreVerificationMode struct {
+	recheck, reconciliation bool
+	finish                  func(*restoreInspection, QualifiedRestorePoint, restoreVerificationCheck, restoreVerificationResult) error
+}
+
+func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, destination restorebinding.Binding, e *RestoreExecution, mode restoreVerificationMode) (observation RestoreVerificationObservation, resultErr error) {
 	if e == nil {
 		return observation, ErrUnavailable
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	op, release, err := a.openRestoreInspection(ctx, claim, destination, e)
+	op, release, err := a.openRestoreInspectionMode(ctx, claim, destination, e, mode.reconciliation)
 	if err != nil {
 		return observation, err
 	}
 	defer release()
 	ctx = op.ctx
+	if mode.finish != nil {
+		defer func() {
+			if resultErr != nil {
+				a.fenceRestore(op.claim.ExecutionID)
+			}
+		}()
+	}
 	began := time.Now()
 	rootRecord, err := loadRestoreRoot(filepath.Join(op.journal, "root-metadata"), "restic-restore-root-metadata-v1")
 	if err != nil || rootRecord.StartDigest != objectDigest(op.start) || rootRecord.ProcessDigest != objectDigest(op.process) {
 		return observation, ErrUncertain
 	}
+	var priorCheck restoreVerificationCheck
+	var priorResult restoreVerificationResult
+	rechecking := false
 	for _, name := range []string{"verify-check", "verification"} {
 		if _, err := os.Lstat(filepath.Join(op.journal, name)); !os.IsNotExist(err) {
-			return observation, ErrUncertain
+			if !mode.recheck {
+				return observation, ErrUncertain
+			}
+			rechecking = true
+		}
+	}
+	if rechecking {
+		priorCheck, priorResult, err = loadRestoreVerification(op.journal, op.start, op.process, rootRecord)
+		if err != nil {
+			return observation, err
+		}
+	}
+	if mode.finish != nil {
+		if _, err := os.Lstat(filepath.Join(op.journal, "completion")); !os.IsNotExist(err) {
+			if !rechecking {
+				return observation, ErrUncertain
+			}
+			raw, err := readRestoreBundle(filepath.Join(op.journal, "completion"), "restic-restore-completion-v1", "result.json")
+			if err != nil {
+				return observation, ErrUncertain
+			}
+			done, err := decodeRestoreCompletion(raw, op.start, op.process, rootRecord, priorCheck, priorResult)
+			if err != nil || done.SnapshotID != e.plan.SnapshotID || done.SnapshotDigest != e.plan.SnapshotDigest {
+				return observation, ErrUncertain
+			}
 		}
 	}
 	reserved := false
@@ -120,7 +163,11 @@ func (a *Adapter) VerifyRestoreContents(ctx context.Context, claim state.Claim, 
 			return ErrIdentity
 		}
 		reserved = true
-		if writeRestoreBundle(filepath.Join(op.journal, "verify-check"), "restic-restore-verify-check-v1", "check.json", check) != nil || readRestoreVerificationCheck(filepath.Join(op.journal, "verify-check"), check) != nil {
+		if rechecking {
+			if check != priorCheck {
+				return ErrIdentity
+			}
+		} else if writeRestoreBundle(filepath.Join(op.journal, "verify-check"), "restic-restore-verify-check-v1", "check.json", check) != nil || readRestoreVerificationCheck(filepath.Join(op.journal, "verify-check"), check) != nil {
 			return ErrUncertain
 		}
 		targetState, err := inspectRestoreTarget(ctx, op.root, catalog)
@@ -161,9 +208,35 @@ func (a *Adapter) VerifyRestoreContents(ctx context.Context, claim state.Claim, 
 		if err := checkRestoreTargetStable(ctx, op.root, catalog, targetState); err != nil {
 			return err
 		}
+		freshPoint, err := a.qualifyRestoreInspection(op, e, password)
+		if err != nil || freshPoint.SnapshotID() != point.SnapshotID() || freshPoint.digest != point.digest || !freshPoint.snapshot.Time.Equal(point.snapshot.Time) {
+			if err != nil {
+				return err
+			}
+			return ErrIdentity
+		}
 		result := restoreVerificationResult{1, objectDigest(check), facts.Digest, time.Now().UTC(), time.Since(began).Milliseconds()}
-		if writeRestoreBundle(filepath.Join(op.journal, "verification"), "restic-restore-verification-v1", "result.json", result) != nil || readRestoreVerificationResult(filepath.Join(op.journal, "verification"), check, result) != nil {
+		if rechecking {
+			if priorResult.ContentDigest != facts.Digest {
+				return ErrIdentity
+			}
+			result = priorResult
+		} else if writeRestoreBundle(filepath.Join(op.journal, "verification"), "restic-restore-verification-v1", "result.json", result) != nil || readRestoreVerificationResult(filepath.Join(op.journal, "verification"), check, result) != nil {
 			return ErrUncertain
+		}
+		if mode.finish != nil {
+			if err := mode.finish(op, point, check, result); err != nil {
+				return err
+			}
+			if err := checkRestoreTargetStable(ctx, op.root, catalog, targetState); err != nil {
+				return err
+			}
+		}
+		if _, err := e.target.Root(); err != nil {
+			return ErrIdentity
+		}
+		if _, err := a.config.Store.InspectClaim(ctx, op.claim, time.Now().UTC()); err != nil || ctx.Err() != nil || destination.Check() != nil {
+			return ErrUnavailable
 		}
 		observation = RestoreVerificationObservation{op.claim.ExecutionID, result.ContentDigest, check.CatalogDigest, facts.Entries, facts.Files, facts.Bytes, result.CheckedAt, result.VerificationMillis}
 		return nil
@@ -191,7 +264,7 @@ func readRestoreVerificationResult(path string, check restoreVerificationCheck, 
 		return err
 	}
 	var actual restoreVerificationResult
-	if decodeRestoreRecord(raw, &actual, 5) != nil || !validRestoreVerificationCheck(check) || actual != expected || actual.Format != 1 || actual.CheckDigest != objectDigest(check) || !digestID(actual.ContentDigest) || actual.CheckedAt.IsZero() || actual.VerificationMillis < 0 || actual.VerificationMillis > int64(7*24*time.Hour/time.Millisecond) {
+	if decodeRestoreRecord(raw, &actual, 5) != nil || !validRestoreVerificationResult(check, actual) || actual != expected {
 		return ErrUncertain
 	}
 	return nil

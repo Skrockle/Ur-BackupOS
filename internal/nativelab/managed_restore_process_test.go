@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 	"ur-backupos/internal/jobs"
@@ -23,7 +24,7 @@ import (
 )
 
 func TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal(t *testing.T) {
-	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim"} {
+	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim", "completion-current", "completion-before-commit", "completion-verification-restart", "completion-changed-content", "completion-incomplete", "completion-lost-claim", "completion-orphan-target", "completion-corrupt-receipt", "completion-changed-restart"} {
 		t.Run(mode, func(t *testing.T) { nativeManagedRestoreProcess(t, mode) })
 	}
 }
@@ -323,6 +324,10 @@ func nativeManagedRestoreProcess(t *testing.T, mode string) {
 	rootInfo, err := target.Stat(".")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.HasPrefix(mode, "completion-") {
+		nativeRestoreCompletion(t, f, claim, binding, execution, mode)
+		return
 	}
 	t.Logf("actual common Runner backup -> controller/adapter closed -> original source absent -> source-independent runtime reopened and native inventory recovered -> current restore claim/Vault/point/exclusive box -> pinned namespace process -> independent product content/metadata verification and durable journal; %d-entry test manifest/hardlink check without original; root mode %o with mtime/atime/user-xattr; exact synthetic password marker in backup content streamed safely; unowned/wrong/repeated root/content checks released no secret; job remains running without reference", len(got), rootInfo.Mode().Perm())
 }

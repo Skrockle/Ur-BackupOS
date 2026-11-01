@@ -34,3 +34,5 @@ Die neue Liste ermöglicht dem folgenden Recoveryowner, alte Journale gegen fest
 - [zusätzliche Pin-/Upgrade-/Downgradeprüfung unter Race bestanden](evidence/2026-10-31-restore-destinations-unit.txt).
 - [nativer Erstlauf mit oben erklärter Audit-Assertion; Einzelfallergebnisse unverändert](evidence/2026-10-31-restore-destinations-native-initial.txt).
 - [endgültiger geänderter nativer Zielfall unter Race bestanden](evidence/2026-10-31-restore-destinations-native-recheck.txt).
+
+Fortsetzung: [Abschluss-/Recoveryowner](2026-10-31-restore-completion-recovery.md). Vollständig gebundene historische Ergebnisse können jetzt qualifiziert inventarisiert werden; unvollständige/widersprüchliche Präfixe und verwaiste Boxen behalten die globale Sperre. Zielpins allein bleiben weiterhin keine Abschlussbefugnis.
