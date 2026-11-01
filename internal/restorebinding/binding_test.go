@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func fixture(t *testing.T) (string, Registration, []string) {
@@ -13,7 +14,7 @@ func fixture(t *testing.T) (string, Registration, []string) {
 	if !privatefs.Supported() {
 		t.Skip("native private profiles unqualified")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	root := filepath.Join(base, "destination")
 	protected := filepath.Join(base, "controller")
 	for _, path := range []string{root, protected} {

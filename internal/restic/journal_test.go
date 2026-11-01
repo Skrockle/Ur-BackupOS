@@ -11,6 +11,7 @@ import (
 	"time"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestDeferredNativeRequestSurvivesRestartWithoutConsumingAttempt(t *testing.T) {
@@ -18,7 +19,7 @@ func TestDeferredNativeRequestSurvivesRestartWithoutConsumingAttempt(t *testing.
 		t.Skip("native private files unavailable")
 	}
 	ctx := context.Background()
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	store, e := state.Initialize(ctx, filepath.Join(base, "state"))
 	if e != nil {
 		t.Fatal(e)
@@ -101,7 +102,7 @@ func TestAuthorityEpochChangeCannotReuseOldRuntimeBinding(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private native files unavailable")
 	}
-	dir := filepath.Join(t.TempDir(), "runtime")
+	dir := filepath.Join(testsupport.TempDir(t), "runtime")
 	cfg := Config{RuntimeDirectory: dir}
 	manifest := runtimeManifest{Format: 1, AuthorityEpoch: 1, Instance: strings.Repeat("a", 32)}
 	root, guard, e := openRuntime(cfg, manifest, true)
@@ -122,7 +123,7 @@ func TestNativeTemporaryLockArtifactIsNotQuiescentInventory(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private filesystem unsupported")
 	}
-	repo := filepath.Join(t.TempDir(), "repo")
+	repo := filepath.Join(testsupport.TempDir(t), "repo")
 	if os.Mkdir(repo, 0700) != nil || os.Mkdir(filepath.Join(repo, "locks"), 0700) != nil {
 		t.Fatal("mkdir")
 	}

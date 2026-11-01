@@ -9,6 +9,7 @@ import (
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 func destinationFixture(t *testing.T) (Config, restorebinding.Binding, string) {
@@ -16,7 +17,7 @@ func destinationFixture(t *testing.T) (Config, restorebinding.Binding, string) {
 	if !privatefs.Supported() {
 		t.Skip("private filesystem unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	store, err := state.Initialize(context.Background(), filepath.Join(base, "state"))
 	if err != nil {
 		t.Fatal(err)

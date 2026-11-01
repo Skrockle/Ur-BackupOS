@@ -11,6 +11,7 @@ import (
 	"time"
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/testsupport"
 )
 
 func restoreCaller(role access.Role, source, repo string) VaultCaller {
@@ -46,7 +47,7 @@ func TestRestoreDestinationLockSerializesOtherwiseDisjointPolicies(t *testing.T)
 		t.Fatal(err)
 	}
 	defer parent.Close()
-	profile := filepath.Join(t.TempDir(), "shared-destination")
+	profile := filepath.Join(testsupport.TempDir(t), "shared-destination")
 	if err := restorebinding.Initialize(profile, []restorebinding.Registration{{ID: b.ID(), PolicyID: "other-policy", SourceID: "other-source", RepositoryID: "other-repo", Root: parent.Name()}}, []string{s.Directory()}); err != nil {
 		t.Fatal(err)
 	}

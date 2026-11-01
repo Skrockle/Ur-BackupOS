@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestNativeDescriptorHelper(t *testing.T) {
@@ -36,7 +37,7 @@ func TestNativeDescriptorHelper(t *testing.T) {
 	io.Copy(io.Discard, os.Stdin)
 }
 func TestNativeCommandProtectsDescriptorsEnvironmentAndProcessGroup(t *testing.T) {
-	dir := t.TempDir()
+	dir := testsupport.TempDir(t)
 	if e := os.Mkdir(filepath.Join(dir, "tmp"), 0o700); e != nil {
 		t.Fatal(e)
 	}
@@ -145,7 +146,7 @@ func TestNativeCommandProtectsDescriptorsEnvironmentAndProcessGroup(t *testing.T
 	next.Close()
 }
 func TestNativeBinaryPinRejectsUnrecognizedProgram(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "fake-engine")
+	path := filepath.Join(testsupport.TempDir(t), "fake-engine")
 	if e := os.WriteFile(path, []byte("unrecognized program"), 0o700); e != nil {
 		t.Fatal(e)
 	}

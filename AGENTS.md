@@ -21,6 +21,7 @@ Aktuelle ausdrückliche Nutzeranweisungen und übergeordnete Vorgaben haben Vorr
 - Keine React-/TypeScript-/Node-Anwendung und keine zusätzliche produktive Sprache ohne dokumentierte Architekturänderung. Vor Einführung einer technisch nötigen nativen SDK-Brücke Umfang, Wartung und Tests begründen.
 - Plattforminstaller und Unraid-Plugin bleiben dünne Paket-/Startintegration. Keine zweite Backupimplementierung oder Verwaltungsoberfläche in Shell/PHP. Deklarative Konfigurationen und SQL-Migrationen sind erlaubt.
 - Fremde Backupengines und native Werkzeuge werden versioniert integriert; sie werden nicht wegen der Sprachregel neu geschrieben.
+- Private Testroots über `testsupport.TempDir` bzw. `testsupport.CanonicalPath` für selbst erzeugte Fixtures kanonisieren; System-TMPDIR kann ein Alias sein. Produktpfad-/Aliasprüfungen deshalb niemals lockern. Namespaceprofilabweichungen anhand tatsächlicher numerischer Rechte/Hostbedingungen untersuchen, nicht als bestandene native Qualifikation behandeln.
 - Für Go-Änderungen passende Tests, `go vet ./...` und `gofmt` verwenden. Cross-Builds ersetzen keine plattformspezifischen Backup-/Restoretests. Externe UI-Testwerkzeuge sind als Entwicklungshilfen zulässig.
 - Jede neue oder geänderte Architekturentscheidung durchläuft die Sicherheitsprüfung aus dem Sicherheitsleitfaden und verwendet die [Entscheidungsvorlage](docs/architecture/decision-template.md). Wesentliche offene Sicherheitsfragen sperren Implementierung oder Betriebsfreigabe des betroffenen Pfades.
 

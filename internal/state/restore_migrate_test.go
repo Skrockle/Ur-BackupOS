@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"ur-backupos/internal/testsupport"
 )
 
 func makeSchemaTen(t *testing.T, s *Store) {
@@ -72,7 +73,7 @@ func TestRestoreSchemaTenExplicitMigrationKeepsLegacyJobsAndVerifiedCopy(t *test
 	if err != nil || !bytes.Equal(before, after) {
 		t.Fatal("uncommitted migration changed original", err)
 	}
-	backup := filepath.Join(t.TempDir(), "before-eleven")
+	backup := filepath.Join(testsupport.TempDir(t), "before-eleven")
 	if err := Migrate(ctx, dir, backup); err != nil {
 		t.Fatal(err)
 	}

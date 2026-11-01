@@ -10,11 +10,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+	"ur-backupos/internal/testsupport"
 )
 
 func targetCatalogFixture(t *testing.T) (*os.Root, *restoreCatalog) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := testsupport.TempDir(t)
 	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("content"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +149,7 @@ func TestRestoreTargetInventoriesRejectExtraMissingAliasAndSymlink(t *testing.T)
 				c.Files++
 				c.Bytes += 7
 			case "external-hardlink":
-				if err := os.Link(filepath.Join(root.Name(), "file"), filepath.Join(t.TempDir(), "outside")); err != nil {
+				if err := os.Link(filepath.Join(root.Name(), "file"), filepath.Join(testsupport.TempDir(t), "outside")); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -173,7 +174,7 @@ func TestRestoreTargetCompletesTimesAcrossHardlinksWithoutTouchingLinkTarget(t *
 	if err := root.Link("file", "other"); err != nil {
 		t.Fatal(err)
 	}
-	outside := filepath.Join(t.TempDir(), "canary")
+	outside := filepath.Join(testsupport.TempDir(t), "canary")
 	if err := os.WriteFile(outside, []byte("never read or modified"), 0600); err != nil {
 		t.Fatal(err)
 	}

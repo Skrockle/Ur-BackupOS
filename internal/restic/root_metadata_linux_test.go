@@ -9,10 +9,11 @@ import (
 	"os"
 	"testing"
 	"time"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestRootMetadataRefusesModeChangeThatWouldRewriteProtectedACL(t *testing.T) {
-	f, err := os.Open(t.TempDir())
+	f, err := os.Open(testsupport.TempDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestRootMetadataRefusesModeChangeThatWouldRewriteProtectedACL(t *testing.T)
 }
 
 func TestRootMetadataHeldDescriptorAppliesAndChecks(t *testing.T) {
-	path := t.TempDir()
+	path := testsupport.TempDir(t)
 	root, err := os.OpenRoot(path)
 	if err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func TestRootMetadataHeldDescriptorAppliesAndChecks(t *testing.T) {
 func TestRootMetadataRefusesUnsupportedBeforeMutation(t *testing.T) {
 	for _, kind := range []string{"foreign-owner", "foreign-group", "unexpected-xattr", "protected-xattr", "unsearchable-mode"} {
 		t.Run(kind, func(t *testing.T) {
-			f, err := os.Open(t.TempDir())
+			f, err := os.Open(testsupport.TempDir(t))
 			if err != nil {
 				t.Fatal(err)
 			}

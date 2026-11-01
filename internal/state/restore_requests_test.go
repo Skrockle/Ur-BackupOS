@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/testsupport"
 )
 
 func restoreRequestFixture(t *testing.T) (*Store, string, RestoreRequest, restorebinding.Binding) {
@@ -24,11 +25,11 @@ func restoreRequestFixture(t *testing.T) (*Store, string, RestoreRequest, restor
 	if err := s.Resolve(ctx, c, now, Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: Committed, Reference: ref, Quiescent: true}); err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(t.TempDir(), "destination")
+	root := filepath.Join(testsupport.TempDir(t), "destination")
 	if os.Mkdir(root, 0700) != nil {
 		t.Fatal("mkdir")
 	}
-	profile := filepath.Join(t.TempDir(), "profile")
+	profile := filepath.Join(testsupport.TempDir(t), "profile")
 	registration := restorebinding.Registration{ID: "restore-volume", PolicyID: "daily", SourceID: "nas-1", RepositoryID: "local-1", Root: root}
 	protected := []string{s.Directory(), key}
 	if err := restorebinding.Initialize(profile, []restorebinding.Registration{registration}, protected); err != nil {

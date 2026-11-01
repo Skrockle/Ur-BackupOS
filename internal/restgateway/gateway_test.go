@@ -15,6 +15,7 @@ import (
 	"time"
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func agent() access.Principal {
@@ -30,6 +31,7 @@ func fixture(t *testing.T, handler http.HandlerFunc) *Gateway {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	dir = testsupport.CanonicalPath(t, dir)
 	path := filepath.Join(dir, "native.sock")
 	listener, e := net.Listen("unix", path)
 	if e != nil {

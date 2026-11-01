@@ -6,13 +6,14 @@ import (
 	"strings"
 	"testing"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestRestoreRootJournalBindsStartProcessAndMetadata(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private journal unsupported")
 	}
-	path := filepath.Join(t.TempDir(), "root-check")
+	path := filepath.Join(testsupport.TempDir(t), "root-check")
 	record := restoreRootRecord{1, strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)}
 	const kind = "restic-restore-root-check-v1"
 	if err := writeRestoreBundle(path, kind, "root.json", record); err != nil {

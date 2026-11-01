@@ -12,6 +12,7 @@ import (
 	"testing"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/testsupport"
 )
 
 func fixture(t *testing.T) (string, string, restorebinding.Binding, Request) {
@@ -19,7 +20,7 @@ func fixture(t *testing.T) (string, string, restorebinding.Binding, Request) {
 	if !privatefs.Supported() {
 		t.Skip("private target unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	parent := filepath.Join(base, "destination")
 	if err := os.Mkdir(parent, 0700); err != nil {
 		t.Fatal(err)

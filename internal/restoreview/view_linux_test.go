@@ -5,6 +5,7 @@ package restoreview
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -79,6 +80,18 @@ func TestPrivateNamespaceChild(t *testing.T) {
 	}
 	want := uint32(1<<unix.CAP_SYS_ADMIN | 1<<unix.CAP_SYS_CHROOT)
 	if caps[0].Effective != want || caps[0].Permitted != want || caps[1].Effective != 0 || caps[1].Permitted != 0 {
+		fmt.Fprintf(os.Stderr, "namespace capabilities effective=%08x:%08x permitted=%08x:%08x inherited=%08x:%08x expected-low=%08x\n", caps[1].Effective, caps[0].Effective, caps[1].Permitted, caps[0].Permitted, caps[1].Inheritable, caps[0].Inheritable, want)
+		for _, name := range []string{"CapBnd:", "CapAmb:", "NoNewPrivs:", "Seccomp:"} {
+			status, err := os.ReadFile("/proc/self/status")
+			if err != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(status), "\n") {
+				if strings.HasPrefix(line, name) {
+					fmt.Fprintln(os.Stderr, line)
+				}
+			}
+		}
 		os.Exit(82)
 	}
 	if !ownNamespace() {

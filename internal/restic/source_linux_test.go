@@ -10,13 +10,14 @@ import (
 	"path/filepath"
 	"testing"
 	"ur-backupos/internal/sourceguard"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestSourceScratchGuardSurvivesOwnerCloseWhileInherited(t *testing.T) {
 	if _, err := sourceguard.ABI(); err != nil {
 		t.Skip("qualified Landlock ABI required")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	binary := filepath.Join(base, "synthetic-binary")
 	data := []byte("metadata-only synthetic binary; never executed")
 	if err := os.WriteFile(binary, data, 0o700); err != nil {

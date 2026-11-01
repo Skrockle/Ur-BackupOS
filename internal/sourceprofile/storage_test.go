@@ -6,13 +6,14 @@ import (
 	"testing"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestPrivateSourceBundlePinsRootAndProtectsState(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private profile storage unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	source, state := filepath.Join(base, "source"), filepath.Join(base, "state")
 	for _, p := range []string{source, state} {
 		if e := os.Mkdir(p, 0o700); e != nil {
@@ -89,7 +90,7 @@ func TestSourceSelectionCannotTraverseOutsideHeldRoot(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private profile storage unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	source, outside, state := filepath.Join(base, "source"), filepath.Join(base, "outside"), filepath.Join(base, "state")
 	for _, path := range []string{source, outside, state} {
 		if e := os.Mkdir(path, 0o700); e != nil {

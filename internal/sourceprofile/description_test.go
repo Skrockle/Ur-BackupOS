@@ -8,13 +8,14 @@ import (
 	"testing"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestSourceDescriptionIsNotLiveRootAuthority(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private profile storage unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	source, state := filepath.Join(base, "source"), filepath.Join(base, "state")
 	for _, p := range []string{source, state} {
 		if err := os.Mkdir(p, 0700); err != nil {
@@ -75,7 +76,7 @@ func TestSourceDescriptionRejectsInvalidIdentityAndChangedPrivateProfile(t *test
 	}
 	for _, kind := range []string{"missing-identity", "invalid-identity", "foreign-binding", "changed-profile"} {
 		t.Run(kind, func(t *testing.T) {
-			base := t.TempDir()
+			base := testsupport.TempDir(t)
 			source, state := filepath.Join(base, "source"), filepath.Join(base, "state")
 			for _, path := range []string{source, state} {
 				if err := os.Mkdir(path, 0700); err != nil {

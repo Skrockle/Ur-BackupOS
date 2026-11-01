@@ -10,6 +10,7 @@ import (
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/sourceexec"
+	"ur-backupos/internal/testsupport"
 )
 
 func testRestoreStart() restoreStartRecord {
@@ -63,7 +64,7 @@ func TestRestoreProcessJournalReopensAndRejectsChangedOrExtraEvidence(t *testing
 	if !privatefs.Supported() {
 		t.Skip("private journal unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	start := testRestoreStart()
 	startPath := filepath.Join(base, "start")
 	if err := writeRestoreBundle(startPath, "restic-restore-start-v1", "start.json", start); err != nil {

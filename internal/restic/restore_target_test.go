@@ -8,6 +8,7 @@ import (
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestRestoreTargetStageRequiresPinnedRuntimeOptIn(t *testing.T) {
@@ -18,7 +19,7 @@ func TestRestoreTargetStageRequiresPinnedRuntimeOptIn(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private runtime unsupported")
 	}
-	cfg := Config{RuntimeDirectory: filepath.Join(t.TempDir(), "runtime")}
+	cfg := Config{RuntimeDirectory: filepath.Join(testsupport.TempDir(t), "runtime")}
 	manifest := runtimeManifest{Format: 1, RestoreTargets: true}
 	root, guard, err := openRuntime(cfg, manifest, true)
 	if err != nil {
@@ -46,7 +47,7 @@ func TestRestoreTargetChecksActualAdapterRootsDespiteIncompleteRegistrationList(
 		t.Skip("private filesystem unsupported")
 	}
 	ctx := context.Background()
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	store, err := state.Initialize(ctx, filepath.Join(base, "state"))
 	if err != nil {
 		t.Fatal(err)
@@ -84,7 +85,7 @@ func TestRestoreTargetReservationRechecksJournalAfterPointObservation(t *testing
 	if !privatefs.Supported() {
 		t.Skip("private filesystem unsupported")
 	}
-	runtime := t.TempDir()
+	runtime := testsupport.TempDir(t)
 	if err := os.Chmod(runtime, 0700); err != nil {
 		t.Fatal(err)
 	}

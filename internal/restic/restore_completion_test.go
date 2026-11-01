@@ -10,6 +10,7 @@ import (
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restoretarget"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 func completionFixture() (restoreStartRecord, restoreProcessRecord, restoreRootRecord, restoreVerificationCheck, restoreVerificationResult, restoreCompletionRecord) {
@@ -57,7 +58,7 @@ func TestRestoreCompletionRequiresEntireBoundEvidenceAndExplicitFacts(t *testing
 			t.Fatal("changed completion accepted")
 		}
 	}
-	path := filepath.Join(t.TempDir(), "completion")
+	path := filepath.Join(testsupport.TempDir(t), "completion")
 	if err := writeRestoreBundle(path, "restic-restore-completion-v1", "result.json", done); err != nil {
 		t.Fatal(err)
 	}

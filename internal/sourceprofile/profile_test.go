@@ -4,11 +4,12 @@ import (
 	"path/filepath"
 	"testing"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestSourceProfilesRequireLocalBindingAndExplicitConsistency(t *testing.T) {
 	binding := agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}
-	valid := Profile{Format: 1, PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Root: filepath.Join(t.TempDir(), "source"), Consistency: "live-files", ExplicitLive: true, Paths: []string{"."}, ExcludePaths: []string{"cache"}}
+	valid := Profile{Format: 1, PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Root: filepath.Join(testsupport.TempDir(t), "source"), Consistency: "live-files", ExplicitLive: true, Paths: []string{"."}, ExcludePaths: []string{"cache"}}
 	if e := valid.Validate(binding); e != nil {
 		t.Fatal(e)
 	}

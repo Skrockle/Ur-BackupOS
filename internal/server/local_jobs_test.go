@@ -16,6 +16,7 @@ import (
 	"ur-backupos/internal/privatefs"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 type modelJobOwner struct {
@@ -50,7 +51,7 @@ func modelJobStore(t *testing.T) *state.Store {
 	if !privatefs.Supported() {
 		t.Skip("private state unsupported")
 	}
-	s, err := state.Initialize(context.Background(), filepath.Join(t.TempDir(), "state"))
+	s, err := state.Initialize(context.Background(), filepath.Join(testsupport.TempDir(t), "state"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func TestServerInventoryBarrierAndUnexpectedJobOwnerStop(t *testing.T) {
 }
 
 func TestLocalJobsRejectServerTrustInsideAnyWorkerRoot(t *testing.T) {
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	dir := func(name string) string {
 		p := filepath.Join(base, name)
 		if err := os.Mkdir(p, 0700); err != nil {

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/testsupport"
 )
 
 func TestRestoreVerificationJournalsRequireExplicitZeroFacts(t *testing.T) {
@@ -31,7 +32,7 @@ func TestRestoreVerificationJournalsRequireExplicitZeroFacts(t *testing.T) {
 				t.Fatal("fixture")
 			}
 			delete(fields, field)
-			path := filepath.Join(t.TempDir(), "incomplete")
+			path := filepath.Join(testsupport.TempDir(t), "incomplete")
 			if err := writeRestoreBundle(path, kind, member, fields); err != nil {
 				t.Fatal(err)
 			}
@@ -50,7 +51,7 @@ func TestRestoreVerificationJournalsBindCheckAndRefuseOverwrite(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private journal unsupported")
 	}
-	base := t.TempDir()
+	base := testsupport.TempDir(t)
 	check := restoreVerificationCheck{1, strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64), strings.Repeat("d", 64), 1, 1, 7}
 	checkPath := filepath.Join(base, "check")
 	if writeRestoreBundle(checkPath, "restic-restore-verify-check-v1", "check.json", check) != nil || readRestoreVerificationCheck(checkPath, check) != nil {
