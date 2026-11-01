@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/jobs"
+	"ur-backupos/internal/privatefs"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/restreceiver"
 	"ur-backupos/internal/state"
@@ -25,6 +27,7 @@ type LocalJobs struct {
 	OperationMillis  int64                       `json:"operation_millis"`
 	LeaseMillis      int64                       `json:"lease_millis"`
 	RecoveryMillis   int64                       `json:"recovery_millis"`
+	Restores         *LocalRestores              `json:"restores,omitempty"`
 }
 type ownedJobAdapter interface {
 	jobs.Adapter
@@ -53,12 +56,30 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 	if witness != nil {
 		protected = append(protected, witness.TrustFiles()...)
 	}
-	roots := []string{c.RuntimeDirectory, c.SourceProcess.ScratchDirectory}
-	for _, b := range c.Bindings {
-		roots = append(roots, b.SourcePath, b.RepositoryPath, b.SourceProfileDirectory)
+	if c.Restores != nil {
+		for _, destination := range c.Restores.Destinations {
+			protected = append(protected, destination.Registry)
+		}
 	}
-	for _, root := range roots {
+	type workerRoot struct {
+		path          string
+		missingSource bool
+	}
+	roots := []workerRoot{{c.RuntimeDirectory, false}, {c.SourceProcess.ScratchDirectory, false}}
+	for _, b := range c.Bindings {
+		roots = append(roots, workerRoot{b.SourcePath, c.Restores != nil}, workerRoot{b.RepositoryPath, false}, workerRoot{b.SourceProfileDirectory, false})
+	}
+	for _, entry := range roots {
+		root := entry.path
 		canonical, err := filepath.EvalSymlinks(root)
+		if os.IsNotExist(err) && entry.missingSource {
+			// A missing original source is not a replacement source grant. Only
+			// the absent leaf under an unchanged trusted parent is admissible;
+			// dangling links and missing/aliased ancestors still fail closed.
+			if _, leafErr := os.Lstat(root); os.IsNotExist(leafErr) {
+				canonical, err = privatefs.Destination(root)
+			}
+		}
 		if err != nil || canonical != root {
 			return reject
 		}
@@ -90,7 +111,11 @@ func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, rece
 	if err := protectLocalJobs(cfg, c, witness, receiver); err != nil {
 		return nil, err
 	}
-	adapter, err := native.Open(context.Background(), native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings, SourceProcess: c.SourceProcess})
+	nativeConfig := native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings, SourceProcess: c.SourceProcess}
+	if err := configureLocalRestores(cfg, c, witness, receiver, &nativeConfig); err != nil {
+		return nil, err
+	}
+	adapter, err := native.Open(context.Background(), nativeConfig)
 	if err != nil {
 		return nil, errors.New("provisioned local job runtime unavailable")
 	}

@@ -253,6 +253,11 @@ func TestLocalJobsRejectServerTrustInsideAnyWorkerRoot(t *testing.T) {
 			}
 		})
 	}
+	c.Restores = &LocalRestores{Destinations: []LocalRestoreDestination{{Registry: c.Bindings[0].SourcePath}}}
+	if err := protectLocalJobs(cfg, c, nil, nil); err == nil {
+		t.Fatal("restore registry exposed to source worker")
+	}
+	c.Restores = nil
 	alias := filepath.Join(base, "source-alias")
 	if err := os.Symlink(c.Bindings[0].SourcePath, alias); err != nil {
 		t.Fatal(err)
@@ -260,5 +265,50 @@ func TestLocalJobsRejectServerTrustInsideAnyWorkerRoot(t *testing.T) {
 	c.Bindings[0].SourcePath = alias
 	if err := protectLocalJobs(cfg, c, nil, nil); err == nil {
 		t.Fatal("noncanonical source accepted")
+	}
+}
+
+func TestRestoreServerProtectionAllowsOnlyMissingCanonicalSource(t *testing.T) {
+	if !privatefs.Supported() {
+		t.Skip("native private profiles required")
+	}
+	base := testsupport.TempDir(t)
+	dir := func(name string) string {
+		p := filepath.Join(base, name)
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	file := func(name string) string {
+		p := filepath.Join(base, name)
+		if err := os.WriteFile(p, []byte("synthetic"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg := Config{CertificateFile: file("cert"), KeyFile: file("key"), ClientCAFile: file("ca")}
+	source := filepath.Join(base, "absent-source")
+	c := LocalJobs{RuntimeDirectory: dir("runtime"), SourceProcess: &native.SourceProcessConfig{ScratchDirectory: dir("scratch")}, Bindings: []native.Binding{{SourcePath: source, RepositoryPath: dir("repo"), SourceProfileDirectory: dir("profile")}}, Restores: &LocalRestores{}}
+	if err := protectLocalJobs(cfg, c, nil, nil); err != nil {
+		t.Fatal("canonical absent source blocked restore restart", err)
+	}
+	c.Restores = nil
+	if err := protectLocalJobs(cfg, c, nil, nil); err == nil {
+		t.Fatal("backup-only default changed")
+	}
+	c.Restores = &LocalRestores{}
+	if err := os.Symlink(filepath.Join(base, "not-present"), source); err != nil {
+		t.Fatal(err)
+	}
+	if err := protectLocalJobs(cfg, c, nil, nil); err == nil {
+		t.Fatal("dangling source link accepted")
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	c.Bindings[0].RepositoryPath = filepath.Join(base, "missing-repo")
+	if err := protectLocalJobs(cfg, c, nil, nil); err == nil {
+		t.Fatal("missing repository accepted")
 	}
 }
