@@ -31,6 +31,7 @@ type Config struct {
 	Binary, RuntimeDirectory, VaultIdentity string
 	Bindings                                []Binding
 	RestoreTargets                          bool
+	RestoreJobs                             bool
 	RestoreDestinations                     []restorebinding.Binding
 	SourceProcess                           *SourceProcessConfig
 }
@@ -44,6 +45,7 @@ type runtimeManifest struct {
 	SourceProcess       *SourceProcessConfig    `json:"source_process,omitempty"`
 	RestoreTargets      bool                    `json:"restore_targets,omitempty"`
 	RestoreDestinations []restoreDestinationPin `json:"restore_destinations,omitempty"`
+	RestoreJobs         bool                    `json:"restore_jobs,omitempty"`
 }
 
 func privateDirectory(path string) error {
@@ -98,7 +100,7 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 	if err != nil {
 		return runtimeManifest{}, err
 	}
-	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: Version, EngineDigest: LinuxAMD64Digest, Format: 1, RestoreTargets: c.RestoreTargets, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
+	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: Version, EngineDigest: LinuxAMD64Digest, Format: 1, RestoreTargets: c.RestoreTargets, RestoreJobs: c.RestoreJobs, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
 	if c.SourceProcess != nil {
 		copy := *c.SourceProcess
 		out.SourceProcess = &copy

@@ -31,6 +31,7 @@ func NewRouter(children ...Adapter) (*Router, error) {
 		return nil, ErrRouting
 	}
 	r := &Router{children: append([]Adapter(nil), children...), policies: map[string]int{}, kinds: map[string]bool{}}
+	restrictedRestores := false
 	for i, child := range children {
 		if child == nil {
 			return nil, ErrRouting
@@ -50,6 +51,13 @@ func NewRouter(children ...Adapter) (*Router, error) {
 		if scope.Validate() != nil {
 			return nil, ErrRouting
 		}
+		scope = scope.Clone()
+		if i == 0 {
+			restrictedRestores = len(scope.Restores) != 0
+		} else if restrictedRestores != (len(scope.Restores) != 0) {
+			return nil, ErrRouting
+		}
+		r.scope.Restores = append(r.scope.Restores, scope.Restores...)
 		if i == 0 {
 			for _, kind := range scope.Kinds {
 				r.kinds[kind] = true
@@ -79,6 +87,13 @@ func NewRouter(children ...Adapter) (*Router, error) {
 	}
 	sort.Strings(r.scope.PolicyIDs)
 	sort.Strings(r.scope.Kinds)
+	sort.Slice(r.scope.Restores, func(i, j int) bool {
+		a, b := r.scope.Restores[i], r.scope.Restores[j]
+		if a.PolicyID == b.PolicyID {
+			return a.DestinationID < b.DestinationID
+		}
+		return a.PolicyID < b.PolicyID
+	})
 	if r.scope.Validate() != nil {
 		return nil, ErrRouting
 	}
@@ -86,7 +101,7 @@ func NewRouter(children ...Adapter) (*Router, error) {
 }
 
 func (r *Router) ClaimScope() state.ClaimScope {
-	return state.ClaimScope{PolicyIDs: append([]string(nil), r.scope.PolicyIDs...), Kinds: append([]string(nil), r.scope.Kinds...)}
+	return r.scope.Clone()
 }
 
 // Recover can run once. A partial failure cannot be retried on the same router;

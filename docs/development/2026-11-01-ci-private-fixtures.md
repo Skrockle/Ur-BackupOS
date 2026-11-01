@@ -32,3 +32,9 @@ Bereinigte lokale Coveragebelege:
 
 - [tatsächlicher Coveragefehler vor Fixturekorrektur](evidence/2026-11-01-processwatch-coverage-red.txt).
 - [Race-/Coverageprüfung nach Korrektur bestanden](evidence/2026-11-01-processwatch-coverage-green.txt).
+
+## Bestätigter grüner Gesamtstand
+
+[9a66ad8 / Lauf 41288698369](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41288698369) endete erfolgreich: alle acht Jobs einschließlich Linux/macOS/Windows, Race/Coverage, synthetischem Browser, Entwicklungsupdate/Rollback, Schwachstellenscan, Format/Fuzz, Crossbuilds und Entwicklungskanalveröffentlichung.
+
+Der ausführliche Ubuntu-Schritt bestätigt die tatsächliche bekannte Hostverweigerung mit `AppArmor current="unprivileged_userns (enforce)"`, Restriktion `1`, aktiviertem AppArmor `Y`, Ambient `0x240000` sowie Effective/Permitted `0`. `Enter` verweigert vor Root-/Mountzugriff. Der positive Profilsubtest ist ausdrücklich SKIP, alle fünf negativen Namespace-/Mapping-/Capabilityfälle sind PASS. Keine native Ubuntu-Restorefreigabe aus diesem CI-Erfolg; positiver Namespace-/Restorebeleg bleibt die echte dokumentierte Rocky10-Qualifikation. Keine Hostrichtlinie oder Kosteneinstellung geändert.

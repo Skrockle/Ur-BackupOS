@@ -1,0 +1,15 @@
+=== RUN   TestNativeRouterTwoAdaptersShareRunnerAndRestore
+    adapter_test.go:546: first-routed: native receipt, isolated restore and 1 manifest entries verified
+    adapter_test.go:546: second-routed: native receipt, isolated restore and 1 manifest entries verified
+    adapter_test.go:590: both native inventories accepted after controller and adapter restart; completed references and untouched queue preserved
+--- PASS: TestNativeRouterTwoAdaptersShareRunnerAndRestore (16.11s)
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: new-restore
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: reconcile-completion
+--- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores (60.48s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore (31.71s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion (28.77s)
+PASS
+ok  	ur-backupos/internal/nativelab	77.627s

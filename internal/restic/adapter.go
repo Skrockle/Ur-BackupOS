@@ -517,5 +517,12 @@ func (a *Adapter) ClaimScope() state.ClaimScope {
 		policies = append(policies, id)
 	}
 	sort.Strings(policies)
-	return state.ClaimScope{PolicyIDs: policies, Kinds: []string{"backup"}}
+	scope := state.ClaimScope{PolicyIDs: policies, Kinds: []string{"backup"}}
+	if a.config.RestoreJobs && a.manifest.RestoreJobs {
+		scope.Kinds = append(scope.Kinds, "restore")
+		for _, pin := range a.manifest.RestoreDestinations {
+			scope.Restores = append(scope.Restores, state.RestoreClaimCapability{PolicyID: pin.PolicyID, DestinationID: pin.ID, DestinationDigest: pin.Digest, Selection: state.RestoreWholeRoot})
+		}
+	}
+	return scope
 }

@@ -1,0 +1,4 @@
+ok  	ur-backupos/internal/state	81.586s
+ok  	ur-backupos/internal/jobs	12.466s
+ok  	ur-backupos/internal/restic	9.576s
+ok  	ur-backupos/internal/server	9.611s

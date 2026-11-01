@@ -212,6 +212,7 @@ func (s *Store) ClaimNextObservedScoped(ctx context.Context, now time.Time, work
 	if err := scope.Validate(); err != nil {
 		return Claim{}, err
 	}
+	scope = scope.Clone()
 	return s.claimNextObserved(ctx, now, workers, lease, sample, &scope)
 }
 
@@ -254,6 +255,19 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 		rows.Close()
 		if err != nil {
 			return err
+		}
+		if scope != nil && len(scope.Restores) != 0 {
+			supported := make([]Claim, 0, len(candidates))
+			for _, candidate := range candidates {
+				allowed, err := scope.allowsRestore(ctx, tx, candidate)
+				if err != nil {
+					return err
+				}
+				if allowed {
+					supported = append(supported, candidate)
+				}
+			}
+			candidates = supported
 		}
 		if len(candidates) == 0 {
 			return nil

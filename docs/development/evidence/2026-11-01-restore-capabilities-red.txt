@@ -1,0 +1,12 @@
+# ur-backupos/internal/state [ur-backupos/internal/state.test]
+internal/state/restore_claim_scope_test.go:54:85: unknown field Restores in struct literal of type ClaimScope
+internal/state/restore_claim_scope_test.go:54:97: undefined: RestoreClaimCapability
+internal/state/restore_claim_scope_test.go:54:215: undefined: RestoreWholeRoot
+internal/state/restore_claim_scope_test.go:88:89: unknown field Restores in struct literal of type ClaimScope
+internal/state/restore_claim_scope_test.go:88:101: undefined: RestoreClaimCapability
+internal/state/restore_claim_scope_test.go:88:229: undefined: RestoreWholeRoot
+internal/state/restore_claim_scope_test.go:94:20: good.Clone undefined (type ClaimScope has no field or method Clone)
+internal/state/restore_claim_scope_test.go:114:15: good.Clone undefined (type ClaimScope has no field or method Clone)
+internal/state/restore_claim_scope_test.go:118:71: good.Restores undefined (type ClaimScope has no field or method Restores)
+FAIL	ur-backupos/internal/state [build failed]
+FAIL

@@ -1,0 +1,7 @@
+# ur-backupos/internal/restic [ur-backupos/internal/restic.test]
+internal/restic/restore_job_scope_test.go:11:6: cfg.RestoreJobs undefined (type Config has no field or method RestoreJobs)
+internal/restic/restore_job_scope_test.go:16:63: unknown field RestoreJobs in struct literal of type runtimeManifest
+internal/restic/restore_job_scope_test.go:33:10: changed.RestoreJobs undefined (type runtimeManifest has no field or method RestoreJobs)
+internal/restic/restore_job_scope_test.go:48:11: a.config.RestoreJobs undefined (type Config has no field or method RestoreJobs)
+FAIL	ur-backupos/internal/restic [build failed]
+FAIL

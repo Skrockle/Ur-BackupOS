@@ -27,6 +27,14 @@ func newSourceAdapterFixture(t *testing.T, wrongProgram bool) adapterFixture {
 }
 func newSourceAdapterFixtureWithTargets(t *testing.T, wrongProgram, targets bool) adapterFixture {
 	t.Helper()
+	return sourceAdapterFixtureOptions(t, wrongProgram, targets, false)
+}
+func newSourceAdapterFixtureWithRestoreJobs(t *testing.T) adapterFixture {
+	t.Helper()
+	return sourceAdapterFixtureOptions(t, false, true, true)
+}
+func sourceAdapterFixtureOptions(t *testing.T, wrongProgram, targets, restoreJobs bool) adapterFixture {
+	t.Helper()
 	launcher, digest := os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256")
 	if launcher == "" || digest == "" {
 		t.Skip("explicit pinned source launcher required")
@@ -37,6 +45,7 @@ func newSourceAdapterFixtureWithTargets(t *testing.T, wrongProgram, targets bool
 	}
 	cfg := f.config
 	cfg.RestoreTargets = targets
+	cfg.RestoreJobs = restoreJobs
 	cfg.Bindings = append([]native.Binding(nil), cfg.Bindings...)
 	cfg.RuntimeDirectory = filepath.Join(f.lab.root, "source-owner-journal")
 	cfg.SourceProcess = &native.SourceProcessConfig{Binary: launcher, SHA256: digest, ScratchDirectory: filepath.Join(f.lab.root, "source-owner-scratch"), MaximumMillis: 60000}

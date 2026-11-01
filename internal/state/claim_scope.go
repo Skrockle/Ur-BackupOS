@@ -1,10 +1,27 @@
 package state
 
-import "errors"
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
 
 // ClaimScope describes the finite capabilities of a trusted internal executor.
 // It does not grant wire callers permission to create or execute jobs.
-type ClaimScope struct{ PolicyIDs, Kinds []string }
+type ClaimScope struct {
+	PolicyIDs, Kinds []string
+	Restores         []RestoreClaimCapability
+}
+
+const RestoreWholeRoot = "whole-root"
+
+type RestoreClaimCapability struct {
+	PolicyID, DestinationID, DestinationDigest, Selection string
+}
+
+func (s ClaimScope) Clone() ClaimScope {
+	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), Restores: append([]RestoreClaimCapability(nil), s.Restores...)}
+}
 
 func (s ClaimScope) Validate() error {
 	if len(s.PolicyIDs) < 1 || len(s.PolicyIDs) > 32 || len(s.Kinds) < 1 || len(s.Kinds) > 4 {
@@ -23,7 +40,53 @@ func (s ClaimScope) Validate() error {
 		}
 		kinds[kind] = true
 	}
+	if len(s.Restores) > 256 {
+		return errors.New("too many restore capabilities")
+	}
+	if len(s.Restores) != 0 {
+		if !kinds["restore"] {
+			return errors.New("restore capabilities without operation")
+		}
+		covered, seen := map[string]bool{}, map[string]bool{}
+		for _, capability := range s.Restores {
+			key := capability.PolicyID + ":" + capability.DestinationID
+			if !policies[capability.PolicyID] || !validID(capability.DestinationID) || !validFingerprint(capability.DestinationDigest) || capability.Selection != RestoreWholeRoot || seen[key] {
+				return errors.New("invalid restore capability")
+			}
+			seen[key] = true
+			covered[capability.PolicyID] = true
+		}
+		for policy := range policies {
+			if !covered[policy] {
+				return errors.New("restore policy without capabilities")
+			}
+		}
+	}
 	return nil
+}
+
+// allowsRestore runs inside the same claim transaction, before any attempt or
+// lock is acquired. Empty capabilities retain historical trusted scope semantics.
+func (s ClaimScope) allowsRestore(ctx context.Context, db schemaReader, c Claim) (bool, error) {
+	if c.Kind != "restore" || len(s.Restores) == 0 {
+		return true, nil
+	}
+	request, err := readRestoreRequest(ctx, db, c.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if request.PolicyID != c.PolicyID {
+		return false, errRestoreRequest
+	}
+	for _, capability := range s.Restores {
+		if capability.PolicyID == c.PolicyID && capability.DestinationID == request.DestinationID && capability.DestinationDigest == request.DestinationDigest && capability.Selection == RestoreWholeRoot && len(request.Paths) == 1 && request.Paths[0] == "." {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 func (s ClaimScope) allows(c Claim) bool {
 	policy, kind := false, false

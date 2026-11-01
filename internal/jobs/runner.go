@@ -70,8 +70,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		if err := scope.Validate(); err != nil {
 			return err
 		}
-		scope.PolicyIDs = append([]string(nil), scope.PolicyIDs...)
-		scope.Kinds = append([]string(nil), scope.Kinds...)
+		scope = scope.Clone()
 		r.scope = &scope
 	}
 	if r.Load == nil {

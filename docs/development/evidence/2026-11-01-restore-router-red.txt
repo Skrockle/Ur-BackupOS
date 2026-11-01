@@ -1,0 +1,7 @@
+--- FAIL: TestRouterPreservesPerPolicyRestoreCapabilitiesAndCopies (0.00s)
+    restore_scope_test.go:23: router dropped restricted restore authority {[a b] [backup restore] []}
+--- FAIL: TestRouterRejectsMixedRestrictedAndLegacyRestoreScopes (0.00s)
+    restore_scope_test.go:41: restricted child acquired legacy unrestricted scope
+FAIL
+FAIL	ur-backupos/internal/jobs	0.002s
+FAIL

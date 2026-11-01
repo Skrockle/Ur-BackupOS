@@ -104,3 +104,7 @@ Die [Source-unabhängige Wiederöffnung](2026-10-31-source-independent-runtime.m
 Fortsetzung: [private Restoreziele im Runtimebinding](2026-10-31-restore-runtime-destinations.md) begrenzen die bestehende interne Targetadmission auf ausdrücklich gepinnte opake Bindings. Kein Abschluss der Ziel-/Ergebnisrecovery und keine neue Produktfreigabe; historische Präfixe bleiben gesperrt.
 
 Fortsetzung: [dauerhafter Restoreabschluss und historische Zielprüfung](2026-10-31-restore-completion-recovery.md) binden tatsächliche Daten-/Metadatenprüfung, Abschlussbeleg, neue Reconciliationclaim und gemeinsamen atomaren Storeerfolg. Ganze Root ist das erste interne Profil; automatische Restore-Runnerarten, selektive/UI-/Betriebs-/Plattformfreigaben bleiben offen. Kein Abschluss von #17/#14/#15 oder v1 aus diesem Teilnachweis.
+
+1. November: [CI wieder tatsächlich vollständig erfolgreich](2026-11-01-ci-private-fixtures.md), einschließlich Linux/macOS/Windows, Browser, Race, Update/Rollback und Entwicklungskanal. Frühere Abrechnungssperre blockiert den aktuellen Lauf nicht mehr. Der Ubuntu-Runner verweigert das positive Namespaceprofil durch bestätigtes AppArmor; der explizite Skip ist keine Restorequalifikation und ersetzt weder Rocky10-Nativtests noch den fehlenden Nachweis auf 192.168.1.173.
+
+Fortsetzung: [gemeinsame Runner-Restorefähigkeiten](2026-11-01-restore-runner-capabilities.md) für exakt gepinnte Ziele und das erste Whole-Root-Profil. Ungeeignete Absichten bleiben ohne Versuch/Sperren wartend. V1-Selektions-/UI-/Betriebs-/Plattformgates bleiben offen.
