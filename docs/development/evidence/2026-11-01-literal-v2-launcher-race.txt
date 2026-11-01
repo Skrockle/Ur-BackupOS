@@ -1,0 +1,31 @@
+Rocky10, 2026-11-01. New private synthetic fixtures; source absent after snapshot.
+Pinned restic 0.19.1-ubos.1; newly pinned private literal-v2 race helper:
+eafc49714d88208cd636870d58d54dde442fca160ca2db669d5a7370bc51f18d
+Additional explicit opt-in: URBACKUPOS_NATIVE_RESTORE_LITERAL_V2=1.
+go test -race ./internal/nativelab -run '^(TestNativeOwnedRestoreLauncherRestoresWithoutOriginal|TestNativeLiteralV2RestoreLauncherWithoutOriginal|TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget|TestNativeRestoreLauncherStopsOwnedEngineAndKeepsPartialTarget)$' -count=1 -v -timeout=6m
+
+Actual terminal output excerpt; routine RUN lines omitted:
+    restore_launcher_test.go:136: actual pinned product supervisor/restore worker/private user-mount-network view/common watchdog/owned receipt restored 269 identical manifest entries without original source; repository bytes retained; no controller restore commit inferred
+--- PASS: TestNativeOwnedRestoreLauncherRestoresWithoutOriginal (5.91s)
+--- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget (34.57s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/target-identity (4.35s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/config-digest (4.40s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/snapshot-digest (4.50s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/existing-target (4.19s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/expired-window (4.09s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/wrong-password (4.76s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/receipt-alias (4.08s)
+    --- PASS: TestNativeRestoreLauncherRejectsWrongBindingsAndExistingTarget/host-worker (4.20s)
+    restore_launcher_test.go:419: actual pidfd-confirmed stopped pinned restore engine: private user/mount/network namespaces, all capabilities removed, receipt writer absent; watchdog confirmed Wait/group quiet, target retained and repository healthy eof-after-start-window
+    restore_launcher_test.go:419: actual pidfd-confirmed stopped pinned restore engine: private user/mount/network namespaces, all capabilities removed, receipt writer absent; watchdog confirmed Wait/group quiet, target retained and repository healthy lease
+--- PASS: TestNativeRestoreLauncherStopsOwnedEngineAndKeepsPartialTarget (15.60s)
+    --- PASS: TestNativeRestoreLauncherStopsOwnedEngineAndKeepsPartialTarget/eof-after-start-window (7.74s)
+    --- PASS: TestNativeRestoreLauncherStopsOwnedEngineAndKeepsPartialTarget/lease (7.86s)
+    restore_literal_launcher_test.go:118: actual newly pinned format-2 helper restored 5 exact literal selection entries without original, siblings excluded, partial hardlink/symlink retained, repository unchanged; process facts only, no controller commit
+--- PASS: TestNativeLiteralV2RestoreLauncherWithoutOriginal (5.13s)
+PASS
+ok  ur-backupos/internal/nativelab 62.246s
+
+Additional terminal development-helper native run: both format-1 and format-2 positives PASS (10.374s).
+Go tests ./..., vet ./..., sourceexec race (1.029s), Windows/amd64 and Darwin/arm64 builds PASS.
+No controller selective admission, job commit, separate VM qualification or v1 release inferred.

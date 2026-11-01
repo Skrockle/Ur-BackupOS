@@ -5,12 +5,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/literalpaths"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -38,7 +40,7 @@ func restoreDigest(value string) bool {
 }
 func DecodeRestorePlan(data []byte, now time.Time) (RestorePlan, error) {
 	var p RestorePlan
-	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || now.Year() < 2000 || now.Year() >= 2200 {
+	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || (p.Format != 1 && p.Format != 2) || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || now.Year() < 2000 || now.Year() >= 2200 {
 		return RestorePlan{}, ErrPlan
 	}
 	o := p.Offer
@@ -74,11 +76,18 @@ func DecodeRestorePlan(data []byte, now time.Time) (RestorePlan, error) {
 			return RestorePlan{}, ErrPlan
 		}
 	}
-	if len(p.Paths) != 1 || p.Paths[0] != "." {
+	canonical, err := literalpaths.CanonicalPaths(p.Paths)
+	if err != nil || !slices.Equal(p.Paths, canonical) || p.Format == 1 && (len(p.Paths) != 1 || p.Paths[0] != ".") {
 		return RestorePlan{}, ErrPlan
 	}
 	return p, nil
 }
 func restoreArguments(p RestorePlan) []string {
-	return []string{"restic", "--repo", "/repository", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "restore", p.SnapshotID + ":" + p.SourceRoot, "--target", "/target", "--verify", "--overwrite", "never"}
+	args := []string{"restic", "--repo", "/repository", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "restore", p.SnapshotID + ":" + p.SourceRoot, "--target", "/target", "--verify", "--overwrite", "never"}
+	if p.Format == 2 && !(len(p.Paths) == 1 && p.Paths[0] == ".") {
+		for _, name := range p.Paths {
+			args = append(args, "--include", "/"+literalpaths.LiteralPattern(name))
+		}
+	}
+	return args
 }

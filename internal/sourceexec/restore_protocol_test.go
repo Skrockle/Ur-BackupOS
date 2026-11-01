@@ -5,6 +5,7 @@ package sourceexec
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +76,41 @@ func TestRestoreFeedConfirmsCurrentObservationBeforePlanEmission(t *testing.T) {
 		if err == nil || writer.buffer.Len() != 0 || !writer.closed {
 			t.Fatal("unqualified observation emitted restore metadata", mode)
 		}
+	}
+}
+
+func TestPrivateRestoreFormatTwoKeepsLiteralSelectionAndLegacyBoundary(t *testing.T) {
+	p := restoreTestPlan()
+	p.Format = 2
+	p.Paths = []string{"!file[1]*?", "parent/child"}
+	raw, _ := json.Marshal(p)
+	if _, err := DecodeRestorePlan(raw, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	base := restoreTestPlan()
+	want := append(restoreArguments(base), "--include", `/!file\[1\]\*\?`, "--include", "/parent/child")
+	if !reflect.DeepEqual(restoreArguments(p), want) {
+		t.Fatal("private native command or literal selection changed", restoreArguments(p))
+	}
+	for _, paths := range [][]string{nil, {}, {"../escape"}, {"/host"}, {"file\\name"}, {"parent", "parent/child"}, {"same", "same"}, {"z", "a"}, {".", "child"}, {"line\nname"}} {
+		bad := p
+		bad.Paths = paths
+		data, _ := json.Marshal(bad)
+		if _, err := DecodeRestorePlan(data, time.Now()); err == nil {
+			t.Fatal("noncanonical v2 selection accepted", paths)
+		}
+	}
+	for _, version := range []int{0, 1, 3} {
+		bad := p
+		bad.Format = version
+		data, _ := json.Marshal(bad)
+		if _, err := DecodeRestorePlan(data, time.Now()); err == nil {
+			t.Fatal("legacy/unknown format accepted partial selection")
+		}
+	}
+	p.Paths = []string{"."}
+	data, _ := json.Marshal(p)
+	if _, err := DecodeRestorePlan(data, time.Now()); err != nil || !reflect.DeepEqual(restoreArguments(p), restoreArguments(base)) {
+		t.Fatal("v2 whole-root command changed", err)
 	}
 }
