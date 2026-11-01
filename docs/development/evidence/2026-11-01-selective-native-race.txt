@@ -1,0 +1,21 @@
+Rocky10; 2026-11-01; private synthetic fixtures; source absent after snapshot.
+go test -race ./internal/nativelab -run '^(TestNativeSelectiveRestoreLiteralAndStreamSemantics|TestNativeRunnerClaimsOnlyPinnedWholeRootRestores)$' -count=1 -v -timeout=5m
+Pinned restic 0.19.1-ubos.1; rest-server 0.14.0-ubos.1; unchanged race helper.
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: new-restore
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: reconcile-completion
+--- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores (62.62s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore (31.43s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion (31.19s)
+=== RUN   TestNativeSelectiveRestoreLiteralAndStreamSemantics
+    selective_restore_test.go:133: literal anchored selection, ancestor mode/mtime, partial hardlinks, symlink and directory-TAR/file-raw semantics confirmed; no productive selective profile enabled
+--- PASS: TestNativeSelectiveRestoreLiteralAndStreamSemantics (7.12s)
+PASS
+ok  ur-backupos/internal/nativelab 70.797s
+
+Additional terminal checks: go test ./... PASS; go vet ./... PASS;
+go test -race ./internal/restic -run 'TestRestore(Catalog|Tar)' -count=1 PASS (1.114s).
+Native non-race selection probe including missing/symlink-descendant selectors PASS (8.018s).
+No VM 192.168.1.173 qualification; no public selective profile or v1 release.

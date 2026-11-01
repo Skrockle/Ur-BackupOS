@@ -155,6 +155,10 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		if err != nil {
 			return err
 		}
+		catalog, err = selectRestoreCatalog(ctx, catalog, e.plan.Paths)
+		if err != nil {
+			return err
+		}
 		check := restoreVerificationCheck{1, objectDigest(op.start), objectDigest(op.process), objectDigest(rootRecord), objectDigest(catalog), len(catalog.Entries), catalog.Files, catalog.Bytes}
 		if _, err := a.config.Store.InspectClaim(ctx, op.claim, time.Now().UTC()); err != nil || destination.Check() != nil || ctx.Err() != nil {
 			return ErrUnavailable
