@@ -39,7 +39,11 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	}
 	point := inventory[0]
 	destination := f.config.RestoreDestinations[0]
-	if err := f.store.CreateRestoreRequest(ctx, state.LocalVaultCaller(), state.RestoreRequest{ID: "server-selected", PolicyID: point.PolicyID, PointJobID: point.ID, PointReference: point.Reference, DestinationID: destination.ID(), Paths: []string{"small"}}, destination); err != nil {
+	preview, err := f.store.PreviewRestoreSelection(ctx, state.LocalVaultCaller(), point.ID, []string{"small"}, destination)
+	if err != nil || preview.PointJobID != point.ID || preview.DestinationID != destination.ID() {
+		t.Fatal("derived restore preview", err)
+	}
+	if err := f.store.CreateRestoreSelection(ctx, state.LocalVaultCaller(), "server-selected", point.ID, preview.Paths, destination); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.adapter.Close(); err != nil {

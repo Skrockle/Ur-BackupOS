@@ -124,3 +124,7 @@ Diese Folgearbeit ist inzwischen intern angebunden: [selektiver Restore am gemei
 ## 1. November: private Restoreprofile am Server
 
 [Konfiguration, tatsächlicher mTLS-/Restore-/Wiederanlaufnachweis und Grenzen](2026-11-01-server-restore-profiles.md): gemeinsamer Serverjobowner restauriert selektiv ohne Originalquelle, 257 Einträge unabhängig verglichen; native Raceprüfung und tatsächliche Server-Recovery bestanden. Standard weiterhin Backup-only; kein öffentlicher Restoreanlage-/Vorschauablauf und keine v1-Freigabe. Letzter vorheriger Commit c33d904: CI 41325074765 erfolgreich. Labor-VM und übrige Releasegates bleiben offen.
+
+## 1. November: gemeinsamer Restorevorschau-Owner
+
+[Auswahl-/Vorschauowner und tatsächlicher integrierter Nachweis](2026-11-01-restore-preview-owner.md): State leitet Policy/Referenz/Digest aus erfolgreichem Pointjob und privater Zielbindung ab, prüft frische Rechte, liefert bereinigte Vorschau und delegiert Anlage an denselben atomaren Owner. Native Serverrestoreprobe mit diesem Auswahlpfad unter Race bestanden. Öffentliche HTTP-/Browseranbindung und Dateibaumvorschau weiter offen, keine v1-Freigabe.

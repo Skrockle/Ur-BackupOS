@@ -76,15 +76,9 @@ func (s *Store) CreateRestoreRequest(ctx context.Context, c VaultCaller, r Resto
 	if !r.valid() || r.PolicyID != b.PolicyID() || r.DestinationID != b.ID() || r.DestinationDigest != b.Fingerprint() {
 		return errRestoreRequest
 	}
-	return s.vaultOperationGuarded(ctx, c, "restore.requested", r.ID, func(ctx context.Context, tx *sql.Tx) error {
-		var pending int
-		if tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending) != nil || pending != 0 {
-			return errRestoreRequest
-		}
-		return nil
-	}, func(ctx context.Context, tx *sql.Tx, p access.Principal) error {
-		var source, repo, policy, kind, status, reference string
-		if tx.QueryRowContext(ctx, "SELECT p.source_id,p.target_id,j.policy_id,r.kind,r.state,r.backend_ref FROM jobs j JOIN job_runs r ON r.job_id=j.id JOIN policies p ON p.id=j.policy_id WHERE j.id=?", r.PointJobID).Scan(&source, &repo, &policy, &kind, &status, &reference) != nil || policy != r.PolicyID || kind != "backup" || status != "succeeded" || reference != r.PointReference || source != b.SourceID() || repo != b.RepositoryID() || !p.Allows(access.RestoreNew, access.Scope{SourceID: source, RepositoryIDs: []string{repo}}) || b.Check() != nil {
+	return s.vaultOperationGuarded(ctx, c, "restore.requested", r.ID, restoreActive, func(ctx context.Context, tx *sql.Tx, p access.Principal) error {
+		reference, err := restorePointSelection(ctx, tx, p, r.PointJobID, b)
+		if err != nil || reference != r.PointReference {
 			return errRestoreRequest
 		}
 		existing, err := readRestoreRequest(ctx, tx, r.ID)
