@@ -39,13 +39,6 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	}
 	point := inventory[0]
 	destination := f.config.RestoreDestinations[0]
-	preview, err := f.store.PreviewRestoreSelection(ctx, state.LocalVaultCaller(), point.ID, []string{"small"}, destination)
-	if err != nil || preview.PointJobID != point.ID || preview.DestinationID != destination.ID() {
-		t.Fatal("derived restore preview", err)
-	}
-	if err := f.store.CreateRestoreSelection(ctx, state.LocalVaultCaller(), "server-selected", point.ID, preview.Paths, destination); err != nil {
-		t.Fatal(err)
-	}
 	if err := f.adapter.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +84,39 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
 	origin := "https://" + listener.Addr().String()
+	post := func(path, body string, want int) []byte {
+		t.Helper()
+		request, err := http.NewRequest("POST", origin+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal("restore command mTLS", err)
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 8192))
+		response.Body.Close()
+		if readErr != nil || response.StatusCode != want {
+			t.Fatalf("restore command %s status %d want %d", path, response.StatusCode, want)
+		}
+		if response.Header.Get("Cache-Control") != "no-store" {
+			t.Fatal("cacheable restore response")
+		}
+		return raw
+	}
+	rawPreview := post("/api/v1/restores/preview", `{"point_job_id":"server-restore-point","destination_id":"restore-volume","paths":["small"]}`, 200)
+	var preview state.RestorePreview
+	if json.Unmarshal(rawPreview, &preview) != nil || preview.PointJobID != point.ID || preview.DestinationID != destination.ID() || !reflect.DeepEqual(preview.Paths, []string{"small"}) {
+		t.Fatal("restore API preview changed selection")
+	}
+	parentEntries, err := os.ReadDir(filepath.Join(f.lab.root, "restore-parent"))
+	if err != nil || len(parentEntries) != 0 {
+		t.Fatal("preview created target")
+	}
+	for range 2 {
+		post("/api/v1/restores", `{"id":"server-selected","point_job_id":"server-restore-point","destination_id":"restore-volume","paths":["small"]}`, 202)
+	}
 	completed := false
 	until := time.Now().Add(60 * time.Second)
 	for time.Now().Before(until) {
@@ -194,5 +220,5 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	if readErr != nil || response.StatusCode != 200 || json.Unmarshal(raw, &historical) != nil || historical.State != "succeeded" {
 		t.Fatal("recovery changed committed restore")
 	}
-	t.Logf("actual pinned server Runner/Vault/literal restore without original source, mTLS status, independent %d-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked", len(got))
+	t.Logf("actual mTLS preview/create/retry and pinned server Runner/Vault/literal restore without original source, mTLS status, independent %d-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked", len(got))
 }

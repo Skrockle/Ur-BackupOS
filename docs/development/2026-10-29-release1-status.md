@@ -128,3 +128,7 @@ Diese Folgearbeit ist inzwischen intern angebunden: [selektiver Restore am gemei
 ## 1. November: gemeinsamer Restorevorschau-Owner
 
 [Auswahl-/Vorschauowner und tatsächlicher integrierter Nachweis](2026-11-01-restore-preview-owner.md): State leitet Policy/Referenz/Digest aus erfolgreichem Pointjob und privater Zielbindung ab, prüft frische Rechte, liefert bereinigte Vorschau und delegiert Anlage an denselben atomaren Owner. Native Serverrestoreprobe mit diesem Auswahlpfad unter Race bestanden. Öffentliche HTTP-/Browseranbindung und Dateibaumvorschau weiter offen, keine v1-Freigabe.
+
+## 1. November: tatsächlicher mTLS-Restoreauftrag
+
+[API, Rechte-/Parsergrenzen und nativer Nachweis](2026-11-01-restore-http-owner.md): Vorschau und idempotente Restoreanlage am ausdrücklich provisionierten automatischen Serverprofil. Tatsächlicher HTTPS/mTLS-Auftrag bis selektivem Restore ohne Originalquelle, 257 Einträge unabhängig verglichen, Recoveryneustart und Race bestanden. Browser-/Dateibaumvorschau sowie übrige Releasegates weiter offen. Keine v1-Freigabe.

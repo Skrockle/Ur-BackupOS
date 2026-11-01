@@ -253,6 +253,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 	}
+	var jobService *localJobService
 	inflight := make(chan struct{}, 8)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -296,6 +297,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if browser != nil && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/admin/")) {
 			fp, _ := verifyPeer(r.TLS)
 			browser.serve(w, r, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})
+			return
+		}
+		if r.URL.Path == "/api/v1/restores" || r.URL.Path == "/api/v1/restores/preview" {
+			fp, _ := verifyPeer(r.TLS)
+			serveRestoreCommand(w, r, persistent, jobService, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})
 			return
 		}
 		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/revoke" {
@@ -461,7 +467,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 		}
 	}
-	jobService, err := newLocalJobs(cfg, persistent, witnessClient, receiver, recoveryAdmin)
+	jobService, err = newLocalJobs(cfg, persistent, witnessClient, receiver, recoveryAdmin)
 	if err != nil {
 		return nil, err
 	}

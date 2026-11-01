@@ -11,6 +11,7 @@ import (
 	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/privatefs"
 	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/restreceiver"
 	"ur-backupos/internal/state"
 )
@@ -35,13 +36,16 @@ type ownedJobAdapter interface {
 	Done() <-chan struct{}
 }
 type localJobService struct {
-	mu      sync.Mutex
-	runner  *jobs.Runner
-	adapter ownedJobAdapter
-	cancel  context.CancelFunc
-	done    chan struct{}
-	err     error
-	closed  bool
+	mu                  sync.Mutex
+	runner              *jobs.Runner
+	adapter             ownedJobAdapter
+	cancel              context.CancelFunc
+	done                chan struct{}
+	err                 error
+	closed              bool
+	restoreDestinations []restorebinding.Binding
+	restoreAutomatic    bool
+	restoreLiteralV2    bool
 }
 
 func validLocalJobLimits(c LocalJobs) bool {
@@ -120,7 +124,7 @@ func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, rece
 		return nil, errors.New("provisioned local job runtime unavailable")
 	}
 	runner := &jobs.Runner{Store: store, Adapter: adapter, Workers: c.Workers, OperationTimeout: time.Duration(c.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(c.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(c.RecoveryMillis) * time.Millisecond}
-	return &localJobService{runner: runner, adapter: adapter}, nil
+	return &localJobService{runner: runner, adapter: adapter, restoreDestinations: append([]restorebinding.Binding(nil), nativeConfig.RestoreDestinations...), restoreAutomatic: nativeConfig.RestoreJobs, restoreLiteralV2: nativeConfig.RestoreLiteralV2}, nil
 }
 func (s *localJobService) start(ctx context.Context) error {
 	s.mu.Lock()

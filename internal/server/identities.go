@@ -16,21 +16,33 @@ import (
 // Agent writes are not browser endpoints: TLS key possession, JSON and an
 // absent browser Origin/fetch context are all mandatory. No CORS bypass.
 func readAgentJSON(w http.ResponseWriter, r *http.Request, store *state.Store, value any) bool {
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		denyIdentity(w, r, store, http.StatusMethodNotAllowed)
-		return false
-	}
-	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || len(r.Header.Values("Origin")) != 0 || len(r.Header.Values("Sec-Fetch-Site")) != 0 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" {
-		denyIdentity(w, r, store, http.StatusBadRequest)
-		return false
-	}
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 16<<10))
-	if err != nil || strictjson.Decode(data, value) != nil {
-		denyIdentity(w, r, store, http.StatusBadRequest)
+	if status := decodeClientJSON(w, r, value, 16<<10); status != 0 {
+		denyIdentity(w, r, store, status)
 		return false
 	}
 	return true
+}
+
+// decodeClientJSON is the shared non-browser mTLS command transport boundary.
+// Callers retain their own authorization, audit and domain errors.
+func decodeClientJSON(w http.ResponseWriter, r *http.Request, value any, limit int64) int {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		return http.StatusMethodNotAllowed
+	}
+	if r.URL.RawQuery != "" || r.URL.ForceQuery || r.URL.RawPath != "" || len(r.Header.Values("Origin")) != 0 || len(r.Header.Values("Sec-Fetch-Site")) != 0 || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" {
+		return http.StatusBadRequest
+	}
+	for _, name := range []string{"Sec-Fetch-Mode", "Sec-Fetch-Dest", "Sec-Fetch-User"} {
+		if len(r.Header.Values(name)) != 0 {
+			return http.StatusBadRequest
+		}
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	if err != nil || strictjson.Decode(data, value) != nil {
+		return http.StatusBadRequest
+	}
+	return 0
 }
 
 func denyIdentity(w http.ResponseWriter, r *http.Request, store *state.Store, status int) {
