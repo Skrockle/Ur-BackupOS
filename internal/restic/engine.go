@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -139,7 +140,9 @@ func validNativeDump(args []string) bool {
 		return false
 	}
 	snapshot, folder, ok := strings.Cut(args[3], ":")
-	if !ok || !digestID(snapshot) || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder || len(folder) > 4096 || !utf8.ValidString(folder) || strings.ContainsAny(folder, "\\\x00") {
+	// The qualified backend profile consumes Linux/POSIX names even when its
+	// pure command validation is tested on another controller platform.
+	if !ok || !digestID(snapshot) || !path.IsAbs(folder) || path.Clean(folder) != folder || len(folder) > 4096 || !utf8.ValidString(folder) || strings.ContainsAny(folder, "\\\x00") {
 		return false
 	}
 	for _, r := range folder {
