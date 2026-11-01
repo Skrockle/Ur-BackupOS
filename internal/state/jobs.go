@@ -33,6 +33,9 @@ const (
 	Unknown   OutcomeStatus = "unknown"
 	Absent    OutcomeStatus = "absent"
 	Committed OutcomeStatus = "committed"
+	// RejectedBeforeStart is a permanent, trusted adapter refusal backed by
+	// durable proof of no native start. It is never an agent/wire observation.
+	RejectedBeforeStart OutcomeStatus = "rejected-before-start"
 )
 
 // Outcome is an INTERNAL trusted adapter observation, never a wire report.
@@ -362,8 +365,11 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 	if !validTime(now) || !validID(c.ID) || o.JobID != c.ID || o.ExecutionID != c.ExecutionID {
 		return errors.New("invalid outcome identity")
 	}
-	if o.Status != Unknown && o.Status != Absent && o.Status != Committed {
+	if o.Status != Unknown && o.Status != Absent && o.Status != Committed && o.Status != RejectedBeforeStart {
 		return errors.New("invalid backend observation")
+	}
+	if o.Status == RejectedBeforeStart && (c.Kind != "restore" || !o.Quiescent || !o.NotStarted || o.Reference != "") {
+		return errors.New("invalid permanent restore rejection")
 	}
 	if o.Status == Committed && !validID(o.Reference) {
 		return errors.New("invalid committed reference")
@@ -373,7 +379,7 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 		if err != nil {
 			return err
 		}
-		if current.Reference != "" && (o.Status == Absent || (o.Status == Committed && o.Reference != current.Reference)) {
+		if current.Reference != "" && (o.Status == Absent || o.Status == RejectedBeforeStart || (o.Status == Committed && o.Reference != current.Reference)) {
 			return errors.New("backend observation contradicts known commit; reconciliation blocked")
 		}
 		state := "reconciling"
@@ -388,7 +394,7 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 			if o.Status == Committed {
 				state = "succeeded"
 				ref = o.Reference
-			} else if current.Attempt >= 3 {
+			} else if o.Status == RejectedBeforeStart || current.Attempt >= 3 {
 				state = "failed"
 			} else {
 				state = "queued"

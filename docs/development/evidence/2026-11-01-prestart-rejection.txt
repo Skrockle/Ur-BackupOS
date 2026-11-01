@@ -1,0 +1,23 @@
+2026-11-01; private synthetic state/job stores only.
+Functional RED before implementation:
+--- FAIL: TestRestorePermanentPrestartRejectionEndsFirstAttemptAndSurvivesReopen (0.01s)
+    restore_rejection_test.go:23: permanent prestart rejection must finish rather than defer invalid backend observation
+FAIL
+FAIL ur-backupos/internal/state 0.010s
+
+Focused GREEN including rejection, rollback, known commit, runner and unchanged temporary no-launch proof:
+ok ur-backupos/internal/state 0.159s
+ok ur-backupos/internal/jobs 0.046s
+Additional actual-backup negative included in subsequent full checks.
+
+Final go test ./... PASS (state 3.510s, jobs 4.539s).
+go vet ./... PASS.
+go test -race ./internal/state ./internal/jobs -count=1:
+ok ur-backupos/internal/state 79.879s
+ok ur-backupos/internal/jobs 11.475s
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./... PASS.
+GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./... PASS.
+
+No productive adapter emits the new rejection status yet.
+Synthetic runner probes do not establish native rejection-journal durability or recovery.
+No native device/VM/release qualification inferred.
