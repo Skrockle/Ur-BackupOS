@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ func (a *rejectingRestoreAdapter) Inspect(ctx context.Context, c state.Claim) (s
 	o, err := a.synthetic.Inspect(ctx, c)
 	if err == nil && a.rejected.Load() {
 		o.Status, o.NotStarted = state.RejectedBeforeStart, true
+		o.RejectionDigest = strings.Repeat("a", 64)
 	}
 	return o, err
 }
@@ -87,5 +89,61 @@ func TestRunnerPermanentRestoreRejectionNeverDefersOrReexecutes(t *testing.T) {
 				t.Fatal("permanent restore can be reclaimed", err)
 			}
 		})
+	}
+}
+
+type lateRejectingRestoreAdapter struct{ *rejectingRestoreAdapter }
+
+func (a *lateRejectingRestoreAdapter) Execute(ctx context.Context, _ state.Claim) error {
+	a.tries.Add(1)
+	<-ctx.Done()
+	a.rejected.Store(true)
+	return ctx.Err()
+}
+
+func TestRunnerExpiredOperationKeepsRejectionUnknownWithoutLedgerOrUnlock(t *testing.T) {
+	s, _ := store(t)
+	ctx := context.Background()
+	if err := s.Enqueue(ctx, state.Job{ID: "a-restore", PolicyID: "policy", Kind: "restore"}); err != nil {
+		t.Fatal(err)
+	}
+	a := &lateRejectingRestoreAdapter{&rejectingRestoreAdapter{synthetic: &synthetic{committed: map[string]string{}}}}
+	inventory, err := s.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Recover(ctx, inventory); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.ClaimNextObservedScoped(ctx, time.Now().UTC(), 1, time.Minute, load.Sample{}, a.ClaimScope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := Runner{Store: s, Adapter: a, OperationTimeout: time.Second}
+	if err := runner.perform(ctx, c); err != nil {
+		t.Fatal("expired rejection must persist unknown", err)
+	}
+	inventory, err = s.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, job := range inventory {
+		if job.ID == c.ID {
+			found = true
+			if job.State != "reconciling" || job.Token != "" {
+				t.Fatal("expired refusal finalized", job)
+			}
+		}
+	}
+	if !found || a.tries.Load() != 1 {
+		t.Fatal("native refusal not observed after timeout")
+	}
+	if _, err := s.RestoreRejectionDigest(ctx, c); err == nil {
+		t.Fatal("expired refusal acquired terminal ledger")
+	}
+	power, err := s.PowerObservation(ctx, time.Now().UTC())
+	if err != nil || power.Locks == 0 || power.Reconciling != 1 {
+		t.Fatal("expired refusal lost protection", err)
 	}
 }

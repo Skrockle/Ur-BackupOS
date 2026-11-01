@@ -17,7 +17,7 @@ type restoreDestinationPin struct {
 
 func restoreDestinationPins(c Config) ([]restoreDestinationPin, error) {
 	if !c.RestoreTargets {
-		if len(c.RestoreDestinations) != 0 || c.RestoreJobs {
+		if len(c.RestoreDestinations) != 0 || c.RestoreJobs || c.RestoreLiteralV2 {
 			return nil, ErrUnavailable
 		}
 		return nil, nil

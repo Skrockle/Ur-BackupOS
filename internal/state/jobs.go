@@ -48,6 +48,8 @@ type Outcome struct {
 	Quiescent   bool
 	// NotStarted is a trusted native proof that this attempt never launched.
 	NotStarted bool
+	// RejectionDigest binds the immutable native refusal, never a backup point.
+	RejectionDigest string
 }
 
 func randomID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
@@ -368,8 +370,11 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 	if o.Status != Unknown && o.Status != Absent && o.Status != Committed && o.Status != RejectedBeforeStart {
 		return errors.New("invalid backend observation")
 	}
-	if o.Status == RejectedBeforeStart && (c.Kind != "restore" || !o.Quiescent || !o.NotStarted || o.Reference != "") {
+	if o.Status == RejectedBeforeStart && (s.schema < 12 || c.Kind != "restore" || !o.Quiescent || !o.NotStarted || o.Reference != "" || !validFingerprint(o.RejectionDigest)) {
 		return errors.New("invalid permanent restore rejection")
+	}
+	if o.Status != RejectedBeforeStart && o.RejectionDigest != "" {
+		return errors.New("rejection evidence on another outcome")
 	}
 	if o.Status == Committed && !validID(o.Reference) {
 		return errors.New("invalid committed reference")
@@ -381,6 +386,11 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 		}
 		if current.Reference != "" && (o.Status == Absent || o.Status == RejectedBeforeStart || (o.Status == Committed && o.Reference != current.Reference)) {
 			return errors.New("backend observation contradicts known commit; reconciliation blocked")
+		}
+		if o.Status == RejectedBeforeStart {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO restore_rejections(job_id,execution_id,proof_digest) VALUES(?,?,?)", current.ID, current.ExecutionID, o.RejectionDigest); err != nil {
+				return err
+			}
 		}
 		state := "reconciling"
 		next := now.Add(5 * time.Second).UnixNano()

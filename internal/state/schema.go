@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 11
+const SchemaVersion = 12
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -169,7 +169,15 @@ var tablesV11 = func() map[string]string {
 	return r
 }()
 
-var tables = tablesV11
+var tablesV12 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV11 {
+		r[k] = v
+	}
+	r["restore_rejections"] = restoreRejectionTable
+	return r
+}()
+var tables = tablesV12
 
 func migrateInitial(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -202,6 +210,9 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, restoreRequestTable); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, restoreRejectionTable); err != nil {
 		return err
 	}
 	for _, name := range vaultTables {
@@ -251,6 +262,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV9
 	} else if expected == 10 {
 		definitions = tablesV10
+	} else if expected == 11 {
+		definitions = tablesV11
 	}
 	var app, version int
 	var pageSize int
@@ -345,6 +358,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 11 {
 		if err = validateRestoreRequests(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 12 {
+		if err = validateRestoreRejections(ctx, db); err != nil {
 			return err
 		}
 	}

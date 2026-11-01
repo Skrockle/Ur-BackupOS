@@ -1,0 +1,43 @@
+package restic
+
+import (
+	"context"
+	"path/filepath"
+	"time"
+
+	"ur-backupos/internal/state"
+)
+
+// loadRestoreCatalog is shared by preflight and target-content verification.
+// Only the fixed authenticated snapshot/root and bounded native tree IDs enter
+// the engine. live keeps the owning destination/inspection binding current.
+func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b Binding, point QualifiedRestorePoint, password []byte, live func() bool) (*restoreCatalog, error) {
+	load := func(kind, selector string) ([]byte, error) {
+		if _, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC()); err != nil || ctx.Err() != nil || !live() {
+			return nil, ErrUnavailable
+		}
+		native, err := a.engine.invoke(ctx, b, password, time.Time{}, "cat", kind, selector)
+		if !native.Quiet {
+			a.fenceRestore(claim.ExecutionID)
+			return nil, ErrUncertain
+		}
+		if err != nil {
+			return nil, err
+		}
+		return native.Stdout, nil
+	}
+	raw, err := load("tree", point.SnapshotID()+":"+filepath.Dir(b.SourcePath))
+	if err != nil {
+		return nil, err
+	}
+	nodes, err := parseNativeTree(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, root := range nodes {
+		if root.Name == filepath.Base(b.SourcePath) {
+			return buildRestoreCatalog(ctx, root, func(id string) ([]byte, error) { return load("blob", id) })
+		}
+	}
+	return nil, ErrIdentity
+}

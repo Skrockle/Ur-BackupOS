@@ -1,0 +1,13 @@
+=== RUN   TestNativeLiteralV2RestoreLauncherWithoutOriginal
+    restore_literal_launcher_test.go:123: actual newly pinned format-2 helper restored 5 exact literal selection entries without original, siblings excluded, partial hardlink/symlink retained, repository unchanged; process facts only, no controller commit
+--- PASS: TestNativeLiteralV2RestoreLauncherWithoutOriginal (5.17s)
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: new-restore
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: reconcile-completion
+--- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores (62.85s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore (31.61s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion (31.24s)
+PASS
+ok  	ur-backupos/internal/nativelab	69.055s

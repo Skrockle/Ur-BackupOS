@@ -114,46 +114,13 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		if err != nil {
 			return err
 		}
-		load := func(kind, selector string) ([]byte, error) {
-			if _, err := a.config.Store.InspectClaim(ctx, op.claim, time.Now().UTC()); err != nil || ctx.Err() != nil {
-				return nil, ErrUnavailable
-			}
-			native, err := a.engine.invoke(ctx, op.binding, password, time.Time{}, "cat", kind, selector)
-			if !native.Quiet {
-				a.fenceRestore(op.claim.ExecutionID)
-				return nil, ErrUncertain
-			}
-			if err != nil {
-				return nil, err
-			}
-			return native.Stdout, nil
-		}
-		raw, err := load("tree", point.SnapshotID()+":"+filepath.Dir(op.binding.SourcePath))
+		catalog, err := a.loadRestoreCatalog(ctx, op.claim, op.binding, point, password, func() bool { return destination.Check() == nil })
 		if err != nil {
 			return err
 		}
-		nodes, err := parseNativeTree(raw)
-		if err != nil {
-			return err
-		}
-		var rootNode nativeTreeNode
-		found := false
-		for _, node := range nodes {
-			if node.Name == filepath.Base(op.binding.SourcePath) {
-				rootNode = node
-				found = true
-			}
-		}
-		if !found {
-			return ErrIdentity
-		}
-		rootMetadata, err := directoryMetadata(rootNode)
+		rootMetadata, err := directoryMetadata(catalog.Root)
 		if err != nil || objectDigest(rootMetadata) != rootRecord.MetadataDigest {
 			return ErrIdentity
-		}
-		catalog, err := buildRestoreCatalog(ctx, rootNode, func(id string) ([]byte, error) { return load("blob", id) })
-		if err != nil {
-			return err
 		}
 		catalog, err = selectRestoreCatalog(ctx, catalog, e.plan.Paths)
 		if err != nil {

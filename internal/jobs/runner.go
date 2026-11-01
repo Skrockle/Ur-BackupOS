@@ -296,6 +296,10 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 		// owner confirms actual process/helper quiescence after cancellation.
 		observation.Quiescent = false
 		observation.NotStarted = false
+		if observation.Status == state.RejectedBeforeStart {
+			observation.Status = state.Unknown
+			observation.RejectionDigest = ""
+		}
 	}
 	if err := r.Store.Resolve(persist, c, time.Now().UTC(), observation); err != nil {
 		return err

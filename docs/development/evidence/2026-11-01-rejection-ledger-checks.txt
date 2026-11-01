@@ -1,0 +1,21 @@
+2026-11-01; private synthetic fixtures only.
+Functional RED, unbound digest before implementation:
+--- FAIL: TestRestorePermanentRejectionRequiresDurableDigestBinding (0.01s)
+    restore_rejection_test.go:20: unbound permanent rejection accepted
+FAIL ur-backupos/internal/state 0.012s
+
+Functional RED, timeout before runner correction:
+--- FAIL: TestRunnerExpiredOperationKeepsRejectionUnknownWithoutLedgerOrUnlock (1.01s)
+    restore_rejection_test.go:124: expired rejection must persist unknown invalid permanent restore rejection
+FAIL ur-backupos/internal/jobs 1.012s
+
+Focused migration/ledger/recovery-4..11/negative cases GREEN:
+ok ur-backupos/internal/state 0.406s
+ok ur-backupos/internal/jobs 1.038s
+Corrected timeout-only test PASS (1.013s).
+Final go test ./... PASS; go vet ./... PASS.
+Final state race 92.048s; jobs race 12.616s PASS (separate exact log).
+Additional catalog/selection/dump/literal-profile race 1.208s PASS.
+Windows/amd64 and Darwin/arm64 go build ./... PASS.
+Native current-schema runner/whole-root reconciliation plus standalone literal-v2 helper PASS 69.055s.
+No productive native rejection writer or selective controller execution enabled.
