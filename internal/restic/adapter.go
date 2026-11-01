@@ -24,6 +24,7 @@ type Adapter struct {
 	source            *sourceProcess
 	uncertain         map[string]bool
 	completedRestores map[string]restoreEvidence
+	rejectedRestores  map[string]restoreRejectionEvidence
 	root              *os.Root
 	guard             *os.File
 	bindings          map[string]Binding
@@ -254,12 +255,17 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 			}
 		}
 	}
+	rejected, err := a.recoverRestoreRejections(ctx, known)
+	if err != nil {
+		return err
+	}
 	completed, err := a.recoverRestoreTargets(ctx, known)
 	if err != nil {
 		return err
 	}
 	a.mu.Lock()
 	a.completedRestores = completed
+	a.rejectedRestores = rejected
 	a.recovered = true
 	a.mu.Unlock()
 	return nil
@@ -520,8 +526,12 @@ func (a *Adapter) ClaimScope() state.ClaimScope {
 	scope := state.ClaimScope{PolicyIDs: policies, Kinds: []string{"backup"}}
 	if a.config.RestoreJobs && a.manifest.RestoreJobs {
 		scope.Kinds = append(scope.Kinds, "restore")
+		selection := state.RestoreWholeRoot
+		if a.literalRestoreProfile() {
+			selection = state.RestoreLiteralV2
+		}
 		for _, pin := range a.manifest.RestoreDestinations {
-			scope.Restores = append(scope.Restores, state.RestoreClaimCapability{PolicyID: pin.PolicyID, DestinationID: pin.ID, DestinationDigest: pin.Digest, Selection: state.RestoreWholeRoot})
+			scope.Restores = append(scope.Restores, state.RestoreClaimCapability{PolicyID: pin.PolicyID, DestinationID: pin.ID, DestinationDigest: pin.Digest, Selection: selection})
 		}
 	}
 	return scope

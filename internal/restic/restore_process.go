@@ -102,7 +102,7 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 		return nil, ErrUnavailable
 	}
 	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
-	if err != nil || len(request.Paths) != 1 || request.Paths[0] != "." {
+	if err != nil || !a.allowsRestoreSelection(request.Paths) {
 		return nil, ErrUnavailable
 	}
 	box, err := a.PrepareRestoreTarget(ctx, current, destination)
@@ -208,5 +208,9 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 }
 
 func (a *Adapter) restorePlan(b Binding, c state.Claim, request state.RestoreRequest, destination restorebinding.Binding, targetIdentity, snapshot, digest string) sourceexec.RestorePlan {
-	return sourceexec.RestorePlan{Format: 1, Instance: a.manifest.Instance, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "restore", LeaseUntil: c.LeaseUntil, StartBefore: c.StartBefore}, DestinationID: destination.ID(), DestinationDigest: destination.Fingerprint(), TargetIdentity: targetIdentity, IntentDigest: objectDigest(request), NativeConfigSHA256: b.NativeConfigSHA256, SnapshotID: snapshot, SnapshotDigest: digest, SourceRoot: b.SourcePath, Paths: append([]string(nil), request.Paths...), MaximumMillis: a.source.config.MaximumMillis}
+	format := 1
+	if a.literalRestoreProfile() && !(len(request.Paths) == 1 && request.Paths[0] == ".") {
+		format = 2
+	}
+	return sourceexec.RestorePlan{Format: format, Instance: a.manifest.Instance, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "restore", LeaseUntil: c.LeaseUntil, StartBefore: c.StartBefore}, DestinationID: destination.ID(), DestinationDigest: destination.Fingerprint(), TargetIdentity: targetIdentity, IntentDigest: objectDigest(request), NativeConfigSHA256: b.NativeConfigSHA256, SnapshotID: snapshot, SnapshotDigest: digest, SourceRoot: b.SourcePath, Paths: append([]string(nil), request.Paths...), MaximumMillis: a.source.config.MaximumMillis}
 }

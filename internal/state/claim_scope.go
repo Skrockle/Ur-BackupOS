@@ -14,6 +14,7 @@ type ClaimScope struct {
 }
 
 const RestoreWholeRoot = "whole-root"
+const RestoreLiteralV2 = "literal-v2"
 
 type RestoreClaimCapability struct {
 	PolicyID, DestinationID, DestinationDigest, Selection string
@@ -50,7 +51,7 @@ func (s ClaimScope) Validate() error {
 		covered, seen := map[string]bool{}, map[string]bool{}
 		for _, capability := range s.Restores {
 			key := capability.PolicyID + ":" + capability.DestinationID
-			if !policies[capability.PolicyID] || !validID(capability.DestinationID) || !validFingerprint(capability.DestinationDigest) || capability.Selection != RestoreWholeRoot || seen[key] {
+			if !policies[capability.PolicyID] || !validID(capability.DestinationID) || !validFingerprint(capability.DestinationDigest) || (capability.Selection != RestoreWholeRoot && capability.Selection != RestoreLiteralV2) || seen[key] {
 				return errors.New("invalid restore capability")
 			}
 			seen[key] = true
@@ -82,7 +83,7 @@ func (s ClaimScope) allowsRestore(ctx context.Context, db schemaReader, c Claim)
 		return false, errRestoreRequest
 	}
 	for _, capability := range s.Restores {
-		if capability.PolicyID == c.PolicyID && capability.DestinationID == request.DestinationID && capability.DestinationDigest == request.DestinationDigest && capability.Selection == RestoreWholeRoot && len(request.Paths) == 1 && request.Paths[0] == "." {
+		if capability.PolicyID == c.PolicyID && capability.DestinationID == request.DestinationID && capability.DestinationDigest == request.DestinationDigest && (capability.Selection == RestoreLiteralV2 || capability.Selection == RestoreWholeRoot && len(request.Paths) == 1 && request.Paths[0] == ".") {
 			return true, nil
 		}
 	}

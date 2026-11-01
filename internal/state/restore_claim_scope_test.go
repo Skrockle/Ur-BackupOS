@@ -84,6 +84,26 @@ func TestRestoreCapabilitiesLeaveUnsupportedIntentsUnclaimed(t *testing.T) {
 		t.Fatal("legacy trusted scope semantics changed", err)
 	}
 }
+
+func TestLiteralRestoreCapabilityClaimsCanonicalSelectionOnlyAtPinnedDestination(t *testing.T) {
+	s, _, request, b := restoreRequestFixture(t)
+	ctx := context.Background()
+	request.ID = "selected"
+	request.Paths = []string{"docs/file"}
+	if err := s.CreateRestoreRequest(ctx, LocalVaultCaller(), request, b); err != nil {
+		t.Fatal(err)
+	}
+	scope := ClaimScope{PolicyIDs: []string{b.PolicyID()}, Kinds: []string{"restore"}, Restores: []RestoreClaimCapability{{PolicyID: b.PolicyID(), DestinationID: b.ID(), DestinationDigest: b.Fingerprint(), Selection: RestoreLiteralV2}}}
+	wrong := scope.Clone()
+	wrong.Restores[0].DestinationDigest = strings.Repeat("f", 64)
+	if _, err := s.ClaimNextObservedScoped(ctx, time.Now().UTC(), 1, time.Minute, load.Sample{}, wrong); !errors.Is(err, ErrNoJob) {
+		t.Fatal("literal capability crossed destination pin", err)
+	}
+	c, err := s.ClaimNextObservedScoped(ctx, time.Now().UTC(), 1, time.Minute, load.Sample{}, scope)
+	if err != nil || c.ID != request.ID || c.Attempt != 1 {
+		t.Fatal("literal capability did not claim selection", err)
+	}
+}
 func TestRestoreCapabilitiesValidateAndCloneFiniteAuthority(t *testing.T) {
 	good := ClaimScope{PolicyIDs: []string{"daily"}, Kinds: []string{"backup", "restore"}, Restores: []RestoreClaimCapability{{PolicyID: "daily", DestinationID: "destination", DestinationDigest: strings.Repeat("a", 64), Selection: RestoreWholeRoot}}}
 	if err := good.Validate(); err != nil {

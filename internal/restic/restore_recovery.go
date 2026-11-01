@@ -52,7 +52,7 @@ func restoreMembers(journal string, complete bool) bool {
 }
 func (a *Adapter) restoreDestination(ctx context.Context, c state.Claim) (state.RestoreRequest, restorebinding.Binding, error) {
 	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), c.ID)
-	if err != nil || c.Kind != "restore" || c.ArchiveTargetID != "" || len(request.Paths) != 1 || request.Paths[0] != "." {
+	if err != nil || c.Kind != "restore" || c.ArchiveTargetID != "" || !a.allowsRestoreSelection(request.Paths) {
 		return request, restorebinding.Binding{}, ErrUnavailable
 	}
 	b, ok := a.bindings[c.PolicyID]
@@ -282,6 +282,14 @@ func (a *Adapter) inspectRestore(ctx context.Context, claim state.Claim) (outcom
 	_, _, err = a.restoreDestination(ctx, current)
 	if err != nil {
 		return outcome, err
+	}
+	if _, err := os.Lstat(filepath.Join(a.config.RuntimeDirectory, "restore-rejection-"+current.ExecutionID)); !os.IsNotExist(err) {
+		outcome, err = a.inspectRestoreRejection(ctx, current)
+		if err != nil {
+			a.fenceRestore(current.ExecutionID)
+			return outcome, jobs.ErrAdapterFenced
+		}
+		return outcome, nil
 	}
 	journal := filepath.Join(a.config.RuntimeDirectory, "restore-target-"+current.ExecutionID)
 	if _, err := os.Lstat(journal); os.IsNotExist(err) {

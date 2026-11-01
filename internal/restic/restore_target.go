@@ -26,7 +26,24 @@ func (a *Adapter) PrepareRestoreTarget(ctx context.Context, claim state.Claim, d
 	if a.validateRestoreDestination(destination) != nil || !a.restoreTargetsAbsent() {
 		return nil, ErrUncertain
 	}
-	point, err := a.QualifyRestorePoint(ctx, claim, destination)
+	current, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC())
+	if err != nil || current.Kind != "restore" || current.Reconciling {
+		return nil, ErrUnavailable
+	}
+	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
+	if err != nil || !a.allowsRestoreSelection(request.Paths) {
+		return nil, ErrUnavailable
+	}
+	if !(len(request.Paths) == 1 && request.Paths[0] == ".") {
+		observation, err := a.PreflightRestoreSelection(ctx, current, destination)
+		if err != nil {
+			return nil, err
+		}
+		if observation.Rejected {
+			return nil, ErrUnavailable
+		}
+	}
+	point, err := a.QualifyRestorePoint(ctx, current, destination)
 	if err != nil {
 		return nil, err
 	}
@@ -34,11 +51,11 @@ func (a *Adapter) PrepareRestoreTarget(ctx context.Context, claim state.Claim, d
 		return nil, ErrUncertain
 	}
 	defer func() { a.mu.Lock(); delete(a.active, claim.ExecutionID); a.mu.Unlock() }()
-	current, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC())
+	current, err = a.config.Store.InspectClaim(ctx, current, time.Now().UTC())
 	if err != nil || current.Reconciling || current.Kind != "restore" {
 		return nil, ErrUnavailable
 	}
-	request, err := a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
+	request, err = a.config.Store.RestoreRequest(ctx, state.LocalVaultCaller(), current.ID)
 	if err != nil || request.PointReference != point.SnapshotID() || request.PointJobID != point.PointJobID() || request.DestinationDigest != destination.Fingerprint() || destination.Check() != nil {
 		return nil, ErrIdentity
 	}
@@ -80,6 +97,13 @@ func (a *Adapter) restoreTargetsReadyLocked() bool {
 		return false
 	}
 	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "restore-rejection-") {
+			execution := strings.TrimPrefix(entry.Name(), "restore-rejection-")
+			proof, ok := a.rejectedRestores[execution]
+			if !entry.IsDir() || !randomID(execution) || !ok || !proof.unchanged() {
+				return false
+			}
+		}
 		if strings.HasPrefix(entry.Name(), "restore-target-") {
 			execution := strings.TrimPrefix(entry.Name(), "restore-target-")
 			proof, ok := a.completedRestores[execution]

@@ -1,0 +1,52 @@
+=== RUN   TestNativeRouterTwoAdaptersShareRunnerAndRestore
+    adapter_test.go:546: first-routed: native receipt, isolated restore and 1 manifest entries verified
+    adapter_test.go:546: second-routed: native receipt, isolated restore and 1 manifest entries verified
+    adapter_test.go:590: both native inventories accepted after controller and adapter restart; completed references and untouched queue preserved
+--- PASS: TestNativeRouterTwoAdaptersShareRunnerAndRestore (14.68s)
+=== RUN   TestNativeRunnerLiteralRestoresAndHistoricalCompletion
+=== RUN   TestNativeRunnerLiteralRestoresAndHistoricalCompletion/queue
+    restore_literal_runner_test.go:285: actual common Runner backup -> original absent -> scoped literal-v2 queue -> native missing selection rejection or format-2 process/full metadata+contents/durable completion/atomic commit; independent selected inventory and partial hardlinks correct, historical execution retained, no extra target/locks: queue
+=== RUN   TestNativeRunnerLiteralRestoresAndHistoricalCompletion/reconcile-completion
+    restore_literal_runner_test.go:285: actual common Runner backup -> original absent -> scoped literal-v2 queue -> native missing selection rejection or format-2 process/full metadata+contents/durable completion/atomic commit; independent selected inventory and partial hardlinks correct, historical execution retained, no extra target/locks: reconcile-completion
+--- PASS: TestNativeRunnerLiteralRestoresAndHistoricalCompletion (158.11s)
+    --- PASS: TestNativeRunnerLiteralRestoresAndHistoricalCompletion/queue (113.68s)
+    --- PASS: TestNativeRunnerLiteralRestoresAndHistoricalCompletion/reconcile-completion (44.43s)
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/present
+    restore_preflight_test.go:195: actual authenticated literal selection qualified without original, target/start/commit or rejection journal
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/reject
+    restore_preflight_test.go:270: actual shared Runner backup -> original absent -> authenticated missing selection -> immutable native refusal without box/start -> fresh Inspect/current Resolve -> failed attempt 1, exact ledger, no locks -> source-independent restart accepted: reject
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/before-commit
+    restore_preflight_test.go:270: actual shared Runner backup -> original absent -> authenticated missing selection -> immutable native refusal without box/start -> fresh Inspect/current Resolve -> failed attempt 1, exact ledger, no locks -> source-independent restart accepted: before-commit
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/changed-record
+    restore_preflight_test.go:259: actual terminal journal/ledger contradiction fenced after restart, no adoption or cleanup: changed-record
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/missing-journal
+    restore_preflight_test.go:259: actual terminal journal/ledger contradiction fenced after restart, no adoption or cleanup: missing-journal
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/orphan-box
+    restore_preflight_test.go:157: actual orphan/partial preflight refused before secret, resources retained and restart fenced: orphan-box
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/partial-prefix
+    restore_preflight_test.go:157: actual orphan/partial preflight refused before secret, resources retained and restart fenced: partial-prefix
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/wrong-claim
+    restore_preflight_test.go:270: actual shared Runner backup -> original absent -> authenticated missing selection -> immutable native refusal without box/start -> fresh Inspect/current Resolve -> failed attempt 1, exact ledger, no locks -> source-independent restart accepted: wrong-claim
+=== RUN   TestNativeRestoreSelectionPreflightDurabilityAndRecovery/lost-live-claim
+    restore_preflight_test.go:172: actual pidfd-confirmed stopped metadata reader canceled/joined by shared claim observer; unknown retained locks, no target/rejection/ledger, original point retained
+--- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery (146.58s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/present (15.25s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/reject (18.94s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/before-commit (19.21s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/changed-record (18.90s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/missing-journal (19.65s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/orphan-box (12.11s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/partial-prefix (11.66s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/wrong-claim (18.83s)
+    --- PASS: TestNativeRestoreSelectionPreflightDurabilityAndRecovery/lost-live-claim (12.02s)
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: new-restore
+=== RUN   TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion
+    restore_runner_test.go:194: actual common Runner backup -> controller/adapter restart and absent original -> scoped queue skips selective/legacy/foreign intents -> automatic private root restore or fresh-claim reconciliation -> product verification/durable completion/atomic Store success; independent manifest matches; unsupported attempts remain zero; locks released: reconcile-completion
+--- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores (60.98s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/new-restore (30.32s)
+    --- PASS: TestNativeRunnerClaimsOnlyPinnedWholeRootRestores/reconcile-completion (30.66s)
+PASS
+ok  	ur-backupos/internal/nativelab	381.396s

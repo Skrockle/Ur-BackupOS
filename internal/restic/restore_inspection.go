@@ -2,12 +2,10 @@ package restic
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"time"
 	"ur-backupos/internal/privatefs"
-	"ur-backupos/internal/processwatch"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 )
@@ -41,12 +39,10 @@ func (a *Adapter) openRestoreInspectionMode(ctx context.Context, claim state.Cla
 	}
 	active := false
 	var target *os.File
-	var stopObservation context.CancelFunc
-	var observationDone chan struct{}
+	var stopObservation func()
 	cleanup := func() {
 		if stopObservation != nil {
 			stopObservation()
-			<-observationDone
 		}
 		if target != nil {
 			target.Close()
@@ -112,22 +108,7 @@ func (a *Adapter) openRestoreInspectionMode(ctx context.Context, claim state.Cla
 	if err != nil {
 		return nil, nil, err
 	}
-	observeCtx, stop := context.WithCancel(ctx)
-	stopObservation = stop
-	observationDone = make(chan struct{})
-	go func() {
-		err := processwatch.FeedHeartbeats(observeCtx, io.Discard, current.ExecutionID, current.LeaseUntil, func() (time.Time, error) {
-			fresh, err := a.config.Store.InspectClaim(observeCtx, current, time.Now().UTC())
-			if err != nil || fresh.Reconciling && !reconciliation || fresh.Kind != "restore" || fresh.PolicyID != current.PolicyID || fresh.ArchiveTargetID != "" || !fresh.StartBeforeKnown || !fresh.StartBefore.Equal(current.StartBefore) || destination.Check() != nil {
-				return time.Time{}, ErrUnavailable
-			}
-			return fresh.LeaseUntil, nil
-		})
-		if err != nil && observeCtx.Err() == nil {
-			cancelLimit()
-		}
-		close(observationDone)
-	}()
+	stopObservation = a.observeRestoreClaim(ctx, current, destination, reconciliation, cancelLimit)
 	return &restoreInspection{ctx, current, pointJob, request, b, start, process, journal, root, target}, cleanup, nil
 }
 

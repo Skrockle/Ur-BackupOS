@@ -4,7 +4,7 @@
 
 1. November 2026, Codex, #17/#14/#15. Vorläufig entschieden, unabhängige Sicherheits-/Betriebsabnahme offen. REQ-ARCH-002, REQ-JOB-001, REQ-RESTORE-001/002; SEC-001/003/006/008/011/012/016/020/021. Baut auf [Auswahlkatalog](2026-11-01-restore-selection-catalog.md), [Planformat 2](2026-11-01-restore-launcher-literal-v2.md) und [endgültiger Stateablehnung](2026-11-01-restore-prestart-rejection.md) auf.
 
-Geplante Folgeintegration: bislang sind gemeinsamer Katalogloader und privates Manifestprofil vorbereitet; `PreflightRestoreSelection`, nativer Ablehnungsbeleg und dessen Recovery sind noch nicht implementiert oder aktiviert. Die folgende Entscheidung beschreibt ihre verbindliche Ausführung, keine bereits verfügbare Produktfunktion.
+Interner Vorlauf-/Ablehnungsowner und Recovery sind inzwischen implementiert; tatsächliche Qualifikation und verbleibende Grenzen im [Ausführungsbericht](../development/2026-11-01-managed-literal-restore.md). Öffentliche Produkt-/Plattformfreigabe bleibt offen. [Selektive Ausführung am gemeinsamen Runner](2026-11-01-literal-restore-execution.md) ist die darauf aufbauende ausdrückliche Entscheidung; alte Whole-Root-Profile bleiben unverändert.
 
 ## Optionen und Entscheidung
 

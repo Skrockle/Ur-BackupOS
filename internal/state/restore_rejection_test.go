@@ -80,6 +80,10 @@ func TestRestorePermanentPrestartRejectionEndsFirstAttemptAndSurvivesReopen(t *t
 	if digest, err := reopened.RestoreRejectionDigest(ctx, c); err != nil || digest != o.RejectionDigest {
 		t.Fatal("durable rejection digest lost", err)
 	}
+	ledger, err := reopened.RestoreRejectionInventory(ctx)
+	if err != nil || len(ledger) != 1 || ledger[0].JobID != c.ID || ledger[0].PolicyID != c.PolicyID || ledger[0].ExecutionID != c.ExecutionID || ledger[0].Digest != o.RejectionDigest {
+		t.Fatal("bounded rejection inventory lost binding", err)
+	}
 	wrong := c
 	wrong.ExecutionID = strings.Repeat("b", 32)
 	if _, err := reopened.RestoreRejectionDigest(ctx, wrong); err == nil {
