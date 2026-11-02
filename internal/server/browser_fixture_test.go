@@ -11,10 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 type browserFixture struct {
@@ -28,12 +31,16 @@ type browserFixture struct {
 }
 
 func liveBrowserFixture(t *testing.T, large ...bool) *browserFixture {
+	return configuredBrowserFixture(t, false, large...)
+}
+
+func configuredBrowserFixture(t *testing.T, restore bool, large ...bool) *browserFixture {
 	t.Helper()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("native state unsupported")
 	}
 	cfg, ca, admin, _ := fixture(t)
-	root := t.TempDir()
+	root := testsupport.TempDir(t)
 	ctx := context.Background()
 	cfg.StateDir = filepath.Join(root, "state")
 	cfg.ManagedIdentities = true
@@ -78,6 +85,34 @@ func liveBrowserFixture(t *testing.T, large ...bool) *browserFixture {
 			t.Fatal(err)
 		}
 	}
+	var restoreService *localJobService
+	if restore {
+		now := time.Now().UTC()
+		claim, err := st.ClaimNext(ctx, now, 1, time.Minute)
+		if err != nil || claim.ID != "alpha" {
+			t.Fatal("synthetic restore point", err)
+		}
+		if err := st.Resolve(ctx, claim, now, state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: strings.Repeat("a", 64), Quiescent: true}); err != nil {
+			t.Fatal(err)
+		}
+		parent := filepath.Join(root, "restore-parent")
+		if err := os.Mkdir(parent, 0700); err != nil {
+			t.Fatal(err)
+		}
+		profile := filepath.Join(root, "restore-profile")
+		if err := restorebinding.Initialize(profile, []restorebinding.Registration{{ID: "restore-volume", PolicyID: "alpha", SourceID: "alpha", RepositoryID: "alpha", Root: parent}}, []string{st.Directory()}); err != nil {
+			t.Fatal(err)
+		}
+		registry, err := restorebinding.Open(profile, []string{st.Directory()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		binding, err := registry.Lookup("restore-volume", "alpha")
+		if err != nil {
+			t.Fatal(err)
+		}
+		restoreService = &localJobService{restoreAutomatic: true, restoreLiteralV2: true, restoreDestinations: []restorebinding.Binding{binding}}
+	}
 	st.Close()
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
@@ -92,6 +127,9 @@ func liveBrowserFixture(t *testing.T, large ...bool) *browserFixture {
 		t.Fatal(err)
 	}
 	f.server = s
+	if restore {
+		s.browser.jobs = restoreService
+	}
 	run, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(run, listener) }()
@@ -134,7 +172,22 @@ func TestBrowserLiveFixture(t *testing.T) {
 	if !filepath.IsAbs(manifest) {
 		t.Fatal("absolute manifest path required")
 	}
-	f := liveBrowserFixture(t, true)
+	writeLiveBrowserFixture(t, liveBrowserFixture(t, true), manifest)
+}
+
+func TestBrowserRestoreLiveFixture(t *testing.T) {
+	manifest := os.Getenv("URBACKUPOS_BROWSER_RESTORE_FIXTURE")
+	if manifest == "" {
+		t.Skip("explicit restore browser fixture not selected")
+	}
+	if !filepath.IsAbs(manifest) {
+		t.Fatal("absolute manifest path required")
+	}
+	writeLiveBrowserFixture(t, configuredBrowserFixture(t, true), manifest)
+}
+
+func writeLiveBrowserFixture(t *testing.T, f *browserFixture, manifest string) {
+	t.Helper()
 	data, err := json.Marshal(f)
 	if err != nil {
 		t.Fatal(err)

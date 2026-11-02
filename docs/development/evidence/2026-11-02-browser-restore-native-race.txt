@@ -1,0 +1,14 @@
+Captured terminal output from the explicit synthetic Rocky10 native probe.
+Restic/rest-server and Race helper pins: development report, same fixed binaries.
+No separate-lab-VM qualification; no product release.
+
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/api
+    actual api mTLS preview/create/retry and pinned server Runner/Vault/literal restore without original source, mTLS status, independent 257-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/browser-form
+    actual browser-form mTLS preview/create/retry and pinned server Runner/Vault/literal restore without original source, mTLS status, independent 257-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked
+--- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource (67.34s)
+    --- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/api (33.78s)
+    --- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/browser-form (33.56s)
+PASS
+ok  ur-backupos/internal/nativelab 68.392s

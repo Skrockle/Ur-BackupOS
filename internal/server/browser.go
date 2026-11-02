@@ -29,6 +29,7 @@ type browserUI struct {
 	store             *state.Store
 	host              string
 	recovery, managed bool
+	jobs              *localJobService
 }
 type browserRow struct {
 	Cells     []string
@@ -56,6 +57,7 @@ type browserView struct {
 	ShowDenials                                                bool
 	Pools                                                      []state.JobPool
 	ListPath, CreatePath, CreateLabel, StateFilter             string
+	CanRestore                                                 bool
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -64,7 +66,7 @@ func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*b
 		return nil, err
 	}
 	u, _ := url.Parse(origin)
-	return &browserUI{sessions, store, u.Host, recovery, managed}, nil
+	return &browserUI{sessions: sessions, store: store, host: u.Host, recovery: recovery, managed: managed}, nil
 }
 func csrfCookie(r *http.Request) string {
 	value := ""
@@ -101,7 +103,11 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 	if r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" || len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("X-CSRF-Token")) != 0 || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return false
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	limit := int64(4096)
+	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create"}, r.URL.Path) {
+		limit = 64 << 10
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if r.ParseForm() != nil {
 		return false
 	}
@@ -129,6 +135,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
+	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
 			_ = b.store.NoteIdentityDenial(r.Context(), time.Now())
@@ -257,6 +264,9 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		return
 	}
 	if b.poolRoute(w, r, c, &v, fail) {
+		return
+	}
+	if b.restoreRoute(w, r, c, &v, fail) {
 		return
 	}
 	if b.workspaceRoute(w, r, c, &v, fail) {

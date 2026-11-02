@@ -1,0 +1,132 @@
+package server
+
+import (
+	"context"
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBrowserRestorePreviewCreateScopeAndCSRF(t *testing.T) {
+	f := configuredBrowserFixture(t, true)
+	type session struct {
+		client  *http.Client
+		cookies []*http.Cookie
+		csrf    string
+	}
+	login := func(name string) session {
+		client := f.client(t, name)
+		r, _ := http.NewRequest("POST", f.URL+"/admin/login", nil)
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", f.URL)
+		res, err := client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 303 {
+			t.Fatal("login", res.StatusCode)
+		}
+		out := session{client: client, cookies: res.Cookies()}
+		for _, cookie := range out.cookies {
+			if cookie.Name == csrfCookieName {
+				out.csrf = cookie.Value
+			}
+		}
+		return out
+	}
+	operator, auditor := login("operator"), login("auditor")
+	request := func(s session, method, path string, values url.Values) (int, string, string) {
+		r, _ := http.NewRequest(method, f.URL+path, strings.NewReader(values.Encode()))
+		if method == "POST" {
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			r.Header.Set("Origin", f.URL)
+		}
+		for _, cookie := range s.cookies {
+			r.AddCookie(cookie)
+		}
+		r.Header.Set("Accept-Language", "en")
+		res, err := s.client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, string(raw), res.Header.Get("Location")
+	}
+	if code, _, _ := request(auditor, "GET", "/admin/restores/new", nil); code != 403 {
+		t.Fatal("auditor restore", code)
+	}
+	code, body, _ := request(operator, "GET", "/admin/restores/new", nil)
+	if code != 200 || !strings.Contains(body, "Prepare restore") || strings.Contains(body, `value="hidden"`) {
+		t.Fatal("scoped restore form", code)
+	}
+	match := regexp.MustCompile(`name="id" value="([^"]+)"`).FindStringSubmatch(body)
+	if len(match) != 2 {
+		t.Fatal("stable job ID missing")
+	}
+	id := html.UnescapeString(match[1])
+	values := url.Values{"id": {id}, "point": {"alpha"}, "destination": {"restore-volume"}, "paths": {"docs/file\ndocs"}, "csrf": {operator.csrf}}
+	count := func(want int) {
+		inventory, err := f.server.state.Inventory(context.Background())
+		if err != nil || len(inventory) != want {
+			t.Fatal("unexpected work", len(inventory), want, err)
+		}
+	}
+	count(2)
+	copyValues := func() url.Values {
+		out := url.Values{}
+		for key, value := range values {
+			out[key] = append([]string(nil), value...)
+		}
+		return out
+	}
+	bad := copyValues()
+	bad.Set("csrf", "wrong")
+	if code, _, _ := request(operator, "POST", "/admin/restores/preview", bad); code != 403 {
+		t.Fatal("CSRF bypass", code)
+	}
+	bad = copyValues()
+	bad["point"] = []string{"alpha", "hidden"}
+	if code, _, _ := request(operator, "POST", "/admin/restores/preview", bad); code != 400 {
+		t.Fatal("duplicate field", code)
+	}
+	bad = copyValues()
+	bad.Set("paths", "../escape")
+	if code, body, _ := request(operator, "POST", "/admin/restores/preview", bad); code != 422 || !strings.Contains(body, `aria-invalid="true"`) || !strings.Contains(body, "../escape") {
+		t.Fatal("invalid selection lost", code)
+	}
+	if code, body, _ = request(operator, "POST", "/admin/restores/preview", values); code != 200 || !strings.Contains(body, "Restore preview") || !strings.Contains(body, "Change selection") || !strings.Contains(body, `name="paths" value="docs"`) {
+		t.Fatal("canonical preview", code)
+	}
+	count(2)
+	values.Set("paths", "docs")
+	if code, body, _ := request(operator, "POST", "/admin/restores/new", values); code != 200 || !strings.Contains(body, "docs</textarea>") || !strings.Contains(body, id) || !strings.Contains(body, `data-unsaved="true"`) {
+		t.Fatal("edit lost draft", code)
+	}
+	for range 2 {
+		code, _, location := request(operator, "POST", "/admin/restores/create", values)
+		if code != 303 || location != "/admin/jobs/detail?id="+id {
+			t.Fatal("create/retry", code, location)
+		}
+	}
+	count(3)
+	if code, body, _ := request(operator, "GET", "/admin/jobs/detail?id="+id, nil); code != 200 || !strings.Contains(body, id) {
+		t.Fatal("saved detail", code)
+	}
+	if err := f.server.state.RevokeIdentity(context.Background(), "operator", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := request(operator, "POST", "/admin/restores/create", values); code != 401 {
+		t.Fatal("revoked session accepted", code)
+	}
+	count(3)
+}

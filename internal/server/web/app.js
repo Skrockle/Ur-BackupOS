@@ -57,7 +57,7 @@ document.querySelectorAll('[data-preferences]').forEach(controls => { controls.h
 const configuration = document.querySelector('[data-configuration]');
 if (configuration) {
   const dialog = document.querySelector('[data-unsaved-dialog]');
-  const fields = [...configuration.querySelectorAll('input:not([type=hidden]),select')];
+  const fields = [...configuration.querySelectorAll('input:not([type=hidden]),select,textarea')];
   const fieldState = field => field.type === 'checkbox' ? field.checked : field.value;
   const baseline = fields.map(fieldState);
   let submitted = false;
@@ -85,3 +85,9 @@ if (configuration) {
     if (destination) window.location.assign(destination);
   });
 }
+
+// Shared multiline fields grow within a bounded document-flow region.
+document.querySelectorAll('textarea[data-autogrow]').forEach(field => {
+  const fit = () => { field.style.height = 'auto'; field.style.height = Math.min(field.scrollHeight, parseFloat(getComputedStyle(field).maxHeight)) + 'px'; };
+  field.addEventListener('input', fit); fit();
+});

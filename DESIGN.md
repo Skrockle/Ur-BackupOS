@@ -160,3 +160,7 @@ Der Nutzer hat auch die erste dunkle Überarbeitung hinsichtlich Gestaltung und 
 ## Jobpools — 29 October 2026
 
 Jobpools verwenden denselben Formular-/Listen-/Detailowner. Die zusätzliche Formularvariante ist eine native Checkboxgruppe im fieldset mit legend, mindestens 44px hohen Labels, sichtbaren Fehlern und erhaltenen ausgewählten Werten. Dies ist Planzusammenstellung, keine Bulkaktion auf einer Tabelle. Checkboxänderungen verwenden denselben Schutz ungespeicherter Eingaben. Administratornavigation „Jobpools“ zwischen Plänen und Aufträgen; Poolzeitplan ersetzt die aktive Einzelterminanzeige auch im Arbeitsbereich. CPU/RAM/PSI/Netz sind konfigurierbare Zulassungsgrenzen, keine erfundenen Liveanzeigen. Getrennte Angaben für wartende/aktive Jobs, Startfenster und Rückstand. Keine Behauptung gemessener Wattstunden oder aktivierter Hostübergänge.
+
+## Restoreformulare — 1 November 2026
+
+Die vorhandene Formkomponente erhält eine literale Mehrzeilenauswahl und eine Read-only-Vorschau. Textareas verwenden dieselben Hintergrund-/Text-/Rand-/Fokus-/Radius-/Abstandstokens, sechs Zeilen, resize:none und automatisches Wachstum bis zur gemeinsamen 30rem-Grenze mit eigenem zugänglichem Scrollbereich. Die Vorschau zeigt opake Kennungen und kanonische Pfade; keine neuen Farben, Fonts, Overlays oder Erfolgssignale. Bestätigte Anlage navigiert auf das gespeicherte Auftragsdetail. Die Abfolge Auswahl → Vorschau → Auftrag folgt dem [Restorevertrag](docs/architecture/2026-11-01-browser-restore-flow.md).

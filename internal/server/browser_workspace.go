@@ -23,17 +23,37 @@ type browserField struct {
 	Options                         []browserOption
 	Multiple                        bool
 	Values                          []string
+	Hidden, Multiline, ReadOnly     bool
 }
 
 func (f browserField) Selected(value string) bool { return contains(f.Values, value) }
 
 type browserConfigurationForm struct {
-	Action, Back, Submit string
-	Fields               []browserField
+	Action, Back, Submit                           string
+	Fields                                         []browserField
+	Heading, Role, AlternateAction, AlternateLabel string
+	Facts                                          []browserFact
+	Disabled                                       bool
+	Unsaved                                        bool
+}
+
+func (f browserConfigurationForm) Title() string {
+	if f.Heading != "" {
+		return f.Heading
+	}
+	return "Konfiguration"
+}
+func (f browserConfigurationForm) ContextLabel() string {
+	if f.Role != "" {
+		return f.Role
+	}
+	return "Administrator"
 }
 
 func browserAllowedFields(path string) []string {
 	switch path {
+	case "/admin/restores/new", "/admin/restores/preview", "/admin/restores/create":
+		return []string{"csrf", "id", "point", "destination", "paths"}
 	case "/admin/pools/new":
 		return []string{"csrf", "id", "time", "zone", "window", "parallel", "cpu", "memory", "io", "network", "gap", "policy"}
 	case "/admin/sources/new", "/admin/targets/new":

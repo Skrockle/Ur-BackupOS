@@ -62,6 +62,7 @@ type Server struct {
 	witness       *auditnet.Client
 	recoveryAdmin bool
 	jobs          *localJobService
+	browser       *browserUI
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -471,7 +472,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	if err != nil {
 		return nil, err
 	}
-	return &Server{jobs: jobService, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
+	if browser != nil {
+		browser.jobs = jobService
+	}
+	return &Server{browser: browser, jobs: jobService, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never

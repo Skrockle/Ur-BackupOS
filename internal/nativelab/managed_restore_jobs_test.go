@@ -6,12 +6,16 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"html"
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +24,11 @@ import (
 )
 
 func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
+	for _, mode := range []string{"api", "browser-form"} {
+		t.Run(mode, func(t *testing.T) { nativeServerPinnedRestore(t, mode) })
+	}
+}
+func nativeServerPinnedRestore(t *testing.T, mode string) {
 	f := sourceAdapterFixtureOptions(t, false, true, true, true)
 	ctx := context.Background()
 	source := f.config.Bindings[0].SourcePath
@@ -50,14 +59,16 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	}
 	cfg, roots, admin := managedJobServerConfig(t, f)
 	cfg.LocalJobs.Restores = &server.LocalRestores{Automatic: true, LiteralV2: true, Destinations: []server.LocalRestoreDestination{{Registry: filepath.Join(f.lab.root, "restore-bindings"), DestinationID: destination.ID(), PolicyID: destination.PolicyID()}}}
-	frontend, err := server.New(cfg)
-	if err != nil {
-		t.Fatal("source-independent restore server open", err)
-	}
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
-		frontend.Close()
 		t.Fatal(err)
+	}
+	cfg.Listen = listener.Addr().String()
+	cfg.BrowserOrigin = "https://" + cfg.Listen
+	frontend, err := server.New(cfg)
+	if err != nil {
+		listener.Close()
+		t.Fatal("source-independent restore server open", err)
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -82,7 +93,11 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	t.Cleanup(shutdown)
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{admin.certificate}, MinVersion: tls.VersionTLS13}}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	origin := "https://" + listener.Addr().String()
 	post := func(path, body string, want int) []byte {
 		t.Helper()
@@ -105,22 +120,87 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 		}
 		return raw
 	}
-	rawPreview := post("/api/v1/restores/preview", `{"point_job_id":"server-restore-point","destination_id":"restore-volume","paths":["small"]}`, 200)
-	var preview state.RestorePreview
-	if json.Unmarshal(rawPreview, &preview) != nil || preview.PointJobID != point.ID || preview.DestinationID != destination.ID() || !reflect.DeepEqual(preview.Paths, []string{"small"}) {
-		t.Fatal("restore API preview changed selection")
+	restoreID := "server-selected"
+	assertNoTarget := func() {
+		t.Helper()
+		entries, err := os.ReadDir(filepath.Join(f.lab.root, "restore-parent"))
+		if err != nil || len(entries) != 0 {
+			t.Fatal("preview created target")
+		}
 	}
-	parentEntries, err := os.ReadDir(filepath.Join(f.lab.root, "restore-parent"))
-	if err != nil || len(parentEntries) != 0 {
-		t.Fatal("preview created target")
-	}
-	for range 2 {
-		post("/api/v1/restores", `{"id":"server-selected","point_job_id":"server-restore-point","destination_id":"restore-volume","paths":["small"]}`, 202)
+	if mode == "api" {
+		rawPreview := post("/api/v1/restores/preview", `{"point_job_id":"server-restore-point","destination_id":"restore-volume","paths":["small"]}`, 200)
+		var preview state.RestorePreview
+		if json.Unmarshal(rawPreview, &preview) != nil || preview.PointJobID != point.ID || preview.DestinationID != destination.ID() || !reflect.DeepEqual(preview.Paths, []string{"small"}) {
+			t.Fatal("restore API preview changed selection")
+		}
+		assertNoTarget()
+		for range 2 {
+			post("/api/v1/restores", `{"id":"server-selected","point_job_id":"server-restore-point","destination_id":"restore-volume","paths":["small"]}`, 202)
+		}
+
+	} else {
+		form := func(path string, values url.Values, want int) []byte {
+			t.Helper()
+			request, err := http.NewRequest("POST", origin+path, strings.NewReader(values.Encode()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			request.Header.Set("Origin", origin)
+			response, err := client.Do(request)
+			if err != nil {
+				t.Fatal("native browser form TLS", err)
+			}
+			raw, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+			response.Body.Close()
+			if readErr != nil || response.StatusCode != want {
+				t.Fatalf("native browser form %s status %d want %d", path, response.StatusCode, want)
+			}
+			return raw
+		}
+		form("/admin/login", nil, 303)
+		response, err := client.Get(origin + "/admin/restores/new")
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		response.Body.Close()
+		if readErr != nil || response.StatusCode != 200 {
+			t.Fatal("native browser selection unavailable")
+		}
+		match := regexp.MustCompile(`name="id" value="([^"]+)"`).FindSubmatch(raw)
+		if len(match) != 2 {
+			t.Fatal("native browser draft ID missing")
+		}
+		restoreID = html.UnescapeString(string(match[1]))
+		parsed, err := url.Parse(origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		csrf := ""
+		for _, cookie := range jar.Cookies(parsed) {
+			if cookie.Name == "__Host-urbackupos-csrf" {
+				csrf = cookie.Value
+			}
+		}
+		if csrf == "" {
+			t.Fatal("native browser CSRF missing")
+		}
+		values := url.Values{"csrf": {csrf}, "id": {restoreID}, "point": {point.ID}, "destination": {destination.ID()}, "paths": {"small"}}
+		preview := form("/admin/restores/preview", values, 200)
+		if !strings.Contains(string(preview), "Restorevorschau") {
+			t.Fatal("native browser preview absent")
+		}
+		assertNoTarget()
+		for range 2 {
+			form("/admin/restores/create", values, 303)
+		}
 	}
 	completed := false
 	until := time.Now().Add(60 * time.Second)
 	for time.Now().Before(until) {
-		response, err := client.Get(origin + "/api/v1/jobs/server-selected")
+		response, err := client.Get(origin + "/api/v1/jobs/" + restoreID)
 		if err != nil {
 			t.Fatal("restore status TLS", err)
 		}
@@ -162,7 +242,7 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	}
 	var restored state.Claim
 	for _, job := range inventory {
-		if job.ID == "server-selected" {
+		if job.ID == restoreID {
 			restored = job
 		}
 	}
@@ -210,7 +290,7 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 			reopened.Close()
 		}
 	}()
-	response, err = client.Get("https://" + restartListener.Addr().String() + "/api/v1/jobs/server-selected")
+	response, err = client.Get("https://" + restartListener.Addr().String() + "/api/v1/jobs/" + restoreID)
 	if err != nil {
 		t.Fatal("history inventory barrier failed", err)
 	}
@@ -220,5 +300,5 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 	if readErr != nil || response.StatusCode != 200 || json.Unmarshal(raw, &historical) != nil || historical.State != "succeeded" {
 		t.Fatal("recovery changed committed restore")
 	}
-	t.Logf("actual mTLS preview/create/retry and pinned server Runner/Vault/literal restore without original source, mTLS status, independent %d-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked", len(got))
+	t.Logf("actual %s mTLS preview/create/retry and pinned server Runner/Vault/literal restore without original source, mTLS status, independent %d-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked", mode, len(got))
 }
