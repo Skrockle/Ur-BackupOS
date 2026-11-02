@@ -28,3 +28,6 @@ Schritt 1 mit Positiv-/Negativ-/Grenz-/Fuzztests und die dauerhafte State-/Claim
 
 
 Fortsetzung: Der [native CatalogJobs-Owner](2026-11-02-native-catalog-execution.md) verbindet nun geplante tatsächliche Metadatenleser, Claim-/Vault-/Pointprüfung, gebundene Request-/Payload-/Resultjournale, gemeinsame Resolve-/Recoverypfade und ein intern frisch berechtigtes CatalogDirectory. Fehlende oder widersprüchliche Ergebnisse bleiben gesperrt; Teilpublikationen werden nicht als Erfolg rekonstruiert. Dies ist ausschließlich ein neu provisioniertes privates Profil. Automatische Retention, aktueller Serverprofil-/Publicanschluss und Dateibaum-UI bleiben erforderlich; Schritt 3/4 insgesamt nicht durch die einzelne Nativeprobe schließen.
+
+
+Die [physische Katalogretention mit dauerhaften Ablaufbelegen](2026-11-02-catalog-retention.md) ergänzt nun diesen privaten Owner: terminale Bindung, synchronisierte Ablaufentscheidung vor exakter Cacheentfernung, Resume und dauerhafte Lesesperre nach Zeitrücksprung. [Nachweise und Grenzen](../development/2026-11-02-catalog-retention.md). Öffentlicher Serverprofil-/Transport-/Dateibaumanschluss und weitere Produktabnahmen bleiben Pflicht.

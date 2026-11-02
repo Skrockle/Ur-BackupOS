@@ -38,6 +38,7 @@ type catalogEvidence struct {
 	request catalogRequestRecord
 	result  *catalogResultRecord
 	payload *directoryDisplay
+	retired *catalogRetirementRecord
 }
 
 func catalogBytesDigest(raw []byte) string {
@@ -87,84 +88,112 @@ func decodeCatalogResult(raw []byte, request catalogRequestRecord) (catalogResul
 	}
 	return r, nil
 }
-func readCatalogJournal(ctx context.Context, path string) (catalogEvidence, error) {
+func readCatalogCore(ctx context.Context, path string) (catalogEvidence, map[string]bool, error) {
 	var p catalogEvidence
-	entries, err := boundedEntries(path, 3)
+	if ctx.Err() != nil {
+		return p, nil, ErrUnavailable
+	}
+	entries, err := boundedEntries(path, 5)
 	if err != nil {
-		return p, ErrUncertain
+		return p, nil, ErrUncertain
 	}
 	members := map[string]bool{}
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() != "request" && e.Name() != "result" && e.Name() != "payload" {
-			return p, ErrUncertain
+		if !e.IsDir() || e.Name() != "request" && e.Name() != "result" && e.Name() != "payload" && e.Name() != "retired" && e.Name() != "retiring" {
+			return p, nil, ErrUncertain
 		}
 		members[e.Name()] = true
 	}
-	if !members["request"] {
-		return p, ErrUncertain
+	if !members["request"] || members["retired"] && members["retiring"] {
+		return p, nil, ErrUncertain
 	}
 	raw, err := readRestoreBundle(filepath.Join(path, "request"), "restic-catalog-request-v1", "request.json")
 	if err != nil {
-		return p, ErrUncertain
+		return p, nil, ErrUncertain
 	}
 	p.request, err = decodeCatalogRequest(raw)
 	if err != nil {
-		return p, err
+		return p, nil, err
 	}
-	if members["payload"] {
-		files, e := privatefs.ReadBoundedBundle(filepath.Join(path, "payload"), "restic-catalog-payload-v1", []string{"catalog.json"}, maxRestoreMetadata)
-		if e != nil {
-			return p, ErrUncertain
-		}
-		// Require the exact bundle member graph, not only the requested file.
-		items, e := boundedEntries(filepath.Join(path, "payload"), 2)
-		if e != nil || len(items) != 2 {
-			return p, ErrUncertain
-		}
-		for _, item := range items {
-			if item.Name() != "catalog.json" && item.Name() != ".complete" {
-				return p, ErrUncertain
-			}
-		}
-		for _, name := range []string{"catalog.json", ".complete"} {
-			f, err := privatefs.OpenPrivate(filepath.Join(path, "payload", name), maxRestoreMetadata)
-			if err != nil {
-				return p, ErrUncertain
-			}
-			syncErr := f.Sync()
-			closeErr := f.Close()
-			if syncErr != nil || closeErr != nil {
-				return p, ErrUncertain
-			}
-		}
-		if privatefs.SyncDirectory(filepath.Join(path, "payload")) != nil || privatefs.SyncDirectory(path) != nil {
-			return p, ErrUncertain
-		}
-		p.payload, e = decodeDirectoryDisplay(ctx, files["catalog.json"])
-		if e != nil {
-			return p, ErrUncertain
-		}
-		if members["result"] {
-			raw, e = readRestoreBundle(filepath.Join(path, "result"), "restic-catalog-result-v1", "result.json")
-			if e != nil {
-				return p, ErrUncertain
-			}
-			r, e := decodeCatalogResult(raw, p.request)
-			if e != nil || r.Status != "committed" && r.Status != "absent" || r.Status == "committed" && (r.PayloadBytes != len(files["catalog.json"]) || r.PayloadDigest != catalogBytesDigest(files["catalog.json"])) {
-				return p, ErrUncertain
-			}
-			p.result = &r
-		}
-	} else if members["result"] {
+	if members["result"] {
 		raw, err = readRestoreBundle(filepath.Join(path, "result"), "restic-catalog-result-v1", "result.json")
 		if err != nil {
+			return p, nil, ErrUncertain
+		}
+		result, err := decodeCatalogResult(raw, p.request)
+		if err != nil {
+			return p, nil, err
+		}
+		p.result = &result
+	}
+	return p, members, nil
+}
+func readCatalogPayload(ctx context.Context, path string, result *catalogResultRecord) (*directoryDisplay, error) {
+	files, err := privatefs.ReadBoundedBundle(filepath.Join(path, "payload"), "restic-catalog-payload-v1", []string{"catalog.json"}, maxRestoreMetadata)
+	if err != nil {
+		return nil, ErrUncertain
+	}
+	items, err := boundedEntries(filepath.Join(path, "payload"), 2)
+	if err != nil || len(items) != 2 {
+		return nil, ErrUncertain
+	}
+	for _, item := range items {
+		if item.Name() != "catalog.json" && item.Name() != ".complete" {
+			return nil, ErrUncertain
+		}
+	}
+	for _, name := range []string{"catalog.json", ".complete"} {
+		f, err := privatefs.OpenPrivate(filepath.Join(path, "payload", name), maxRestoreMetadata)
+		if err != nil {
+			return nil, ErrUncertain
+		}
+		syncErr := f.Sync()
+		closeErr := f.Close()
+		if syncErr != nil || closeErr != nil {
+			return nil, ErrUncertain
+		}
+	}
+	if privatefs.SyncDirectory(filepath.Join(path, "payload")) != nil || privatefs.SyncDirectory(path) != nil {
+		return nil, ErrUncertain
+	}
+	display, err := decodeDirectoryDisplay(ctx, files["catalog.json"])
+	if err != nil {
+		return nil, ErrUncertain
+	}
+	if result != nil && (result.Status != "committed" && result.Status != "absent" || result.Status == "committed" && (result.PayloadBytes != len(files["catalog.json"]) || result.PayloadDigest != catalogBytesDigest(files["catalog.json"]))) {
+		return nil, ErrUncertain
+	}
+	return display, nil
+}
+func readCatalogJournal(ctx context.Context, path string) (catalogEvidence, error) {
+	p, members, err := readCatalogCore(ctx, path)
+	if err != nil {
+		return p, err
+	}
+	if members["retiring"] {
+		return p, ErrUncertain
+	}
+	if members["retired"] {
+		if p.result == nil || p.result.Status != "committed" && p.result.Status != "absent" {
 			return p, ErrUncertain
 		}
-		r, e := decodeCatalogResult(raw, p.request)
-		if e != nil || r.Status != "absent" && r.Status != "deferred" {
-			return p, ErrUncertain
+		retired, err := readCatalogRetirement(filepath.Join(path, "retired"), p.request, *p.result)
+		if err != nil {
+			return p, err
 		}
-		p.result = &r
+		if err := checkRetiredCatalogPayload(path, retired); err != nil {
+			return p, err
+		}
+		p.retired = &retired
+		return p, nil
+	}
+	if members["payload"] {
+		p.payload, err = readCatalogPayload(ctx, path, p.result)
+		if err != nil {
+			return p, err
+		}
+	} else if p.result != nil && p.result.Status != "absent" && p.result.Status != "deferred" {
+		return p, ErrUncertain
 	}
 	return p, nil
 }

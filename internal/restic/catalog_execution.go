@@ -30,6 +30,13 @@ func (a *Adapter) catalogDestination(ctx context.Context, c state.Claim) (state.
 	return r, restorebinding.Binding{}, ErrIdentity
 }
 func (a *Adapter) catalogPointBound(ctx context.Context, b Binding, r state.CatalogRequest, p catalogResultRecord) bool {
+	return a.catalogPointBoundMode(ctx, b, r, p, true)
+}
+
+// The non-quiet variant is restricted to already final private cache reads and
+// cache maintenance: it starts no engine and creates no native repository lock.
+// Native execution, inspection and recovery still require the quiet wrapper.
+func (a *Adapter) catalogPointBoundMode(ctx context.Context, b Binding, r state.CatalogRequest, p catalogResultRecord, quiet bool) bool {
 	job, err := a.pointJob(ctx, b, r.PointJobID, r.PointReference)
 	if err != nil {
 		return false
@@ -39,7 +46,7 @@ func (a *Adapter) catalogPointBound(ctx context.Context, b Binding, r state.Cata
 		return false
 	}
 	points, err := rawSnapshots(b)
-	return err == nil && verifyConfig(b) == nil && nativeLocksAbsent(b) && points[r.PointReference] == op.Result.SnapshotDigest && (p.Status != "committed" || p.SnapshotID == r.PointReference && p.SnapshotDigest == op.Result.SnapshotDigest)
+	return err == nil && verifyConfig(b) == nil && (!quiet || nativeLocksAbsent(b)) && points[r.PointReference] == op.Result.SnapshotDigest && (p.Status != "committed" || p.SnapshotID == r.PointReference && p.SnapshotDigest == op.Result.SnapshotDigest)
 }
 func (a *Adapter) executeCatalog(ctx context.Context, claim state.Claim) error {
 	ctx, leave, err := a.enter(ctx)
@@ -53,6 +60,9 @@ func (a *Adapter) executeCatalog(ctx context.Context, claim state.Claim) error {
 	}
 	intent, destination, err := a.catalogDestination(ctx, current)
 	if err != nil {
+		return err
+	}
+	if err := a.SweepExpiredCatalogs(ctx, time.Now().UTC()); err != nil {
 		return err
 	}
 	b := a.bindings[current.PolicyID]
@@ -186,6 +196,8 @@ func (a *Adapter) inspectCatalog(ctx context.Context, claim state.Claim) (state.
 	if !ready {
 		return outcome, ErrUncertain
 	}
+	a.catalogMu.Lock()
+	defer a.catalogMu.Unlock()
 	b := a.bindings[current.PolicyID]
 	if !a.catalogPointBound(ctx, b, intent, catalogResultRecord{}) || destination.Check() != nil {
 		return outcome, a.catalogUncertain(current.ExecutionID)
@@ -201,7 +213,7 @@ func (a *Adapter) inspectCatalog(ctx context.Context, claim state.Claim) (state.
 		return outcome, nil
 	}
 	proof, err := readCatalogJournal(ctx, path)
-	if err != nil || proof.request != a.makeCatalogRequest(b, current, intent) {
+	if err != nil || proof.retired != nil || proof.request != a.makeCatalogRequest(b, current, intent) {
 		return outcome, a.catalogUncertain(current.ExecutionID)
 	}
 	a.mu.Lock()

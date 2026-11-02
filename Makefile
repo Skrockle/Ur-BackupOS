@@ -22,6 +22,7 @@ fuzz:
 	$(GO) test ./internal/restic -run='^$$' -fuzz=FuzzRestoreDirectory -fuzztime=10s -parallel=2
 	$(GO) test ./internal/restic -run='^$$' -fuzz=FuzzCatalogDisplay -fuzztime=10s -parallel=2
 	$(GO) test ./internal/restic -run='^$$' -fuzz=FuzzCatalogJournalRecords -fuzztime=10s -parallel=2
+	$(GO) test ./internal/restic -run='^$$' -fuzz=FuzzCatalogRetirement -fuzztime=10s -parallel=2
 
 dist:
 	@mkdir -p $(DIST)

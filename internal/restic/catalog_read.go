@@ -45,8 +45,13 @@ func (a *Adapter) CatalogDirectory(ctx context.Context, caller state.VaultCaller
 	if err != nil || intent != authorized {
 		return empty, ErrUnavailable
 	}
+	a.catalogMu.Lock()
+	defer a.catalogMu.Unlock()
 	proof, err := readCatalogJournal(ctx, catalogPath(a.config.RuntimeDirectory, current.ExecutionID))
-	if err != nil || proof.result == nil || proof.payload == nil || proof.result.Status != "committed" || current.Reference != objectDigest(*proof.result) || proof.request != a.makeCatalogRequest(a.bindings[current.PolicyID], current, intent) || !a.catalogPointBound(ctx, a.bindings[current.PolicyID], intent, *proof.result) {
+	if err == nil && proof.retired != nil {
+		return empty, ErrUnavailable
+	}
+	if err != nil || proof.result == nil || proof.payload == nil || proof.result.Status != "committed" || current.Reference != objectDigest(*proof.result) || proof.request != a.makeCatalogRequest(a.bindings[current.PolicyID], current, intent) || !a.catalogPointBoundMode(ctx, a.bindings[current.PolicyID], intent, *proof.result, false) {
 		return empty, ErrUncertain
 	}
 	if !catalogResultFresh(*proof.result, time.Now().UTC()) {

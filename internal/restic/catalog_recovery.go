@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"ur-backupos/internal/state"
 )
@@ -17,6 +18,11 @@ func (a *Adapter) recoverCatalogs(ctx context.Context, known map[string]state.Cl
 			return ErrUncertain
 		}
 		return nil
+	}
+	a.catalogMu.Lock()
+	defer a.catalogMu.Unlock()
+	if err := a.sweepCatalogsLocked(ctx, known, time.Now().UTC(), false); err != nil {
+		return err
 	}
 	if err := a.catalogQuota(0); err != nil {
 		return err
@@ -54,6 +60,11 @@ func (a *Adapter) recoverCatalogs(ctx context.Context, known map[string]state.Cl
 			return ErrUncertain
 		}
 		current := c.ExecutionID == record.ExecutionID && c.Attempt == record.Attempt
+		if proof.retired != nil {
+			if !catalogRetirementAuthority(c, proof) || proof.retired.StateDigest != catalogTerminalDigest(c) {
+				return ErrUncertain
+			}
+		}
 		if proof.result == nil {
 			if !current || c.Reference != "" || c.State != "running" && c.State != "reconciling" {
 				return ErrUncertain
@@ -63,7 +74,7 @@ func (a *Adapter) recoverCatalogs(ctx context.Context, known map[string]state.Cl
 				return ErrUncertain
 			}
 			if proof.result.Status == "committed" {
-				if !current || proof.payload == nil || c.State != "succeeded" && c.State != "running" && c.State != "reconciling" || c.Reference != "" && c.Reference != objectDigest(*proof.result) {
+				if !current || proof.payload == nil && proof.retired == nil || c.State != "succeeded" && c.State != "running" && c.State != "reconciling" || c.Reference != "" && c.Reference != objectDigest(*proof.result) {
 					return ErrUncertain
 				}
 				committed[c.ID] = true
@@ -77,5 +88,5 @@ func (a *Adapter) recoverCatalogs(ctx context.Context, known map[string]state.Cl
 			return ErrUncertain
 		}
 	}
-	return nil
+	return a.sweepCatalogsLocked(ctx, known, time.Now().UTC(), true)
 }
