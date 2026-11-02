@@ -51,3 +51,9 @@ Jobs → Prepare restore → select a backup point and destination → enter lit
 ![Deutsche Vorschau, Dark, 390px](evidence/2026-11-02-restore-preview-de-dark-narrow.png)
 
 ![English preview, Light, 390px](evidence/2026-11-02-restore-preview-en-narrow.png)
+
+## Gespeicherte Restoreauswahl im Auftragsdetail
+
+Das gespeicherte Detail enthält jetzt den gewählten Punkt, das opake Restoreziel, die tatsächliche Anlagezeit in UTC und alle kanonischen Pfade. Die Daten kommen aus erneuter aktueller Objektprüfung durch Store.RestoreRequest; keine privaten Bindungsfelder werden dargestellt. Dateinamen bleiben auch bei einem Übersetzungsschlüssel als Name unverändert (`Aufträge` wird in Englisch nicht zu `Jobs`), HTML-ähnliche Namen werden escaped. Historische Jobs ohne Absicht zeigen weiterhin ihren Status, aber keine erfundene Auswahl oder neue Startbefugnis.
+
+Regression vor Implementierung rot (Detail enthielt nur Status), danach grün. Zusätzliche TLS-Tests: gespeicherte Auswahl einschließlich Unicode/HTML-ähnlicher Namen, berechtigter Auditorlesezugriff, historischer Restore ohne Absicht und weiter verweigerter widerrufener Operator. Aktuelle Chromium-DE/EN-/Dark/Light-/390px-Restorematrix zusätzlich mit sichtbarem Ziel und Pfadliste im gespeicherten Detail bestanden; [aktueller Ergebnisbeleg](evidence/2026-11-02-restore-detail-result.json). Vollständige Go-Tests/Vet und Server-Race **11,787 s** bestanden. Keine neuen Tokens oder Eingabe-/Sessionowner, keine Änderung der nativen Ausführung. V1-/Dateibaum-/Plattform-/Ausfallgates unverändert offen.

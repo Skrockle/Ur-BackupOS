@@ -86,6 +86,9 @@ async function main() {
       await page.getByRole('button', { name: language === 'en' ? 'Create restore job' : 'Restoreauftrag anlegen', exact: true }).click();
       await page.waitForURL('**/admin/jobs/detail?id=' + currentID);
       await expect(page.getByRole('heading', { name: currentID, exact: true, level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: language === 'en' ? 'Selected paths' : 'Ausgewählte Pfade', exact: true })).toBeVisible();
+      await expect(page.locator('.object-detail code')).toHaveText('docs');
+      await expect(page.getByText('restore-volume', { exact: true })).toBeVisible();
       await audit(page);
       checks.push(`${language}: dark/light, scoped options, native select keyboard, textarea/invalid focus, unsaved Escape, canonical preview, edit preserves ID/paths, 390px, persisted create detail and axe`);
     }

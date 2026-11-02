@@ -17,3 +17,7 @@ Gemeinsamer Formularparser erlaubt ausschließlich feste Felder, keine Duplikate
 ## Nachweise und Grenzen
 
 Go-Tests prüfen Rollen/Scopes, CSRF/Duplikate, Werteerhalt, Vorschau ohne Auftrag, veränderte/ungültige Auswahl, idempotente Anlage und echte Details. Browserprobe für beide Sprachen/Themes, 390px, Tastatur/native Selects, Textarea/Unsaved, Vorschau/Anlage/Fehler, Accessibility und keine externen Requests. Strikter Premiumaudit und Design-/Tokenabgleich. Native mTLS-/Runnerqualifikation bleibt separat erhalten; Browserfixture mit synthetischen Statepunkten ist kein nativer Backupnachweis. Kein Schema-/Backupformatwechsel, kein Init/Migrate, keine Host-/Cloud-/Poweraktion. Vollständiger Dateibaum-/Plattform-/ACL-/Ausfall-/unabhängiger Betriebsnachweis bleibt v1-Gate.
+
+## Ergänzung vom 2. November: gespeicherte Auswahl im Detail
+
+Das bestehende Auftragsdetail liest die Restoreabsicht ausschließlich über `Store.RestoreRequest` mit frischer Objektberechtigung. Sichtbar werden Pointjob-ID mit Verweis auf sein bestehendes Detail, opake Ziel-ID, Anlagezeit in UTC und kanonische Pfade. Keine privaten Bindungsdigests oder Snapshotreferenzen. Dateipfade werden als escaped literaler Text ausgegeben, niemals durch den Übersetzungskatalog verändert. Ein historischer Restorejob ohne lesbare Absicht behält seine Statusansicht mit ausdrücklichem Verfügbarkeitshinweis; weder geratenes Ziel noch nachträgliche Absicht/Startautorität. Dies ist eine Metadatenansicht, kein neuer Grant oder nativer Abschlussbeleg.

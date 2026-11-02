@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"ur-backupos/internal/state"
 )
 
 func TestBrowserRestorePreviewCreateScopeAndCSRF(t *testing.T) {
@@ -112,6 +113,7 @@ func TestBrowserRestorePreviewCreateScopeAndCSRF(t *testing.T) {
 	if code, body, _ := request(operator, "POST", "/admin/restores/new", values); code != 200 || !strings.Contains(body, "docs</textarea>") || !strings.Contains(body, id) || !strings.Contains(body, `data-unsaved="true"`) {
 		t.Fatal("edit lost draft", code)
 	}
+	values.Set("paths", "docs\nAufträge\n<unsafe>.txt")
 	for range 2 {
 		code, _, location := request(operator, "POST", "/admin/restores/create", values)
 		if code != 303 || location != "/admin/jobs/detail?id="+id {
@@ -119,8 +121,17 @@ func TestBrowserRestorePreviewCreateScopeAndCSRF(t *testing.T) {
 		}
 	}
 	count(3)
-	if code, body, _ := request(operator, "GET", "/admin/jobs/detail?id="+id, nil); code != 200 || !strings.Contains(body, id) {
+	if code, body, _ := request(operator, "GET", "/admin/jobs/detail?id="+id, nil); code != 200 || (!strings.Contains(body, id) || !strings.Contains(body, "restore-volume") || !strings.Contains(body, "Selected paths") || !strings.Contains(body, "<code>docs</code>") || !strings.Contains(body, "<code>Aufträge</code>") || !strings.Contains(body, "<code>&lt;unsafe&gt;.txt</code>")) {
 		t.Fatal("saved detail", code)
+	}
+	if code, body, _ := request(auditor, "GET", "/admin/jobs/detail?id="+id, nil); code != 200 || !strings.Contains(body, "<code>Aufträge</code>") {
+		t.Fatal("scoped auditor lost literal selection", code)
+	}
+	if err := f.server.state.Enqueue(context.Background(), state.Job{ID: "legacy-restore", PolicyID: "alpha", Kind: "restore"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, body, _ := request(auditor, "GET", "/admin/jobs/detail?id=legacy-restore", nil); code != 200 || !strings.Contains(body, "The saved restore selection is unavailable.") || strings.Contains(body, "<code>docs</code>") {
+		t.Fatal("historical job minted selection", code)
 	}
 	if err := f.server.state.RevokeIdentity(context.Background(), "operator", time.Now().UTC()); err != nil {
 		t.Fatal(err)
@@ -128,5 +139,5 @@ func TestBrowserRestorePreviewCreateScopeAndCSRF(t *testing.T) {
 	if code, _, _ := request(operator, "POST", "/admin/restores/create", values); code != 401 {
 		t.Fatal("revoked session accepted", code)
 	}
-	count(3)
+	count(4)
 }

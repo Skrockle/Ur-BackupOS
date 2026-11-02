@@ -1,0 +1,10 @@
+{
+  "browser": "151.0.7922.34",
+  "axe": "4.10.3",
+  "tlsVerification": "enabled, synthetic CA",
+  "evidence": "synthetic State/UI only",
+  "checks": [
+    "en: dark/light, scoped options, native select keyboard, textarea/invalid focus, unsaved Escape, canonical preview, edit preserves ID/paths, 390px, persisted create detail and axe",
+    "de: dark/light, scoped options, native select keyboard, textarea/invalid focus, unsaved Escape, canonical preview, edit preserves ID/paths, 390px, persisted create detail and axe"
+  ]
+}

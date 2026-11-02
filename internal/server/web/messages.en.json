@@ -354,5 +354,8 @@
   "Auswahl ändern": "Change selection",
   "Vorschau prüfen": "Review preview",
   "Auftragskennung": "Job ID",
-  "Gültige relative Pfade ohne Leerzeilen eingeben.": "Enter valid relative paths without blank lines."
+  "Gültige relative Pfade ohne Leerzeilen eingeben.": "Enter valid relative paths without blank lines.",
+  "Ausgewählte Pfade": "Selected paths",
+  "Gespeicherte Restoreauswahl ist nicht verfügbar. Der Auftragszustand allein erteilt keine neue Restorefreigabe.": "The saved restore selection is unavailable. The job state alone does not authorize a new restore.",
+  "Angelegt": "Created"
 }

@@ -16,6 +16,7 @@ type browserWorkspace struct {
 	ID, Kind, Description, Back, BackLabel string
 	Facts                                  []browserFact
 	Related                                []browserFact
+	Selection                              []string
 }
 type browserOption struct{ Value, Label string }
 type browserField struct {
@@ -349,6 +350,15 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					detail.Kind = row.Cells[1]
 					detail.Description = "Auftragszustand aus der dauerhaften Steuerung. Ein wartender Auftrag ist keine abgeschlossene Sicherung."
 					detail.Facts = []browserFact{{Label: "Art", Value: row.Cells[1]}, {Label: "Zustand", Value: row.Cells[2]}, {Label: "Quelle", Value: row.Cells[3], Href: "/admin/sources/detail?id=" + row.Cells[3]}, {Label: "Repository", Value: row.Cells[4]}}
+					if row.Cells[1] == "restore" {
+						intent, err := b.store.RestoreRequest(r.Context(), c, id)
+						if err != nil {
+							v.Notice = "Gespeicherte Restoreauswahl ist nicht verfügbar. Der Auftragszustand allein erteilt keine neue Restorefreigabe."
+						} else {
+							detail.Facts = append(detail.Facts, browserFact{Label: "Sicherungspunkt", Value: intent.PointJobID, Href: "/admin/jobs/detail?id=" + url.QueryEscape(intent.PointJobID)}, browserFact{Label: "Restoreziel", Value: intent.DestinationID}, browserFact{Label: "Angelegt", Value: v.Date(intent.Created)})
+							detail.Selection = append([]string(nil), intent.Paths...)
+						}
+					}
 				}
 			}
 		}
