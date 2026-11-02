@@ -150,3 +150,12 @@ Explizite Migration aus 1–12 und isolierte Recoveryarchive 4–12 bleiben erfo
 
 
 Fortsetzung: [bereinigtes privates Katalog-Anzeigeformat](2026-11-02-restore-directory-projection.md#fortsetzung-privates-bereinigtes-anzeigeformat) mit kanonischer begrenzter Kodierung/Dekodierung und derselben Seitenausgabe wie native Projektionen. Manipulations-/Parent-/Symlink-/Quota-/Roundtrip-/Parallelitätsfälle, Go/Vet/Race/Cross-Builds und beide Katalog-Fuzztargets bestanden. Noch keine Ergebnisdateien, native Catalogausführung oder öffentliche Seiten. Schema-13-Block 840e162 ist mit allen acht CI-Jobs erfolgreich; dieser Formatbaustein ist getrennte Folgearbeit. Alle übrigen Freigabegates bleiben offen.
+
+
+## 2. November: tatsächliche native Katalogausführung am gemeinsamen Runner
+
+[Privates CatalogJobs-Profil mit gebundenen Resultaten und Reconciliation](2026-11-02-native-catalog-execution.md) implementiert. Aktueller Claim/Vault, tatsächliche native Point-/Katalogprüfung ohne Original am ursprünglichen Pfad, vollständiges Runtime-/Intentbinding, nur bereinigtes Payload, gemeinsamer Store.Resolve und bidirektionale Recovery. Internes CatalogDirectory prüft frische Rechte, endgültige State-/Ergebnis-/Point-/Zielbindung und Lesegültigkeit; kein neuer öffentlicher Endpunkt oder Dateibaumbrowser.
+
+Alle 264 Einträge einer unabhängigen Quellmetadatenmanifestprobe stimmen vor/nach Adapterneustart überein. Native Teilpublikation, Controllerverlust mit gehaltenen Sperren, fehlende/manipulierte Belege, selbstkonsistente Fälschungen ohne bestätigte State-Referenz und tatsächlicher Claimverlust am gestoppten eigenen nativen Leser geprüft. Finale Native-Race-Matrix 134,055 s bestanden; Go/Vet/Paket-Race/Cross-Builds/Fuzz und unveränderter tatsächlicher API-/Webformular-Restore 60,249 s bestanden. Bestehende Runtimes werden nicht still hochgestuft.
+
+Physische Retention bleibt nötig: 32 Payloads/256 MiB insgesamt, 64 MiB je Payload, abgelaufene private Dateien zählen weiter; kein automatisches GC bis zur qualifizierten Tombstone-/Teildelete-/Wiederanlaufbehandlung. Öffentliche Server-/UIintegration, weitere Plattform-/Scale-/Metadaten-/Betriebs-/Labor-VM-Gates bleiben offen. Kein weiteres Arbeitspaket geschlossen und keine v1-Freigabe. Vorheriger Formatblock 995e8d1 ist mit [CI 41370792501](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41370792501) terminal erfolgreich, alle acht Jobs.

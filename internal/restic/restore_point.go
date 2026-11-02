@@ -7,7 +7,8 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// QualifiedRestorePoint is an observation, never a reusable start or secret grant.
+// QualifiedRestorePoint is a snapshot observation shared by restore and catalog,
+// never a reusable start or secret grant.
 // A future executor must qualify again under its current claim and native guards.
 type QualifiedRestorePoint struct {
 	snapshot      Snapshot
@@ -75,24 +76,30 @@ func matchesRestorePoint(op *operation, instance string, b Binding, job state.Cl
 }
 
 func (a *Adapter) restorePointJob(ctx context.Context, b Binding, request state.RestoreRequest) (state.Claim, error) {
+	return a.pointJob(ctx, b, request.PointJobID, request.PointReference)
+}
+func (a *Adapter) pointJob(ctx context.Context, b Binding, pointID, reference string) (state.Claim, error) {
 	inventory, err := a.config.Store.Inventory(ctx)
 	if err != nil {
 		return state.Claim{}, ErrUnavailable
 	}
 	for _, job := range inventory {
-		if job.ID == request.PointJobID && job.Kind == "backup" && job.State == "succeeded" && job.PolicyID == b.PolicyID && job.Reference == request.PointReference {
+		if job.ID == pointID && job.Kind == "backup" && job.State == "succeeded" && job.PolicyID == b.PolicyID && job.Reference == reference {
 			return job, nil
 		}
 	}
 	return state.Claim{}, ErrUncertain
 }
 func (a *Adapter) qualifyRestoreNative(ctx context.Context, b Binding, request state.RestoreRequest, job state.Claim, password []byte) (QualifiedRestorePoint, error) {
+	return a.qualifyNativePoint(ctx, b, request.PointReference, job, password)
+}
+func (a *Adapter) qualifyNativePoint(ctx context.Context, b Binding, reference string, job state.Claim, password []byte) (QualifiedRestorePoint, error) {
 	points, err := a.nativeInventory(ctx, b, password)
 	if err != nil {
 		return QualifiedRestorePoint{}, err
 	}
 	for _, point := range points {
-		if point.ID == request.PointReference {
+		if point.ID == reference {
 			op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, job.ExecutionID)
 			if err != nil || !matchesRestorePoint(op, a.manifest.Instance, b, job, point) {
 				return QualifiedRestorePoint{}, ErrUncertain

@@ -172,7 +172,10 @@ func verifyConfig(b Binding) error {
 	return nil
 }
 func (e *engine) identity(ctx context.Context, b Binding, password []byte) error {
-	result, err := e.invoke(ctx, b, password, time.Time{}, "cat", "config")
+	return e.identityBefore(ctx, b, password, time.Time{})
+}
+func (e *engine) identityBefore(ctx context.Context, b Binding, password []byte, startBefore time.Time) error {
+	result, err := e.invoke(ctx, b, password, startBefore, "cat", "config")
 	if err != nil {
 		return err
 	}

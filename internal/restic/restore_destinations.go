@@ -17,7 +17,7 @@ type restoreDestinationPin struct {
 
 func restoreDestinationPins(c Config) ([]restoreDestinationPin, error) {
 	if !c.RestoreTargets {
-		if len(c.RestoreDestinations) != 0 || c.RestoreJobs || c.RestoreLiteralV2 {
+		if len(c.RestoreDestinations) != 0 || c.RestoreJobs || c.RestoreLiteralV2 || c.CatalogJobs {
 			return nil, ErrUnavailable
 		}
 		return nil, nil
@@ -67,7 +67,7 @@ func restoreDestinationPins(c Config) ([]restoreDestinationPin, error) {
 		roots = append(roots, rootFact{d.ID(), path, identity})
 		pins = append(pins, restoreDestinationPin{d.ID(), d.PolicyID(), d.SourceID(), d.RepositoryID(), d.Fingerprint()})
 	}
-	if c.RestoreJobs {
+	if c.RestoreJobs || c.CatalogJobs {
 		covered := map[string]bool{}
 		for _, pin := range pins {
 			covered[pin.PolicyID] = true

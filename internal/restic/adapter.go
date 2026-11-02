@@ -18,24 +18,26 @@ import (
 // Adapter is a trusted local Linux executor. It is not an agent wire protocol
 // and is not automatically registered as a qualified product backend.
 type Adapter struct {
-	config            Config
-	manifest          runtimeManifest
-	engine            *engine
-	source            *sourceProcess
-	uncertain         map[string]bool
-	completedRestores map[string]restoreEvidence
-	rejectedRestores  map[string]restoreRejectionEvidence
-	root              *os.Root
-	guard             *os.File
-	bindings          map[string]Binding
-	ctx               context.Context
-	cancel            context.CancelFunc
-	mu                sync.Mutex
-	closed, recovered bool
-	calls             sync.WaitGroup
-	active            map[string]bool
-	closeDone         chan struct{}
-	closeError        error
+	config                Config
+	manifest              runtimeManifest
+	engine                *engine
+	source                *sourceProcess
+	uncertain             map[string]bool
+	completedRestores     map[string]restoreEvidence
+	rejectedRestores      map[string]restoreRejectionEvidence
+	root                  *os.Root
+	guard                 *os.File
+	bindings              map[string]Binding
+	ctx                   context.Context
+	cancel                context.CancelFunc
+	mu                    sync.Mutex
+	catalogMu             sync.Mutex
+	authenticatedCatalogs map[string]catalogResultRecord
+	closed, recovered     bool
+	calls                 sync.WaitGroup
+	active                map[string]bool
+	closeDone             chan struct{}
+	closeError            error
 }
 
 func Initialize(ctx context.Context, c Config) (*Adapter, error) { return openAdapter(ctx, c, true) }
@@ -132,6 +134,13 @@ func (a *Adapter) binding(ctx context.Context, c state.Claim) (Binding, error) {
 	return b, nil
 }
 func (a *Adapter) withPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte) error) error {
+	var startBefore time.Time
+	if c.Kind == state.CatalogJob && !c.Reconciling {
+		startBefore = c.StartBefore
+	}
+	return a.withPasswordBefore(ctx, c, b, startBefore, consume)
+}
+func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Binding, startBefore time.Time, consume func([]byte) error) error {
 	var componentErr error
 	err := a.config.Store.UseJobSecret(ctx, c, b.Password, a.config.VaultIdentity, func(reader io.Reader) error {
 		password, e := io.ReadAll(io.LimitReader(reader, 1025))
@@ -144,7 +153,7 @@ func (a *Adapter) withPassword(ctx context.Context, c state.Claim, b Binding, co
 			componentErr = ErrUnavailable
 			return componentErr
 		}
-		if e = a.engine.identity(ctx, b, password); e != nil {
+		if e = a.engine.identityBefore(ctx, b, password, startBefore); e != nil {
 			componentErr = e
 			return e
 		}
@@ -179,7 +188,7 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	}
 	for _, c := range inventory {
 		if c.State == "running" || c.State == "reconciling" {
-			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) {
+			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) && (c.Kind != state.CatalogJob || !a.catalogProfile()) {
 				return ErrUnavailable
 			}
 		}
@@ -263,6 +272,9 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	if err != nil {
 		return err
 	}
+	if err := a.recoverCatalogs(ctx, known); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	a.completedRestores = completed
 	a.rejectedRestores = rejected
@@ -295,6 +307,9 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 	return points, nil
 }
 func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, error) {
+	if c.Kind == state.CatalogJob {
+		return a.inspectCatalog(ctx, c)
+	}
 	if c.Kind == "restore" {
 		return a.inspectRestore(ctx, c)
 	}
@@ -376,6 +391,9 @@ func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, er
 	return outcome, err
 }
 func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
+	if c.Kind == state.CatalogJob {
+		return a.executeCatalog(ctx, c)
+	}
 	if c.Kind == "restore" {
 		return a.executeRestore(ctx, c)
 	}
@@ -532,6 +550,12 @@ func (a *Adapter) ClaimScope() state.ClaimScope {
 		}
 		for _, pin := range a.manifest.RestoreDestinations {
 			scope.Restores = append(scope.Restores, state.RestoreClaimCapability{PolicyID: pin.PolicyID, DestinationID: pin.ID, DestinationDigest: pin.Digest, Selection: selection})
+		}
+	}
+	if a.catalogProfile() {
+		scope.Kinds = append(scope.Kinds, state.CatalogJob)
+		for _, pin := range a.manifest.RestoreDestinations {
+			scope.Catalogs = append(scope.Catalogs, state.CatalogClaimCapability{PolicyID: pin.PolicyID, DestinationID: pin.ID, DestinationDigest: pin.Digest})
 		}
 	}
 	return scope

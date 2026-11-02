@@ -34,6 +34,9 @@ func newSourceAdapterFixtureWithRestoreJobs(t *testing.T) adapterFixture {
 	return sourceAdapterFixtureOptions(t, false, true, true, false)
 }
 func sourceAdapterFixtureOptions(t *testing.T, wrongProgram, targets, restoreJobs, literal bool) adapterFixture {
+	return sourceAdapterFixtureCatalogOptions(t, wrongProgram, targets, restoreJobs, literal, false)
+}
+func sourceAdapterFixtureCatalogOptions(t *testing.T, wrongProgram, targets, restoreJobs, literal, catalog bool) adapterFixture {
 	t.Helper()
 	launcher, digest := os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256")
 	if launcher == "" || digest == "" {
@@ -45,6 +48,7 @@ func sourceAdapterFixtureOptions(t *testing.T, wrongProgram, targets, restoreJob
 	}
 	cfg := f.config
 	cfg.RestoreTargets = targets
+	cfg.CatalogJobs = catalog
 	cfg.RestoreJobs = restoreJobs
 	cfg.RestoreLiteralV2 = literal
 	cfg.Bindings = append([]native.Binding(nil), cfg.Bindings...)

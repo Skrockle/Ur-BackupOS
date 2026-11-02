@@ -8,7 +8,8 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// loadRestoreCatalog is shared by preflight and target-content verification.
+// loadRestoreCatalog is shared by preflight, target-content verification and
+// scheduled catalog jobs.
 // Only the fixed authenticated snapshot/root and bounded native tree IDs enter
 // the engine. live keeps the owning destination/inspection binding current.
 func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b Binding, point QualifiedRestorePoint, password []byte, live func() bool) (*restoreCatalog, error) {

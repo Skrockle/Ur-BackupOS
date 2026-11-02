@@ -32,6 +32,7 @@ type Config struct {
 	Bindings                                []Binding
 	RestoreTargets                          bool
 	RestoreJobs                             bool
+	CatalogJobs                             bool
 	RestoreLiteralV2                        bool
 	RestoreDestinations                     []restorebinding.Binding
 	SourceProcess                           *SourceProcessConfig
@@ -47,6 +48,7 @@ type runtimeManifest struct {
 	RestoreTargets      bool                    `json:"restore_targets,omitempty"`
 	RestoreDestinations []restoreDestinationPin `json:"restore_destinations,omitempty"`
 	RestoreJobs         bool                    `json:"restore_jobs,omitempty"`
+	CatalogJobs         bool                    `json:"catalog_jobs,omitempty"`
 	RestoreLiteralV2    bool                    `json:"restore_literal_v2,omitempty"`
 }
 
@@ -102,7 +104,7 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 	if err != nil {
 		return runtimeManifest{}, err
 	}
-	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: Version, EngineDigest: LinuxAMD64Digest, Format: 1, RestoreTargets: c.RestoreTargets, RestoreJobs: c.RestoreJobs, RestoreLiteralV2: c.RestoreLiteralV2, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
+	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: Version, EngineDigest: LinuxAMD64Digest, Format: 1, RestoreTargets: c.RestoreTargets, RestoreJobs: c.RestoreJobs, CatalogJobs: c.CatalogJobs, RestoreLiteralV2: c.RestoreLiteralV2, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
 	if c.SourceProcess != nil {
 		copy := *c.SourceProcess
 		out.SourceProcess = &copy
@@ -207,6 +209,11 @@ func openRuntime(c Config, manifest runtimeManifest, create bool) (*os.Root, *os
 				return nil, nil, err
 			}
 		}
+		if c.CatalogJobs {
+			if err = os.Mkdir(filepath.Join(path, "catalogs"), 0700); err != nil {
+				return nil, nil, err
+			}
+		}
 		if err = privatefs.SyncDirectory(path); err != nil {
 			return nil, nil, err
 		}
@@ -226,6 +233,9 @@ func openRuntime(c Config, manifest runtimeManifest, create bool) (*os.Root, *os
 		if privateDirectory(filepath.Join(path, name)) != nil {
 			return nil, nil, ErrUnavailable
 		}
+	}
+	if c.CatalogJobs && privateDirectory(filepath.Join(path, "catalogs")) != nil {
+		return nil, nil, ErrUnavailable
 	}
 	root, err := os.OpenRoot(path)
 	if err != nil {
