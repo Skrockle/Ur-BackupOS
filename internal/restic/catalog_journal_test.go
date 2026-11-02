@@ -16,6 +16,9 @@ import (
 
 func catalogJournalFixture(t *testing.T) (string, catalogRequestRecord, []byte, catalogResultRecord) {
 	t.Helper()
+	if !privatefs.Supported() {
+		t.Skip("private native journal filesystem is qualified only on Linux/macOS")
+	}
 	path := filepath.Join(testsupport.TempDir(t), "catalog")
 	if err := os.Mkdir(path, 0700); err != nil {
 		t.Fatal(err)
@@ -128,6 +131,9 @@ func TestCatalogResultFactsCannotBeOmittedOrRebound(t *testing.T) {
 	}
 }
 func TestCatalogPayloadCountQuotaIncludesAllOwnedData(t *testing.T) {
+	if !privatefs.Supported() {
+		t.Skip("private native journal filesystem is qualified only on Linux/macOS")
+	}
 	root := testsupport.TempDir(t)
 	if err := os.Mkdir(filepath.Join(root, "catalogs"), 0700); err != nil {
 		t.Fatal(err)
@@ -191,6 +197,9 @@ func TestCatalogProfileRequiresPinnedOptInAndCompleteScope(t *testing.T) {
 }
 
 func TestCatalogRuntimeByteQuotaCountsUncommittedPayloads(t *testing.T) {
+	if !privatefs.Supported() {
+		t.Skip("private native journal filesystem is qualified only on Linux/macOS")
+	}
 	root := testsupport.TempDir(t)
 	if err := os.Mkdir(filepath.Join(root, "catalogs"), 0700); err != nil {
 		t.Fatal(err)
@@ -303,5 +312,20 @@ func TestCatalogResultAgeBoundaryAndFutureClock(t *testing.T) {
 	r.Status = "absent"
 	if catalogResultFresh(r, created) {
 		t.Fatal("absent result acquired read validity")
+	}
+}
+
+func TestCatalogRuntimeRejectsUnsupportedPrivateFilesystem(t *testing.T) {
+	if privatefs.Supported() {
+		t.Skip("unsupported private filesystem boundary only")
+	}
+	path := filepath.Join(testsupport.TempDir(t), "must-not-exist")
+	owner, err := Initialize(context.Background(), Config{RuntimeDirectory: path, CatalogJobs: true})
+	if err == nil {
+		owner.Close()
+		t.Fatal("unsupported catalog runtime initialized")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("unsupported catalog runtime mutated destination", err)
 	}
 }
