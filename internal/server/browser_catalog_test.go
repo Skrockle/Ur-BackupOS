@@ -255,6 +255,8 @@ func TestBrowserCatalogScopedSelectionAndRetry(t *testing.T) {
 	call(400, "<html")
 	values.Del("page")
 	values.Set("at", "0")
+	values.Set("open", "link")
+	call(400, "<html")
 	values.Set("open", "empty")
 	call(200, "This directory is empty.")
 	values.Del("open")

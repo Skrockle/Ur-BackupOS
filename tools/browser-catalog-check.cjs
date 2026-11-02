@@ -79,7 +79,8 @@ async function main() {
         assert.equal(new URL(page.url()).search, '');
       };
       await expect(page.locator('.catalog-table tbody tr')).toHaveCount(25);
-      await expect(page.locator('button[name=add][value="bad\\\\name"]')).toHaveCount(0);
+      assert(!(await page.locator('button[name=add]').evaluateAll(els => els.map(el => el.value))).includes('bad\\name'));
+      assert(!(await page.locator('button[name=open]').evaluateAll(els => els.map(el => el.value))).includes('link'));
       await command('add', 'docs');
       await expect(page.locator('.catalog-selection code')).toHaveText(['docs']);
       await command('open', 'docs');

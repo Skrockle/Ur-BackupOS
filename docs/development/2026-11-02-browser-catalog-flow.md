@@ -57,3 +57,10 @@ Jobs → Prepare restore → choose backup point/destination → Load file catal
 ![English catalog, Light](evidence/2026-11-02-catalog-available-en-light.png)
 
 ![English selection, 390px](evidence/2026-11-02-catalog-selected-en-narrow.png)
+
+
+## CI-Abschluss und explizite Linkregression
+
+Der vollständige UIstand [07ffea8a](https://github.com/Skrockle/Ur-BackupOS/commit/07ffea8af9f7a22658d5a32038c31c23adfa5c35) hat [CI 41436402532](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41436402532) mit allen acht Jobs terminal erfolgreich durchlaufen, einschließlich tatsächlicher neuer Linux-Katalogbrowsermatrix und Linux-/macOS-Race. Kein Produktrelease daraus.
+
+Abschlussreview ergänzt zwei explizite Assertions: Symlink in der tatsächlich geöffneten Rootseite verweigert den Öffnen-POST (nicht nur einen fremden Namen auf anderer Seite), und Chromium prüft die wirklichen Buttonwerte auf fehlenden Öffnen-Befehl für den Link sowie fehlenden Hinzufügen-Befehl für den Backslashnamen. Gezielter TLS-Test und erneute vollständige available-DE/EN-/Theme-/390px-/Axe-Browserprobe bestanden. Reine Nachweisverstärkung, keine Laufzeit-/CSP-/Rechteänderung.
