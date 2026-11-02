@@ -136,3 +136,7 @@ Diese Folgearbeit ist inzwischen intern angebunden: [selektiver Restore am gemei
 ## 2. November: Browser-Restore und tatsächlicher Formularlauf
 
 [Bedienung, Sicherheitsgrenzen, Screenshots und Nachweise](2026-11-02-browser-restore-flow.md): gemeinsame Auswahl-/Vorschau-/Anlageseiten auf Deutsch/Englisch, Dark/Light, 390px und Unsaved-/CSRF-/Scopeprüfung. Echter nativer API- und Webformular-Restore ohne Originalquelle jeweils 257 Einträge korrekt, ein Versuch, Server-Recoveryneustart; Native-Race 68,392 s bestanden. Nativer Dateibaumbrowser, weitere Point-/RPOinformation und übrige Releasegates weiter offen; keine v1-Abnahme. Vorherige CI-Läufe 41326965921 und 41327541933 jeweils terminal erfolgreich.
+
+## 2. November: Directoryprojektion und native Lockentscheidung
+
+[Dateikatalogteilplan](../architecture/2026-11-02-native-catalog-browser.md), [Komponentenprüfung und offene Integration](2026-11-02-restore-directory-projection.md): native cat-Readlocks gegen fixierte Herstellerquellen geprüft; keine neue unkoordinierte Secret-/Lockpipeline. Reine 25er-Directoryseiten auf vollständigem Katalog, Sanitization/Symlink-/Pfad-/Abbruch-/Race-/Fuzztests implementiert. Noch keine öffentliche/native Dateibaumbrowserfreigabe; gemeinsamer persistenter Metadatenjob und vollständige Recovery/UI erforderlich. Vorherige CI 41365502510 für 00a01ea terminal erfolgreich.

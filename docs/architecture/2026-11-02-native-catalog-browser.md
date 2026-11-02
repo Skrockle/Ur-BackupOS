@@ -1,0 +1,27 @@
+# Nativer Dateikatalog im gemeinsamen Jobowner
+
+2. November 2026, #17/#14/#19. Vorläufiger Teilplan. REQ-ARCH-002, REQ-RESTORE-001/002, REQ-UI-001–003; SEC-006/008/011/016/020/021.
+
+## Festgestellte Grenze und Entscheidung
+
+Die geprüfte native Engine verwendet auch für `cat` einen Repository-Readlock. Gegen die tatsächlich fixierten 0.19.1-Quellen abgeglichen: cmd/restic/cmd_cat.go, runCat/openWithReadLock; [Herstellerquelle](https://github.com/restic/restic/blob/v0.19.1/cmd/restic/cmd_cat.go), [Lockvertrag](https://github.com/restic/restic/blob/v0.19.1/doc/design.rst). Context7-Herstellerreferenzen ergänzend geprüft. Die bestehende native Admission verlangt tatsächliche Lockabwesenheit. Ein unkoordinierter HTTP-Katalogprozess könnte daher einen gleichzeitig zugelassenen Backupjob in eine unklare native Inventur treiben.
+
+Keine Lockprüfung abschwächen, kein `--no-lock`, kein neuer allgemeiner Secretlesegrant und kein zweiter Controller. Gewählt ist ein eigener **Metadaten-Leseauftrag im bestehenden Store/Runner**, mit eigenem endlichem Kind und dauerhafter Pointabsicht. Gemeinsame Quellen-/Repositorylocks, erneuerbarer Claim, begrenzter Prozessowner/Vault, aktuelle Rechte und vollständige Recoverybarriere bleiben maßgeblich. Ein solcher Auftrag ist ausdrücklich kein Restoreauftrag und erzeugt keine Zielbox. Die vorhandene reine Restorevorschau bleibt mutationsfrei. Ein synchroner neuer Secret-/Lockowner wurde wegen duplizierter Admission/Recovery verworfen.
+
+## Endzustand und Arbeitsschritte
+
+1. Gemeinsame reine Directoryprojektion auf dem bereits authentifizierten begrenzten Restorekatalog: direkte Kinder, stabile Verzeichnis-zuerst-/Byteordnung, feste 25er-Seiten, exakte Gesamtzahl, getrennte Symlinkbehandlung, begrenzte serialisierte Antwort. Kein Lookup im Originaldateisystem. Nur relative Namen/Pfade, Typ, Dateigröße und mtime ausgeben; keine Xattrs, Eigentümer, Linkziele, Daten-/Baum-/Snapshotdigests oder privaten Roots. Syntax-Selektierbarkeit ist keine Restorefreigabe. Auch nicht literal auswählbare Namen dürfen als Daten sichtbar bleiben, ohne Symlinks zu verfolgen.
+2. Eigenes Schema/Intent und explizite verifizierte Migration für den Metadatenauftrag. Policy/Pointreferenz/private Zielbindung im selben frischen RestoreNew-/Auditowner ableiten. Kein Netzwerkwert als Root-/Secret-/Snapshotautorität. Gemeinsame Claimplanung mit exakten privaten Fähigkeiten; keine Umdeutung in backup/restore/prune oder gefälschte bestehende Restoreabsicht.
+3. Nativer Execute-/Inspect-/Recoveryowner: vorhandene Pointqualifikation und vollständigen authentifizierten Katalogleser teilen. Aktuellen Claim überwachen, alle nativen Leser joinen. Unveränderlichen gebundenen Ergebnisbeleg erst nach vollständiger Katalogprüfung und tatsächlicher Ruhe publizieren. Ausschließlich Store.Resolve bestätigt Metadatenerfolg und Unlock. Eine Katalogreferenz ist kein Backupsnapshot oder Restoreabschluss. Unvollständige/widersprüchliche Belege und native Reste behalten Recoverybarrieren.
+4. Berechtigtes Lesen fertiger Katalogergebnisse, begrenzte Seiten und Pointzeit; keine neue Secretausgabe pro Seite. Ergebnisbindung an tatsächlichen Point/Runtime/Claim/Storeledger prüfen. UI/JSON nur bereinigte Felder, keine Verzeichnispfade in URLs/Storage. Session/CSRF und bestehende Go-Form-/Theme-/Sprachowner. Darstellen des Leseauftrags mit ehrlichem pending/failed/completed und Rückweg; keine automatisch doppelte Anlage bei Antwortverlust.
+5. Tatsächlicher nativer Ablauf inkl. gleichzeitiger Backupanfragen, Widerruf/Abbruch, fehlender Originalquelle, Teilbelegen/Neustart und manipulierten Metadaten; beide Sprachen/Themes, lange Namen, 390px, Tastatur/Accessibility. Kein v1-Gate allein aus der reinen Directoryprojektion schließen.
+
+## Sicherheitsprüfung und Wiederanlauf
+
+Schutzgüter sind Kopien, Schlüssel, Dateimetadaten, Zielgrenzen und dauerhafter Steuerzustand. Untrusted sind Form-/JSON-IDs, Pfade, Offsets, Backupnamen und native Ausgabe. Herstellerformat/Engine unverändert, keine Hooks oder fremder Code. Alle nativen Aufrufe über feste geprüfte Argumente und Pins; keine freien selectors oder Engineoptionen vom Browser. Point-/Ziel-/Quell-/Repositoryscope und frische Widerrufprüfung vor Secret/Start/Publikation. Der Katalog folgt niemals einem Backupsymlink in ein Verzeichnis. Bestehende Kataloggrenzen bleiben sichtbar; unsupported/zu große/inkonsistente Daten verweigern, nicht unbemerkt abschneiden.
+
+Katalogprozessverlust/fehlende Ruhe darf weder native Locks entfernen noch Unklarheit als Erfolg behandeln. Persistente gemeinsame Locks/Claims verhindern neue konkurrierende Arbeit bis zur tatsächlichen Reconciliation. Startfenster/Leases aus denselben Ownern, keine zweite Leaseimplementierung. Neue Profilfähigkeit manifestgebunden opt-in; bestehende Runtimes nicht still hochstufen. Privat gespeicherte Metadaten verlangen dieselbe geschützte Runtime-/Ablage-/Recoverybehandlung wie vorhandene Journale. Cachealter, Ergebnisgröße/Anzahl und Retention müssen begrenzt qualifiziert werden; noch keine pauschale Geräte-/Plattform-/Betriebsfreigabe.
+
+## Aktueller Implementierungsumfang
+
+Zuerst ausschließlich Schritt 1 mit Positiv-/Negativ-/Grenz-/Fuzztests. Kein neuer öffentlicher Endpunkt, Secretgrant, Claimkind oder Start aus diesem Baustein. Die verbleibenden Schritte bleiben erforderlich; das Gesamtziel ist der echte Dateibaumbrowser, nicht ein Ersatz durch manuelle Pfadeingabe. Keine Produktionsdaten, Hostgeräte, Cloud- oder Poweraktion; separate Labor-VM weiter unqualifiziert.
