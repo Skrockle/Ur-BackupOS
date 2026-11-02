@@ -164,3 +164,9 @@ Jobpools verwenden denselben Formular-/Listen-/Detailowner. Die zusätzliche For
 ## Restoreformulare — 1 November 2026
 
 Die vorhandene Formkomponente erhält eine literale Mehrzeilenauswahl und eine Read-only-Vorschau. Textareas verwenden dieselben Hintergrund-/Text-/Rand-/Fokus-/Radius-/Abstandstokens, sechs Zeilen, resize:none und automatisches Wachstum bis zur gemeinsamen 30rem-Grenze mit eigenem zugänglichem Scrollbereich. Die Vorschau zeigt opake Kennungen und kanonische Pfade; keine neuen Farben, Fonts, Overlays oder Erfolgssignale. Bestätigte Anlage navigiert auf das gespeicherte Auftragsdetail. Die Abfolge Auswahl → Vorschau → Auftrag folgt dem [Restorevertrag](docs/architecture/2026-11-01-browser-restore-flow.md).
+
+## Dateikatalog — 2 November 2026
+
+Der Katalog ist eine Variante der gemeinsamen Restoreform: breite, natürlich im Dokument scrollende Formularfläche, dieselben Fakten-/Status-/Button-/Unsavedowner. Die Dateitabelle zeigt höchstens 25 direkte Einträge mit Name, Typ, Größe und UTC-mtime; nur sie hat bei schmaler Breite horizontales Scrollen (44rem Mindestbreite), keine Höhenbeschränkung des Formulars oder der Seite. Kein neues Farbsystem. Öffnen/Hinzufügen sind beschriftete native POSTbuttons; Auswahl ist eine darunter sichtbare minimale Liste mit Entfernen und anschließender Übernahme in die bestehende Vorbereitung. Keine Tabellen-Bulk-/All-results-Auswahl. Lange Literalnamen umbrechen, Zeit/Größe bleiben lesbar. Pending/abgelaufen/leer sind textlich verschieden. Die [Entscheidung](docs/architecture/2026-11-02-browser-catalog-flow.md) bindet Navigation und Berechtigungen; neue Auswahl ist keine Startfreigabe.
+
+Katalogdetails sind als optionale FactsLabel-Disclosure der gemeinsamen Form standardmäßig geschlossen, damit Dateiliste und Auswahl zuerst erreichbar sind. Native summary übernimmt Tastatur und Zustand; Kennungen/Zeiten bleiben bei Bedarf sichtbar, ohne neue Overlaykomponente.

@@ -35,6 +35,10 @@ func liveBrowserFixture(t *testing.T, large ...bool) *browserFixture {
 }
 
 func configuredBrowserFixture(t *testing.T, restore bool, large ...bool) *browserFixture {
+	return browserFixtureWithCapabilities(t, restore, false, large...)
+}
+
+func browserFixtureWithCapabilities(t *testing.T, restore, catalogs bool, large ...bool) *browserFixture {
 	t.Helper()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("native state unsupported")
@@ -129,6 +133,10 @@ func configuredBrowserFixture(t *testing.T, restore bool, large ...bool) *browse
 	f.server = s
 	if restore {
 		s.browser.jobs = restoreService
+		if catalogs {
+			restoreService.catalogEnabled = true
+			restoreService.adapter = &browserCatalogProbe{store: s.state}
+		}
 	}
 	run, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -184,6 +192,29 @@ func TestBrowserRestoreLiveFixture(t *testing.T) {
 		t.Fatal("absolute manifest path required")
 	}
 	writeLiveBrowserFixture(t, configuredBrowserFixture(t, true), manifest)
+}
+
+// The mode is selected before publishing the fixture, never through a public endpoint.
+func TestBrowserCatalogLiveFixture(t *testing.T) {
+	manifest := os.Getenv("URBACKUPOS_BROWSER_CATALOG_FIXTURE")
+	if manifest == "" {
+		t.Skip("explicit catalog browser fixture not selected")
+	}
+	if !filepath.IsAbs(manifest) {
+		t.Fatal("absolute manifest path required")
+	}
+	f := browserFixtureWithCapabilities(t, true, true)
+	mode := os.Getenv("URBACKUPOS_BROWSER_CATALOG_MODE")
+	switch mode {
+	case "":
+	case "queued":
+		f.server.browser.jobs.adapter.(*browserCatalogProbe).mode.Store(1)
+	case "expired":
+		f.server.browser.jobs.adapter.(*browserCatalogProbe).mode.Store(2)
+	default:
+		t.Fatal("unsupported private fixture mode")
+	}
+	writeLiveBrowserFixture(t, f, manifest)
 }
 
 func writeLiveBrowserFixture(t *testing.T, f *browserFixture, manifest string) {

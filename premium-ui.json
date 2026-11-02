@@ -17,12 +17,14 @@
   "requiredCommands": [
     "browser",
     "accessibility",
-    "restore-browser"
+    "restore-browser",
+    "catalog-browser"
   ],
   "commands": {
     "browser": "node tools/browser-check.cjs /ABS/private-fixture.json /ABS/output-directory",
     "accessibility": "node tools/browser-check.cjs /ABS/private-fixture.json /ABS/output-directory",
-    "restore-browser": "node tools/browser-restore-check.cjs /ABS/private-restore-fixture.json /ABS/output-directory"
+    "restore-browser": "node tools/browser-restore-check.cjs /ABS/private-restore-fixture.json /ABS/output-directory",
+    "catalog-browser": "node tools/browser-catalog-check.cjs /ABS/private-catalog-fixture.json /ABS/output-directory available|queued|expired"
   },
   "evidence": {
     "crudFullFlow": "docs/development/2026-10-28-backup-workspace.md",

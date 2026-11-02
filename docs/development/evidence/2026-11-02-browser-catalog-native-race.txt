@@ -1,0 +1,22 @@
+Rocky10 / 192.168.1.119, private synthetic Linux/amd64 fixtures.
+Not the separate 192.168.1.173 VM. No product release qualification.
+Go 1.27.3, -race, explicit pinned restic/rest-server/SourceHelper opt-in.
+
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/api
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/browser-form
+=== RUN   TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/browser-catalog
+--- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource (105.41s)
+    --- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/api (33.59s)
+    --- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/browser-form (33.94s)
+    --- PASS: TestNativeServerOwnsPinnedLiteralRestoreWithoutSource/browser-catalog (37.88s)
+PASS
+ok  ur-backupos/internal/nativelab 106.443s
+
+Each variant: actual backup and managed TLS server, original source unavailable,
+current preview/create/retry owner, independent comparison of 257 restored
+content/metadata entries, one restore attempt, joined Store and history reopen.
+Browser-catalog additionally: actual CatalogJob, bounded native directory pages,
+CSRF/Origin HTML form selection/transfer into the canonical preparation, exactly
+one committed catalog attempt and no target before explicit restore creation.
+/readyz stays 503. Chromium and synthetic UI-state probes are separate evidence.

@@ -77,6 +77,23 @@ jobs:
           test -f "$URBACKUPOS_BROWSER_RESTORE_FIXTURE"
           NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_RESTORE_FIXTURE,"utf8")).ca)')
           node tools/browser-restore-check.cjs "$URBACKUPOS_BROWSER_RESTORE_FIXTURE" "$PWD/.build/ui/restore"
+          for catalog_mode in available queued expired; do
+            export URBACKUPOS_BROWSER_CATALOG_FIXTURE="$fixture_dir/catalog-$catalog_mode.json"
+            export URBACKUPOS_BROWSER_CATALOG_MODE="$catalog_mode"
+            if test "$catalog_mode" = available; then export URBACKUPOS_BROWSER_CATALOG_MODE=""; fi
+            go test ./internal/server -run '^TestBrowserCatalogLiveFixture$' -count=1 -timeout=3m > ".build/browser-catalog-$catalog_mode-fixture.log" 2>&1 &
+            catalog_pid=$!
+            trap 'touch "$URBACKUPOS_BROWSER_FIXTURE.stop" "$URBACKUPOS_BROWSER_RESTORE_FIXTURE.stop" "$URBACKUPOS_BROWSER_CATALOG_FIXTURE.stop"; wait "$fixture_pid"; wait "$restore_pid"; wait "$catalog_pid"' EXIT
+            for attempt in {1..100}; do
+              test -f "$URBACKUPOS_BROWSER_CATALOG_FIXTURE" && break
+              kill -0 "$catalog_pid" || { cat ".build/browser-catalog-$catalog_mode-fixture.log"; exit 1; }
+              sleep 0.1
+            done
+            test -f "$URBACKUPOS_BROWSER_CATALOG_FIXTURE"
+            NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_CATALOG_FIXTURE,"utf8")).ca)')
+            node tools/browser-catalog-check.cjs "$URBACKUPOS_BROWSER_CATALOG_FIXTURE" "$PWD/.build/ui/catalog-$catalog_mode" "$catalog_mode"
+            wait "$catalog_pid"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: runner.os == 'Linux' && success()
         with:

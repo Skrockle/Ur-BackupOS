@@ -103,13 +103,22 @@ func TestBrowserEnglishAndThemeUseSameAuthorization(t *testing.T) {
 
 // Keep translated UI copy complete as templates and server error paths evolve.
 func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
-	template, err := browserAssets.ReadFile("web/page.html")
+	templates, err := browserAssets.ReadDir("web")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, match := range regexp.MustCompile(`\$\.Text "([^"\n]*)"`).FindAllStringSubmatch(string(template), -1) {
-		if browserEnglish[match[1]] == "" {
-			t.Errorf("missing template translation: %s", match[1])
+	for _, entry := range templates {
+		if !strings.HasSuffix(entry.Name(), ".html") {
+			continue
+		}
+		template, err := browserAssets.ReadFile("web/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range regexp.MustCompile(`\$\.Text "([^"\n]*)"`).FindAllStringSubmatch(string(template), -1) {
+			if browserEnglish[match[1]] == "" {
+				t.Errorf("missing template translation: %s: %s", entry.Name(), match[1])
+			}
 		}
 	}
 	check := func(node ast.Node) {
@@ -158,7 +167,7 @@ func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
 					check(n.Args[0])
 				}
 			case *ast.KeyValueExpr:
-				if key, ok := n.Key.(*ast.Ident); ok && contains([]string{"Label", "Hint", "Description"}, key.Name) {
+				if key, ok := n.Key.(*ast.Ident); ok && contains([]string{"Label", "Hint", "Description", "FactsLabel"}, key.Name) {
 					check(n.Value)
 				}
 			case *ast.FuncDecl:

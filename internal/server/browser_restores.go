@@ -59,6 +59,10 @@ func (b *browserUI) restoreRoute(w http.ResponseWriter, r *http.Request, c state
 		}
 	}
 	f := &browserConfigurationForm{Heading: "Wiederherstellung", Role: "Neues isoliertes Ziel", Action: "/admin/restores/preview", Back: "/admin/jobs", Submit: "Vorschau prüfen", Fields: []browserField{{Name: "id", Hidden: true}, {Name: "point", Label: "Sicherungspunkt", Hint: "Erfolgreichen Backupauftrag auswählen.", Options: points}, {Name: "destination", Label: "Restoreziel", Hint: "Das Ziel muss zum gewählten Sicherungspunkt passen.", Options: destinations}, {Name: "paths", Label: "Dateien und Verzeichnisse", Hint: "Ein relativer Pfad je Zeile, maximal 32. Namen werden wörtlich verwendet. Ein Punkt (.) wählt die ganze Quelle.", Multiline: true}}}
+	if b.jobs.catalogEnabled {
+		f.AlternateAction = "/admin/restores/catalog/load"
+		f.AlternateLabel = "Dateikatalog laden"
+	}
 	v.Form = f
 	v.Title = "Wiederherstellung vorbereiten"
 	v.Section = "restores"
@@ -93,7 +97,12 @@ func (b *browserUI) restoreRoute(w http.ResponseWriter, r *http.Request, c state
 	f.Facts = []browserFact{{Label: "Auftragskennung", Value: f.Fields[0].Value}}
 	if r.URL.Path == "/admin/restores/new" {
 		f.Unsaved = true
-		b.render(w, 200, *v)
+		code := 200
+		if v.Error != "" {
+			code = 422
+			f.Fields[3].Error = "Gültige relative Pfade ohne Leerzeilen eingeben."
+		}
+		b.render(w, code, *v)
 		return true
 	}
 	paths := strings.Split(strings.TrimSuffix(strings.ReplaceAll(r.PostForm.Get("paths"), "\r\n", "\n"), "\n"), "\n")

@@ -99,6 +99,8 @@ func (v browserView) Number(n any) string {
 		raw = strconv.Itoa(value)
 	case int64:
 		raw = strconv.FormatInt(value, 10)
+	case uint64:
+		raw = strconv.FormatUint(value, 10)
 	default:
 		return ""
 	}

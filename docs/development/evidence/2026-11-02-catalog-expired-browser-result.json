@@ -1,0 +1,11 @@
+{
+  "browser": "151.0.7922.34",
+  "axe": "4.10.3",
+  "tlsVerification": "enabled, synthetic CA",
+  "evidence": "synthetic State/UI only",
+  "mode": "expired",
+  "checks": [
+    "en/expired: honest state, no selection controls, manual refresh retains ID, dark/light/system, narrow and axe",
+    "de/expired: honest state, no selection controls, manual refresh retains ID, dark/light/system, narrow and axe"
+  ]
+}

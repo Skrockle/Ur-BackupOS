@@ -36,6 +36,9 @@ type browserConfigurationForm struct {
 	Facts                                          []browserFact
 	Disabled                                       bool
 	Unsaved                                        bool
+	FactsLabel                                     string
+	Catalog                                        *browserCatalog
+	AlternateName, AlternateValue                  string
 }
 
 func (f browserConfigurationForm) Title() string {
@@ -53,6 +56,10 @@ func (f browserConfigurationForm) ContextLabel() string {
 
 func browserAllowedFields(path string) []string {
 	switch path {
+	case "/admin/restores/catalog/load":
+		return []string{"csrf", "id", "point", "destination", "paths"}
+	case "/admin/restores/catalog/browse":
+		return []string{"csrf", "id", "point", "destination", "paths", "catalog", "directory", "at", "add", "remove", "open", "page", "use"}
 	case "/admin/restores/new", "/admin/restores/preview", "/admin/restores/create":
 		return []string{"csrf", "id", "point", "destination", "paths"}
 	case "/admin/pools/new":

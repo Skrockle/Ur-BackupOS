@@ -104,7 +104,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	limit := int64(4096)
-	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create"}, r.URL.Path) {
+	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
 		limit = 64 << 10
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
@@ -264,6 +264,9 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		return
 	}
 	if b.poolRoute(w, r, c, &v, fail) {
+		return
+	}
+	if b.catalogRoute(w, r, c, &v, fail) {
 		return
 	}
 	if b.restoreRoute(w, r, c, &v, fail) {

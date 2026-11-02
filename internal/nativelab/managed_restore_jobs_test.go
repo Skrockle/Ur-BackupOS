@@ -24,12 +24,12 @@ import (
 )
 
 func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
-	for _, mode := range []string{"api", "browser-form"} {
+	for _, mode := range []string{"api", "browser-form", "browser-catalog"} {
 		t.Run(mode, func(t *testing.T) { nativeServerPinnedRestore(t, mode) })
 	}
 }
 func nativeServerPinnedRestore(t *testing.T, mode string) {
-	f := sourceAdapterFixtureOptions(t, false, true, true, true)
+	f := sourceAdapterFixtureCatalogOptions(t, false, true, true, true, mode == "browser-catalog")
 	ctx := context.Background()
 	source := f.config.Bindings[0].SourcePath
 	original, err := manifest(source)
@@ -58,7 +58,7 @@ func nativeServerPinnedRestore(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	cfg, roots, admin := managedJobServerConfig(t, f)
-	cfg.LocalJobs.Restores = &server.LocalRestores{Automatic: true, LiteralV2: true, Destinations: []server.LocalRestoreDestination{{Registry: filepath.Join(f.lab.root, "restore-bindings"), DestinationID: destination.ID(), PolicyID: destination.PolicyID()}}}
+	cfg.LocalJobs.Restores = &server.LocalRestores{Automatic: true, LiteralV2: true, Catalogs: mode == "browser-catalog", Destinations: []server.LocalRestoreDestination{{Registry: filepath.Join(f.lab.root, "restore-bindings"), DestinationID: destination.ID(), PolicyID: destination.PolicyID()}}}
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		t.Fatal(err)
@@ -188,6 +188,50 @@ func nativeServerPinnedRestore(t *testing.T, mode string) {
 			t.Fatal("native browser CSRF missing")
 		}
 		values := url.Values{"csrf": {csrf}, "id": {restoreID}, "point": {point.ID}, "destination": {destination.ID()}, "paths": {"small"}}
+		if mode == "browser-catalog" {
+			values.Set("paths", "")
+			form("/admin/restores/catalog/load", values, 200)
+			catalogID := "catalog-" + strings.TrimPrefix(restoreID, "restore-")
+			browse := url.Values{"csrf": {csrf}, "id": {restoreID}, "point": {point.ID}, "destination": {destination.ID()}, "paths": {""}, "catalog": {catalogID}, "directory": {"."}, "at": {"0"}}
+			available := false
+			until := time.Now().Add(time.Minute)
+			for time.Now().Before(until) {
+				raw := form("/admin/restores/catalog/browse", browse, 200)
+				if strings.Contains(string(raw), `data-catalog-status="available"`) {
+					available = true
+					break
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			if !available {
+				t.Fatal("native browser catalog did not complete")
+			}
+			browse.Set("add", "small")
+			selected := form("/admin/restores/catalog/browse", browse, 200)
+			if !strings.Contains(string(selected), `<code>small</code>`) || !strings.Contains(string(selected), `name="paths" value="small"`) {
+				t.Fatal("native catalog selection missing")
+			}
+			browse.Del("add")
+			browse.Set("paths", "small")
+			browse.Set("open", "small")
+			opened := form("/admin/restores/catalog/browse", browse, 200)
+			if !strings.Contains(string(opened), `value="25"`) {
+				t.Fatal("native catalog child pagination absent")
+			}
+			browse.Del("open")
+			browse.Set("directory", "small")
+			browse.Set("page", "25")
+			form("/admin/restores/catalog/browse", browse, 200)
+			browse.Del("page")
+			browse.Set("at", "25")
+			browse.Set("use", "1")
+			prepared := form("/admin/restores/catalog/browse", browse, 200)
+			if !strings.Contains(string(prepared), "small</textarea>") || !strings.Contains(string(prepared), restoreID) {
+				t.Fatal("native catalog did not return selection to canonical preparation")
+			}
+			assertNoTarget()
+			values.Set("paths", "small")
+		}
 		preview := form("/admin/restores/preview", values, 200)
 		if !strings.Contains(string(preview), "Restorevorschau") {
 			t.Fatal("native browser preview absent")
@@ -239,6 +283,18 @@ func nativeServerPinnedRestore(t *testing.T, mode string) {
 	if err != nil {
 		store.Close()
 		t.Fatal(err)
+	}
+	if mode == "browser-catalog" {
+		catalogID := "catalog-" + strings.TrimPrefix(restoreID, "restore-")
+		found := false
+		for _, job := range inventory {
+			if job.ID == catalogID {
+				found = job.Kind == state.CatalogJob && job.State == "succeeded" && job.Attempt == 1
+			}
+		}
+		if !found || len(inventory) != 3 {
+			t.Fatal("native browser catalog was duplicated or not committed")
+		}
 	}
 	var restored state.Claim
 	for _, job := range inventory {

@@ -1,0 +1,11 @@
+{
+  "browser": "151.0.7922.34",
+  "axe": "4.10.3",
+  "tlsVerification": "enabled, synthetic CA",
+  "evidence": "synthetic State/UI only",
+  "mode": "available",
+  "checks": [
+    "en: keyboard named-command serialization, 25-row pagination, directory/empty/symlink and unsupported name, minimal selection, remove, escaped literal names, narrow/scrollbar, unsaved Escape, stable ID -> preview -> persisted detail, dark/light/system, axe and no path storage",
+    "de: keyboard named-command serialization, 25-row pagination, directory/empty/symlink and unsupported name, minimal selection, remove, escaped literal names, narrow/scrollbar, unsaved Escape, stable ID -> preview -> persisted detail, dark/light/system, axe and no path storage"
+  ]
+}

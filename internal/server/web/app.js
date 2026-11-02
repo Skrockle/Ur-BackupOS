@@ -5,7 +5,16 @@ document.querySelectorAll('form[data-pending]').forEach(form => {
     form.dataset.busy = 'true';
     form.setAttribute('aria-busy', 'true');
     const button = event.submitter;
-    if (button) { button.disabled = true; button.setAttribute('aria-label', document.body.dataset.pendingLabel); }
+    if (button) {
+      // Disabled submitters are omitted by native serialization. Preserve the
+      // one selected command before disabling; the server rejects duplicates.
+      if (button.name) {
+        const command = document.createElement('input');
+        command.type = 'hidden'; command.name = button.name; command.value = button.value;
+        form.append(command);
+      }
+      button.disabled = true; button.setAttribute('aria-label', document.body.dataset.pendingLabel);
+    }
   });
 });
 window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
