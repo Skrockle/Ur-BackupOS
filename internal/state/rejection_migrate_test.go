@@ -15,6 +15,7 @@ import (
 
 func makeSchemaEleven(t *testing.T, s *Store) {
 	t.Helper()
+	dropCatalogForLegacy(t, s.db)
 	var count int
 	if s.db.QueryRow("SELECT count(*) FROM restore_rejections").Scan(&count) != nil || count != 0 {
 		t.Fatal("cannot discard real rejection bindings")

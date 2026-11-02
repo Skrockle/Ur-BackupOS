@@ -9,6 +9,7 @@ import (
 // with only user_version changed. Never discard real restore data for a fixture.
 func dropRestoreForLegacy(t *testing.T, db *sql.DB) {
 	t.Helper()
+	dropCatalogForLegacy(t, db)
 	var ledger int
 	if db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='restore_rejections'").Scan(&ledger) != nil {
 		t.Fatal("read rejection schema")

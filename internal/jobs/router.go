@@ -58,6 +58,7 @@ func NewRouter(children ...Adapter) (*Router, error) {
 			return nil, ErrRouting
 		}
 		r.scope.Restores = append(r.scope.Restores, scope.Restores...)
+		r.scope.Catalogs = append(r.scope.Catalogs, scope.Catalogs...)
 		if i == 0 {
 			for _, kind := range scope.Kinds {
 				r.kinds[kind] = true
@@ -89,6 +90,13 @@ func NewRouter(children ...Adapter) (*Router, error) {
 	sort.Strings(r.scope.Kinds)
 	sort.Slice(r.scope.Restores, func(i, j int) bool {
 		a, b := r.scope.Restores[i], r.scope.Restores[j]
+		if a.PolicyID == b.PolicyID {
+			return a.DestinationID < b.DestinationID
+		}
+		return a.PolicyID < b.PolicyID
+	})
+	sort.Slice(r.scope.Catalogs, func(i, j int) bool {
+		a, b := r.scope.Catalogs[i], r.scope.Catalogs[j]
 		if a.PolicyID == b.PolicyID {
 			return a.DestinationID < b.DestinationID
 		}

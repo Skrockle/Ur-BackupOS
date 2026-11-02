@@ -15,7 +15,7 @@ import (
 )
 
 func TestLegacyRecoveryArchiveUpgradesOnlyInsideNewIsolatedTarget(t *testing.T) {
-	for _, version := range []int{4, 5, 6, 7, 8, 9, 10, 11} {
+	for _, version := range []int{4, 5, 6, 7, 8, 9, 10, 11, 12} {
 		t.Run(strconv.Itoa(version), func(t *testing.T) { testLegacyRecoveryArchive(t, version) })
 	}
 }
@@ -25,7 +25,9 @@ func testLegacyRecoveryArchive(t *testing.T, version int) {
 	if err := source.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic-legacy-four")); err != nil {
 		t.Fatal(err)
 	}
-	if version == 4 {
+	if version == 12 {
+		makeSchemaTwelve(t, source)
+	} else if version == 4 {
 		dropAuditTables(t, source.db)
 		if _, err := source.db.Exec("PRAGMA user_version=4"); err != nil {
 			t.Fatal(err)

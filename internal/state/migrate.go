@@ -27,7 +27,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 11)
+	s, err := openVersion(ctx, canonical, false, 12)
+	if err != nil {
+		s, err = openVersion(ctx, canonical, false, 11)
+	}
 	if err != nil {
 		s, err = openVersion(ctx, canonical, false, 10)
 	}
@@ -124,7 +127,12 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return err
 		}
 	}
-	if err = migrateRestoreRejectionsTx(ctx, tx); err != nil {
+	if s.schema <= 11 {
+		if err = migrateRestoreRejectionsTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if err = migrateCatalogRequestsTx(ctx, tx); err != nil {
 		return err
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
@@ -151,7 +159,7 @@ func migrateIdentityTx(ctx context.Context, tx *sql.Tx) error {
 
 func migrateJobsTx(ctx context.Context, tx *sql.Tx) error {
 	for _, name := range []string{"job_runs", "job_locks", "schedules"} {
-		if _, err := tx.ExecContext(ctx, tables[name]); err != nil {
+		if _, err := tx.ExecContext(ctx, tablesV2[name]); err != nil {
 			return err
 		}
 	}

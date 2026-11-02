@@ -199,7 +199,7 @@ func connect(path string, readonly bool) (*sql.DB, error) {
 	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path)}
 	q := url.Values{}
 	q.Set("mode", "rw")
-	pragmas := []string{"busy_timeout(1000)", "foreign_keys(ON)", "trusted_schema(OFF)"}
+	pragmas := []string{"busy_timeout(1000)", "foreign_keys(ON)", "trusted_schema(OFF)", "temp_store(MEMORY)"}
 	if readonly {
 		q.Set("mode", "ro")
 		pragmas = append(pragmas, "query_only(ON)")

@@ -1,0 +1,53 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"testing"
+)
+
+// Test-created legacy databases must have their real historical kind checks.
+// Refuse to discard any actual catalog request, job or audit event.
+func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var present int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='catalog_requests'").Scan(&present); err != nil {
+		t.Fatal(err)
+	}
+	if present == 0 {
+		return
+	}
+	for _, q := range []string{"SELECT count(*) FROM catalog_requests", "SELECT count(*) FROM job_runs WHERE kind='catalog'", "SELECT count(*) FROM vault_events WHERE action='catalog.requested'"} {
+		var count int
+		if err := db.QueryRow(q).Scan(&count); err != nil || count != 0 {
+			t.Fatal("cannot discard catalog metadata", err)
+		}
+	}
+	ctx := context.Background()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec("DROP TABLE catalog_requests"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rebuildJobRunsTx(ctx, tx, tablesV12["job_runs"]); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_legacy_catalog_events", tablesV12["vault_events"], "INSERT INTO vault_events SELECT * FROM before_legacy_catalog_events", "DROP TABLE before_legacy_catalog_events"} {
+		if _, err := tx.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+}
+func makeSchemaTwelve(t *testing.T, s *Store) {
+	t.Helper()
+	dropCatalogForLegacy(t, s.db)
+	if _, err := s.db.Exec("PRAGMA user_version=12"); err != nil {
+		t.Fatal(err)
+	}
+}

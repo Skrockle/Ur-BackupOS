@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 	"ur-backupos/internal/state"
@@ -251,5 +252,35 @@ func TestRouterCancellationAndOutcomeRemainUntrustedOnFailure(t *testing.T) {
 	}
 	if err = r.Execute(ctx, c); !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled execution", err)
+	}
+}
+
+func TestRouterCatalogCapabilitiesAreExactAndImmutable(t *testing.T) {
+	a, b := probe("a"), probe("b")
+	for _, child := range []*routedProbe{a, b} {
+		child.scope.Kinds = []string{state.CatalogJob}
+		child.scope.Catalogs = []state.CatalogClaimCapability{{PolicyID: child.scope.PolicyIDs[0], DestinationID: "target", DestinationDigest: strings.Repeat("a", 64)}}
+	}
+	r, err := NewRouter(b, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := r.ClaimScope()
+	if len(expected.Catalogs) != 2 || expected.Catalogs[0].PolicyID != "a" || expected.Catalogs[1].PolicyID != "b" {
+		t.Fatal("catalog union crossed policy")
+	}
+	a.scope.Catalogs[0].DestinationDigest = strings.Repeat("b", 64)
+	exposed := r.ClaimScope()
+	exposed.Catalogs[0].DestinationID = "foreign"
+	if !reflect.DeepEqual(expected, r.ClaimScope()) {
+		t.Fatal("catalog scope aliases caller")
+	}
+	if err := r.Recover(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	c := routedClaim("catalog", "a", "running")
+	c.Kind = state.CatalogJob
+	if err := r.Execute(context.Background(), c); err != nil || a.executions != 1 || b.executions != 0 {
+		t.Fatal("catalog routing changed", err)
 	}
 }

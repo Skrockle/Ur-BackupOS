@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -592,6 +593,11 @@ func TestNativeRouterTwoAdaptersShareRunnerAndRestore(t *testing.T) {
 }
 
 func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
+	for _, version := range []int{9, 12} {
+		t.Run(fmt.Sprintf("schema-%d", version), func(t *testing.T) { nativeAdmissionMigrationRestore(t, version) })
+	}
+}
+func nativeAdmissionMigrationRestore(t *testing.T, version int) {
 	f := newAdapterFixture(t, false)
 	ctx := context.Background()
 	_, reference := f.backup(t, "before-admission-upgrade", true)
@@ -607,31 +613,7 @@ func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	directory := filepath.Join(f.lab.root, "controller")
-	// Build an exact schema-9 metadata fixture around this actual native point.
-	// Only this test-created controller is changed, with its owner closed.
-	old, err := sql.Open("sqlite", filepath.Join(directory, "state.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var eventDDL string
-	if err = old.QueryRow("SELECT sql FROM sqlite_schema WHERE name='vault_events'").Scan(&eventDDL); err != nil {
-		old.Close()
-		t.Fatal(err)
-	}
-	if !strings.Contains(eventDDL, "'restore.requested',") {
-		old.Close()
-		t.Fatal("current restore audit schema missing")
-	}
-	legacyEvents := strings.Replace(eventDDL, "'restore.requested',", "", 1)
-	for _, q := range []string{"DROP TABLE restore_requests", "ALTER TABLE vault_events RENAME TO before_restore_legacy_events", legacyEvents, "INSERT INTO vault_events SELECT * FROM before_restore_legacy_events", "DROP TABLE before_restore_legacy_events", "DROP TABLE execution_admissions", "PRAGMA user_version=9"} {
-		if _, err = old.Exec(q); err != nil {
-			old.Close()
-			t.Fatal(err)
-		}
-	}
-	if err = old.Close(); err != nil {
-		t.Fatal(err)
-	}
+	nativeHistoricalJobSchema(t, directory, version)
 	if err = state.Migrate(ctx, directory, filepath.Join(f.lab.root, "before-schema-ten")); err != nil {
 		t.Fatal(err)
 	}
@@ -641,7 +623,7 @@ func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
 	}
 	defer controller.Close()
 	inventory, err := controller.Inventory(ctx)
-	if err != nil || len(inventory) != 1 || inventory[0].Reference != reference || inventory[0].State != "succeeded" || inventory[0].StartBeforeKnown {
+	if err != nil || len(inventory) != 1 || inventory[0].Reference != reference || inventory[0].State != "succeeded" || inventory[0].StartBeforeKnown != (version == 12) {
 		t.Fatal("migration changed point or invented historical admission", err)
 	}
 	cfg := f.config
@@ -663,5 +645,86 @@ func TestNativeAdmissionMigrationPreservesCommittedRestore(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("native restore changed after admission migration", err)
 	}
-	t.Logf("actual native point, explicit schema-9 to %d migration with before-copy, unknown historical start binding, protected inventory and isolated manifest restore passed", state.SchemaVersion)
+	t.Logf("actual native point, explicit schema-%d to %d migration with before-copy, preserved historical start binding, protected inventory and isolated manifest restore passed", version, state.SchemaVersion)
+}
+
+// nativeHistoricalJobSchema changes only this closed, test-created controller.
+// Preserve actual native point metadata; never bypass product schema checking.
+func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
+	t.Helper()
+	old, err := sql.Open("sqlite", filepath.Join(directory, "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer old.Close()
+	old.SetMaxOpenConns(1)
+	for _, q := range []string{"PRAGMA foreign_keys=ON", "PRAGMA temp_store=MEMORY"} {
+		if _, err := old.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, q := range []string{"SELECT count(*) FROM catalog_requests", "SELECT count(*) FROM job_runs WHERE kind='catalog'", "SELECT count(*) FROM restore_requests", "SELECT count(*) FROM restore_rejections", "SELECT count(*) FROM vault_events WHERE action IN ('catalog.requested','restore.requested')"} {
+		var count int
+		if old.QueryRow(q).Scan(&count) != nil || count != 0 {
+			t.Fatal("cannot discard real catalog/restore metadata")
+		}
+	}
+	names := []string{"job_runs", "job_locks", "pool_jobs", "execution_admissions", "restore_requests", "restore_rejections"}
+	definitions := map[string]string{}
+	for _, name := range append(append([]string{}, names...), "vault_events") {
+		var ddl string
+		if err := old.QueryRow("SELECT sql FROM sqlite_schema WHERE name=?", name).Scan(&ddl); err != nil {
+			t.Fatal(err)
+		}
+		definitions[name] = ddl
+	}
+	if !strings.Contains(definitions["job_runs"], ",'catalog'") || !strings.Contains(definitions["vault_events"], "'catalog.requested',") {
+		t.Fatal("current catalog schema missing")
+	}
+	definitions["job_runs"] = strings.Replace(definitions["job_runs"], ",'catalog'", "", 1)
+	definitions["vault_events"] = strings.Replace(definitions["vault_events"], "'catalog.requested',", "", 1)
+	if version == 9 {
+		definitions["vault_events"] = strings.Replace(definitions["vault_events"], "'restore.requested',", "", 1)
+	}
+	tx, err := old.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, name := range append(append([]string{}, names...), "vault_events") {
+		if _, err := tx.Exec("CREATE TEMP TABLE native_before_" + name + " AS SELECT * FROM " + name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.Exec("DROP TABLE catalog_requests"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range names[1:] {
+		if _, err := tx.Exec("DROP TABLE " + name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.Exec("DROP TABLE job_runs"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec("DROP TABLE vault_events"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range append(append([]string{}, names...), "vault_events") {
+		if version == 9 && (name == "execution_admissions" || name == "restore_requests" || name == "restore_rejections") {
+			continue
+		}
+		if _, err := tx.Exec(definitions[name]); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec("INSERT INTO " + name + " SELECT * FROM temp.native_before_" + name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version=%d", version)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
 }

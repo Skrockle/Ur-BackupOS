@@ -171,11 +171,15 @@ func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action
 		if c.job != nil {
 			job = c.job.ID
 		}
-		if action == "restore.requested" {
+		if action == "restore.requested" || action == "catalog.requested" {
 			job = ""
 			if decision == nil {
 				var count int
-				if tx.QueryRowContext(ctx, "SELECT count(*) FROM restore_requests WHERE job_id=?", subject).Scan(&count) != nil || count != 1 {
+				table := "restore_requests"
+				if action == "catalog.requested" {
+					table = "catalog_requests"
+				}
+				if tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table+" WHERE job_id=?", subject).Scan(&count) != nil || count != 1 {
 					return errVault
 				}
 				job = subject
@@ -378,8 +382,8 @@ func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, er
 			// Global event subjects may coincide with secret IDs. Only actual
 			// secret actions inherit the referenced secret scope.
 			scoped := e.Action == "secret.stored" || e.Action == "secret.released" || e.Action == "metadata.read"
-			restoreScoped := e.Action == "restore.requested" && e.Accepted && e.JobID != "" && metadataAllowed(p, VaultSecret{SourceID: jobSource, RepositoryID: jobRepo})
-			if p.Role == access.Administrator || restoreScoped || (scoped && metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo})) {
+			jobScoped := (e.Action == "restore.requested" || e.Action == "catalog.requested") && e.Accepted && e.JobID != "" && metadataAllowed(p, VaultSecret{SourceID: jobSource, RepositoryID: jobRepo})
+			if p.Role == access.Administrator || jobScoped || (scoped && metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo})) {
 				out = append(out, e)
 			}
 		}

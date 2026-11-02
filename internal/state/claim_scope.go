@@ -11,6 +11,7 @@ import (
 type ClaimScope struct {
 	PolicyIDs, Kinds []string
 	Restores         []RestoreClaimCapability
+	Catalogs         []CatalogClaimCapability
 }
 
 const RestoreWholeRoot = "whole-root"
@@ -21,11 +22,11 @@ type RestoreClaimCapability struct {
 }
 
 func (s ClaimScope) Clone() ClaimScope {
-	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), Restores: append([]RestoreClaimCapability(nil), s.Restores...)}
+	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), Restores: append([]RestoreClaimCapability(nil), s.Restores...), Catalogs: append([]CatalogClaimCapability(nil), s.Catalogs...)}
 }
 
 func (s ClaimScope) Validate() error {
-	if len(s.PolicyIDs) < 1 || len(s.PolicyIDs) > 32 || len(s.Kinds) < 1 || len(s.Kinds) > 4 {
+	if len(s.PolicyIDs) < 1 || len(s.PolicyIDs) > 32 || len(s.Kinds) < 1 || len(s.Kinds) > 5 {
 		return errors.New("invalid executor claim scope")
 	}
 	policies, kinds := map[string]bool{}, map[string]bool{}
@@ -36,10 +37,13 @@ func (s ClaimScope) Validate() error {
 		policies[id] = true
 	}
 	for _, kind := range s.Kinds {
-		if kinds[kind] || (kind != "backup" && kind != "restore" && kind != "archive" && kind != "prune") {
+		if kinds[kind] || (kind != "backup" && kind != "restore" && kind != "archive" && kind != "prune" && kind != CatalogJob) {
 			return errors.New("invalid executor operation scope")
 		}
 		kinds[kind] = true
+	}
+	if err := s.validateCatalogs(policies, kinds); err != nil {
+		return err
 	}
 	if len(s.Restores) > 256 {
 		return errors.New("too many restore capabilities")

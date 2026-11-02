@@ -96,7 +96,7 @@ func normalizeJob(v Job) (Job, error) {
 		return v, errors.New("invalid queued job")
 	}
 	switch v.Kind {
-	case "backup", "restore", "prune":
+	case "backup", "restore", "prune", CatalogJob:
 		if v.ArchiveTargetID != "" {
 			return v, errors.New("unexpected archive target")
 		}
@@ -112,6 +112,9 @@ func normalizeJob(v Job) (Job, error) {
 }
 
 func (s *Store) submit(ctx context.Context, v Job) error {
+	if v.Kind == CatalogJob {
+		return errCatalogRequest
+	}
 	v, err := normalizeJob(v)
 	if err != nil {
 		return err
@@ -261,10 +264,13 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 		if err != nil {
 			return err
 		}
-		if scope != nil && len(scope.Restores) != 0 {
+		if scope != nil {
 			supported := make([]Claim, 0, len(candidates))
 			for _, candidate := range candidates {
 				allowed, err := scope.allowsRestore(ctx, tx, candidate)
+				if err == nil && allowed {
+					allowed, err = scope.allowsCatalog(ctx, tx, candidate)
+				}
 				if err != nil {
 					return err
 				}
@@ -364,6 +370,9 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 
 // Resolve cannot infer success from an exit code or unlock on a lost lease.
 func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) error {
+	if c.Kind == CatalogJob && o.Status == Committed && !validFingerprint(o.Reference) {
+		return errCatalogRequest
+	}
 	if !validTime(now) || !validID(c.ID) || o.JobID != c.ID || o.ExecutionID != c.ExecutionID {
 		return errors.New("invalid outcome identity")
 	}

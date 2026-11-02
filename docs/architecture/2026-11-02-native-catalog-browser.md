@@ -24,4 +24,4 @@ Katalogprozessverlust/fehlende Ruhe darf weder native Locks entfernen noch Unkla
 
 ## Aktueller Implementierungsumfang
 
-Zuerst ausschließlich Schritt 1 mit Positiv-/Negativ-/Grenz-/Fuzztests. Kein neuer öffentlicher Endpunkt, Secretgrant, Claimkind oder Start aus diesem Baustein. Die verbleibenden Schritte bleiben erforderlich; das Gesamtziel ist der echte Dateibaumbrowser, nicht ein Ersatz durch manuelle Pfadeingabe. Keine Produktionsdaten, Hostgeräte, Cloud- oder Poweraktion; separate Labor-VM weiter unqualifiziert.
+Schritt 1 mit Positiv-/Negativ-/Grenz-/Fuzztests und die dauerhafte State-/Claimgrundlage aus Schritt 2 sind implementiert; siehe [Schema-13-Vertrag](2026-11-02-catalog-intents.md). Kein neuer öffentlicher Endpunkt, Secretgrant oder nativer Catalogstart aus diesen Bausteinen. Die verbleibenden Schritte bleiben erforderlich; das Gesamtziel ist der echte Dateibaumbrowser, nicht ein Ersatz durch manuelle Pfadeingabe. Keine Produktionsdaten, Hostgeräte, Cloud- oder Poweraktion; separate Labor-VM weiter unqualifiziert.
