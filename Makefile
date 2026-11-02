@@ -20,6 +20,7 @@ race:
 fuzz:
 	$(GO) test ./internal/cli -run='^$$' -fuzz=FuzzValidateFields -fuzztime=10s -parallel=2
 	$(GO) test ./internal/restic -run='^$$' -fuzz=FuzzRestoreDirectory -fuzztime=10s -parallel=2
+	$(GO) test ./internal/restic -run='^$$' -fuzz=FuzzCatalogDisplay -fuzztime=10s -parallel=2
 
 dist:
 	@mkdir -p $(DIST)

@@ -27,3 +27,16 @@ Dies ist eine Modell-/Komponentenprüfung, kein nativer Dateibrowser- oder VM-Na
 ## Weiterer Pflichtumfang
 
 Dauerhafte Metadatenabsicht/eigenes Kind und explizite Migration, exakte private Fähigkeiten, tatsächliche native Execute-/Inspect-/Ergebnis-/Recoveryintegration am gemeinsamen Runner, berechtigtes Lesen gebundener Katalogresultate und die echte Dateibaumoberfläche bleiben erforderlich. Cachegröße/-anzahl/-alter/Retention, Parallelität mit Backupanfragen, Widerruf und Prozess-/Neustartfehler müssen tatsächlich qualifiziert werden. Nicht durch manuelle Pfadeingabe oder diesen reinen Baustein für erledigt erklären. Alle bisherigen Plattform-/ACL-/Volume-/Ausfall-/unabhängigen Betriebs-/Labor-VM-Gates bleiben offen; keine AP08-/v1-Abnahme.
+
+
+## Fortsetzung: privates bereinigtes Anzeigeformat
+
+Nach dem oben beschriebenen Projektionsblock sind die [dauerhaften Catalogabsichten mit Schema 13](2026-11-02-catalog-intents.md) umgesetzt. Dazu ist [CI 41369765115](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41369765115) terminal erfolgreich, alle acht Jobs. Damit ist die native Catalogausführung weiterhin nicht implementiert.
+
+Der nächste Baustein ist das [private Anzeige-Payloadformat](../architecture/2026-11-02-catalog-display-payload.md), Format 1. Native Projektion und künftig eingelesene Katalogresultate teilen denselben bereinigten Parentgraph und denselben Seitencode. Nur Pfad/Name, Typ, Dateigröße, UTC-mtime und abgeleitete Syntaxselektierbarkeit werden kodiert. Kein nativer Root, Linkinhalt, Eigentümer, Attribut oder Block-/Baumdigest. Verzeichnisse bleiben implizite Eltern, Symlinks Blätter, leere Listen explizit.
+
+Kanonische Byteordnung nach Pfad, exakt definierte Felder und Zeitdarstellung; unbekannte/doppelte Felder, fehlende/Null-Listen, doppelte/ungeordnete Pfade, fehlende oder Symlinkeltern, gefälschte Selektierbarkeit, Traversal, Größe/Tiefe und Abbruch werden verweigert. Einträge werden unter 64 MiB Gesamtbudget einzeln kodiert. Der Decoder zählt vor weiterer Eintragsallokation; maximal 100.000 Einträge, 4.096 Byte je Pfad und 1 PiB logische Dateibytes. Eine 3.000-Einträge-Fixture mit stark expandierenden escaped Kontrollnamen überschreitet tatsächlich das 64-MiB-Kodierbudget und liefert ausschließlich einen Fehler, keine Teilantwort.
+
+Roundtrip aller ursprünglichen Seiten einschließlich Unicode/Literalnamen, leer/verschachtelt und Symlink; defensive Kopien und acht parallele Leser bestanden. Go-Gesamttests und Vet bestanden, restic-Race 11,809 s; Windows/amd64 und macOS/arm64 Cross-Builds bestanden. Neuer CI-Fuzztarget `FuzzCatalogDisplay`: zehn Sekunden mit zwei Workern, 125.727 Ausführungen, PASS 10,066 s. Bestehender `FuzzRestoreDirectory` nach Umstellung ebenfalls bestanden: 8.926 Ausführungen, PASS 10,023 s. Ausführungszahlen sind Laufbeobachtungen, keine Abdeckungs-/Betriebsfreigabe.
+
+Dieser Schritt führt noch keine Dateiablage, Secrets, nativen Prozesse oder öffentliche Route ein. Ein formal korrektes Payload ist kein authentischer Point-/Ergebnisbeleg. Native Execute-/Inspect-/Ergebnis-/Recoveryintegration, beleggebundenes berechtigtes Lesen, Cacheanzahl/-alter/Retention und Dateibaum-UI bleiben Pflicht. Keine weitere Paket-/v1-Freigabe.

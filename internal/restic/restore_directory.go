@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"ur-backupos/internal/literalpaths"
 )
 
 const restoreDirectoryPageSize = 25
@@ -52,44 +51,62 @@ func validateDirectoryNode(n nativeTreeNode) error {
 // The eventual catalog-result owner must independently bind the point and
 // current caller; this value cannot be reused as a grant.
 func (c *restoreCatalog) directoryPage(ctx context.Context, directory string, offset int) (RestoreDirectoryPage, error) {
-	empty := RestoreDirectoryPage{}
-	if ctx == nil || ctx.Err() != nil || c == nil || c.Entries == nil || len(c.Entries) > maxRestoreEntries || validateDirectoryNode(c.Root) != nil || !validCatalogPath(directory) || offset < 0 || offset > maxRestoreEntries {
-		return empty, ErrProtocol
+	display, err := c.directoryDisplay(ctx)
+	if err != nil {
+		return RestoreDirectoryPage{}, err
 	}
-	if directory != "." {
-		node, ok := c.Entries[directory]
-		if !ok || node.Type != "dir" {
-			return empty, ErrUnavailable
-		}
+	return display.page(ctx, directory, offset)
+}
+
+// directoryDisplay drops all native metadata which the browser does not need.
+// The result is detached from the authenticated native catalog.
+func (c *restoreCatalog) directoryDisplay(ctx context.Context) (*directoryDisplay, error) {
+	if ctx == nil || ctx.Err() != nil || c == nil || c.Entries == nil || len(c.Entries) > maxRestoreEntries || validateDirectoryNode(c.Root) != nil {
+		return nil, ErrProtocol
 	}
-	children := make([]RestoreDirectoryEntry, 0)
+	result := &directoryDisplay{entries: make(map[string]RestoreDirectoryEntry, len(c.Entries))}
 	for name, node := range c.Entries {
 		if ctx.Err() != nil {
-			return empty, ErrUnavailable
+			return nil, ErrUnavailable
 		}
 		if name == "." || !validCatalogPath(name) || path.Base(name) != node.Name || validateDirectoryNode(node) != nil {
-			return empty, ErrProtocol
-		}
-		parent := path.Dir(name)
-		if parent != "." {
-			ancestor, ok := c.Entries[parent]
-			if !ok || ancestor.Type != "dir" {
-				return empty, ErrProtocol
-			}
-		}
-		if parent != directory {
-			continue
+			return nil, ErrProtocol
 		}
 		entry := RestoreDirectoryEntry{Name: node.Name, Path: name, Type: node.Type, Modified: node.ModTime.UTC()}
 		if node.Type == "file" {
 			entry.Size = node.Size
 		}
-		_, err := literalpaths.CanonicalPaths([]string{name})
-		entry.Selectable = err == nil
-		if !entry.Selectable {
-			entry.SelectionIssue = "unsupported-literal-path"
+		entry.Selectable, entry.SelectionIssue = directorySelection(name)
+		result.entries[name] = entry
+	}
+	if err := result.validate(ctx); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (c *directoryDisplay) page(ctx context.Context, directory string, offset int) (RestoreDirectoryPage, error) {
+	empty := RestoreDirectoryPage{}
+	if ctx == nil || ctx.Err() != nil || !validCatalogPath(directory) || offset < 0 || offset > maxRestoreEntries {
+		return empty, ErrProtocol
+	}
+	if err := c.validate(ctx); err != nil {
+		return empty, err
+	}
+	if directory != "." {
+		node, ok := c.entries[directory]
+		if !ok || node.Type != "dir" {
+			return empty, ErrUnavailable
 		}
-		children = append(children, entry)
+	}
+	children := make([]RestoreDirectoryEntry, 0)
+	for name, entry := range c.entries {
+		if ctx.Err() != nil {
+			return empty, ErrUnavailable
+		}
+		if path.Dir(name) == directory {
+			children = append(children, entry)
+		}
 	}
 	sort.Slice(children, func(i, j int) bool {
 		left, right := children[i], children[j]
