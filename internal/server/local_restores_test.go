@@ -10,7 +10,7 @@ import (
 )
 
 func TestPrivateServerRestoreConfiguration(t *testing.T) {
-	for _, name := range []string{"default", "whole", "literal", "manual", "empty", "duplicate", "missing", "wrong-policy", "wrong-source", "trust-overlap", "root-swap", "partial"} {
+	for _, name := range []string{"default", "whole", "literal", "manual", "empty", "duplicate", "missing", "wrong-policy", "wrong-source", "trust-overlap", "root-swap", "partial", "catalog", "catalog-manual", "catalog-uncovered"} {
 		t.Run(name, func(t *testing.T) {
 			store := modelJobStore(t)
 			base := testsupport.TempDir(t)
@@ -42,6 +42,15 @@ func TestPrivateServerRestoreConfiguration(t *testing.T) {
 				c.Restores = nil
 			case "literal":
 				c.Restores.LiteralV2 = true
+			case "catalog":
+				c.Restores.Catalogs = true
+			case "catalog-manual":
+				c.Restores.Catalogs = true
+				c.Restores.Automatic = false
+			case "catalog-uncovered":
+				c.Restores.Catalogs = true
+				c.Bindings = append(c.Bindings, native.Binding{PolicyID: "weekly", SourceID: "other", RepositoryID: "other-repo", SourcePath: dir("other-source"), RepositoryPath: dir("other-repo"), SourceProfileDirectory: dir("other-profile")})
+				rejected = true
 			case "manual":
 				c.Restores.Automatic = false
 			case "empty":
@@ -83,7 +92,7 @@ func TestPrivateServerRestoreConfiguration(t *testing.T) {
 				if err == nil {
 					t.Fatal("unsafe restore configuration accepted")
 				}
-				if out.RestoreTargets || out.RestoreJobs || out.RestoreLiteralV2 || len(out.RestoreDestinations) != 0 {
+				if out.CatalogJobs || out.RestoreTargets || out.RestoreJobs || out.RestoreLiteralV2 || len(out.RestoreDestinations) != 0 {
 					t.Fatal("partial authority published")
 				}
 				return
@@ -97,7 +106,7 @@ func TestPrivateServerRestoreConfiguration(t *testing.T) {
 				}
 				return
 			}
-			if !out.RestoreTargets || out.RestoreJobs != c.Restores.Automatic || out.RestoreLiteralV2 != c.Restores.LiteralV2 || len(out.RestoreDestinations) != 1 {
+			if !out.RestoreTargets || out.RestoreJobs != c.Restores.Automatic || out.CatalogJobs != c.Restores.Catalogs || out.RestoreLiteralV2 != c.Restores.LiteralV2 || len(out.RestoreDestinations) != 1 {
 				t.Fatal("explicit capabilities lost")
 			}
 			b := out.RestoreDestinations[0]

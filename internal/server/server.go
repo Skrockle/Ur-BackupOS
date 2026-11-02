@@ -300,6 +300,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			browser.serve(w, r, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})
 			return
 		}
+		if r.URL.Path == "/api/v1/catalogs" || r.URL.Path == "/api/v1/catalogs/status" || r.URL.Path == "/api/v1/catalogs/directory" {
+			fp, _ := verifyPeer(r.TLS)
+			serveCatalogCommand(w, r, persistent, jobService, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})
+			return
+		}
 		if r.URL.Path == "/api/v1/restores" || r.URL.Path == "/api/v1/restores/preview" {
 			fp, _ := verifyPeer(r.TLS)
 			serveRestoreCommand(w, r, persistent, jobService, state.VaultCaller{Principal: principal, Fingerprint: fp, Bootstrap: principals[fp].ID != ""})

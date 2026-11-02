@@ -150,6 +150,10 @@ func TestNativeServerOwnsLocalSourceJobsAndRestore(t *testing.T) {
 }
 
 func managedJobServerConfig(t *testing.T, f adapterFixture) (server.Config, *x509.CertPool, networkCertificate) {
+	cfg, roots, admin, _ := managedJobServerConfigWithCA(t, f)
+	return cfg, roots, admin
+}
+func managedJobServerConfigWithCA(t *testing.T, f adapterFixture) (server.Config, *x509.CertPool, networkCertificate, networkCertificate) {
 	t.Helper()
 	ca := issueNetworkCertificate(t, nil, 9700, false)
 	certificate := issueNetworkCertificate(t, &ca, 9701, true)
@@ -169,7 +173,7 @@ func managedJobServerConfig(t *testing.T, f adapterFixture) (server.Config, *x50
 		return p
 	}
 	cfg := server.Config{Listen: "127.0.0.1:0", CertificateFile: write("managed-jobs.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate.parsed.Raw})), KeyFile: write("managed-jobs.key", certificate.pem), ClientCAFile: write("managed-jobs-ca.crt", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.parsed.Raw})), StateDir: filepath.Join(f.lab.root, "controller"), ManagedIdentities: true, Clients: []server.Client{{ID: "admin", Role: "administrator", Fingerprint: credential.Fingerprint()}}, LocalJobs: &server.LocalJobs{Binary: f.config.Binary, RuntimeDirectory: f.config.RuntimeDirectory, VaultIdentity: f.config.VaultIdentity, Bindings: f.config.Bindings, SourceProcess: f.config.SourceProcess, Workers: 1, OperationMillis: 60000, LeaseMillis: 2000, RecoveryMillis: 10000}}
-	return cfg, roots, admin
+	return cfg, roots, admin, ca
 }
 
 func TestNativeServerStopsOnUnconfirmedSourceProcess(t *testing.T) {

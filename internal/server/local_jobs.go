@@ -46,6 +46,7 @@ type localJobService struct {
 	restoreDestinations []restorebinding.Binding
 	restoreAutomatic    bool
 	restoreLiteralV2    bool
+	catalogEnabled      bool
 }
 
 func validLocalJobLimits(c LocalJobs) bool {
@@ -124,7 +125,7 @@ func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, rece
 		return nil, errors.New("provisioned local job runtime unavailable")
 	}
 	runner := &jobs.Runner{Store: store, Adapter: adapter, Workers: c.Workers, OperationTimeout: time.Duration(c.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(c.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(c.RecoveryMillis) * time.Millisecond}
-	return &localJobService{runner: runner, adapter: adapter, restoreDestinations: append([]restorebinding.Binding(nil), nativeConfig.RestoreDestinations...), restoreAutomatic: nativeConfig.RestoreJobs, restoreLiteralV2: nativeConfig.RestoreLiteralV2}, nil
+	return &localJobService{runner: runner, adapter: adapter, restoreDestinations: append([]restorebinding.Binding(nil), nativeConfig.RestoreDestinations...), restoreAutomatic: nativeConfig.RestoreJobs, restoreLiteralV2: nativeConfig.RestoreLiteralV2, catalogEnabled: nativeConfig.CatalogJobs}, nil
 }
 func (s *localJobService) start(ctx context.Context) error {
 	s.mu.Lock()

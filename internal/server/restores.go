@@ -32,6 +32,12 @@ func (s *localJobService) resolveRestoreDestination(ctx context.Context, store *
 	if err != nil || (!s.restoreLiteralV2 && !(len(canonical) == 1 && canonical[0] == ".")) {
 		return restorebinding.Binding{}, restorebinding.ErrBinding
 	}
+	return s.resolvePointDestination(ctx, store, point, destination)
+}
+func (s *localJobService) resolvePointDestination(ctx context.Context, store *state.Store, point, destination string) (restorebinding.Binding, error) {
+	if s == nil || store == nil || !identifiers.Valid(point) || !identifiers.Valid(destination) {
+		return restorebinding.Binding{}, restorebinding.ErrBinding
+	}
 	snapshot, err := store.Snapshot(ctx)
 	if err != nil {
 		return restorebinding.Binding{}, restorebinding.ErrBinding

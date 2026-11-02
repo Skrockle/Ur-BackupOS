@@ -14,6 +14,7 @@ type LocalRestores struct {
 	Destinations []LocalRestoreDestination `json:"destinations"`
 	Automatic    bool                      `json:"automatic"`
 	LiteralV2    bool                      `json:"literal_v2"`
+	Catalogs     bool                      `json:"catalogs,omitempty"`
 }
 type LocalRestoreDestination struct {
 	Registry      string `json:"registry"`
@@ -74,10 +75,22 @@ func configureLocalRestores(cfg Config, c LocalJobs, witness *auditnet.Client, r
 		}
 		bindings = append(bindings, b)
 	}
+	if c.Restores.Catalogs {
+		covered := map[string]bool{}
+		for _, b := range bindings {
+			covered[b.PolicyID()] = true
+		}
+		for _, source := range c.Bindings {
+			if !covered[source.PolicyID] {
+				return reject
+			}
+		}
+	}
 	// Publish together, so a rejected later profile leaves no partial capability.
 	out.RestoreTargets = true
 	out.RestoreJobs = c.Restores.Automatic
 	out.RestoreLiteralV2 = c.Restores.LiteralV2
+	out.CatalogJobs = c.Restores.Catalogs
 	out.RestoreDestinations = bindings
 	return nil
 }
