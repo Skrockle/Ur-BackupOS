@@ -20,12 +20,27 @@ type restoreCompletionRecord struct {
 	SnapshotDigest     string    `json:"snapshot_digest"`
 	TargetIdentity     string    `json:"target_identity"`
 	SourceTime         time.Time `json:"source_time"`
+	RestoreMillis      int64     `json:"restore_millis,omitempty"`
 }
 
 func validRestoreTime(t time.Time) bool { return t.Year() >= 2000 && t.Year() < 2200 }
 func decodeRestoreCompletion(raw []byte, s restoreStartRecord, p restoreProcessRecord, r restoreRootRecord, c restoreVerificationCheck, v restoreVerificationResult) (restoreCompletionRecord, error) {
 	var done restoreCompletionRecord
-	if decodeRestoreRecord(raw, &done, 10) != nil || done.Format != 1 || !validRestoreStart(s) || p.Format != 1 || r.Format != 1 || p.Error != "" || !p.Started || !p.Quiescent || p.Exit != 0 || p.StartDigest != objectDigest(s) || r.StartDigest != objectDigest(s) || r.ProcessDigest != objectDigest(p) || !digestID(r.MetadataDigest) || !validRestoreVerificationCheck(c) || c.StartDigest != objectDigest(s) || c.ProcessDigest != objectDigest(p) || c.RootDigest != objectDigest(r) || !validRestoreVerificationResult(c, v) || done.StartDigest != objectDigest(s) || done.ProcessDigest != objectDigest(p) || done.RootDigest != objectDigest(r) || done.CheckDigest != objectDigest(c) || done.VerificationDigest != objectDigest(v) || !digestID(done.SnapshotID) || !digestID(done.SnapshotDigest) || done.TargetIdentity != s.TargetIdentity || !validRestoreTime(done.SourceTime) {
+	if decodeRestoreRecord(raw, &done, 10, 11) != nil {
+		return done, ErrUncertain
+	}
+	if done.Format == 1 {
+		if done.RestoreMillis != 0 || decodeRestoreRecord(raw, &done, 10) != nil {
+			return done, ErrUncertain
+		}
+	} else if done.Format == 2 {
+		if done.RestoreMillis < v.VerificationMillis || done.RestoreMillis < 0 || done.RestoreMillis > int64(7*24*time.Hour/time.Millisecond) {
+			return done, ErrUncertain
+		}
+	} else {
+		return done, ErrUncertain
+	}
+	if !validRestoreStart(s) || p.Format != 1 || r.Format != 1 || p.Error != "" || !p.Started || !p.Quiescent || p.Exit != 0 || p.StartDigest != objectDigest(s) || r.StartDigest != objectDigest(s) || r.ProcessDigest != objectDigest(p) || !digestID(r.MetadataDigest) || !validRestoreVerificationCheck(c) || c.StartDigest != objectDigest(s) || c.ProcessDigest != objectDigest(p) || c.RootDigest != objectDigest(r) || !validRestoreVerificationResult(c, v) || done.StartDigest != objectDigest(s) || done.ProcessDigest != objectDigest(p) || done.RootDigest != objectDigest(r) || done.CheckDigest != objectDigest(c) || done.VerificationDigest != objectDigest(v) || !digestID(done.SnapshotID) || !digestID(done.SnapshotDigest) || done.TargetIdentity != s.TargetIdentity || !validRestoreTime(done.SourceTime) {
 		return done, ErrUncertain
 	}
 	return done, nil
@@ -64,12 +79,22 @@ func (a *Adapter) completeRestore(ctx context.Context, claim state.Claim, destin
 		if err != nil || process != op.process {
 			return ErrUncertain
 		}
-		done := restoreCompletionRecord{1, objectDigest(op.start), objectDigest(process), objectDigest(r), objectDigest(c), objectDigest(v), point.SnapshotID(), point.digest, op.start.TargetIdentity, point.snapshot.Time.UTC()}
+		done := restoreCompletionRecord{1, objectDigest(op.start), objectDigest(process), objectDigest(r), objectDigest(c), objectDigest(v), point.SnapshotID(), point.digest, op.start.TargetIdentity, point.snapshot.Time.UTC(), 0}
 		path := filepath.Join(op.journal, "completion")
+		published := false
 		if _, err := os.Lstat(path); os.IsNotExist(err) {
+			millis, known, err := restoreElapsedMillis(e.began, time.Now())
+			if err != nil {
+				return err
+			}
+			if known {
+				done.Format = 2
+				done.RestoreMillis = millis
+			}
 			if writeRestoreBundle(path, "restic-restore-completion-v1", "result.json", done) != nil {
 				return ErrUncertain
 			}
+			published = true
 		} else if err != nil {
 			return ErrUncertain
 		}
@@ -78,14 +103,25 @@ func (a *Adapter) completeRestore(ctx context.Context, claim state.Claim, destin
 			return ErrUncertain
 		}
 		actual, err := decodeRestoreCompletion(raw, op.start, process, r, c, v)
-		if err != nil || actual != done {
+		if err != nil || published && actual != done || !a.knownRestoreCompletionUnchanged(op.claim.ExecutionID, actual) {
+			return ErrUncertain
+		}
+		// Rechecks keep the historical receipt and elapsed value exactly. Only
+		// the immutable completion facts are recomputed, never its timing.
+		comparable := actual
+		comparable.Format = 1
+		comparable.RestoreMillis = 0
+		expected := done
+		expected.Format = 1
+		expected.RestoreMillis = 0
+		if comparable != expected {
 			return ErrUncertain
 		}
 		if _, err := a.config.Store.InspectClaim(op.ctx, op.claim, time.Now().UTC()); err != nil || op.ctx.Err() != nil || destination.Check() != nil {
 			return ErrUnavailable
 		}
 		qualified = restoreEvidence{claim: op.claim, destination: destination, start: op.start, process: process, root: r, check: c, verification: v, completion: &actual}
-		outcome = state.Outcome{JobID: op.claim.ID, ExecutionID: op.claim.ExecutionID, Status: state.Committed, Reference: objectDigest(done), Quiescent: true}
+		outcome = state.Outcome{JobID: op.claim.ID, ExecutionID: op.claim.ExecutionID, Status: state.Committed, Reference: objectDigest(actual), Quiescent: true}
 		return nil
 	}})
 	if resultErr != nil {
@@ -99,4 +135,14 @@ func (a *Adapter) completeRestore(ctx context.Context, claim state.Claim, destin
 		a.mu.Unlock()
 	}
 	return outcome, resultErr
+}
+
+// A known private publication must not be adopted with changed timing even
+// before Store.Resolve has bound its digest. Recovered committed references
+// remain independently checked by restoreEvidence's State/reference binding.
+func (a *Adapter) knownRestoreCompletionUnchanged(execution string, actual restoreCompletionRecord) bool {
+	a.mu.Lock()
+	prior, known := a.completedRestores[execution]
+	a.mu.Unlock()
+	return !known || prior.completion != nil && *prior.completion == actual
 }

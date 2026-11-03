@@ -4,6 +4,7 @@ package nativelab
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"ur-backupos/internal/access"
 	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/privatefs"
 	native "ur-backupos/internal/restic"
@@ -110,7 +112,44 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 		if err != nil || current.State != "running" || current.Reference != "" {
 			t.Fatal("adapter committed Store itself", err)
 		}
+		pending, readErr := f.adapter.RestoreResult(ctx, state.LocalVaultCaller(), claim.ID)
+		if readErr != nil || pending.Status != "running" || pending.Receipt != nil {
+			t.Fatal("uncommitted receipt exposed", readErr)
+		}
 		t.Log("actual protected completion exists after independent recheck; common Store job still running without reference")
+	}
+	if mode == "completion-timing-corrupt-live" {
+		path := filepath.Join(journal, "completion")
+		files, err := privatefs.ReadBundle(path, "restic-restore-completion-v1", []string{"result.json"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var record map[string]json.RawMessage
+		if json.Unmarshal(files["result.json"], &record) != nil {
+			t.Fatal("timing receipt unreadable")
+		}
+		var millis int64
+		if json.Unmarshal(record["restore_millis"], &millis) != nil {
+			t.Fatal("expected actual measured duration")
+		}
+		record["restore_millis"], _ = json.Marshal(millis + 1)
+		raw, _ := json.Marshal(record)
+		if err := os.Rename(path, filepath.Join(f.lab.root, "original-timing-receipt")); err != nil {
+			t.Fatal(err)
+		}
+		if err := privatefs.CreateBundle(path, "restic-restore-completion-v1", map[string][]byte{"result.json": raw}); err != nil {
+			t.Fatal(err)
+		}
+		inspected, err := f.adapter.Inspect(ctx, claim)
+		if !errors.Is(err, jobs.ErrAdapterFenced) || inspected.Status != state.Unknown || inspected.Reference != "" {
+			t.Fatal("changed own measurement was adopted", err)
+		}
+		current, err := f.store.InspectClaim(ctx, claim, time.Now().UTC())
+		if err != nil || current.State != "running" || current.Reference != "" {
+			t.Fatal("timing contradiction committed work", err)
+		}
+		t.Log("changed self-consistent completion timing before first State commit fenced; original measurement and retained target/claim cannot be replaced")
+		return
 	}
 	if mode == "completion-current" {
 		files, err := privatefs.ReadBundle(filepath.Join(journal, "completion"), "restic-restore-completion-v1", []string{"result.json"})
@@ -137,6 +176,37 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 		if err := f.store.Resolve(ctx, claim, time.Now().UTC(), inspected); err != nil {
 			t.Fatal(err)
 		}
+		auditBeforeRead, auditErr := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+		if auditErr != nil {
+			t.Fatal(auditErr)
+		}
+		view, readErr := f.adapter.RestoreResult(ctx, state.LocalVaultCaller(), claim.ID)
+		if readErr != nil || view.Status != "available" || view.Receipt == nil || view.Receipt.RestoreMillis == nil || *view.Receipt.RestoreMillis < view.Receipt.VerificationMillis || !view.Receipt.SourceTime.Equal(record.SourceTime) {
+			t.Fatal("live timed completion receipt unavailable", readErr)
+		}
+		auditAfterRead, auditErr := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+		if auditErr != nil || len(auditAfterRead) != len(auditBeforeRead) {
+			t.Fatal("receipt reading released a secret or wrote a change event", auditErr)
+		}
+		auditor := nativeRestoreReceiptCaller(t, f.store, "receipt-auditor", access.Auditor, "lab-source")
+		auditView, readErr := f.adapter.RestoreResult(ctx, auditor, claim.ID)
+		if readErr != nil || auditView.Receipt == nil || auditView.Status != "available" {
+			t.Fatal("scoped auditor lost historical receipt", readErr)
+		}
+		if err := f.store.CreateSource(ctx, state.Source{ID: "receipt-foreign", Kind: "linux"}); err != nil {
+			t.Fatal(err)
+		}
+		foreign := nativeRestoreReceiptCaller(t, f.store, "receipt-foreign-operator", access.BackupOperator, "receipt-foreign")
+		if _, err := f.adapter.RestoreResult(ctx, foreign, claim.ID); err == nil {
+			t.Fatal("foreign scope read native receipt")
+		}
+		if err := f.store.RevokeIdentity(ctx, "receipt-auditor", time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.adapter.RestoreResult(ctx, auditor, claim.ID); err == nil {
+			t.Fatal("revoked auditor read native receipt")
+		}
+
 	} else if mode == "completion-lost-claim" {
 		if err := f.store.Resolve(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Unknown}); err != nil {
 			t.Fatal(err)
@@ -235,6 +305,9 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := owner.RestoreResult(ctx, state.LocalVaultCaller(), claim.ID); err == nil {
+		t.Fatal("receipt read bypassed global recovery barrier")
+	}
 	recoveryErr := owner.Recover(ctx, inventory)
 	if mode == "completion-orphan-target" || mode == "completion-corrupt-receipt" {
 		if !errors.Is(recoveryErr, native.ErrUncertain) {
@@ -312,6 +385,30 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 	if err != nil || !found || power.Locks != 0 || power.Active != 0 || power.Reconciling != 0 {
 		t.Fatal("restore completion did not atomically release common protection", err)
 	}
+	receipt, readErr := owner.RestoreResult(ctx, state.LocalVaultCaller(), claim.ID)
+	if readErr != nil || receipt.Status != "available" || receipt.Receipt == nil {
+		t.Fatal("reopened historical receipt unavailable", readErr)
+	}
+	if mode == "completion-verification-restart" || mode == "completion-lost-claim" {
+		if receipt.Receipt.RestoreMillis != nil {
+			t.Fatal("recovery invented full execution duration")
+		}
+	} else if receipt.Receipt.RestoreMillis == nil || *receipt.Receipt.RestoreMillis < receipt.Receipt.VerificationMillis {
+		t.Fatal("restart lost measured completion duration")
+	}
+	if _, err := owner.RestoreResult(ctx, state.VaultCaller{Principal: access.Principal{ID: "untrusted", Role: access.Administrator}}, claim.ID); err == nil {
+		t.Fatal("unregistered receipt caller accepted")
+	}
+	rawReceipt, marshalErr := json.Marshal(receipt)
+	if marshalErr != nil {
+		t.Fatal(marshalErr)
+	}
+	for _, private := range []string{"snapshot_id", "digest", "reference", "target_identity", "execution_id", "linktarget"} {
+		if strings.Contains(string(rawReceipt), private) {
+			t.Fatal("private completion fact exposed", private)
+		}
+	}
+	t.Log("actual native receipt read before/after recovery, measured duration or explicit unknown, original source time, private-field boundary and unregistered-caller refusal passed")
 	if mode == "completion-current" {
 		// A completed historical box must not block a new isolated destination box.
 		prior, err := controller.RestoreRequest(ctx, state.LocalVaultCaller(), claim.ID)
@@ -353,4 +450,25 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 		}
 	}
 	t.Log("actual completion/restart/new claim -> fresh native data and metadata recheck -> common atomic Store success and lock release, without original source:", mode)
+}
+
+func nativeRestoreReceiptCaller(t *testing.T, store *state.Store, id string, role access.Role, source string) state.VaultCaller {
+	t.Helper()
+	ca := issueNetworkCertificate(t, nil, 9950, false)
+	cert := issueNetworkCertificate(t, &ca, 9951, false)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.parsed)
+	credential, err := access.VerifyClientCertificate(cert.parsed, roots, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := access.Principal{ID: id, Role: role, SourceIDs: []string{source}, RepositoryIDs: []string{"lab-repo"}}
+	token, err := store.InviteIdentity(context.Background(), principal, credential, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.EnrollIdentity(context.Background(), token, credential, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	return state.VaultCaller{Principal: principal, Fingerprint: credential.Fingerprint()}
 }

@@ -24,6 +24,7 @@ type RestoreProcessObservation struct {
 	Error              string
 }
 type RestoreExecution struct {
+	began       time.Time
 	mu          sync.Mutex
 	owner       *Adapter
 	start       restoreStartRecord
@@ -89,6 +90,7 @@ func restoreErrorClass(err error) string {
 // on error. Process-only journals fence restart; only the independent bound
 // completion/recovery owner may qualify a verified historical target.
 func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, destination restorebinding.Binding) (execution *RestoreExecution, resultErr error) {
+	began := time.Now()
 	if !a.config.RestoreTargets || !a.manifest.RestoreTargets || a.source == nil {
 		return nil, ErrUnavailable
 	}
@@ -109,7 +111,7 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 	if err != nil {
 		return nil, err
 	}
-	execution = &RestoreExecution{owner: a, target: box, observation: RestoreProcessObservation{ExecutionID: current.ExecutionID, Exit: -1, Error: "uncertain"}}
+	execution = &RestoreExecution{began: began, owner: a, target: box, observation: RestoreProcessObservation{ExecutionID: current.ExecutionID, Exit: -1, Error: "uncertain"}}
 	recorded := false
 	defer func() {
 		if !recorded {
