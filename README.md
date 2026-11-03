@@ -45,7 +45,7 @@ make fuzz
 make dist
 ```
 
-CI testet nativ auf Linux, Windows und macOS, einschließlich Race Detector auf Linux/macOS, Formatierung, Vet, Parser-Fuzzing, Workflow-Lint und `govulncheck`. Builds decken Linux amd64/arm64, macOS Intel/Apple Silicon und Windows amd64 ab. Der manuelle Draft-Prereleasepfad bleibt erhalten. Zusätzlich wird ein signierter nativer Entwicklungskanal vorbereitet: Nach grüner main-CI liefert GitHub einen gemeinsamen Programmsatz; der ausdrücklich aktivierte Go-Updater prüft TUF-Vertrauen und Buildidentität vor dem atomaren lokalen Wechsel. [Einrichtung, Rückfall und tatsächlicher Aktivierungsstand](docs/development/2026-10-25-development-updates.md). Produktive Backup-/Backend-/Schemaupdates sind dadurch nicht freigegeben.
+CI testet nativ auf Linux, einschließlich Race Detector, Browserprobe, Formatierung, Vet, Parser-Fuzzing, Workflow-Lint und `govulncheck`; die Windows-/macOS-Testbeine sind während der Linux-lastigen Entwicklungsphase pausiert (reale Clientqualifikation folgt mit den jeweiligen Clientpaketen). Builds decken Linux amd64/arm64, macOS Intel/Apple Silicon und Windows amd64 ab. Der manuelle Draft-Prereleasepfad bleibt erhalten. Zusätzlich wird ein signierter nativer Entwicklungskanal vorbereitet: Nach grüner main-CI liefert GitHub einen gemeinsamen Programmsatz; der ausdrücklich aktivierte Go-Updater prüft TUF-Vertrauen und Buildidentität vor dem atomaren lokalen Wechsel. [Einrichtung, Rückfall und tatsächlicher Aktivierungsstand](docs/development/2026-10-25-development-updates.md). Produktive Backup-/Backend-/Schemaupdates sind dadurch nicht freigegeben.
 
 Bei eingeschränkten Schreibrechten können Go-Caches lokal im Projekt liegen:
 
