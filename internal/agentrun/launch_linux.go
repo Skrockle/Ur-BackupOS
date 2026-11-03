@@ -1,0 +1,122 @@
+//go:build linux && amd64
+
+package agentrun
+
+import (
+	"context"
+	"io"
+	"os"
+	"os/exec"
+
+	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/nativeexec"
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/sourceexec"
+	"ur-backupos/internal/sourceprofile"
+)
+
+// Prepare derives the protected local source plan with a fresh private check.
+// A missing, changed or unqualified profile refuses the execution; the port
+// performs no source contents read and releases no secret.
+func (l NativeLauncher) Prepare(binding agentwire.Binding) (sourceexec.Plan, error) {
+	if !binding.Valid() {
+		return sourceexec.Plan{}, ErrRefused
+	}
+	handle, e := sourceprofile.Open(l.ProfileDir, binding, l.Protected)
+	if e != nil {
+		return sourceexec.Plan{}, ErrRefused
+	}
+	defer handle.Close()
+	profile, e := handle.Profile()
+	if e != nil {
+		return sourceexec.Plan{}, ErrRefused
+	}
+	return sourceexec.Plan{Format: 1, Profile: profile, Binding: binding}, nil
+}
+
+type nativeExecution struct {
+	cmd   *exec.Cmd
+	files []io.Closer
+}
+
+// Wait joins the own launcher process group and closes every held descriptor
+// afterwards. The exit is never a backend receipt or unlock proof.
+func (e *nativeExecution) Wait() error {
+	defer func() {
+		for _, file := range e.files {
+			file.Close()
+		}
+	}()
+	return e.cmd.Wait()
+}
+
+// Start launches the pinned launcher as its own program over the common
+// nativeexec pins with the fixed descriptor roles: FD3 launcher, FD4 engine,
+// FD5 password reader, FD6 held source root, FD7 repository, FD8 scratch,
+// FD9 control reader and FD10 private runtime guard. It takes ownership of
+// both readers and closes them after the launcher started or failed.
+func (l NativeLauncher) Start(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error) {
+	defer password.Close()
+	defer control.Close()
+	if password == nil || control == nil || !plan.Binding.Valid() {
+		return nil, ErrRefused
+	}
+	handle, e := sourceprofile.Open(l.ProfileDir, plan.Binding, l.Protected)
+	if e != nil {
+		return nil, ErrRefused
+	}
+	execution := &nativeExecution{files: []io.Closer{handle}}
+	fail := func() (Execution, error) {
+		for _, file := range execution.files {
+			file.Close()
+		}
+		return nil, ErrRefused
+	}
+	launcherFile, e := nativeexec.OpenBinary(l.LauncherPath, l.LauncherSHA256)
+	if e != nil {
+		return fail()
+	}
+	execution.files = append(execution.files, launcherFile)
+	engine, e := nativeexec.OpenBinary(l.EnginePath, nativeexec.ResticLinuxAMD64Digest)
+	if e != nil {
+		return fail()
+	}
+	execution.files = append(execution.files, engine)
+	root, e := handle.DuplicateRootForExec()
+	if e != nil {
+		return fail()
+	}
+	execution.files = append(execution.files, root)
+	repository, e := os.Open(l.RepositoryPath)
+	if e != nil {
+		return fail()
+	}
+	execution.files = append(execution.files, repository)
+	scratch, e := os.Open(l.RuntimeDir)
+	if e != nil {
+		return fail()
+	}
+	execution.files = append(execution.files, scratch)
+	runtimeRoot, e := os.OpenRoot(l.RuntimeDir)
+	if e != nil {
+		return fail()
+	}
+	guard, e := privatefs.Lock(runtimeRoot, "source-exec.guard")
+	runtimeRoot.Close()
+	if e != nil {
+		return fail()
+	}
+	execution.files = append(execution.files, guard)
+	cmd, e := sourceexec.Command(ctx, launcherFile, engine, password, root, repository, scratch, control, guard, l.RuntimeDir)
+	if e != nil {
+		return fail()
+	}
+	// The engine output stays with the operator; the run parses no engine
+	// output and never imports an engine result as an outcome.
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if e = cmd.Start(); e != nil {
+		return fail()
+	}
+	execution.cmd = cmd
+	return execution, nil
+}

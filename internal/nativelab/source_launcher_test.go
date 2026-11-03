@@ -28,7 +28,7 @@ import (
 type launcherFixture struct {
 	l                                            nativeLab
 	launcher, engine, root, repo, scratch, guard *os.File
-	directory                                    string
+	directory, profileDir                        string
 	plan                                         sourceexec.Plan
 }
 
@@ -87,7 +87,7 @@ func newSourceLauncher(t *testing.T) launcherFixture {
 	must(e)
 	t.Cleanup(func() { scratch.Close() })
 	plan := sourceexec.Plan{Format: 1, Profile: profile, Binding: binding, MaximumMillis: 60000, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: "job", ExecutionID: strings.Repeat("a", 32), PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Operation: "backup", LeaseUntil: time.Now().Add(time.Minute).UTC()}}
-	return launcherFixture{l: l, launcher: launcher, engine: engine, root: root, repo: repo, scratch: scratch, guard: guard, directory: directory, plan: plan}
+	return launcherFixture{l: l, launcher: launcher, engine: engine, root: root, repo: repo, scratch: scratch, guard: guard, directory: directory, profileDir: bundle, plan: plan}
 }
 
 func (f launcherFixture) command(t *testing.T, mutate ...func(*exec.Cmd)) (*invocation, *os.File, chan error) {
