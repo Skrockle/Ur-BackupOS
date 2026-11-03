@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 	"ur-backupos/internal/jobs"
@@ -18,6 +19,10 @@ import (
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/testsupport"
 )
+
+// symlinkPrivilegeErrno is ERROR_PRIVILEGE_NOT_HELD (1314) from
+// CreateSymbolicLink without the SeCreateSymbolicLinkPrivilege on Windows.
+const symlinkPrivilegeErrno = syscall.Errno(1314)
 
 type modelJobOwner struct {
 	done chan struct{}
@@ -260,6 +265,11 @@ func TestLocalJobsRejectServerTrustInsideAnyWorkerRoot(t *testing.T) {
 	c.Restores = nil
 	alias := filepath.Join(base, "source-alias")
 	if err := os.Symlink(c.Bindings[0].SourcePath, alias); err != nil {
+		// Windows without the SeCreateSymbolicLinkPrivilege cannot create the
+		// fixture; the alias assertion stays covered by the Linux CI leg.
+		if errors.Is(err, symlinkPrivilegeErrno) {
+			t.Skipf("symlink privilege unavailable: %v", err)
+		}
 		t.Fatal(err)
 	}
 	c.Bindings[0].SourcePath = alias
