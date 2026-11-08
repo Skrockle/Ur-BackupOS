@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGiteaSourceUsesFixedReleaseAndRejectsForeignRedirect(t *testing.T) {
@@ -39,6 +41,44 @@ func TestGiteaSourceUsesFixedReleaseAndRejectsForeignRedirect(t *testing.T) {
 	redirect := &http.Request{URL: foreign}
 	if err := s.client.CheckRedirect(redirect, []*http.Request{{}}); err == nil {
 		t.Fatal("foreign redirect accepted")
+	}
+}
+
+func TestGiteaSourceFeedsTUFAndRejectsWrongVersion(t *testing.T) {
+	now := time.Now().UTC()
+	trust, err := Initialize(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feed, err := BuildFeed(trust.Root, trust.OnlineKeys, 18, strings.Repeat("a", 40), fixtureFiles(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sequence := range []int{18, 19} {
+		t.Run(fmt.Sprint(sequence), func(t *testing.T) {
+			s, err := NewGiteaSource(context.Background(), "synthetic-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if strings.HasSuffix(r.URL.Path, "/releases") {
+					assets := make([]any, 0, len(feed))
+					for name, data := range feed {
+						assets = append(assets, map[string]any{"id": len(assets) + 1, "name": name, "size": len(data)})
+					}
+					data, _ := json.Marshal([]any{map[string]any{"id": 1, "tag_name": fmt.Sprintf("dev-%d-aaaaaaaaaaaa", sequence), "draft": false, "prerelease": true, "assets": assets}})
+					return reply(200, string(data)), nil
+				}
+				return reply(200, string(feed[path.Base(r.URL.Path)])), nil
+			})
+			result, err := Prepare(privateTemp(t), trust.Root, "linux-amd64", s)
+			if sequence == 18 && (err != nil || result.Identity.Version != 18) {
+				t.Fatalf("valid feed: %v", err)
+			}
+			if sequence == 19 && err == nil {
+				t.Fatal("tag and signed metadata mismatch accepted")
+			}
+		})
 	}
 }
 

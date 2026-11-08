@@ -19,6 +19,9 @@ TUF-Versionshistorie müssen noch nachgewiesen werden. Signierkeys dürfen nicht
 an einen unqualifizierten Runner. Ein Docker-Socket im Job und unbekannte
 Netzgrenzen schließen eine entsprechende Freigabe aus. CI-Erfolg oder ein
 synthetischer HTTP-Test beweist weder diese Isolation noch ein Update.
+Ein synthetischer End-to-End-Test reicht signierte TUF-Metadaten durch den
+Gitea-Transport an denselben `Prepare`-Owner und weist die Ablehnung eines
+abweichenden Releaseversionsnamens nach. Ein echter Serverlauf ersetzt er nicht.
 
 Die private Konfiguration wählt mit `"source": "gitea"` den neuen Transport;
 der bestehende `token_file`-Pfad muss absolut und geschützt sein. Ohne Tokenfile
