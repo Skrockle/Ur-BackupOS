@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/theupdateframework/go-tuf/v2/metadata/fetcher"
+
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/strictjson"
 	"ur-backupos/internal/updates"
@@ -21,6 +23,7 @@ import (
 
 type configuration struct {
 	Enabled     bool   `json:"enabled"`
+	Source      string `json:"source"`
 	InstallDir  string `json:"install_dir"`
 	TrustedRoot string `json:"trusted_root"`
 	TokenFile   string `json:"token_file"`
@@ -69,9 +72,12 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	token := os.Getenv("GH_TOKEN")
+	if config.Source == "gitea" {
+		token = os.Getenv("GITEA_TOKEN")
+	}
 	if config.TokenFile != "" {
 		if !filepath.IsAbs(config.TokenFile) {
-			return errors.New("GitHub token file must be an absolute protected path")
+			return errors.New("token file must be an absolute protected path")
 		}
 		value, err := updates.ReadLocal(config.TokenFile, 512, true)
 		if err != nil {
@@ -81,7 +87,7 @@ func run(args []string, out io.Writer) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	source, err := updates.NewGitHubSource(ctx, token)
+	source, err := newDevelopmentSource(ctx, config.Source, token)
 	if err != nil {
 		return err
 	}
@@ -90,4 +96,15 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(out).Encode(result)
+}
+
+func newDevelopmentSource(ctx context.Context, name, token string) (fetcher.Fetcher, error) {
+	switch name {
+	case "", "github":
+		return updates.NewGitHubSource(ctx, token)
+	case "gitea":
+		return updates.NewGiteaSource(ctx, token)
+	default:
+		return nil, errors.New("unsupported development update source")
+	}
 }

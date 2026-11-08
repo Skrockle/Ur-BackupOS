@@ -1,6 +1,7 @@
 {
   "enabled": false,
+  "source": "gitea",
   "install_dir": "/home/CHANGE_USER/.local/share/urbackupos-dev",
   "trusted_root": "/home/CHANGE_USER/.config/urbackupos-dev/development-root.json",
-  "token_file": "/home/CHANGE_USER/.config/urbackupos-dev/github-read-token.key"
+  "token_file": "/home/CHANGE_USER/.config/urbackupos-dev/gitea-read-token.key"
 }

@@ -17,8 +17,48 @@ concurrency:
 
 jobs:
   verify:
-    if: github.ref == 'refs/heads/main'
+    # The existing draft publisher uses the GitHub API, not Gitea's API.
+    if: github.server_url == 'https://github.com' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
+
+  gitea-verify:
+    # Disabled until the Gitea release owner and runner have been qualified.
+    if: github.server_url == 'https://git.gozdzik.online' && github.ref == 'refs/heads/main' && vars.GITEA_DRAFT_RELEASES_ENABLED == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  gitea-draft:
+    needs: gitea-verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - name: Validate version and revision
+        env:
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          [[ "$VERSION" =~ ^v0\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: development-binaries
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: development-publisher
+          path: publisher
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum --check SHA256SUMS
+      - name: Create immutable draft prerelease
+        env:
+          GITEA_RELEASE_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          chmod 0755 publisher/urbackupos-gitea-draft
+          publisher/urbackupos-gitea-draft --version "$VERSION" --commit "$COMMIT" --dist dist
 
   draft:
     needs: verify

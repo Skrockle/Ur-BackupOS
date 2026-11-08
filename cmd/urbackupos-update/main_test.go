@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"ur-backupos/internal/updates"
 )
 
 func TestVersionAndExplicitOptIn(t *testing.T) {
@@ -25,5 +28,26 @@ func TestVersionAndExplicitOptIn(t *testing.T) {
 	}
 	if err := run([]string{"sync", "--config", file}, &out); err == nil {
 		t.Fatal("implicit update enabled")
+	}
+}
+
+func TestDevelopmentSourceSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		wantGitea bool
+		wantError bool
+	}{
+		{"", false, false}, {"github", false, false}, {"gitea", true, false}, {"unknown", false, true},
+	} {
+		source, err := newDevelopmentSource(context.Background(), tc.name, "synthetic-token")
+		if (err != nil) != tc.wantError {
+			t.Fatalf("%q: %v", tc.name, err)
+		}
+		if err == nil {
+			_, ok := source.(*updates.GiteaSource)
+			if ok != tc.wantGitea {
+				t.Fatalf("%q: incorrect source", tc.name)
+			}
+		}
 	}
 }

@@ -185,6 +185,7 @@ jobs:
         run: |
           mkdir -p .build/publisher
           go build -trimpath -buildvcs=true -o .build/publisher/urbackupos-release ./cmd/urbackupos-release
+          go build -trimpath -buildvcs=true -o .build/publisher/urbackupos-gitea-draft ./cmd/urbackupos-gitea-draft
           cp deploy/updates/development-root.json .build/publisher/1.root.json
       - name: Verify checksums
         working-directory: .build/dist
@@ -218,7 +219,9 @@ jobs:
 
   development-update:
     needs: gate
-    if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    # The existing publisher is GitHub-specific and must not receive signing
+    # keys on an unqualified Gitea runner. Gitea publication requires qualification.
+    if: github.server_url == 'https://github.com' && github.workflow == 'CI' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     permissions:
       contents: write
     uses: ./.github/workflows/development-updates.yml
