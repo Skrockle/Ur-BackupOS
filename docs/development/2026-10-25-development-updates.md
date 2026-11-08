@@ -12,6 +12,8 @@ Der Updater wählt die höchste Entwicklungssequenz, ignoriert Drafts und prüft
 
 ## Schlüssel und erste Integration
 
+**Gitea-Neustart, 9. November 2026:** Der unten historisch beschriebene GitHub-Root wurde für den neuen Bootstrap ersetzt, nachdem der Nutzer bestätigt hat, dass keine bestehenden Installationen vorhanden sind. Der neue lokale Schlüsselpfad und die noch gesperrte Gitea-Signierung sind in der [Sicherheitsentscheidung](../architecture/2026-11-09-gitea-development-trust.md) dokumentiert. Die nachfolgenden GitHub-Angaben beschreiben den früheren Stand und sind keine Anleitung zur Aktivierung des Gitea-Kanals.
+
 Einmalige Initialisierung auf Linux/macOS mit dem lokal geprüften Go-Publisher:
 
 ```sh
