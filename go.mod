@@ -9,7 +9,7 @@ require (
 	github.com/sigstore/sigstore v1.11.1
 	github.com/theupdateframework/go-tuf/v2 v2.4.2
 	golang.org/x/sys v0.49.0
-	modernc.org/sqlite v1.61.0
+	modernc.org/sqlite v1.61.1
 )
 
 require (
