@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 13
+const SchemaVersion = 14
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -187,7 +187,27 @@ var tablesV13 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV12["vault_events"], "'restore.requested'", "'restore.requested','catalog.requested'", 1)
 	return r
 }()
-var tables = tablesV13
+var tablesV14 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV13 {
+		r[k] = v
+	}
+	r["vault_events"] = strings.Replace(tablesV13["vault_events"], "'catalog.requested'", "'catalog.requested','identity.denied'", 1)
+	return r
+}()
+var tables = tablesV14
+
+// migrateDenialEventsTx rebuilds the change-ledger action catalog so failed
+// security-relevant accesses become acknowledged vault events. The verified
+// rename/copy pattern preserves every existing event byte-for-byte.
+func migrateDenialEventsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_denial_events", tablesV14["vault_events"], "INSERT INTO vault_events SELECT * FROM before_denial_events", "DROP TABLE before_denial_events", "PRAGMA user_version=14"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func migrateInitial(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -279,6 +299,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV11
 	} else if expected == 12 {
 		definitions = tablesV12
+	} else if expected == 13 {
+		definitions = tablesV13
 	}
 	var app, version int
 	var pageSize int

@@ -176,7 +176,7 @@ func TestCatalogSchemaTwelveMigrationPreservesGraphAndCrashRollback(t *testing.T
 		t.Fatal("before-copy graph changed")
 	}
 	old.Close()
-	inspected, err := openVersionMode(ctx, dir, false, 13, true)
+	inspected, err := openVersionMode(ctx, dir, false, schemaVersion, true)
 	if err != nil {
 		t.Fatal(err)
 	}

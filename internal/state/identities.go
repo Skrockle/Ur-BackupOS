@@ -208,7 +208,19 @@ func (s *Store) NoteIdentityDenial(ctx context.Context, now time.Time) error {
 	if !validTime(now) {
 		return errIdentity
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error { return identityDenial(ctx, tx, now) })
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		if err := identityDenial(ctx, tx, now); err != nil {
+			return err
+		}
+		var pending int
+		if tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending) != nil || pending != 0 {
+			return nil
+		}
+		// The denial fact itself leaves the local counter as a bounded,
+		// sanitized change-ledger event that the independent witness
+		// acknowledges. No attempted input values are preserved.
+		return vaultEvent(ctx, tx, "", "", "", "identity.denied", false, now.UTC())
+	})
 }
 
 func authenticateIdentity(ctx context.Context, db schemaReader, fp string, now time.Time) (access.Principal, error) {
