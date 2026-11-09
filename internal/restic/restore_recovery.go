@@ -115,7 +115,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 			return proof, nil, ErrUncertain
 		}
 		done, err := decodeRestoreCompletion(raw, start, process, root, check, verification)
-		if err != nil || done.SnapshotID != request.PointReference || done.SnapshotDigest != operation.Result.SnapshotDigest {
+		if err != nil || done.SnapshotID != request.PointReference || done.SnapshotDigest != operation.Result.SnapshotDigest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
 			return proof, nil, ErrUncertain
 		}
 		proof.completion = &done

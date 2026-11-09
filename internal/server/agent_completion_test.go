@@ -1,0 +1,302 @@
+package server
+
+import (
+	"context"
+	"crypto/x509"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+	"ur-backupos/internal/access"
+	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
+)
+
+func TestAgentCompletionBoundsRejectUnboundedConfig(t *testing.T) {
+	valid := AgentCompletionJobs{Binary: "/bin/restic", VaultIdentity: "/keys/identity.txt", Bindings: []native.Binding{{PolicyID: "daily"}}, PollMillis: 1000, OperationMillis: 1000, LeaseMillis: 1000}
+	if !validAgentCompletionLimits(valid) {
+		t.Fatal("bounded config rejected")
+	}
+	for _, change := range []func(*AgentCompletionJobs){
+		func(c *AgentCompletionJobs) { c.Bindings = nil },
+		func(c *AgentCompletionJobs) { c.PollMillis = 99 },
+		func(c *AgentCompletionJobs) { c.PollMillis = 1 << 40 },
+		func(c *AgentCompletionJobs) { c.OperationMillis = 0 },
+		func(c *AgentCompletionJobs) { c.OperationMillis = 1 << 62 },
+		func(c *AgentCompletionJobs) { c.LeaseMillis = 999 },
+		func(c *AgentCompletionJobs) { c.LeaseMillis = 600001 },
+	} {
+		c := valid
+		change(&c)
+		if validAgentCompletionLimits(c) {
+			t.Fatal("unbounded config accepted")
+		}
+	}
+}
+
+func TestAgentCompletionRejectsServerTrustInsideRepositoryRoot(t *testing.T) {
+	base := testsupport.TempDir(t)
+	dir := func(name string) string {
+		p := filepath.Join(base, name)
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	trust := dir("trust")
+	file := func(name string) string {
+		p := filepath.Join(trust, name)
+		if err := os.WriteFile(p, []byte("synthetic"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg := Config{CertificateFile: file("cert"), KeyFile: file("key"), ClientCAFile: file("ca"), AuditWitnessFile: file("witness")}
+	c := AgentCompletionJobs{RuntimeDirectory: dir("runtime"), Bindings: []native.Binding{{PolicyID: "daily", RepositoryPath: dir("repo")}}}
+	if err := protectAgentCompletion(cfg, c, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cert", "key", "ca", "witness"} {
+		copy := c
+		copy.Bindings = append([]native.Binding(nil), c.Bindings...)
+		copy.Bindings[0].RepositoryPath = trust
+		if err := protectAgentCompletion(cfg, copy, nil, nil); err == nil {
+			t.Fatal(name, "trust exposed to completion verification")
+		}
+	}
+	runtime := c
+	runtime.RuntimeDirectory = trust
+	if err := protectAgentCompletion(cfg, runtime, nil, nil); err == nil {
+		t.Fatal("server trust exposed to the verification runtime")
+	}
+	// A noncanonical or missing repository path is never accepted.
+	c.Bindings[0].RepositoryPath = filepath.Join(base, "missing-repo")
+	if err := protectAgentCompletion(cfg, c, nil, nil); err == nil {
+		t.Fatal("missing repository accepted")
+	}
+}
+
+func TestAgentCompletionConstructorGating(t *testing.T) {
+	if service, err := newAgentCompletion(Config{}, nil, nil, false); service != nil || err != nil {
+		t.Fatal("nil config constructed a service", err)
+	}
+	store := modelJobStore(t)
+	cfg := Config{AgentCompletion: &AgentCompletionJobs{PollMillis: 1000, OperationMillis: 1000, LeaseMillis: 1000, Bindings: []native.Binding{{PolicyID: "daily"}}}}
+	if _, err := newAgentCompletion(cfg, nil, nil, false); err == nil {
+		t.Fatal("missing state constructed a service")
+	}
+	if _, err := newAgentCompletion(cfg, store, nil, false); err == nil {
+		t.Fatal("unmanaged identities constructed a service")
+	}
+	managed := cfg
+	managed.ManagedIdentities = true
+	if _, err := newAgentCompletion(managed, store, nil, true); err == nil {
+		t.Fatal("recovery administration constructed a service")
+	}
+	invalid := managed
+	invalid.AgentCompletion = &AgentCompletionJobs{PollMillis: 1, OperationMillis: 1, LeaseMillis: 1, Bindings: []native.Binding{{PolicyID: "daily"}}}
+	if _, err := newAgentCompletion(invalid, store, nil, false); err == nil {
+		t.Fatal("unbounded limits constructed a service")
+	}
+}
+
+type fakeCompletionVerifier struct {
+	mu       sync.Mutex
+	calls    int
+	verified map[string]native.VerifiedAgentSnapshot
+	err      error
+}
+
+func (f *fakeCompletionVerifier) Verify(ctx context.Context, c state.Claim) (native.VerifiedAgentSnapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	if f.err != nil {
+		return native.VerifiedAgentSnapshot{}, f.err
+	}
+	if verified, ok := f.verified[c.ExecutionID]; ok {
+		return verified, nil
+	}
+	return native.VerifiedAgentSnapshot{}, native.ErrUncertain
+}
+
+func (f *fakeCompletionVerifier) Close() error { return nil }
+
+func (f *fakeCompletionVerifier) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func agentCompletionFixture(t *testing.T) (*state.Store, state.Claim) {
+	store := modelJobStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	for _, e := range []error{
+		store.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}),
+		store.CreateTarget(ctx, state.Target{ID: "repo", Kind: "local"}),
+		store.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}),
+		store.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"}),
+	} {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	ca := issue(t, nil, 60, x509.ExtKeyUsageAny, false)
+	client := issue(t, &ca, 61, x509.ExtKeyUsageClientAuth, false)
+	leaf, err := x509.ParseCertificate(client.der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authority, err := x509.ParseCertificate(ca.der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(authority)
+	credential, err := access.VerifyClientCertificate(leaf, roots, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := store.InviteIdentity(ctx, access.Principal{ID: "agent", Role: access.Agent, SourceIDs: []string{"source"}, RepositoryIDs: []string{"repo"}}, credential, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.EnrollIdentity(ctx, token, credential, now); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := store.ClaimNext(ctx, now, 1, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.BindAgentDispatch(ctx, claim, "agent", now); err != nil {
+		t.Fatal(err)
+	}
+	return store, claim
+}
+
+func agentCompletionJobState(t *testing.T, store *state.Store, id string) state.Job {
+	t.Helper()
+	snapshot, err := store.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range snapshot.Jobs {
+		if job.ID == id {
+			return job
+		}
+	}
+	t.Fatal("job missing from durable snapshot")
+	return state.Job{}
+}
+
+// A queued second job on the same policy can only start when the first
+// execution released its resource locks.
+func agentCompletionSecondClaim(t *testing.T, store *state.Store) error {
+	t.Helper()
+	ctx := context.Background()
+	if err := store.Enqueue(ctx, state.Job{ID: "job-second", PolicyID: "daily"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := store.ClaimNext(ctx, time.Now().UTC(), 2, time.Minute)
+	return err
+}
+
+func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
+	store, claim := agentCompletionFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	snapshotID := strings.Repeat("d", 64)
+	verifier := &fakeCompletionVerifier{verified: map[string]native.VerifiedAgentSnapshot{claim.ExecutionID: {SnapshotID: snapshotID, SnapshotDigest: strings.Repeat("e", 64)}}}
+	service := &agentCompletionService{verifier: verifier, store: store, poll: 5 * time.Millisecond, operation: 2 * time.Second, lease: time.Second}
+	if err := service.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(5 * time.Second)
+	completed := false
+	for time.Now().Before(until) {
+		if agentCompletionJobState(t, store, claim.ID).State == "succeeded" {
+			completed = true
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	if !completed {
+		t.Fatal("verified agent job was not resolved")
+	}
+	inventory, err := store.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != snapshotID {
+		t.Fatal("commit reference is not the verified snapshot", err, inventory)
+	}
+	// The verified commit released the resource locks.
+	if err := agentCompletionSecondClaim(t, store); err != nil {
+		t.Fatal("verified commit did not release job locks", err)
+	}
+	// Reconciliation after success never mints a second receipt.
+	time.Sleep(20 * time.Millisecond)
+	if n := verifier.count(); n != 1 {
+		t.Fatal("resolved execution verified again", n)
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence(t *testing.T) {
+	store, claim := agentCompletionFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	verifier := &fakeCompletionVerifier{err: native.ErrUncertain}
+	service := &agentCompletionService{verifier: verifier, store: store, poll: 5 * time.Millisecond, operation: 2 * time.Second, lease: time.Second}
+	if err := service.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if n := verifier.count(); n == 0 {
+		t.Fatal("verification never attempted")
+	}
+	job := agentCompletionJobState(t, store, claim.ID)
+	if job.State != "running" {
+		t.Fatal("unclear evidence released the claim", job.State)
+	}
+	inventory, err := store.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].Reference != "" {
+		t.Fatal("unclear evidence minted a reference", err, inventory)
+	}
+	// Held locks fence the resource: a second job on the same policy stays queued.
+	if err := agentCompletionSecondClaim(t, store); err == nil {
+		t.Fatal("unclear evidence released resource locks")
+	}
+}
+
+func TestAgentCompletionServiceFencesOnStaleClaimWithoutResolve(t *testing.T) {
+	store, claim := agentCompletionFixture(t)
+	ctx := context.Background()
+	// The claim lost its lease between enumeration and verification: the
+	// verified snapshot identity must never be committed against a stale claim.
+	stale := claim
+	stale.Token = ""
+	verifier := &fakeCompletionVerifier{verified: map[string]native.VerifiedAgentSnapshot{claim.ExecutionID: {SnapshotID: strings.Repeat("d", 64), SnapshotDigest: strings.Repeat("e", 64)}}}
+	service := &agentCompletionService{verifier: verifier, store: store, poll: time.Hour, operation: 2 * time.Second, lease: time.Second}
+	service.complete(ctx, state.AgentCompletionCandidate{Claim: stale, Identity: "agent"})
+	job := agentCompletionJobState(t, store, claim.ID)
+	if job.State != "running" {
+		t.Fatal("stale claim adopted a commit", job.State)
+	}
+	inventory, err := store.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].Reference != "" {
+		t.Fatal("stale claim minted a reference", err, inventory)
+	}
+	if err := agentCompletionSecondClaim(t, store); err == nil {
+		t.Fatal("stale claim released resource locks")
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

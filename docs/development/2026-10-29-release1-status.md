@@ -185,3 +185,10 @@ Zusätzlicher tatsächlicher nativer browser-catalog-Raceablauf ohne Originalque
 
 
 Dateibaum-UIstand 07ffea8a: [CI 41436402532](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41436402532) terminal erfolgreich, alle acht Jobs einschließlich neuer Linux-Katalogbrowsermatrix und Linux-/macOS-Race. Gezielte Root-Symlink-/unsupported-Buttonassertions danach zusätzlich im TLS-/Chromiumtest bestanden; reine Nachweisverstärkung. Nächster tatsächlicher AP08-/REQ-OPS-003-Restpunkt: vollständige gemessene Restorelaufzeit und sichtbarer geprüfter Quellzeitpunkt; vorhandene VerificationMillis sind ausschließlich Inhaltsprüfdauer und dürfen nicht als volle Restorezeit ausgegeben werden. AP08/AP09/v1 bleiben offen.
+
+
+## 2. November: native Restorelaufzeit und historischer Quittungsleser
+
+[Messdefinition, Format-1-Kompatibilität, Format-2-Belege und tatsächliche Tests](2026-11-02-restore-timing-receipt.md): monotone native Ausführung bis unabhängig geprüftem Abschlusskandidaten, Inhaltsprüfdauer getrennt; keine erfundene Zeit bei fehlendem Livezeitgeber. Unveränderliche eigene Messung, bestehender State-Commit-/Unlockowner und frischer scoped historischer Leser ohne Engine-/Secretpipeline. Neue native Race-Matrix mit sechs Abschluss-/Recovery-/Manipulationsfällen **218,571 s** bestanden; strukturierter Fuzzer 73.880 Ausführungen bestanden. Noch kein öffentlicher API-/UIanschluss dieser Quittung. Alte Controller verweigern neue Completionformate geschlossen; Updaterrollback ist vor Produktfreigabe gesondert zu qualifizieren. Weitere v1-Gates unverändert offen.
+
+Nachtrag zum bisherigen UIstand: Testnachtrag db8adc30 / [CI 41437505098](https://github.com/Skrockle/Ur-BackupOS/actions/runs/41437505098) ebenfalls terminal erfolgreich, alle acht Jobs. Keine CI-Abrechnungssperre aktuell aus diesen Läufen belegt.

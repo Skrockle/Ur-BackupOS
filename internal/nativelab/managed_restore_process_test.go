@@ -24,7 +24,7 @@ import (
 )
 
 func TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal(t *testing.T) {
-	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim", "completion-current", "completion-before-commit", "completion-verification-restart", "completion-changed-content", "completion-incomplete", "completion-lost-claim", "completion-orphan-target", "completion-corrupt-receipt", "completion-changed-restart"} {
+	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim", "completion-current", "completion-timing-corrupt-live", "completion-before-commit", "completion-verification-restart", "completion-changed-content", "completion-incomplete", "completion-lost-claim", "completion-orphan-target", "completion-corrupt-receipt", "completion-changed-restart"} {
 		t.Run(mode, func(t *testing.T) { nativeManagedRestoreProcess(t, mode) })
 	}
 }

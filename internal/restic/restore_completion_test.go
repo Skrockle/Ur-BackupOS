@@ -19,7 +19,7 @@ func completionFixture() (restoreStartRecord, restoreProcessRecord, restoreRootR
 	r := restoreRootRecord{1, objectDigest(s), objectDigest(p), strings.Repeat("c", 64)}
 	c := restoreVerificationCheck{1, objectDigest(s), objectDigest(p), objectDigest(r), strings.Repeat("d", 64), 0, 0, 0}
 	v := restoreVerificationResult{1, objectDigest(c), strings.Repeat("e", 64), time.Unix(1700000100, 123456789).UTC(), 0}
-	done := restoreCompletionRecord{1, objectDigest(s), objectDigest(p), objectDigest(r), objectDigest(c), objectDigest(v), strings.Repeat("1", 64), strings.Repeat("2", 64), s.TargetIdentity, time.Unix(1700000100, 123456789).UTC()}
+	done := restoreCompletionRecord{1, objectDigest(s), objectDigest(p), objectDigest(r), objectDigest(c), objectDigest(v), strings.Repeat("1", 64), strings.Repeat("2", 64), s.TargetIdentity, time.Unix(1700000100, 123456789).UTC(), 0}
 	return s, p, r, c, v, done
 }
 func TestRestoreCompletionRequiresEntireBoundEvidenceAndExplicitFacts(t *testing.T) {
@@ -97,7 +97,7 @@ func TestRestoreEvidenceCacheRejectsReboundReadyIdentity(t *testing.T) {
 	meta := restoreRootRecord{1, objectDigest(s), objectDigest(process), strings.Repeat("a", 64)}
 	check := restoreVerificationCheck{1, objectDigest(s), objectDigest(process), objectDigest(meta), strings.Repeat("b", 64), 0, 0, 0}
 	verification := restoreVerificationResult{1, objectDigest(check), strings.Repeat("c", 64), time.Now().UTC(), 0}
-	done := restoreCompletionRecord{1, objectDigest(s), objectDigest(process), objectDigest(meta), objectDigest(check), objectDigest(verification), strings.Repeat("d", 64), strings.Repeat("e", 64), s.TargetIdentity, time.Now().UTC()}
+	done := restoreCompletionRecord{1, objectDigest(s), objectDigest(process), objectDigest(meta), objectDigest(check), objectDigest(verification), strings.Repeat("d", 64), strings.Repeat("e", 64), s.TargetIdentity, time.Now().UTC(), 0}
 	for _, item := range []struct {
 		dir, kind, member string
 		value             any

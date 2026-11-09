@@ -1,0 +1,118 @@
+//go:build linux && amd64
+
+package nativelab
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"ur-backupos/internal/backuptags"
+	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/state"
+)
+
+func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
+	f := newLab(t)
+	ctx := context.Background()
+	must := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	s, e := state.Initialize(ctx, filepath.Join(f.root, "completion-controller"))
+	must(e)
+	defer s.Close()
+	for _, e := range []error{s.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}), s.CreateTarget(ctx, state.Target{ID: "repo", Kind: "local"}), s.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}), s.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"})} {
+		must(e)
+	}
+	serverKeys := filepath.Join(f.root, "completion-keys")
+	must(secrets.InitializeIdentity(serverKeys))
+	must(s.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(serverKeys, "recipient.txt")))
+	// The shared vault consumer rejects CR/LF/NUL; store the bare password.
+	must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "repository-password", SourceID: "source", RepositoryID: "repo", Purpose: "restic-password"}, 0, f.password[:64]))
+	// The bounded verification runtime is provisioned explicitly; Open never
+	// initializes or migrates it.
+	runtimeDir := filepath.Join(f.root, "completion-runtime")
+	must(os.Mkdir(runtimeDir, 0o700))
+	must(os.Mkdir(filepath.Join(runtimeDir, "tmp"), 0o700))
+	claim, e := s.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	must(e)
+	source := filepath.Join(f.root, "source")
+	must(os.WriteFile(filepath.Join(source, "kept.txt"), []byte("synthetic-agent-completion"), 0o600))
+	audit, e := s.AuditStatus(ctx)
+	must(e)
+	// A real engine run of the bound execution identity: exactly the tags,
+	// hostname and path the independent verifier binds to. The launcher and
+	// secret-delivery path is covered by the agent grant lab test.
+	backupTags, e := backuptags.New(audit.Instance, "daily", claim.ID, claim.ExecutionID)
+	must(e)
+	args := []string{"backup", "--host", "source"}
+	for _, tag := range backupTags {
+		args = append(args, "--tag", tag)
+	}
+	f.run(t, 0, append(args, "--", source)...)
+	var repoConfig struct {
+		ID      string `json:"id"`
+		Version int    `json:"version"`
+	}
+	must(json.Unmarshal(f.run(t, 0, "cat", "config"), &repoConfig))
+	rawConfig, e := os.ReadFile(filepath.Join(f.repo, "config"))
+	must(e)
+	configSum := sha256.Sum256(rawConfig)
+	verifier, e := openNativeAgentCompletion(s, f, runtimeDir, serverKeys, repoConfig.ID, hex.EncodeToString(configSum[:]), source)
+	must(e)
+	defer func() {
+		if err := verifier.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	verified, e := verifier.Verify(ctx, claim)
+	must(e)
+	if len(verified.SnapshotID) != 64 || verified.SnapshotDigest == "" {
+		t.Fatal("verified snapshot identity withheld")
+	}
+	// A foreign execution identity in the same repository is never adopted.
+	foreignTags, e := backuptags.New(audit.Instance, "daily", claim.ID, strings.Repeat("9", 32))
+	must(e)
+	foreignArgs := []string{"backup", "--host", "source"}
+	for _, tag := range foreignTags {
+		foreignArgs = append(foreignArgs, "--tag", tag)
+	}
+	f.run(t, 0, append(foreignArgs, "--", source)...)
+	again, e := verifier.Verify(ctx, claim)
+	must(e)
+	if again.SnapshotID != verified.SnapshotID {
+		t.Fatal("foreign snapshot adopted into the verified identity")
+	}
+	// A stale native lock blocks instead of committing.
+	must(os.WriteFile(filepath.Join(f.repo, "locks", "stale"), []byte("synthetic"), 0o600))
+	if _, e = verifier.Verify(ctx, claim); e == nil {
+		t.Fatal("native locks present did not block verification")
+	}
+	must(os.Remove(filepath.Join(f.repo, "locks", "stale")))
+	// Success resolves exclusively through the existing Store.Resolve owner.
+	if e = s.Resolve(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}); e != nil {
+		t.Fatal(e)
+	}
+	inventory, e := s.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != verified.SnapshotID {
+		t.Fatal("verified agent job was not resolved", e, inventory)
+	}
+	if entries, e := os.ReadDir(filepath.Join(f.repo, "locks")); e != nil || len(entries) != 0 {
+		t.Fatal("unexpected native locks after resolve", e, entries)
+	}
+	f.run(t, 0, "check", "--read-data")
+	t.Log("actual engine read-only verification of one bound execution identity with raw snapshot digest, absent native locks and atomic Store.Resolve; stale locks and foreign snapshots block instead of committing")
+}
+
+func openNativeAgentCompletion(s *state.Store, f nativeLab, runtimeDir, serverKeys, repositoryID, configDigest, source string) (*native.AgentCompletion, error) {
+	return native.OpenAgentCompletion(context.Background(), native.Config{Store: s, Binary: f.bin, RuntimeDirectory: runtimeDir, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: repositoryID, NativeConfigSHA256: configDigest, SourcePath: source, RepositoryPath: f.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
+}

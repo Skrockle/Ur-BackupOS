@@ -1,0 +1,199 @@
+// urbackupos-agent runs the bounded executing agent run from a protected
+// local configuration. The program owns no schema migration, no service
+// installer, no public endpoint and stays outside the signed update set
+// until the shared component/installation contract is extended.
+package main
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"ur-backupos/internal/agentclient"
+	"ur-backupos/internal/agentrun"
+	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/backuptags"
+	"ur-backupos/internal/buildinfo"
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/strictjson"
+	"ur-backupos/internal/updates"
+)
+
+type launcherConfig struct {
+	LauncherPath   string   `json:"launcher_path"`
+	LauncherSHA256 string   `json:"launcher_sha256"`
+	EnginePath     string   `json:"engine_path"`
+	ProfileDir     string   `json:"profile_dir"`
+	Protected      []string `json:"protected"`
+	RepositoryPath string   `json:"repository_path"`
+	RuntimeDir     string   `json:"runtime_dir"`
+}
+
+type agentConfig struct {
+	ControllerURL      string            `json:"controller_url"`
+	ServerCAFile       string            `json:"server_ca_file"`
+	ClientCAFile       string            `json:"client_ca_file"`
+	RequestDirectory   string            `json:"request_directory"`
+	IdentityFile       string            `json:"identity_file"`
+	CertificateFile    string            `json:"certificate_file"`
+	GrantIdentityFile  string            `json:"grant_identity_file"`
+	GrantFile          string            `json:"grant_file"`
+	AgentID            string            `json:"agent_id"`
+	Instance           string            `json:"instance"`
+	Binding            agentwire.Binding `json:"binding"`
+	NativeRepositoryID string            `json:"native_repository_id"`
+	NativeConfigSHA256 string            `json:"native_config_sha256"`
+	MaximumMillis      int64             `json:"maximum_millis"`
+	WatchMillis        int64             `json:"watch_millis"`
+	PollMillis         int64             `json:"poll_millis"`
+	Launcher           launcherConfig    `json:"launcher"`
+}
+
+func main() {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "agent:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string, out io.Writer) error {
+	if len(args) == 1 && args[0] == "--version" {
+		return json.NewEncoder(out).Encode(buildinfo.Current("urbackupos-agent"))
+	}
+	flags := flag.NewFlagSet("agent", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	path := flags.String("config", "", "owner-only agent configuration")
+	if flags.Parse(args) != nil || flags.NArg() != 0 || !filepath.IsAbs(*path) {
+		return errors.New("usage: urbackupos-agent --config <absolute-private-config.json>")
+	}
+	cfg, e := readAgentConfig(*path)
+	if e != nil {
+		return e
+	}
+	grantIdentity, e := readGrantIdentity(cfg.GrantIdentityFile)
+	if e != nil {
+		return e
+	}
+	client, e := agentclient.New(agentclient.Config{ControllerURL: cfg.ControllerURL, ServerCAFile: cfg.ServerCAFile, ClientCAFile: cfg.ClientCAFile, RequestDirectory: cfg.RequestDirectory, IdentityFile: cfg.IdentityFile, CertificateFile: cfg.CertificateFile, Binding: cfg.Binding})
+	if e != nil {
+		return errors.New("bounded agent transport unavailable")
+	}
+	defer client.Close()
+	runner, e := agentrun.New(agentrun.Config{
+		Poll: client.Poll,
+		Watch: func(ctx context.Context, offer agentwire.Offer, maximum time.Duration) (agentrun.Observation, error) {
+			return client.Watch(ctx, offer, maximum)
+		},
+		Report: client.Report,
+		Grant: func(offer agentwire.Offer) ([]byte, error) {
+			return updates.ReadLocal(cfg.GrantFile, agentwire.MaxSecretPayloadBytes, true)
+		},
+		Launcher: agentrun.NativeLauncher{
+			LauncherPath:   cfg.Launcher.LauncherPath,
+			LauncherSHA256: cfg.Launcher.LauncherSHA256,
+			EnginePath:     cfg.Launcher.EnginePath,
+			ProfileDir:     cfg.Launcher.ProfileDir,
+			Protected:      cfg.Launcher.Protected,
+			RepositoryPath: cfg.Launcher.RepositoryPath,
+			RuntimeDir:     cfg.Launcher.RuntimeDir,
+		},
+		AgentID:            cfg.AgentID,
+		Identity:           grantIdentity,
+		Instance:           cfg.Instance,
+		Binding:            cfg.Binding,
+		NativeRepositoryID: cfg.NativeRepositoryID,
+		NativeConfigSHA256: cfg.NativeConfigSHA256,
+		MaximumMillis:      cfg.MaximumMillis,
+		WatchMaximum:       time.Duration(cfg.WatchMillis) * time.Millisecond,
+	})
+	if e != nil {
+		return errors.New("agent run configuration rejected")
+	}
+	return runner.Loop(ctx, time.Duration(cfg.PollMillis)*time.Millisecond)
+}
+
+func readAgentConfig(path string) (agentConfig, error) {
+	var cfg agentConfig
+	if !filepath.IsAbs(path) {
+		return cfg, errors.New("invalid private agent configuration")
+	}
+	data, e := updates.ReadLocal(path, 16<<10, true)
+	if e != nil || strictjson.Decode(data, &cfg) != nil || !validAgentConfig(cfg) {
+		return agentConfig{}, errors.New("invalid private agent configuration")
+	}
+	return cfg, nil
+}
+
+func validAgentConfig(cfg agentConfig) bool {
+	if !controllerURL(cfg.ControllerURL) || !cfg.Binding.Valid() || !backuptags.ValidRandom(cfg.Instance) || !digest64(cfg.NativeRepositoryID) || !digest64(cfg.NativeConfigSHA256) {
+		return false
+	}
+	if cfg.MaximumMillis < 1 || cfg.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || cfg.WatchMillis < 1 || cfg.WatchMillis > int64(7*24*time.Hour/time.Millisecond) || cfg.PollMillis < 1000 || cfg.PollMillis > int64(time.Hour/time.Millisecond) {
+		return false
+	}
+	launcher := []string{cfg.Launcher.LauncherPath, cfg.Launcher.EnginePath, cfg.Launcher.ProfileDir, cfg.Launcher.RepositoryPath, cfg.Launcher.RuntimeDir, cfg.ServerCAFile, cfg.ClientCAFile, cfg.RequestDirectory, cfg.IdentityFile, cfg.CertificateFile, cfg.GrantIdentityFile, cfg.GrantFile}
+	for _, path := range launcher {
+		if !privatePath(path) {
+			return false
+		}
+	}
+	if len(cfg.Launcher.Protected) < 1 || len(cfg.Launcher.Protected) > 32 {
+		return false
+	}
+	for _, path := range cfg.Launcher.Protected {
+		if !privatePath(path) {
+			return false
+		}
+	}
+	return len(cfg.Launcher.LauncherSHA256) == 64
+}
+
+func controllerURL(value string) bool {
+	u, e := url.Parse(value)
+	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.Host != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.Opaque == "" && u.RawPath == "" && (u.Path == "" || u.Path == "/")
+}
+
+func privatePath(path string) bool {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path || len(path) > 4096 || strings.ContainsAny(path, "\r\n\x00") {
+		return false
+	}
+	for _, value := range path {
+		if value < 32 || value == 127 {
+			return false
+		}
+	}
+	return true
+}
+
+func digest64(value string) bool {
+	data, e := hex.DecodeString(value)
+	return e == nil && len(data) == 32 && hex.EncodeToString(data) == value
+}
+
+// readGrantIdentity reads the protected local age identity of the bound
+// grant delivery. The value is validated by the grant open, never logged and
+// never leaves this process.
+func readGrantIdentity(path string) (string, error) {
+	data, e := privatefs.ReadPrivate(path, 128)
+	if e != nil {
+		return "", errors.New("protected agent identity unavailable")
+	}
+	text := strings.TrimSpace(string(data))
+	if text == "" || len(text) > 128 || strings.ContainsAny(text, "\r\n\x00") {
+		return "", errors.New("protected agent identity rejected")
+	}
+	return text, nil
+}

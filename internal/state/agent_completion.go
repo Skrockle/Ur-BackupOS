@@ -1,0 +1,86 @@
+package state
+
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+// AgentCompletionCandidate binds a currently held protected backup execution to
+// its authenticated dispatch row for the independent server-side completion
+// owner. It conveys inspection rights only; it never grants authority to run
+// work, renew a lease outside the owning owner, or release secrets.
+type AgentCompletionCandidate struct {
+	Claim    Claim
+	Identity string
+	Phase    string
+}
+
+// AgentCompletionCandidates observes only existing agent dispatches whose
+// claims are currently held: running/reconciling state with a live lease, kind
+// backup, current owner epoch, dispatch row bound to the same job/policy, and a
+// last observation that is neither failed nor awaiting_reconciliation. Read
+// only: no outcome, lease or lock changes. Corrupted dispatch evidence fails
+// the whole observation instead of silently disappearing.
+func (s *Store) AgentCompletionCandidates(ctx context.Context, now time.Time) ([]AgentCompletionCandidate, error) {
+	if !validTime(now) {
+		return nil, errDispatch
+	}
+	result := []AgentCompletionCandidate{}
+	e := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		var pending int
+		if tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending) != nil || pending != 0 {
+			return errDispatch
+		}
+		rows, e := tx.QueryContext(ctx, "SELECT "+claimColumns+",d.identity_id,d.last_sequence,d.observation_hash,d.observation_json FROM jobs j JOIN job_runs r ON r.job_id=j.id JOIN agent_dispatches d ON d.execution_id=r.execution_id AND d.job_id=j.id AND d.policy_id=j.policy_id WHERE r.state IN ('running','reconciling') AND r.kind='backup' AND r.claim_token!='' AND r.lease_until>? AND d.owner_epoch=? ORDER BY j.id LIMIT 8", now.UnixNano(), s.epoch)
+		if e != nil {
+			return errDispatch
+		}
+		var candidates []AgentCompletionCandidate
+		for rows.Next() {
+			var candidate AgentCompletionCandidate
+			var lease, sequence int64
+			var hash, payload string
+			if e := rows.Scan(&candidate.Claim.ID, &candidate.Claim.PolicyID, &candidate.Claim.State, &candidate.Claim.Kind, &candidate.Claim.ArchiveTargetID, &candidate.Claim.Attempt, &candidate.Claim.ExecutionID, &candidate.Claim.Token, &candidate.Claim.Epoch, &lease, &candidate.Claim.Reference, &candidate.Identity, &sequence, &hash, &payload); e != nil {
+				rows.Close()
+				return errDispatch
+			}
+			candidate.Claim.LeaseUntil = time.Unix(0, lease).UTC()
+			candidate.Claim.Reconciling = candidate.Claim.State == "reconciling"
+			report, e := checkedDispatchObservation(sequence, hash, payload, candidate.Claim.ID, candidate.Claim.ExecutionID)
+			if e != nil {
+				rows.Close()
+				return errDispatch
+			}
+			if report.Phase == "failed" || report.Phase == "awaiting_reconciliation" {
+				continue
+			}
+			candidates = append(candidates, candidate)
+		}
+		e = rows.Err()
+		rows.Close()
+		if e != nil {
+			return errDispatch
+		}
+		for _, candidate := range candidates {
+			c := candidate.Claim
+			if e = loadAdmission(ctx, tx, &c); e != nil {
+				return errDispatch
+			}
+			current, e := s.checkedClaim(ctx, tx, c, now)
+			if e != nil {
+				return errDispatch
+			}
+			if !validID(candidate.Identity) {
+				return errDispatch
+			}
+			candidate.Claim = current
+			result = append(result, candidate)
+		}
+		return nil
+	})
+	if e != nil {
+		return nil, errDispatch
+	}
+	return result, nil
+}

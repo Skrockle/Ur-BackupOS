@@ -54,12 +54,19 @@ func decodeRestoreProcess(raw []byte, start restoreStartRecord) (restoreProcessR
 	}
 	return r, nil
 }
-func decodeRestoreRecord(raw []byte, destination any, count int) error {
+func decodeRestoreRecord(raw []byte, destination any, counts ...int) error {
 	if len(raw) > 4096 || strictjson.Decode(raw, destination) != nil {
 		return ErrUncertain
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || len(fields) != count {
+	if json.Unmarshal(raw, &fields) != nil {
+		return ErrUncertain
+	}
+	allowed := false
+	for _, count := range counts {
+		allowed = allowed || len(fields) == count
+	}
+	if !allowed {
 		return ErrUncertain
 	}
 	for _, field := range fields {

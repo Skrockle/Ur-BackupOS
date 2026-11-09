@@ -1,0 +1,29 @@
+Rocky10 / 192.168.1.119, synthetic private Linux/amd64 fixtures.
+Not the separate 192.168.1.173 VM. No product/platform release qualification.
+Go 1.27.3, -race, explicit pinned restic and SourceHelper opt-in.
+
+Native timing matrix:
+--- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (217.54s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-current (56.19s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-timing-corrupt-live (26.92s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-before-commit (36.87s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-verification-restart (30.66s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-corrupt-receipt (30.77s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-changed-restart (36.11s)
+PASS
+ok ur-backupos/internal/nativelab 218.571s
+
+Final focused live/reopen probe after explicit first-publication full readback comparison:
+--- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal (55.85s)
+    --- PASS: TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal/completion-current (55.84s)
+PASS
+ok ur-backupos/internal/nativelab 56.883s
+
+Actual native backup/restore without original at its prior path; scoped registered
+certificate-backed auditor allowed, foreign/revoked identity denied; no receipt
+before common Store commit or global recovery; source time checked against actual
+snapshot; original monotonic duration retained or unknown after lost live timer;
+changed known timing before first commit fences; corrupt receipt / modified target
+after restart retain unknown and locks. Sanitized DTO has no private references.
+No host clock/sleep/power/device/cloud changes. API/browser receipt integration
+is not part of this native-only proof.
