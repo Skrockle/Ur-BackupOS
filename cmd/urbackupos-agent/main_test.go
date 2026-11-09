@@ -76,7 +76,7 @@ func TestAgentConfigRejectsUnsafeValues(t *testing.T) {
 		},
 		"relative-file": func() string { return strings.Replace(base, named("identity.txt"), "identity.txt", 1) },
 		"directory-path": func() string {
-			return strings.Replace(base, named("identity.txt"), filepath.ToSlash(filepath.Join(root, "..", filepath.Base(root), "identity.txt")), 1)
+			return strings.Replace(base, named("identity.txt"), filepath.ToSlash(root)+"/../"+filepath.Base(root)+"/identity.txt", 1)
 		},
 		"repository-digest":   func() string { return strings.Replace(base, strings.Repeat("7", 64), strings.Repeat("7", 63), 1) },
 		"config-digest-shape": func() string { return strings.Replace(base, strings.Repeat("8", 64), strings.Repeat("g", 64), 1) },
