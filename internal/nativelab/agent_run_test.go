@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -118,7 +119,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	must(secrets.InitializeIdentity(serverKeys))
 	must(secrets.InitializeIdentity(agentKeys))
 	must(s.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(serverKeys, "recipient.txt")))
-	must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "repository-password", SourceID: "source", RepositoryID: "repo", Purpose: "restic-password"}, 0, f.l.password))
+	must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "repository-password", SourceID: "source", RepositoryID: "repo", Purpose: "restic-password"}, 0, bytes.TrimSpace(f.l.password)))
 	ca := issueNetworkCertificate(t, nil, 900, false)
 	certificate := issueNetworkCertificate(t, &ca, 901, false)
 	certificateRoots := x509.NewCertPool()

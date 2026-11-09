@@ -38,6 +38,7 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 	must(s.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(serverKeys, "recipient.txt")))
 	// The shared vault consumer rejects CR/LF/NUL; store the bare password.
 	must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "repository-password", SourceID: "source", RepositoryID: "repo", Purpose: "restic-password"}, 0, f.password[:64]))
+	f.run(t, 0, "init", "--repository-version", "2")
 	// The bounded verification runtime is provisioned explicitly; Open never
 	// initializes or migrates it.
 	runtimeDir := filepath.Join(f.root, "completion-runtime")
