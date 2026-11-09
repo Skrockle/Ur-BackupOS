@@ -3,6 +3,7 @@
 package nativelab
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -11,7 +12,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
-	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
