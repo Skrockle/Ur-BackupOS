@@ -13,6 +13,15 @@ import (
 )
 
 var errAudit = errors.New("external audit confirmation unavailable")
+
+const maxAuditReceipts = 65536
+
+// quotaAlarm flips at nine tenths of any bounded ledger so approaching limits
+// surface before mutations block. Integer math, no float.
+func quotaAlarm(vault, identity, receipts int64) bool {
+	return vault*10 >= maxVaultEvents*9 || identity*10 >= maxIdentityEvents*9 || receipts*10 >= maxAuditReceipts*9
+}
+
 var auditTables = []string{"audit_control", "audit_pending", "audit_receipts"}
 var auditSchema = map[string]string{
 	"audit_control":  `CREATE TABLE audit_control (id INTEGER PRIMARY KEY NOT NULL CHECK(id=1), instance TEXT NOT NULL CHECK(length(instance)=32), epoch INTEGER NOT NULL CHECK(epoch BETWEEN 1 AND 1000000), vault_archived INTEGER NOT NULL CHECK(vault_archived>=0), identity_archived INTEGER NOT NULL CHECK(identity_archived>=0), restore_id TEXT NOT NULL CHECK(length(restore_id) IN (0,32)), snapshot TEXT NOT NULL CHECK(length(snapshot) IN (0,64)), admin_key TEXT NOT NULL CHECK(length(admin_key) IN (0,64)), grant BLOB NOT NULL CHECK(length(grant)<=16384), required INTEGER NOT NULL CHECK(required IN (0,1))) STRICT`,
@@ -33,6 +42,10 @@ type AuditInfo struct {
 	VaultLocal         int64            `json:"vault_local"`
 	IdentityLocal      int64            `json:"identity_local"`
 	PublicationPending bool             `json:"publication_pending"`
+	VaultEventsUsed    int64            `json:"vault_events_used"`
+	IdentityEventsUsed int64            `json:"identity_events_used"`
+	AuditReceiptsUsed  int64            `json:"audit_receipts_used"`
+	QuotaAlarm         bool             `json:"quota_alarm"`
 }
 type AuditSink interface {
 	Fingerprint() string
@@ -95,10 +108,11 @@ func (s *Store) AuditStatus(ctx context.Context) (out AuditInfo, err error) {
 			return e
 		}
 		var pending int
-		if tx.QueryRowContext(ctx, "SELECT coalesce((SELECT max(seq) FROM vault_events),0),coalesce((SELECT max(seq) FROM identity_events),0),(SELECT count(*) FROM audit_pending)").Scan(&out.VaultLocal, &out.IdentityLocal, &pending) != nil {
+		if tx.QueryRowContext(ctx, "SELECT coalesce((SELECT max(seq) FROM vault_events),0),coalesce((SELECT max(seq) FROM identity_events),0),(SELECT count(*) FROM audit_pending),(SELECT count(*) FROM vault_events),(SELECT count(*) FROM identity_events),(SELECT count(*) FROM audit_receipts)").Scan(&out.VaultLocal, &out.IdentityLocal, &pending, &out.VaultEventsUsed, &out.IdentityEventsUsed, &out.AuditReceiptsUsed) != nil {
 			return errAudit
 		}
 		out.PublicationPending = pending != 0
+		out.QuotaAlarm = quotaAlarm(out.VaultEventsUsed, out.IdentityEventsUsed, out.AuditReceiptsUsed)
 		return nil
 	})
 	return
@@ -210,7 +224,7 @@ func (s *Store) PublishAudit(ctx context.Context, sink AuditSink) error {
 			return errAudit
 		}
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT count(*) FROM audit_receipts").Scan(&count) != nil || count >= 65536 {
+		if tx.QueryRowContext(ctx, "SELECT count(*) FROM audit_receipts").Scan(&count) != nil || count >= maxAuditReceipts {
 			return errAudit
 		}
 		if _, e = tx.ExecContext(ctx, "INSERT INTO audit_receipts VALUES(?,'batch',?,?,?,?)", b.ID, b.Epoch, digest, v, i); e != nil {

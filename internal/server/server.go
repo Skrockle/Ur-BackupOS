@@ -417,7 +417,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 					http.Error(w, "audit progress unavailable", http.StatusServiceUnavailable)
 					return
 				}
-				progress = &auditProgress{Epoch: info.Epoch, VaultArchived: info.VaultArchived, IdentityArchived: info.IdentityArchived, VaultLocal: info.VaultLocal, IdentityLocal: info.IdentityLocal, Pending: info.PublicationPending}
+				progress = &auditProgress{Epoch: info.Epoch, VaultArchived: info.VaultArchived, IdentityArchived: info.IdentityArchived, VaultLocal: info.VaultLocal, IdentityLocal: info.IdentityLocal, Pending: info.PublicationPending, QuotaAlarm: info.QuotaAlarm}
 			}
 			if persistent != nil {
 				snapshot, err := persistent.Snapshot(r.Context())
@@ -540,6 +540,7 @@ type auditProgress struct {
 	VaultLocal       int64 `json:"vault_local"`
 	IdentityLocal    int64 `json:"identity_local"`
 	Pending          bool  `json:"publication_pending"`
+	QuotaAlarm       bool  `json:"quota_alarm"`
 }
 
 func (s *Server) Close() error {
