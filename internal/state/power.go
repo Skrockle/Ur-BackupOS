@@ -8,6 +8,59 @@ import (
 	"ur-backupos/internal/power"
 )
 
+// auditDurability is one consistent read of the external audit copy state.
+// Durable means the witness requirement is active and every local event is
+// archived through a confirmed receipt with no pending publication.
+func auditDurability(ctx context.Context, tx schemaReader) (bool, error) {
+	audit, err := auditInfo(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	var vault, identity int64
+	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM vault_events").Scan(&vault); err != nil {
+		return false, err
+	}
+	if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM identity_events").Scan(&identity); err != nil {
+		return false, err
+	}
+	var pending int
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM audit_pending").Scan(&pending); err != nil {
+		return false, err
+	}
+	return audit.WitnessRequired && pending == 0 && vault <= audit.VaultArchived && identity <= audit.IdentityArchived, nil
+}
+
+// PowerAdmission confirms the two store-owned sleep facts in one bounded,
+// explicit flow: confirmed audit durability and a fresh independently verified
+// state backup into an explicitly new isolated directory. Host evidence (idle,
+// clock, backend quiescence, inhibitors, wake) remains the separate qualified
+// helper's obligation. The result is an admission observation, never a
+// permission to transition the host.
+func (s *Store) PowerAdmission(ctx context.Context, sink AuditSink, destination string, now time.Time) (power.Admission, error) {
+	out := power.Admission{CapturedAt: now.UTC()}
+	if !validTime(now) {
+		return out, errors.New("invalid admission clock")
+	}
+	if sink != nil {
+		if err := s.PublishAudit(ctx, sink); err != nil {
+			return out, errors.New("audit publication not confirmed")
+		}
+	}
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		durable, e := auditDurability(ctx, tx)
+		out.AuditDurable = durable
+		return e
+	})
+	if err != nil {
+		return out, errors.New("audit admission unavailable")
+	}
+	if err = s.Backup(ctx, destination); err != nil {
+		return out, errors.New("state backup admission unavailable")
+	}
+	out.StateBackupDurable = true
+	return out, nil
+}
+
 // PowerObservation is one consistent read transaction, NOT a reservation. A
 // caller must never use it as proof that new work cannot arrive afterwards.
 func (s *Store) PowerObservation(ctx context.Context, now time.Time) (power.Observation, error) {
@@ -27,21 +80,11 @@ func (s *Store) PowerObservation(ctx context.Context, now time.Time) (power.Obse
 			return err
 		}
 		o.RecoveryPending = pending != 0
-		audit, err := auditInfo(ctx, tx)
+		durable, err := auditDurability(ctx, tx)
 		if err != nil {
 			return err
 		}
-		var vault, identity int64
-		if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM vault_events").Scan(&vault); err != nil {
-			return err
-		}
-		if err = tx.QueryRowContext(ctx, "SELECT coalesce(max(seq),0) FROM identity_events").Scan(&identity); err != nil {
-			return err
-		}
-		if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM audit_pending").Scan(&pending); err != nil {
-			return err
-		}
-		o.AuditPending = !audit.WitnessRequired || pending > 0 || vault > audit.VaultArchived || identity > audit.IdentityArchived
+		o.AuditPending = !durable
 		earlier := func(t time.Time) {
 			if o.NextWorkAt == nil || t.Before(*o.NextWorkAt) {
 				t = t.UTC()

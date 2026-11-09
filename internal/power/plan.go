@@ -43,6 +43,16 @@ type Evidence struct {
 	ClockSynced, BackendQuiet, StorageSafe, StateBackupDurable bool
 	UnattendedUnlock, ExternalWakeReady, NoInhibitors          bool
 }
+
+// Admission holds the store-owned sleep facts confirmed in one bounded flow:
+// audit durability and a fresh independently verified state backup. Host
+// evidence remains the separate qualified helper's obligation. This is an
+// observation, never permission to transition the host.
+type Admission struct {
+	CapturedAt         time.Time `json:"captured_at"`
+	AuditDurable       bool      `json:"audit_durable"`
+	StateBackupDurable bool      `json:"state_backup_durable"`
+}
 type Preview struct {
 	Mode       Mode       `json:"mode"`
 	ReadOnly   bool       `json:"read_only"`
