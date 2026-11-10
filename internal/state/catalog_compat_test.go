@@ -32,6 +32,15 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 	if _, err := tx.Exec("DROP TABLE catalog_requests"); err != nil {
 		t.Fatal(err)
 	}
+	// Schema 15 added the durable retention pins; every historical schema
+	// predates them. The pin table must be empty before the downgrade.
+	var pins int
+	if err := tx.QueryRow("SELECT count(*) FROM retention_pins").Scan(&pins); err != nil || pins != 0 {
+		t.Fatal("cannot discard real retention pins")
+	}
+	if _, err := tx.Exec("DROP TABLE retention_pins"); err != nil {
+		t.Fatal(err)
+	}
 	if err := rebuildJobRunsTx(ctx, tx, tablesV12["job_runs"]); err != nil {
 		t.Fatal(err)
 	}

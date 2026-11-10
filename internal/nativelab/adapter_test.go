@@ -686,6 +686,7 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 	// Schema 14 added identity.denied to the change-ledger catalog; the
 	// reconstructed historical schemas 9 and 12 predate it.
 	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'identity.denied'", "", 1)
+	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'retention.pinned','retention.unpinned'", "", 1)
 	if version == 9 {
 		definitions["vault_events"] = strings.Replace(definitions["vault_events"], "'restore.requested',", "", 1)
 	}

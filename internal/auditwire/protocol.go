@@ -90,7 +90,7 @@ func VaultValid(e VaultEvent) bool {
 	switch e.Action {
 	case "restore.requested", "catalog.requested":
 		return e.Subject != "" && ((e.Accepted && e.JobID == e.Subject) || (!e.Accepted && e.JobID == ""))
-	case "configuration.pool-created", "configuration.source-created", "configuration.target-created", "configuration.plan-created", "vault.initialized", "vault.rekeyed", "secret.stored", "metadata.read", "audit.read", "secret.released", "recovery.prepared", "recovery.completed", "recovery.staged", "browser.login", "browser.logout", "identity.denied", "pki.ca-prepared", "pki.ca-completed", "pki.issue-prepared", "pki.issue-completed":
+	case "configuration.pool-created", "configuration.source-created", "configuration.target-created", "configuration.plan-created", "vault.initialized", "vault.rekeyed", "secret.stored", "metadata.read", "audit.read", "secret.released", "recovery.prepared", "recovery.completed", "recovery.staged", "browser.login", "browser.logout", "identity.denied", "retention.pinned", "retention.unpinned", "pki.ca-prepared", "pki.ca-completed", "pki.issue-prepared", "pki.issue-completed":
 		return true
 	}
 	return false

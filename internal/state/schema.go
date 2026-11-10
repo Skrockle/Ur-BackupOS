@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 14
+const SchemaVersion = 15
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -195,7 +195,30 @@ var tablesV14 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV13["vault_events"], "'catalog.requested'", "'catalog.requested','identity.denied'", 1)
 	return r
 }()
-var tables = tablesV14
+var retentionPinTable = `CREATE TABLE retention_pins (id TEXT PRIMARY KEY NOT NULL CHECK(length(id)=32), repository_id TEXT NOT NULL REFERENCES targets(id) ON DELETE RESTRICT, snapshot_id TEXT NOT NULL CHECK(length(snapshot_id)=64), reason TEXT NOT NULL CHECK(length(reason)<=256), created INTEGER NOT NULL CHECK(created>0), created_by TEXT NOT NULL CHECK(length(created_by) BETWEEN 1 AND 64)) STRICT`
+
+var tablesV15 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV14 {
+		r[k] = v
+	}
+	r["retention_pins"] = retentionPinTable
+	r["vault_events"] = strings.Replace(tablesV14["vault_events"], "'identity.denied'", "'identity.denied','retention.pinned','retention.unpinned'", 1)
+	return r
+}()
+var tables = tablesV15
+
+// migrateRetentionPinsTx rebuilds the change-ledger action catalog and adds
+// the durable retention pin table. The verified rename/copy pattern
+// preserves every existing event byte-for-byte.
+func migrateRetentionPinsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{retentionPinTable, "ALTER TABLE vault_events RENAME TO before_pin_events", tablesV15["vault_events"], "INSERT INTO vault_events SELECT * FROM before_pin_events", "DROP TABLE before_pin_events", "PRAGMA user_version=15"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // migrateDenialEventsTx rebuilds the change-ledger action catalog so failed
 // security-relevant accesses become acknowledged vault events. The verified
@@ -215,7 +238,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -301,6 +324,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV12
 	} else if expected == 13 {
 		definitions = tablesV13
+	} else if expected == 14 {
+		definitions = tablesV14
 	}
 	var app, version int
 	var pageSize int
