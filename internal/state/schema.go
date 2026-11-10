@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 15
+const SchemaVersion = 16
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -206,13 +206,46 @@ var tablesV15 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV14["vault_events"], "'identity.denied'", "'identity.denied','retention.pinned','retention.unpinned'", 1)
 	return r
 }()
-var tables = tablesV15
+var tables = tablesV16
+
+// pruneRequestTable is the durable prune intent: one queued prune job with
+// the retention parameters its execution must apply. The request is a durable
+// admission record, never a deletion permission.
+var pruneRequestTable = `CREATE TABLE prune_requests (
+ job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT,
+ policy_id TEXT NOT NULL CHECK(length(policy_id) BETWEEN 1 AND 64 AND policy_id GLOB '[a-z0-9]*' AND policy_id NOT GLOB '*[^a-z0-9_-]*'),
+ window_seconds INTEGER NOT NULL CHECK(window_seconds BETWEEN 60 AND 315360000),
+ keep_last INTEGER NOT NULL CHECK(keep_last>=0),
+ created INTEGER NOT NULL CHECK(created>0)
+) STRICT`
+
+var tablesV16 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV15 {
+		r[k] = v
+	}
+	r["prune_requests"] = pruneRequestTable
+	r["vault_events"] = strings.Replace(tablesV15["vault_events"], "'retention.unpinned'", "'retention.unpinned','retention.requested'", 1)
+	return r
+}()
 
 // migrateRetentionPinsTx rebuilds the change-ledger action catalog and adds
 // the durable retention pin table. The verified rename/copy pattern
 // preserves every existing event byte-for-byte.
 func migrateRetentionPinsTx(ctx context.Context, tx *sql.Tx) error {
 	for _, q := range []string{retentionPinTable, "ALTER TABLE vault_events RENAME TO before_pin_events", tablesV15["vault_events"], "INSERT INTO vault_events SELECT * FROM before_pin_events", "DROP TABLE before_pin_events", "PRAGMA user_version=15"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migratePruneRequestsTx rebuilds the change-ledger action catalog and adds
+// the durable prune request table. The verified rename/copy pattern
+// preserves every existing event byte-for-byte.
+func migratePruneRequestsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{pruneRequestTable, "ALTER TABLE vault_events RENAME TO before_prune_events", tablesV16["vault_events"], "INSERT INTO vault_events SELECT * FROM before_prune_events", "DROP TABLE before_prune_events", "PRAGMA user_version=16"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -238,7 +271,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -326,6 +359,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV13
 	} else if expected == 14 {
 		definitions = tablesV14
+	} else if expected == 15 {
+		definitions = tablesV15
 	}
 	var app, version int
 	var pageSize int

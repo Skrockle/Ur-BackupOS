@@ -41,6 +41,15 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 	if _, err := tx.Exec("DROP TABLE retention_pins"); err != nil {
 		t.Fatal(err)
 	}
+	// Schema 16 added the durable prune requests; every historical schema
+	// predates them. The request table must be empty before the downgrade.
+	var requests int
+	if err := tx.QueryRow("SELECT count(*) FROM prune_requests").Scan(&requests); err != nil || requests != 0 {
+		t.Fatal("cannot discard real prune requests")
+	}
+	if _, err := tx.Exec("DROP TABLE prune_requests"); err != nil {
+		t.Fatal(err)
+	}
 	if err := rebuildJobRunsTx(ctx, tx, tablesV12["job_runs"]); err != nil {
 		t.Fatal(err)
 	}

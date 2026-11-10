@@ -171,13 +171,15 @@ func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action
 		if c.job != nil {
 			job = c.job.ID
 		}
-		if action == "restore.requested" || action == "catalog.requested" {
+		if action == "restore.requested" || action == "catalog.requested" || action == "retention.requested" {
 			job = ""
 			if decision == nil {
 				var count int
 				table := "restore_requests"
 				if action == "catalog.requested" {
 					table = "catalog_requests"
+				} else if action == "retention.requested" {
+					table = "prune_requests"
 				}
 				if tx.QueryRowContext(ctx, "SELECT count(*) FROM "+table+" WHERE job_id=?", subject).Scan(&count) != nil || count != 1 {
 					return errVault

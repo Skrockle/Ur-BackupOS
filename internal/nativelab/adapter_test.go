@@ -687,6 +687,9 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 	// reconstructed historical schemas 9 and 12 predate it.
 	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'identity.denied'", "", 1)
 	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'retention.pinned','retention.unpinned'", "", 1)
+	// Schema 16 added retention.requested and the prune request table; the
+	// reconstructed historical schemas 9 and 12 predate both.
+	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'retention.requested'", "", 1)
 	if version == 9 {
 		definitions["vault_events"] = strings.Replace(definitions["vault_events"], "'restore.requested',", "", 1)
 	}
@@ -700,7 +703,7 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 			t.Fatal(err)
 		}
 	}
-	for _, extra := range []string{"catalog_requests", "retention_pins"} {
+	for _, extra := range []string{"catalog_requests", "retention_pins", "prune_requests"} {
 		if _, err := tx.Exec("DROP TABLE " + extra); err != nil {
 			t.Fatal(err)
 		}
