@@ -188,7 +188,7 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	}
 	for _, c := range inventory {
 		if c.State == "running" || c.State == "reconciling" {
-			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) && (c.Kind != state.CatalogJob || !a.catalogProfile()) {
+			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) && (c.Kind != state.CatalogJob || !a.catalogProfile()) && (c.Kind != "prune" || !a.pruneProfile()) {
 				return ErrUnavailable
 			}
 		}
@@ -313,6 +313,9 @@ func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, er
 	if c.Kind == "restore" {
 		return a.inspectRestore(ctx, c)
 	}
+	if c.Kind == "prune" {
+		return a.inspectPrune(ctx, c)
+	}
 	outcome := state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Unknown}
 	ctx, leave, err := a.enter(ctx)
 	if err != nil {
@@ -396,6 +399,9 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 	}
 	if c.Kind == "restore" {
 		return a.executeRestore(ctx, c)
+	}
+	if c.Kind == "prune" {
+		return a.executePrune(ctx, c)
 	}
 	ctx, leave, err := a.enter(ctx)
 	if err != nil {
@@ -557,6 +563,9 @@ func (a *Adapter) ClaimScope() state.ClaimScope {
 		for _, pin := range a.manifest.RestoreDestinations {
 			scope.Catalogs = append(scope.Catalogs, state.CatalogClaimCapability{PolicyID: pin.PolicyID, DestinationID: pin.ID, DestinationDigest: pin.Digest})
 		}
+	}
+	if a.pruneProfile() {
+		scope.Kinds = append(scope.Kinds, "prune")
 	}
 	return scope
 }

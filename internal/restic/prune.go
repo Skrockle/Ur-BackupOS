@@ -74,6 +74,13 @@ func (a *Adapter) Prune(ctx context.Context, c state.Claim, policy archives.Rete
 	if !ready || busy {
 		return PruneOutcome{}, ErrUncertain
 	}
+	return a.pruneInternal(ctx, c, b, policy, now)
+}
+
+// pruneInternal applies the fresh retention computation and the native forget.
+// The gates are the caller's obligation: it holds the execution admission, the
+// resource locks and the verified binding.
+func (a *Adapter) pruneInternal(ctx context.Context, c state.Claim, b Binding, policy archives.RetentionPolicy, now time.Time) (PruneOutcome, error) {
 	pins, err := durablePins(ctx, a.config.Store, b.RepositoryID)
 	if err != nil {
 		return PruneOutcome{}, err
