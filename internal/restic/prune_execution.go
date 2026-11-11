@@ -11,6 +11,7 @@ import (
 	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/strictjson"
 )
 
 func (a *Adapter) pruneProfile() bool {
@@ -19,6 +20,38 @@ func (a *Adapter) pruneProfile() bool {
 
 func prunePath(runtimeDirectory, execution string) string {
 	return filepath.Join(runtimeDirectory, "prune-operations", execution)
+}
+
+// maxPruneJournal bounds one prune journal record: the forgotten snapshot set
+// of a large target stays well inside it.
+const maxPruneJournal = 256 << 10
+
+func writePruneRecord(path, kind, member string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil || len(raw) > maxPruneJournal {
+		return ErrUncertain
+	}
+	if privatefs.CreateBoundedBundle(path, kind, map[string][]byte{member: raw}, maxPruneJournal) != nil {
+		return ErrUncertain
+	}
+	return nil
+}
+
+func readPruneRecord(path, kind, member string) ([]byte, error) {
+	entries, err := boundedEntries(path, 2)
+	if err != nil || len(entries) != 2 {
+		return nil, ErrUncertain
+	}
+	for _, entry := range entries {
+		if entry.Name() != member && entry.Name() != ".complete" {
+			return nil, ErrUncertain
+		}
+	}
+	files, err := privatefs.ReadBoundedBundle(path, kind, []string{member}, maxPruneJournal)
+	if err != nil {
+		return nil, ErrUncertain
+	}
+	return files[member], nil
 }
 
 // pruneRequestRecord is the immutable launch record: the retention parameters
@@ -92,7 +125,7 @@ func (a *Adapter) executePrune(ctx context.Context, claim state.Claim) error {
 		return ErrUncertain
 	}
 	launch := pruneRequestRecord{Format: 1, JobID: current.ID, PolicyID: request.PolicyID, Window: int64(request.Window / time.Second), KeepLast: request.KeepLast, Created: request.Created.Unix()}
-	if err := writeRestoreBundle(filepath.Join(path, "request"), "restic-prune-request-v1", "request.json", launch); err != nil {
+	if err := writePruneRecord(filepath.Join(path, "request"), "restic-prune-request-v1", "request.json", launch); err != nil {
 		return err
 	}
 	outcome, err := a.pruneInternal(ctx, current, b, archives.RetentionPolicy{Window: request.Window, KeepLast: request.KeepLast}, time.Now().UTC())
@@ -105,7 +138,7 @@ func (a *Adapter) executePrune(ctx context.Context, claim state.Claim) error {
 		return jobs.ErrAdapterFenced
 	}
 	result := pruneResultRecord{Format: 1, RequestDigest: objectDigest(launch), Status: "committed", Forgotten: outcome.Forgotten, Created: time.Now().UTC().Unix(), Quiescent: true}
-	if err := writeRestoreBundle(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json", result); err != nil {
+	if err := writePruneRecord(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json", result); err != nil {
 		return err
 	}
 	return nil
@@ -146,24 +179,34 @@ func (a *Adapter) inspectPrune(ctx context.Context, claim state.Claim) (state.Ou
 		outcome.NotStarted = true
 		return outcome, nil
 	}
-	raw, err := readRestoreBundle(filepath.Join(path, "request"), "restic-prune-request-v1", "request.json")
+	raw, err := readPruneRecord(filepath.Join(path, "request"), "restic-prune-request-v1", "request.json")
 	if err != nil {
-		a.fenceRestore(current.ExecutionID)
-		return outcome, jobs.ErrAdapterFenced
+		// A process loss between the directory creation and the launch record
+		// leaves the attempt unstarted: the launch record is written before the
+		// engine runs. The attempt is published as absent and retried safely
+		// under the fresh retention computation.
+		if current.Reference != "" {
+			a.fenceRestore(current.ExecutionID)
+			return outcome, jobs.ErrAdapterFenced
+		}
+		outcome.Status = state.Absent
+		outcome.Quiescent = true
+		outcome.NotStarted = true
+		return outcome, nil
 	}
 	var launch pruneRequestRecord
-	if json.Unmarshal(raw, &launch) != nil || launch.Format != 1 || launch.JobID != current.ID || launch.PolicyID != current.PolicyID {
+	if strictjson.Decode(raw, &launch) != nil || launch.Format != 1 || launch.JobID != current.ID || launch.PolicyID != current.PolicyID {
 		a.fenceRestore(current.ExecutionID)
 		return outcome, jobs.ErrAdapterFenced
 	}
-	raw, err = readRestoreBundle(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json")
+	raw, err = readPruneRecord(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json")
 	if err != nil {
 		// A process loss between the launch record and the result record leaves
 		// the attempt unconfirmed. The native forget is idempotent under the
 		// fresh computation: a safe retry recomputes the verdicts from the
 		// current inventory. The missing result is published as absent.
 		absent := pruneResultRecord{Format: 1, RequestDigest: objectDigest(launch), Status: "absent", Created: time.Now().UTC().Unix(), Quiescent: true}
-		if writeErr := writeRestoreBundle(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json", absent); writeErr != nil {
+		if writeErr := writePruneRecord(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json", absent); writeErr != nil {
 			a.fenceRestore(current.ExecutionID)
 			return outcome, jobs.ErrAdapterFenced
 		}
@@ -176,7 +219,7 @@ func (a *Adapter) inspectPrune(ctx context.Context, claim state.Claim) (state.Ou
 		return outcome, nil
 	}
 	var result pruneResultRecord
-	if json.Unmarshal(raw, &result) != nil || result.Format != 1 || result.RequestDigest != objectDigest(launch) {
+	if strictjson.Decode(raw, &result) != nil || result.Format != 1 || result.RequestDigest != objectDigest(launch) {
 		a.fenceRestore(current.ExecutionID)
 		return outcome, jobs.ErrAdapterFenced
 	}

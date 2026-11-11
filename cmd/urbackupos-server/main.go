@@ -43,6 +43,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "secret-key-init" || args[0] == "pki-ca-init" || args[0] == "pki-request" || args[0] == "pki-issue") {
 		return runPKI(ctx, args, out)
 	}
+	if len(args) > 0 && isPruneCommand(args[0]) {
+		return runPruneRequest(ctx, args, out)
+	}
 	if len(args) > 0 && isVaultCommand(args[0]) {
 		return runVault(ctx, args, out)
 	}
