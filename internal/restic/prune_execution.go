@@ -26,6 +26,25 @@ func prunePath(runtimeDirectory, execution string) string {
 // of a large target stays well inside it.
 const maxPruneJournal = 256 << 10
 
+// The data block garbage collection limits: the free space gate refuses the
+// GC on a critically full filesystem, and each pass is bounded so the prune
+// never runs into restic's free space deadlock. Vars so the native lab tests
+// can exercise the deferred path.
+var (
+	MinPruneFreeSpace = uint64(1 << 30) // 1 GiB
+	MaxRepackPerPass  = "512M"
+)
+
+// pruneRepackRecord is the durable data block garbage collection evidence:
+// the verified removal of the unreferenced blocks after the forget committed.
+type pruneRepackRecord struct {
+	Format        int    `json:"format"`
+	RequestDigest string `json:"request_digest"`
+	Status        string `json:"status"`
+	Created       int64  `json:"created"`
+	Quiescent     bool   `json:"quiescent"`
+}
+
 func writePruneRecord(path, kind, member string, value any) error {
 	raw, err := json.Marshal(value)
 	if err != nil || len(raw) > maxPruneJournal {
@@ -141,6 +160,45 @@ func (a *Adapter) executePrune(ctx context.Context, claim state.Claim) error {
 	if err := writePruneRecord(filepath.Join(path, "result"), "restic-prune-result-v1", "result.json", result); err != nil {
 		return err
 	}
+	// The data block garbage collection: the forget committed, so the
+	// unreferenced blocks are removed and the repository integrity is
+	// verified before the execution reports success. The free space gate
+	// defers the GC on a critically full filesystem; the job still succeeds
+	// because the metadata removal is confirmed and the next prune execution
+	// retries the GC.
+	if free, err := platformFreeSpace(b.RepositoryPath); err != nil || free < MinPruneFreeSpace {
+		deferred := pruneRepackRecord{Format: 1, RequestDigest: objectDigest(launch), Status: "deferred", Created: time.Now().UTC().Unix(), Quiescent: true}
+		if writeErr := writePruneRecord(filepath.Join(path, "repack"), "restic-prune-repack-v1", "repack.json", deferred); writeErr != nil {
+			return writeErr
+		}
+		return nil
+	}
+	err = a.withPassword(ctx, current, b, func(password []byte) error {
+		if _, err := a.engine.invoke(ctx, b, password, time.Time{}, "prune", "--max-unused", "5%", "--max-repack-size", MaxRepackPerPass); err != nil {
+			return err
+		}
+		// The engine invokes with --json: the check reports its summary as
+		// JSON with the error count.
+		check, err := a.engine.invoke(ctx, b, password, time.Time{}, "check")
+		if err != nil {
+			return err
+		}
+		var checkSummary struct {
+			NumErrors int `json:"num_errors"`
+		}
+		if json.Unmarshal(check.Stdout, &checkSummary) != nil || checkSummary.NumErrors != 0 {
+			return ErrUncertain
+		}
+		return nil
+	})
+	if err != nil {
+		a.fenceRestore(current.ExecutionID)
+		return jobs.ErrAdapterFenced
+	}
+	repack := pruneRepackRecord{Format: 1, RequestDigest: objectDigest(launch), Status: "committed", Created: time.Now().UTC().Unix(), Quiescent: true}
+	if err := writePruneRecord(filepath.Join(path, "repack"), "restic-prune-repack-v1", "repack.json", repack); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -224,6 +282,25 @@ func (a *Adapter) inspectPrune(ctx context.Context, claim state.Claim) (state.Ou
 		return outcome, jobs.ErrAdapterFenced
 	}
 	if current.Reference != "" && current.Reference != objectDigest(result) {
+		a.fenceRestore(current.ExecutionID)
+		return outcome, jobs.ErrAdapterFenced
+	}
+	raw, err = readPruneRecord(filepath.Join(path, "repack"), "restic-prune-repack-v1", "repack.json")
+	if err != nil {
+		// The forget committed but the data block garbage collection is
+		// unconfirmed: the whole attempt is published as absent and retried
+		// safely — the forget is idempotent under the fresh computation and
+		// the GC follows in the retry.
+		if current.Reference != "" {
+			a.fenceRestore(current.ExecutionID)
+			return outcome, jobs.ErrAdapterFenced
+		}
+		outcome.Status = state.Absent
+		outcome.Quiescent = true
+		return outcome, nil
+	}
+	var repack pruneRepackRecord
+	if strictjson.Decode(raw, &repack) != nil || repack.Format != 1 || repack.RequestDigest != objectDigest(launch) || (repack.Status != "committed" && repack.Status != "deferred") {
 		a.fenceRestore(current.ExecutionID)
 		return outcome, jobs.ErrAdapterFenced
 	}
