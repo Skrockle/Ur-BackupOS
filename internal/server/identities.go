@@ -58,10 +58,9 @@ func peerCertificate(peer *tls.ConnectionState, roots *x509.CertPool) (access.Ce
 		for _, cert := range peer.PeerCertificates[1:] {
 			intermediates.AddCert(cert)
 		}
-		if len(peer.PeerCertificates) > 0 {
-			return access.VerifyClientCertificate(peer.PeerCertificates[0], roots, intermediates, time.Now())
-		}
+		return access.VerifyClientCertificate(peer.PeerCertificates[0], roots, intermediates, time.Now())
 	}
+	// No client certificate: fail-closed (VerifyClientCertificate rejects nil).
 	return access.VerifyClientCertificate(nil, roots, intermediates, time.Now())
 }
 
