@@ -45,7 +45,8 @@ func CheckBackup(report Report, qualification Qualification) error {
 		switch capability {
 		case "encrypted_transport", "encrypted_content", "deduplication", "compression",
 			"file_backup", "source_access", "consistent_snapshot", "posix_metadata",
-			"windows_security", "macos_metadata":
+			"windows_security", "macos_metadata",
+			"db_postgresql", "db_mariadb", "db_mysql":
 		default:
 			return fmt.Errorf("%w: %s", ErrInvalidRequirement, capability)
 		}
