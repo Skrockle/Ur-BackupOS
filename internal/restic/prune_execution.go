@@ -31,8 +31,9 @@ const maxPruneJournal = 256 << 10
 // never runs into restic's free space deadlock. Vars so the native lab tests
 // can exercise the deferred path.
 var (
-	MinPruneFreeSpace = uint64(1 << 30) // 1 GiB
-	MaxRepackPerPass  = "512M"
+	MinPruneFreeSpace   = uint64(1 << 30) // 1 GiB
+	MaxRepackPerPass    = "512M"
+	MinRestoreFreeSpace = uint64(1 << 30) // 1 GiB; vars so the native lab tests exercise the refusal path
 )
 
 // pruneRepackRecord is the durable data block garbage collection evidence:

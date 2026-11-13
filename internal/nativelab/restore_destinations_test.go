@@ -158,3 +158,62 @@ func TestNativeRestoreRuntimePinsDestinationsAcrossReopen(t *testing.T) {
 	}
 	t.Log("actual pinned SourceProcess runtime rejects missing/changed/duplicate private destinations and replacement root; exact original reopens and recovers; foreign binding creates no target and releases no secret")
 }
+
+// The free space gate refuses a critically full restore destination before
+// any native work starts: the restore fails without creating a target box and
+// healthy original copies are retained.
+func TestNativeRestoreGateRefusesFullDestination(t *testing.T) {
+	f := newSourceAdapterFixtureWithTargets(t, false, true)
+	ctx := context.Background()
+	inventory, err := f.store.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.adapter.Recover(ctx, inventory); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Enqueue(ctx, state.Job{ID: "gate-point", PolicyID: "lab-daily"}); err != nil {
+		t.Fatal(err)
+	}
+	pointClaim, err := f.store.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.adapter.Execute(ctx, pointClaim); err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := f.adapter.Inspect(ctx, pointClaim)
+	if err != nil || outcome.Status != state.Committed || !outcome.Quiescent {
+		t.Fatal("point unavailable", err)
+	}
+	if err := f.store.Resolve(ctx, pointClaim, time.Now().UTC(), outcome); err != nil {
+		t.Fatal(err)
+	}
+	destination := f.config.RestoreDestinations[0]
+	request := state.RestoreRequest{ID: "gate-restore", PolicyID: "lab-daily", PointJobID: pointClaim.ID, PointReference: outcome.Reference, DestinationID: destination.ID(), Paths: []string{"."}}
+	if err := f.store.CreateRestoreRequest(ctx, state.LocalVaultCaller(), request, destination); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := f.store.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+	if err != nil || claim.Kind != "restore" {
+		t.Fatal("restore claim unavailable", err)
+	}
+	previous := native.MinRestoreFreeSpace
+	native.MinRestoreFreeSpace = ^uint64(0)
+	_, err = f.adapter.PrepareRestoreTarget(ctx, claim, destination)
+	native.MinRestoreFreeSpace = previous
+	if err == nil {
+		t.Fatal("restore gate accepted a critically full destination")
+	}
+	// The refusal created no target box and left the destination intact. The
+	// fixture's destination root is restore-parent under the lab root.
+	entries, e := os.ReadDir(filepath.Join(f.lab.root, "restore-parent"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "restore-") {
+			t.Fatal("gate refusal created a target box", entry.Name())
+		}
+	}
+}

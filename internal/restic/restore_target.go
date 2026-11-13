@@ -26,6 +26,13 @@ func (a *Adapter) PrepareRestoreTarget(ctx context.Context, claim state.Claim, d
 	if a.validateRestoreDestination(destination) != nil || !a.restoreTargetsAbsent() {
 		return nil, ErrUncertain
 	}
+	// The free space gate refuses a critically full destination before any
+	// native work starts; the restore never runs into a mid-transfer ENOSPC
+	// when the target is already exhausted. On every refusal existing bytes
+	// on the destination and healthy original copies are retained.
+	if free, err := destination.FreeSpace(); err != nil || free < MinRestoreFreeSpace {
+		return nil, ErrUnavailable
+	}
 	current, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC())
 	if err != nil || current.Kind != "restore" || current.Reconciling {
 		return nil, ErrUnavailable

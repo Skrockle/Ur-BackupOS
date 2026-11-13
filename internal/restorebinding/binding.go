@@ -198,6 +198,16 @@ func (b Binding) Check() error {
 // OpenParent hands the trusted destination owner a held capability. The owner
 // must still create a fresh exclusive box under current claim/admission and pin
 // that box independently. Never pass the whole parent root to a restore worker.
+// FreeSpace returns the available bytes on the filesystem holding the
+// destination root. The binding path stays private; only the measurement is
+// exposed, so the restore flow can refuse a critically full target.
+func (b Binding) FreeSpace() (uint64, error) {
+	if b.Check() != nil {
+		return 0, ErrBinding
+	}
+	return platformFreeSpace(b.record.Root)
+}
+
 func (b Binding) OpenParent() (*os.Root, error) {
 	if b.Check() != nil {
 		return nil, ErrBinding
