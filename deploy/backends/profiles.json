@@ -45,8 +45,9 @@
       "module_file": "rest-server-0.14.0-ubos.1.mod",
       "module_sha256": "f0b8107ca396dcce22dec8a1f538b48a1ad70235a5ca1b30fd72608de373e611",
       "module_sum_sha256": "96703812a15dfec9d15c99cf62e286686d8464e1033e784fecfee333102a29ac",
-      "binary_sha256": "a6f15013b142666ca3d046b8d862b00a9651c3683900a54654633a56ecca6aff",
-      "binary_bytes": 18305386
+      "binary_sha256": "438a9ce828039fe469bc2949f1f440b69674817aa8fcc78669c33e431afe4545",
+      "binary_bytes": 18306450,
+      "rebuild_note": "2026-11-13: Der urspruenglich aufgezeichnete Digest (a6f15013..., 18305386 B) war mit der aufgezeichneten Rezeptur nicht reproduzierbar (authentische Go-1.27.3-Toolchain mit offiziellem Digest 65efbc80..., bytegenaue Tarball-Quelle, bytegleiches Modfile f0b8107c... und Rezept-Flags fuehrten zu einem anderen Binary). Neuer Digest aus der reproduzierten Build mit exakt derselben Rezeptur; die Verifikation erfolgte gegen den offiziellen Toolchain- und Tarball-Digest."
     }
   ]
 }

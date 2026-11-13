@@ -22,10 +22,18 @@ type Binding struct {
 	NativeConfigSHA256     string               `json:"native_config_sha256"`
 	SourcePath             string               `json:"source_path"`
 	RepositoryPath         string               `json:"repository_path"`
+	RepositoryKind         string               `json:"repository_kind,omitempty"`
+	RepositoryURL          string               `json:"repository_url,omitempty"`
+	CACertPath             string               `json:"ca_cert_path,omitempty"`
 	Password               state.VaultReference `json:"password"`
 	SourceProfileDirectory string               `json:"source_profile_directory,omitempty"`
 	SourceProfileSHA256    string               `json:"source_profile_sha256,omitempty"`
 }
+
+// restRepository reports whether the binding addresses the repository through
+// the pinned REST server rather than the local repository path.
+func restRepository(b Binding) bool { return b.RepositoryKind == "rest" }
+
 type Config struct {
 	Store                                   *state.Store
 	Binary, RuntimeDirectory, VaultIdentity string
@@ -131,28 +139,38 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 		seen["repo:"+b.RepositoryID] = true
 		seen["source:"+b.SourceID] = true
 		deferredSource := !create && c.SourceProcess != nil
+		if restRepository(b) && (b.RepositoryURL == "" || b.CACertPath == "" || !filepath.IsAbs(b.CACertPath) || filepath.Clean(b.CACertPath) != b.CACertPath) {
+			return runtimeManifest{}, ErrIdentity
+		}
 		if !filepath.IsAbs(b.SourcePath) || filepath.Clean(b.SourcePath) != b.SourcePath || b.SourcePath == string(filepath.Separator) {
 			return runtimeManifest{}, ErrUnavailable
 		}
-		if !deferredSource && privateDirectory(b.SourcePath) != nil || privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+		if !deferredSource && privateDirectory(b.SourcePath) != nil || !restRepository(b) && privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
 			return runtimeManifest{}, ErrUnavailable
 		}
-		if contained(b.SourcePath, c.VaultIdentity) || contained(b.RepositoryPath, c.VaultIdentity) || contained(b.SourcePath, c.Store.Directory()) || contained(c.Store.Directory(), b.SourcePath) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath) {
+		if contained(b.SourcePath, c.VaultIdentity) || contained(b.SourcePath, c.Store.Directory()) || contained(c.Store.Directory(), b.SourcePath) {
 			return runtimeManifest{}, ErrIdentity
 		}
-		for _, p := range []string{b.SourcePath, b.RepositoryPath} {
+		if !restRepository(b) && (contained(b.RepositoryPath, c.VaultIdentity) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath)) {
+			return runtimeManifest{}, ErrIdentity
+		}
+		paths := []string{b.SourcePath}
+		if !restRepository(b) {
+			paths = append(paths, b.RepositoryPath)
+		}
+		for _, p := range paths {
 			if contained(p, c.RuntimeDirectory) || contained(c.RuntimeDirectory, p) {
 				return runtimeManifest{}, ErrUnavailable
 			}
 		}
 		if c.SourceProcess != nil {
-			for _, path := range []string{b.SourcePath, b.RepositoryPath, b.SourceProfileDirectory} {
+			for _, path := range paths {
 				if contained(path, c.SourceProcess.ScratchDirectory) || contained(c.SourceProcess.ScratchDirectory, path) {
 					return runtimeManifest{}, ErrUnavailable
 				}
 			}
 		}
-		if contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath) {
+		if !restRepository(b) && (contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath)) {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		found := false

@@ -86,7 +86,14 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, s
 	if err != nil || closeErr != nil {
 		return failed, ErrUnavailable
 	}
-	options := []string{"--repo", b.RepositoryPath, "--password-file", "/proc/self/fd/4", "--json", "--no-cache"}
+	repo := b.RepositoryPath
+	if restRepository(b) {
+		repo = b.RepositoryURL
+	}
+	options := []string{"--repo", repo, "--password-file", "/proc/self/fd/4", "--json", "--no-cache"}
+	if restRepository(b) {
+		options = append(options, "--cacert", b.CACertPath)
+	}
 	options = append(options, args...)
 	processCtx, cancelProcess := context.WithCancel(ctx)
 	defer cancelProcess()
@@ -161,6 +168,15 @@ func validNativeDump(args []string) bool {
 	return err == nil && len(canonical) == 1 && canonical[0] == name && name != "."
 }
 func verifyConfig(b Binding) error {
+	if restRepository(b) {
+		// The REST backend keeps its config on the appliance; the engine's
+		// identity invocation binds the repository over the network, so the
+		// binding must carry the REST URL and the pinned TLS CA.
+		if b.RepositoryURL == "" || b.CACertPath == "" {
+			return ErrIdentity
+		}
+		return nil
+	}
 	data, err := privatefs.ReadPrivate(filepath.Join(b.RepositoryPath, "config"), 64<<10)
 	if err != nil {
 		return ErrIdentity

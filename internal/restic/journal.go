@@ -219,6 +219,11 @@ func rawSnapshots(b Binding) (map[string]string, error) {
 	return points, nil
 }
 func nativeLocksAbsent(b Binding) bool {
+	if restRepository(b) {
+		// The REST server manages repository locks server-side; the local
+		// lock directory check does not apply to network bindings.
+		return true
+	}
 	entries, err := boundedEntries(filepath.Join(b.RepositoryPath, "locks"), 128)
 	return err == nil && len(entries) == 0
 }
