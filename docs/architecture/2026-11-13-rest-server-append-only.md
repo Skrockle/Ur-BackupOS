@@ -1,6 +1,6 @@
 # Native rest-server-Qualifikation: TLS-Transport und Append-only-Rechteprofil
 
-13. November 2026, #7 (AP04). REQ-DATA-001–003, REQ-JOB-001; SEC-003/007/009/012/020. Ergänzt [Native restic-Labor](2026-10-29-native-restic-lab.md) und den [gemeinsamen nativen Runner](2026-10-30-native-runner.md).
+13. November 2026, #7 (AP04). REQ-DATA-001–003, REQ-JOB-001; SEC-003/007/009/012/020. Ergänzt [Native restic-Labor](2026-10-29-native-restic-lab.md) und den [gemeinsamen nativen Runner](../development/2026-10-30-native-runner.md).
 
 ## Kontext und Status
 

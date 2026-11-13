@@ -23,7 +23,7 @@ Es gibt keine React-/TypeScript-Anwendung und keine Node-/npm-Anwendungstoolchai
 | Unraid und Installation | Deklarative Plugin-/Paketdefinitionen und minimale von der Plattform benötigte Start-/Installationsskripte. | Installieren, starten, stoppen und den Go-Agenten anbinden. Keine Auftragssteuerung, Sicherungslogik oder zweite Einstellungsoberfläche in Shell/PHP. |
 | Betriebssystemintegration | Native Paketmetadaten, systemd-/launchd-/Windows-Dienstkonfiguration, Signierung und Notarisierung. | Dienst- und Paketintegration; der Agentenkern bleibt Go. Notwendige fremdsprachige SDK-Brücken werden vor Einführung mit Umfang und Tests begründet. |
 | Daten und Betrieb | SQL-Migrationen, JSON, YAML, HTML/CSS und Container-/Dienstdefinitionen. | Daten-/Konfigurationsformate; ausführbare Fachlogik bleibt Go. |
-| Fremdkomponenten | Unveränderte restic-/PBS-/SQLite-/System- und Datenbankwerkzeuge. | Versionierte Integration über geprüfte Adapter. Keine Neuentwicklung oder Portierung ihrer Krypto-/Dedup-/Kompressionsengines wegen der Sprachregel. |
+| Fremdkomponenten | Unveränderte restic-/SQLite-/System- und Datenbankwerkzeuge. | Versionierte Integration über geprüfte Adapter. Keine Neuentwicklung oder Portierung ihrer Krypto-/Dedup-/Kompressionsengines wegen der Sprachregel. Der frühere PBS-Containerpfad ist gestoppt; PBS-Tools gehören nicht zum v1-Umfang. |
 
 Kein eigener Python-, Rust-, C#-, Swift-, PHP- oder Shell-Dienst wird als paralleler Anwendungskern eingeführt. Auch Wartungs-, Migrations- und Recoverylogik wird in Go umgesetzt; Skripte delegieren nur den notwendigen Plattformstart. Externe Build-/Testwerkzeuge werden im Release-/CI-Verfahren versioniert, ohne daraus neue Produktdienste zu machen.
 

@@ -78,7 +78,7 @@ Monitoringzustände können nach einer Kompromittierung der Appliance gefälscht
 ## Umsetzung und Freigabe
 
 - M0mon-a: [lokaler Go-Metrikvertrag](../superpowers/plans/2026-10-25-m0mon-a-metrics-contract.md), vollständig mit synthetischen Snapshots prüfbar.
-- M0b: nativer Node Exporter auf isoliertem Rocky-Testhost, mTLS-/Firewall-/Collector-/Lastnachweis gemeinsam mit PBS-/Leerlauftests.
+- M0b: nativer Node Exporter auf isoliertem Rocky-Testhost, mTLS-/Firewall-/Collector-/Lastnachweis gemeinsam mit Leerlauftests. Kein PBS-Dienst im v1-Umfang.
 - M1: persistente echte Job-/Archiv-/Prüfzustände anbinden, getrennten mTLS-Monitoringlistener integrieren, Prometheus-Regeln Ende zu Ende prüfen. Keine Abnahme mit ausschließlich Testfixtures.
 - M2: neue Quell-/Zieladapter erweitern denselben Vertrag; S3-, LACP- und Unraid-Metriken jeweils real qualifizieren. Optionales Grafana-Dashboard bleibt externer Betrachter, kein zweites Produktverwaltungs-UI.
 
