@@ -269,6 +269,9 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	if b.catalogRoute(w, r, c, &v, fail) {
 		return
 	}
+	if b.pruneRoute(w, r, c, &v, fail) {
+		return
+	}
 	if b.restoreRoute(w, r, c, &v, fail) {
 		return
 	}
@@ -426,6 +429,38 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		}
 		for _, p := range v.Pools {
 			v.Rows = append(v.Rows, browserRow{ID: p.ID, Href: "/admin/pools/detail?id=" + p.ID, Cells: []string{p.ID, poolWindowLabel(p), v.Number(len(p.PolicyIDs)), v.Number(p.MaxParallel)}})
+		}
+	case "/admin/prune":
+		v.ListPath = "/admin/prune"
+		v.Title = "Wartung"
+		v.Columns = []string{"Auftrag", "Fenster", "Behaltene Punkte", "Zustand"}
+		var inventory []state.Claim
+		inventory, err = b.store.Inventory(r.Context())
+		var pins []state.RetentionPin
+		if err == nil {
+			pins, err = b.store.RetentionPins(r.Context())
+		}
+		if err != nil {
+			fail(503, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+			return
+		}
+		for _, claim := range inventory {
+			if claim.Kind != "prune" {
+				continue
+			}
+			window, keep := "", ""
+			if req, e := b.store.PruneRequest(r.Context(), c, claim.ID); e == nil {
+				window = req.Window.String()
+				keep = v.Number(req.KeepLast)
+			}
+			v.Rows = append(v.Rows, browserRow{ID: claim.ID, Cells: []string{claim.ID, window, keep, v.Text(claim.State)}})
+		}
+		for _, pin := range pins {
+			v.Rows = append(v.Rows, browserRow{ID: pin.ID, Cells: []string{pin.SnapshotID, v.Text("Pin"), pin.Reason, v.Text(pin.RepositoryID)}})
+		}
+		if c.Principal.Role == access.Administrator && !b.recovery {
+			v.CreatePath = "/admin/prune/new"
+			v.CreateLabel = "Wartungsauftrag aufnehmen"
 		}
 	case "/admin/sources", "/admin/targets", "/admin/plans":
 		v.Section = strings.TrimPrefix(r.URL.Path, "/admin/")

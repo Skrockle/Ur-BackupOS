@@ -62,6 +62,8 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "id", "point", "destination", "paths", "catalog", "directory", "at", "add", "remove", "open", "page", "use"}
 	case "/admin/restores/new", "/admin/restores/preview", "/admin/restores/create":
 		return []string{"csrf", "id", "point", "destination", "paths"}
+	case "/admin/prune/new":
+		return []string{"csrf", "policy", "window", "keep"}
 	case "/admin/pools/new":
 		return []string{"csrf", "id", "time", "zone", "window", "parallel", "cpu", "memory", "io", "network", "gap", "policy"}
 	case "/admin/sources/new", "/admin/targets/new":
