@@ -126,7 +126,9 @@ Fachmetriken unterscheiden Backendabschluss, verfügbaren Quell-Wiederherstellun
 
 ### 4.1 Datenpool
 
-Der Datenpfad lautet: physische Platten → verwaltete GPT-Bereiche → Linux-md-RAID6-Gruppen → LUKS2 pro Gruppe → LVM-VG → begrenzter Thin-Pool → getrennte LVs mit XFS. Ein LV gehört entweder dem restic- oder SMB-Bereich. Repositories werden niemals als frei beschreibbare NAS-Freigabe exportiert.
+**Abweichung 14.11.2026 (RustFS-Entscheidung, vorläufig entschieden):** Für den lokalen Primärspeicher ist dieser Datenpfad ersetzt — physische Platten als JBOD → LUKS2 pro Platte → XFS pro Platte → RustFS-EC:2-Set (8 Drives, 6+2; Heal ersetzt den Array-Rebuild; der Zwei-Platten-Grenzfall ist im Labor nachgewiesen). Die folgenden RAID6-/LVM-Abschnitte beschreiben den historischen Plan. Siehe [Entscheidungsvorlage](../../architecture/2026-11-14-rustfs-primary-storage.md).
+
+Der historische Datenpfad lautete: physische Platten → verwaltete GPT-Bereiche → Linux-md-RAID6-Gruppen → LUKS2 pro Gruppe → LVM-VG → begrenzter Thin-Pool → getrennte LVs mit XFS. Ein LV gehört entweder dem restic- oder SMB-Bereich. Repositories werden niemals als frei beschreibbare NAS-Freigabe exportiert.
 
 Gemischte Plattengrößen werden in Kapazitätsstufen geplant. Eine RAID6-Gruppe enthält mindestens vier Bereiche von vier verschiedenen physischen Platten. Eine Platte zählt pro Gruppe höchstens einmal. Fallen zwei physische Platten aus, verliert deshalb jede betroffene Gruppe höchstens zwei Mitglieder. Über mehrere Gruppen verteilte Partitionen derselben Platte sind keine unabhängigen Fehlerdomänen.
 

@@ -35,7 +35,7 @@ flowchart TB
     COPY[Unsere Archivsteuerung: geplant<br/>native restic-Kopie]
     METRICS[Unser Go-Metrikbaustein: implementiert<br/>Anbindung an echte Jobs geplant]
     NODE[Node Exporter: extern<br/>im Rocky-Labor eingerichtet]
-    STORE[Verschlüsselter Datenpool: geplant<br/>md RAID6 / LUKS2 / LVM / XFS: extern]
+    STORE[Verschlüsselter Datenpool: geplant<br/>RustFS EC:2-Set über JBOD / LUKS2 / XFS: extern]
     UI -.-> CTRL
     CTRL -.-> SQL
     CTRL -.-> HELPER
@@ -127,7 +127,7 @@ Der Entwicklungs-Updater verteilt derzeit nur `urbackupos-check` und `urbackupos
 | Dateiquellen und QNAP | Gemeinsamer Go-Agent, Plattformhelper, QPKG-/Pluginintegration | restic; native Snapshot-/Dateisystemfunktionen | Geplant. QNAP als verbindlicher Quelltyp aufgenommen. |
 | Proxmox | Ausschließlich späterer Clientteil | Gegenstelle/Schnittstelle später festzulegen | Außerhalb von v1; keine PBS-Serverkomponenten. |
 | Backup und Archiv | Auswahl, Rechte, Aufträge, Retentionkoordination | restic/rest-server | Produktintegration und echte Backup-/Restoretests offen. |
-| Speicher | Planung, sichere Operationsvorschau und später Helper | Rocky, md, LUKS2, LVM, XFS | RAID6-Kapazitätsmodell implementiert; Poolbetrieb nicht nachgewiesen. |
+| Speicher | Planung, sichere Operationsvorschau und später Helper | Rocky, RustFS EC:2, LUKS2, XFS | RAID6-Kapazitätsmodell implementiert (historisch); EC:2-Set mit Kaltstart-/Heal-/Stromausfallnachweisen am 14.11.2026 belegt; produktiver Adapter folgt. |
 | Datenbank-/VM-Konsistenz | Gemeinsame Adapter und Ablaufsteuerung | PostgreSQL-/MariaDB-/MySQL-Werkzeuge, libvirt, Betriebssystemfunktionen | Geplant und pro Version zu qualifizieren. |
 | Monitoring | Go-Snapshotvertrag, Validierung, Metrikhandler, Laborkonfiguration | Prometheus-Go-Client, Node Exporter, Prometheus, optional Grafana | Interner Handler implementiert; Exporterbootstrap dokumentiert; Produktintegration offen. |
 | Entwicklungsupdates | Checker, Publisher, Updater, gemeinsame Verifikation/Aktivierung und CI-Konfiguration | GitHub/Actions, go-tuf, Sigstore | Implementiert und begrenzt nachgewiesen; kein produktives Applianceupdate. |

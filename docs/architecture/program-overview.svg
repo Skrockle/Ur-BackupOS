@@ -78,7 +78,7 @@
   <text x="1038" y="184" class="small">Jeweils mit eigener Restoreprüfung</text>
   <rect x="1038" y="207" width="347" height="114" rx="10" class="store"/>
   <text x="1056" y="235" class="label">Lokaler Datenpool</text>
-  <text x="1056" y="261" class="body">Geplant: RAID6, LUKS2, LVM, XFS</text>
+  <text x="1056" y="261" class="body">Geplant: RustFS EC:2, LUKS2, XFS</text>
   <text x="1056" y="286" class="small">Externe Speichertechnik</text>
   <text x="1056" y="307" class="small">Unser Kapazitätsmodell ist implementiert.</text>
   <rect x="1038" y="337" width="347" height="84" rx="10" class="store"/>
