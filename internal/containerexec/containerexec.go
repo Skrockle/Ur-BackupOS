@@ -55,9 +55,12 @@ func (e *Engine) Image() string {
 // Options carries the bounded, adapter-validated invocation surface. Values
 // never come from untrusted input: the adapter owns every field.
 type Options struct {
-	EnvFile string   // optional --env-file with the credential material
-	Volumes []string // optional -v host:container mounts, adapter-validated
-	Network string   // optional --network on an isolated lab network
+	EnvFile  string   // optional --env-file with the credential material
+	Volumes  []string // optional -v host:container mounts, adapter-validated
+	Network  string   // optional --network on an isolated lab network
+	Detached bool     // run -d --name Name for long-running servers
+	Name     string   // the container name for the detached form
+	Userns   string   // optional --userns (keep-id maps the container uid to the invoking user)
 }
 
 // Result is the bounded native result of one container invocation.
@@ -74,7 +77,15 @@ func (e *Engine) Run(ctx context.Context, timeout time.Duration, opts Options, a
 	if e == nil || len(args) == 0 || args[0] == "" || len(args) > 64 {
 		return Result{}, ErrRun
 	}
-	full := []string{"run", "--rm", "--pull", "never"}
+	full := []string{"run", "--pull", "never"}
+	if opts.Detached {
+		if opts.Name == "" {
+			return Result{}, ErrRun
+		}
+		full = append(full, "-d", "--name", opts.Name)
+	} else {
+		full = append(full, "--rm")
+	}
 	if opts.EnvFile != "" {
 		full = append(full, "--env-file", opts.EnvFile)
 	}
@@ -83,6 +94,9 @@ func (e *Engine) Run(ctx context.Context, timeout time.Duration, opts Options, a
 	}
 	if opts.Network != "" {
 		full = append(full, "--network", opts.Network)
+	}
+	if opts.Userns != "" {
+		full = append(full, "--userns", opts.Userns)
 	}
 	full = append(full, e.Image())
 	full = append(full, args...)

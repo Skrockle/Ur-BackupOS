@@ -29,7 +29,7 @@ func TestOpenRejectsUnpinnedImages(t *testing.T) {
 // result; a mismatched digest is enforced by the registry at pull time.
 func TestPinnedRunExecutesEngineAndBoundsOutput(t *testing.T) {
 	bin, image, digest := containerFixture()
-	if bin == "" {
+	if bin == "" || digest == "" {
 		t.Skip("no container runtime fixture provided")
 	}
 	engine, err := Open(bin, image, digest)
