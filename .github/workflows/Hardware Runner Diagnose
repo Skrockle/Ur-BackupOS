@@ -1,0 +1,20 @@
+name: Hardware Runner Diagnose
+
+on:
+  workflow_dispatch:
+
+jobs:
+  diagnose:
+    runs-on: ci-hw
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Retry-Test 10-mal ausführen
+        run: |
+          go test -race -count=10 -timeout=20m \
+            -run '^TestExitCodeDoesNotMeanSuccess$/^exit-error-true$' \
+            ./internal/jobs
