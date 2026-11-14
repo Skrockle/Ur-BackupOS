@@ -46,7 +46,8 @@ func CheckBackup(report Report, qualification Qualification) error {
 		case "encrypted_transport", "encrypted_content", "deduplication", "compression",
 			"file_backup", "source_access", "consistent_snapshot", "posix_metadata",
 			"windows_security", "macos_metadata",
-			"db_postgresql", "db_mariadb", "db_mysql":
+			"db_postgresql", "db_mariadb", "db_mysql",
+			"docker_inventory", "docker_app_backup", "docker_app_restore":
 		default:
 			return fmt.Errorf("%w: %s", ErrInvalidRequirement, capability)
 		}

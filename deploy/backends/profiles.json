@@ -48,6 +48,18 @@
       "binary_sha256": "438a9ce828039fe469bc2949f1f440b69674817aa8fcc78669c33e431afe4545",
       "binary_bytes": 18306450,
       "rebuild_note": "2026-11-13: Der urspruenglich aufgezeichnete Digest (a6f15013..., 18305386 B) war mit der aufgezeichneten Rezeptur nicht reproduzierbar (authentische Go-1.27.3-Toolchain mit offiziellem Digest 65efbc80..., bytegenaue Tarball-Quelle, bytegleiches Modfile f0b8107c... und Rezept-Flags fuehrten zu einem anderen Binary). Neuer Digest aus der reproduzierten Build mit exakt derselben Rezeptur; die Verifikation erfolgte gegen den offiziellen Toolchain- und Tarball-Digest."
+    },
+    {
+      "name": "docker-cli",
+      "upstream_version": "28.3.3",
+      "profile": "docker-cli-28.3.3-ubos.1",
+      "platform": "linux/amd64",
+      "source_url": "https://download.docker.com/linux/static/stable/x86_64/docker-28.3.3.tgz",
+      "source_sha256": "40c16bcf324f354b382d07e845e6a79e3493fc0c09b252dff9e1a46125589bff",
+      "binary_path": "docker/docker",
+      "binary_sha256": "c6a20cf0d5cd2e0efc6dce3aaa9cbd9cd7ef2a98f32aac3bfa7ff976577fab18",
+      "binary_bytes": 43635768,
+      "provenance_note": "2026-11-14: Die statische Docker-CLI aus der offiziellen Herstellerquelle (HTTPS zu download.docker.com, die Vertrauensstelle wie die Go-Toolchain); kein signiertes SHA256SUMS verfuegbar, der Digest ist der aufgezeichnete Anker. Nur der Client wird genutzt; der Daemon gehoert nicht zur Appliance."
     }
   ]
 }
