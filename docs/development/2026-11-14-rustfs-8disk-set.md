@@ -37,3 +37,20 @@ Verifizierte Mountidentität (je Platte: LUKS-UUID ↔ Mapper ↔ XFS-UUID ↔ L
 - Ende-zu-Ende-Abnahme baut auf #33, #34 und #35 auf.
 
 Keine Secrets in diesem Dokument; die Zugangsdaten und der LUKS-Keyfile liegen ausschließlich auf der VM (0600).
+## Kaltstart mit fehlender Platte und Ersetzung (Abnahmekriterium 2, erster gemessener Zyklus)
+
+Ablauf: VM gestoppt → vdisk2 (die Platte mit Label `ubos-lab-vdb`) aus der VM-Konfiguration entfernt → Kaltstart → Platte ersetzt (frischer LUKS2-Container mit gleichem Label, XFS-Anlage durch den Nutzer — Agenten-Blockliste) → Server mit 8 Drives → Heal.
+
+- **Kaltstart (fehlende Platte):** Linux bootet sauber (uptime 0 min, SSH erreichbar, kein Boot-Hang — bewusst kein fstab/crypttab angelegt). **RustFS verweigert den Start komplett:** `Local disk initialization failed: InconsistentDisk` → `[FATAL] Server runtime failed: inconsistent drive found` (startup_storage.rs:107, startup_entrypoint.rs:213). Mit 7 von 8 Drives gibt es keinen degradierten Start — fail-closed, kein stiller Start mit inkonsistentem Set; ein Restore im degradierten Zustand ist mit 1.0.5 nicht möglich.
+- **Renumbering:** Nach dem Entzug rücken die Devices vor; die on-disk LUKS-Labels identifizieren jede Platte eindeutig und unabhängig vom Devicenamen (Mapper werden per Label benannt — stabil über Reboots).
+- **Ersetzungsablauf** (nach der Primärdoku docs.rustfs.com, pool-metadata-recovery.md „Disk replacement"): frischer LUKS2-Container mit gleichem Label und Keyfile, XFS-Anlage, `format.json` aus derselben Deployment mit `xl.this` = Set-Positions-UUID der Position 0 (`73c8179d…`) → Server startet: `online: 8, offline: 0, standardSCParity: 2`.
+- **Heal:** Die Engine rekonstruiert die ersetzte Platte automatisch — System-Metadaten (`.rustfs.sys/buckets/…`, `.metadata.bin`) und das Objekt-Shard (`ubos-lab-test/probe.bin/xl.meta`) wurden auf der frischen Platte wiederhergestellt.
+- **Datenintegrität:** `probe.bin` (vor der Abkopplung geschrieben) nach Ersetzung + Heal bytegleich (SHA256 `e72b30717063c9f2…` = exakt der Wert vor der Abkopplung, 65.551 B). Volle Betriebsverifikation: 100-MiB-PUT 192 MB/s, GET 634 MB/s, bytegleich.
+- **Gemessene Grenzen des Ablaufs (dokumentierte Fehlversuche):** Eine vollständig leere Ersatzplatte ohne `format.json` führt zu `InconsistentDisk` — 1.0.5 auto-provisioniert keine Ersatzplatte. `format.json` (`xl.this`) und der `pool.bin.identity`-Marker sind pro Platte unterschiedlich; eine Kopie von einer gesunden Platte erzeugt einen Identitätskonflikt. Der `format.json`-Eintrag muss die Set-Positions-UUID der ersetzten Platte tragen.
+
+## Offen (Kriterien 2–4)
+
+- Restliche Zyklen der 28-Paar-Matrix: die Einzelausfall-Prozedur ist gemessen und wiederholbar; die Paar-Kombinationen folgen mit weiteren Ab-/Ankopplungszyklen.
+- Stromunterbrechung vor und nach Snapshot-/Jobcommit testen; vorhandene Punkte beim Neustart abgleichen.
+- Physische Ausfalltests auf einem isolierten Testhost belegen; virtuelle Resultate getrennt dokumentieren.
+- Ende-zu-Ende-Abnahme baut auf #33, #34 und #35 auf.
