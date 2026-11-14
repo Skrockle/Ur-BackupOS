@@ -54,3 +54,13 @@ Ablauf: VM gestoppt → vdisk2 (die Platte mit Label `ubos-lab-vdb`) aus der VM-
 - Stromunterbrechung vor und nach Snapshot-/Jobcommit testen; vorhandene Punkte beim Neustart abgleichen.
 - Physische Ausfalltests auf einem isolierten Testhost belegen; virtuelle Resultate getrennt dokumentieren.
 - Ende-zu-Ende-Abnahme baut auf #33, #34 und #35 auf.
+## Stromunterbrechung vor und nach Snapshot-Commit (Abnahmekriterium 3)
+
+Aufbau: restic-Repository `ubos-lab-restic` auf dem EC:2-Set (restic 0.19.1, Digest-geprüft, lokal auf der VM gegen die RustFS-Instanz), synthetisches Dataset, Baseline-Snapshot. Simulierter Stromausfall: SysRQ-Power-off (`echo o > /proc/sysrq-trigger`) — sofortiges Power-off ohne Sync, ohne Umount, ohne saubere Dienstbeendigung. Neustartroutine nach jedem Cut: LUKS-Öffnung per Label, XFS-Mounts, RustFS-Start, restic-Abgleich.
+
+- **Cut vor dem Commit:** Backup mit 500 MiB neuen Daten mitten im Lauf abrupt getötet. Nach dem Neustart: **kein zweiter Snapshot** (kein falscher Erfolg), kein Stale-Lock, `restic check` → „no errors were found", Baseline-Snapshot intakt.
+- **Cut nach dem Commit:** Backup läuft vollständig durch (`snapshot 7aa03167 saved`), unmittelbar danach der abrupte Cut. Nach dem Neustart: **beide Snapshots vorhanden** (73001275 + 7aa03167) — der Commit überlebt den Stromausfall; `restic check` → „no errors were found" (2/2 Snapshots); Restore von Snapshot 2 byte-identisch (121 Dateien SHA256-verglichen, 0 Mismatches).
+- **Page-Cache-Fall (dokumentiert):** Live-Writes, die beim Cut noch ungespült im Page Cache lagen (das 500-MiB-Verzeichnis des Cut-2-Datensatzes), wurden vom abrupten Power-off im Live-Dateisystem verloren — der **commitierte** Snapshot enthält sie trotzdem vollständig (4 Dateien, 500 MiB) und restauriert sie. Die Commitgrenze schützt die Daten über den abrupten Verlust der ungespülten Live-Writes hinaus.
+- **Systemzustand nach beiden Cuts:** XFS-Journal-Recovery bei jedem Mount ohne Reparatur; EC:2-Set nach beiden Neustarts `online: 8, offline: 0`; vorhandene Snapshots beim Neustart korrekt abgeglichen.
+
+Offen: physische Ausfalltests auf einem isolierten Testhost (Kriterium 4); E2E-Abnahme baut auf #33, #34 und #35 auf.
