@@ -3,6 +3,13 @@ name: CI
 on:
   push:
     branches: [main]
+    # Documentation-only pushes skip the heavy jobs. The daily schedule run
+    # (03:17 UTC) keeps the signed development channel publishing, and
+    # workflow_call/workflow_dispatch runs are unaffected.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '**/*.md'
   pull_request:
   workflow_dispatch:
   workflow_call:
