@@ -2,7 +2,7 @@
 
 ![Architektur und tatsächlicher Entwicklungsstand](program-overview.svg)
 
-Stand: 26. Oktober 2026. Die Grafiken werden direkt von GitHub gerendert. **Blau = unsere Entwicklung**, **Orange = externe Software**, **Grau = Geräte, Speicher oder Quellsysteme**. Der Text in jedem Kasten nennt den Stand. Durchgezogene Pfeile zeigen Nutzdatenwege, gestrichelte Pfeile Steuerung, Status oder Monitoring. Die erste Grafik zeigt die Zielarchitektur; vorhandene Programme sind in der zweiten Grafik getrennt dargestellt.
+Stand: 14. November 2026. Die Grafiken werden direkt gerendert. **Blau = unsere Entwicklung**, **Orange = externe Software**, **Grau = Geräte, Speicher oder Quellsysteme**. Der Text in jedem Kasten nennt den Stand. Durchgezogene Pfeile zeigen Nutzdatenwege, gestrichelte Pfeile Steuerung, Status oder Monitoring. Die erste Grafik zeigt die Zielarchitektur; vorhandene Programme sind in der zweiten Grafik getrennt dargestellt.
 
 ## Zielarchitektur der Backup-Appliance
 
@@ -31,7 +31,7 @@ flowchart TB
     CTRL[Unser Controller und Jobdienst: geplant<br/>Zeitpläne, Rechte, Zustände, Retention]
     HELPER[Unser Host-Helper: geplant<br/>eng begrenzte privilegierte Aktionen]
     SQL[SQLite: externe Engine<br/>Metadaten und Onlinekopie implementiert]
-    SERVER[rest-server und restic: extern<br/>Dateibackup-Integration geplant]
+    SERVER[restic über S3 (RustFS-EC:2-Set): extern<br/>Dateibackup-Integration geplant]
     COPY[Unsere Archivsteuerung: geplant<br/>native restic-Kopie]
     METRICS[Unser Go-Metrikbaustein: implementiert<br/>Anbindung an echte Jobs geplant]
     NODE[Node Exporter: extern<br/>im Rocky-Labor eingerichtet]
@@ -85,8 +85,8 @@ flowchart LR
   CHECK[urbackupos-check<br/>implementiert: lokale Modellprüfung]
   MODEL[Eigene Modelle: implementiert<br/>Clientqualifikation, Speicherplanung,<br/>Archivabhängigkeiten, striktes JSON]
   RELEASE[urbackupos-release<br/>implementiert: Entwicklungskanal signieren]
-  CI[GitHub Actions: extern<br/>unsere Workflows implementiert]
-  GH[GitHub: extern<br/>privates signiertes Entwicklungsrelease]
+  CI[Gitea Actions: extern<br/>unsere Workflows implementiert]
+  GH[Gitea (historisch GitHub): extern<br/>privates signiertes Entwicklungsrelease]
   UPDATE[urbackupos-update<br/>implementiert: verifizieren,<br/>aktivieren und lokal zurückfallen]
   TUF[go-tuf / Sigstore: externe Bibliotheken<br/>kryptografische Updateprüfung]
   INST[Installierter Entwicklungssatz<br/>check und update]
@@ -122,15 +122,15 @@ Der Entwicklungs-Updater verteilt derzeit nur `urbackupos-check` und `urbackupos
 | Baustein | Von uns | Von extern | Stand |
 | --- | --- | --- | --- |
 | Servergrundlage | mTLS-Status-API, getrennte Scraperidentität, begrenzter Listener/Shutdown | Go TLS/HTTP; vorhandener Monitoringkern | Implementiert; read-only, Loopback, noch keine Backupbereitschaft. |
-| Zustand | Eigene Schema-/Referenz-/Lock-/Backupintegration | SQLite über modernc.org/sqlite | AP01: begrenzte Metadatenpersistenz und Onlinekopie implementiert; Jobausführung folgt. |
-| Oberfläche und Steuerung | Go-UI, Controller, Jobs, Rollen, Adapter | Go-Standardbibliothek, SQLite | Geplant; noch kein nutzbares Appliance-UI. |
-| Dateiquellen und QNAP | Gemeinsamer Go-Agent, Plattformhelper, QPKG-/Pluginintegration | restic; native Snapshot-/Dateisystemfunktionen | Geplant. QNAP als verbindlicher Quelltyp aufgenommen. |
+| Zustand | Eigene Schema-/Referenz-/Lock-/Backupintegration | SQLite über modernc.org/sqlite | AP01+AP02: Persistenz, Onlinekopie, Claims/Leases/Ressourcenlocks und begrenzter Runner implementiert (Schema 17); echte Backends folgen. |
+| Oberfläche und Steuerung | Go-UI, Controller, Jobs, Rollen, Adapter | Go-Standardbibliothek, SQLite | Implementiert und begrenzt nachgewiesen (Backup-Workspace, Jobpools, Registrierung, Restoreentwürfe); Agent-/Backend-/Restoreanbindung offen. |
+| Dateiquellen und QNAP | Gemeinsamer Go-Agent, Plattformhelper, QPKG-/Pluginintegration | restic; native Snapshot-/Dateisystemfunktionen | Agentendpunkte implementiert (mTLS); durchgängiger Agentenlauf und reale Backups offen. QNAP als verbindlicher Quelltyp aufgenommen. |
 | Proxmox | Ausschließlich späterer Clientteil | Gegenstelle/Schnittstelle später festzulegen | Außerhalb von v1; keine PBS-Serverkomponenten. |
-| Backup und Archiv | Auswahl, Rechte, Aufträge, Retentionkoordination | restic/rest-server | Produktintegration und echte Backup-/Restoretests offen. |
+| Backup und Archiv | Auswahl, Rechte, Aufträge, Retentionkoordination | restic über S3 (RustFS-EC:2-Set, Entscheidung 14.11.2026) | Labor: Backup-/Restore-/Append-only-Nachweise belegt; Produktintegration und echte Backups offen. |
 | Speicher | Planung, sichere Operationsvorschau und später Helper | Rocky, RustFS EC:2, LUKS2, XFS | RAID6-Kapazitätsmodell implementiert (historisch); EC:2-Set mit Kaltstart-/Heal-/Stromausfallnachweisen am 14.11.2026 belegt; produktiver Adapter folgt. |
-| Datenbank-/VM-Konsistenz | Gemeinsame Adapter und Ablaufsteuerung | PostgreSQL-/MariaDB-/MySQL-Werkzeuge, libvirt, Betriebssystemfunktionen | Geplant und pro Version zu qualifizieren. |
+| Datenbank-/VM-Konsistenz | Gemeinsame Adapter und Ablaufsteuerung | PostgreSQL-/MariaDB-/MySQL-Werkzeuge, libvirt, Betriebssystemfunktionen | PITR-Labornachweis (PostgreSQL, Schema 17) belegt; produktive Job-Integration und MariaDB/MySQL offen. |
 | Monitoring | Go-Snapshotvertrag, Validierung, Metrikhandler, Laborkonfiguration | Prometheus-Go-Client, Node Exporter, Prometheus, optional Grafana | Interner Handler implementiert; Exporterbootstrap dokumentiert; Produktintegration offen. |
-| Entwicklungsupdates | Checker, Publisher, Updater, gemeinsame Verifikation/Aktivierung und CI-Konfiguration | GitHub/Actions, go-tuf, Sigstore | Implementiert und begrenzt nachgewiesen; kein produktives Applianceupdate. |
+| Entwicklungsupdates | Checker, Publisher, Updater, gemeinsame Verifikation/Aktivierung und CI-Konfiguration | Gitea/Actions (historisch GitHub), go-tuf, Sigstore | Implementiert und begrenzt nachgewiesen; kein produktives Applianceupdate. |
 
 **Lesereihenfolge:** [README](../../README.md) → [Roadmap](../superpowers/plans/2026-10-25-implementation-roadmap.md) → [Anforderungen](../requirements/software-requirements.md). Der [QNAP-Teilplan](../superpowers/plans/2026-10-26-qnap-source-qualification.md) beschreibt die neue App; die [Updateanleitung](../development/2026-10-25-development-updates.md) dokumentiert den bestehenden Kanal.
 
