@@ -64,6 +64,7 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 }
 func makeSchemaTwelve(t *testing.T, s *Store) {
 	t.Helper()
+	dropDbForLegacy(t, s.db)
 	dropCatalogForLegacy(t, s.db)
 	if _, err := s.db.Exec("PRAGMA user_version=12"); err != nil {
 		t.Fatal(err)

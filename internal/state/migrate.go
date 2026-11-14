@@ -159,6 +159,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("prune request schema migration rejected")
 		}
 	}
+	if s.schema <= 16 {
+		if err = migrateDbBackupsTx(ctx, tx); err != nil {
+			return errors.New("database backup schema migration rejected")
+		}
+	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
 	}

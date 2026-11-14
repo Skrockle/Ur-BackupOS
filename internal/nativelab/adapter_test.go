@@ -703,7 +703,7 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 			t.Fatal(err)
 		}
 	}
-	for _, extra := range []string{"catalog_requests", "retention_pins", "prune_requests"} {
+	for _, extra := range []string{"db_backups", "catalog_requests", "retention_pins", "prune_requests"} {
 		if _, err := tx.Exec("DROP TABLE " + extra); err != nil {
 			t.Fatal(err)
 		}

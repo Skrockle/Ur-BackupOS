@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 16
+const SchemaVersion = 17
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -206,7 +206,32 @@ var tablesV15 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV14["vault_events"], "'identity.denied'", "'identity.denied','retention.pinned','retention.unpinned'", 1)
 	return r
 }()
-var tables = tablesV16
+var tables = tablesV17
+
+// dbBackupTable is the durable database backup record: the qualified engine,
+// the bound start position (LSN and timeline) and the needed log-chain range
+// with bounded spool limits. The record is evidence, never an execution
+// permission.
+var dbBackupTable = `CREATE TABLE db_backups (
+ job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT,
+ engine TEXT NOT NULL CHECK(engine IN ('postgresql')),
+ engine_version TEXT NOT NULL CHECK(length(engine_version) BETWEEN 1 AND 32),
+ start_lsn TEXT NOT NULL CHECK(length(start_lsn) BETWEEN 1 AND 32 AND start_lsn NOT GLOB '*[^0-9A-F/]*'),
+ timeline INTEGER NOT NULL CHECK(timeline>=1),
+ wal_start TEXT NOT NULL CHECK(length(wal_start) BETWEEN 1 AND 32 AND wal_start NOT GLOB '*[^0-9A-F/]*'),
+ wal_end TEXT NOT NULL CHECK(length(wal_end) BETWEEN 1 AND 32 AND wal_end NOT GLOB '*[^0-9A-F/]*'),
+ spool_max_bytes INTEGER NOT NULL CHECK(spool_max_bytes>0),
+ created INTEGER NOT NULL CHECK(created>0)
+) STRICT`
+
+var tablesV17 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV16 {
+		r[k] = v
+	}
+	r["db_backups"] = dbBackupTable
+	return r
+}()
 
 // pruneRequestTable is the durable prune intent: one queued prune job with
 // the retention parameters its execution must apply. The request is a durable
@@ -253,6 +278,19 @@ func migratePruneRequestsTx(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// migrateDbBackupsTx adds the durable database backup record table. The
+// verified rename/copy pattern preserves every existing event byte-for-byte;
+// no new ledger actions are introduced, so vault_events is rebuilt from the
+// unchanged schema 16 catalog.
+func migrateDbBackupsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{dbBackupTable, "PRAGMA user_version=17"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // migrateDenialEventsTx rebuilds the change-ledger action catalog so failed
 // security-relevant accesses become acknowledged vault events. The verified
 // rename/copy pattern preserves every existing event byte-for-byte.
@@ -271,7 +309,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -361,6 +399,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV14
 	} else if expected == 15 {
 		definitions = tablesV15
+	} else if expected == 16 {
+		definitions = tablesV16
 	}
 	var app, version int
 	var pageSize int

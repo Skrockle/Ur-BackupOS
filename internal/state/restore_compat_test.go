@@ -7,8 +7,30 @@ import (
 
 // Legacy fixtures must have the actual historical schema, not a new database
 // with only user_version changed. Never discard real restore data for a fixture.
+// dropDbForLegacy removes the database backup record table — the newest
+// schema addition — so every legacy reconstruction starts from a clean
+// historical layout, with the same population guard as the other helpers.
+func dropDbForLegacy(t *testing.T, db *sql.DB) {
+	t.Helper()
+	var dbPresent int
+	if db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='db_backups'").Scan(&dbPresent) != nil {
+		t.Fatal("read database backup schema")
+	}
+	if dbPresent == 0 {
+		return
+	}
+	var dbRows int
+	if db.QueryRow("SELECT count(*) FROM db_backups").Scan(&dbRows) != nil || dbRows != 0 {
+		t.Fatal("cannot represent populated database backups in historical schema")
+	}
+	if _, err := db.Exec("DROP TABLE db_backups"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func dropRestoreForLegacy(t *testing.T, db *sql.DB) {
 	t.Helper()
+	dropDbForLegacy(t, db)
 	dropCatalogForLegacy(t, db)
 	var ledger int
 	if db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='restore_rejections'").Scan(&ledger) != nil {
