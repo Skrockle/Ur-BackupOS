@@ -5,6 +5,7 @@ package restic
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -124,6 +125,35 @@ func parseSnapshots(data []byte) ([]Snapshot, error) {
 		seen[s.ID] = true
 	}
 	return out, nil
+}
+
+// snapshotRawDigests maps each snapshot ID to the digest of its raw JSON
+// entry in the pinned engine's snapshots output: the native metadata object
+// identity for network repositories, where no local snapshot file exists.
+func snapshotRawDigests(data []byte) (map[string]string, error) {
+	if len(data) > maxOutput {
+		return nil, ErrProtocol
+	}
+	var raw []json.RawMessage
+	if json.Unmarshal(data, &raw) != nil || bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil, ErrProtocol
+	}
+	if len(raw) > maxSnapshots {
+		return nil, ErrProtocol
+	}
+	points, err := parseSnapshots(data)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) != len(points) {
+		return nil, ErrProtocol
+	}
+	digests := map[string]string{}
+	for i, point := range points {
+		sum := sha256.Sum256(raw[i])
+		digests[point.ID] = hex.EncodeToString(sum[:])
+	}
+	return digests, nil
 }
 
 func executionTags(instance, policy, job, execution string) []string {

@@ -138,3 +138,18 @@ func TestNativeTemporaryLockArtifactIsNotQuiescentInventory(t *testing.T) {
 		t.Fatal("temporary native lock artifact bypassed inventory fence")
 	}
 }
+
+// Network repositories carry no local lock directory: the native locks are
+// repository objects managed by the engine itself, so the local lock check
+// never applies to a network binding.
+func TestNetworkRepositoryNativeLocksAbsent(t *testing.T) {
+	if !nativeLocksAbsent(Binding{RepositoryKind: "rest", RepositoryURL: "rest:https://127.0.0.1:18432/"}) {
+		t.Fatal("rest binding rejected by the local lock check")
+	}
+	if !nativeLocksAbsent(Binding{RepositoryKind: "s3", Endpoint: "https://127.0.0.1:9110", Bucket: "lab-source-backups"}) {
+		t.Fatal("s3 binding rejected by the local lock check")
+	}
+	if nativeLocksAbsent(Binding{RepositoryPath: "/nonexistent-ubos-repository"}) {
+		t.Fatal("local binding without a repository accepted")
+	}
+}

@@ -272,3 +272,13 @@ func (e *engine) snapshots(ctx context.Context, b Binding, password []byte, cred
 	}
 	return parseSnapshots(result.Stdout)
 }
+
+// snapshotsRaw maps the native snapshot identity to the digest of its raw
+// JSON entry: the digest source for network repositories.
+func (e *engine) snapshotsRaw(ctx context.Context, b Binding, password []byte, creds *s3Credentials) (map[string]string, error) {
+	result, err := e.invoke(ctx, b, password, creds, time.Time{}, "snapshots")
+	if err != nil {
+		return nil, err
+	}
+	return snapshotRawDigests(result.Stdout)
+}

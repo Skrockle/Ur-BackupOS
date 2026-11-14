@@ -28,6 +28,8 @@ type Adapter struct {
 	root                  *os.Root
 	guard                 *os.File
 	bindings              map[string]Binding
+	s3Owner               map[string]*s3Credentials
+	ownerPasswords        map[string][]byte
 	ctx                   context.Context
 	cancel                context.CancelFunc
 	mu                    sync.Mutex
@@ -71,9 +73,66 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 	}
 	e.guard = guard
 	lifetime, cancel := context.WithCancel(context.Background())
-	a := &Adapter{config: c, manifest: manifest, engine: e, root: root, guard: guard, bindings: map[string]Binding{}, ctx: lifetime, cancel: cancel, active: map[string]bool{}, uncertain: map[string]bool{}, source: source, closeDone: make(chan struct{})}
+	a := &Adapter{config: c, manifest: manifest, engine: e, root: root, guard: guard, bindings: map[string]Binding{}, s3Owner: map[string]*s3Credentials{}, ownerPasswords: map[string][]byte{}, ctx: lifetime, cancel: cancel, active: map[string]bool{}, uncertain: map[string]bool{}, source: source, closeDone: make(chan struct{})}
 	for _, b := range manifest.Bindings {
 		a.bindings[b.PolicyID] = b
+	}
+	for _, b := range manifest.Bindings {
+		// The repository password resolves once for the owner lifetime: the
+		// startup inventory of a network repository opens it with the engine.
+		var password []byte
+		if err := c.Store.UseOwnerSecret(context.Background(), b.Password, c.VaultIdentity, func(reader io.Reader) error {
+			value, e := io.ReadAll(io.LimitReader(reader, 1025))
+			if e != nil {
+				return ErrUnavailable
+			}
+			if len(value) < 1 || len(value) > 1024 || bytes.ContainsAny(value, "\r\n\x00") {
+				return ErrUnavailable
+			}
+			password = append([]byte(nil), value...)
+			return nil
+		}); err != nil || len(password) < 1 {
+			cancel()
+			e.binary.Close()
+			guard.Close()
+			root.Close()
+			return nil, ErrIdentity
+		}
+		a.ownerPasswords[b.PolicyID] = password
+	}
+	for _, b := range manifest.Bindings {
+		if !s3Repository(b) {
+			continue
+		}
+		// The adapter owner resolves the opaque S3 credentials once for its
+		// lifetime: the startup inventory (Recover) reads the native snapshot
+		// identity of every bound repository under the owner's authority.
+		creds := &s3Credentials{}
+		pairs := []struct {
+			ref    state.VaultReference
+			target *[]byte
+		}{{*b.S3AccessKey, &creds.AccessKey}, {*b.S3SecretKey, &creds.SecretKey}}
+		for _, pair := range pairs {
+			err := c.Store.UseOwnerSecret(context.Background(), pair.ref, c.VaultIdentity, func(reader io.Reader) error {
+				value, e := io.ReadAll(io.LimitReader(reader, maxS3CredentialBytes+1))
+				if e != nil {
+					return ErrUnavailable
+				}
+				if len(value) < 1 || len(value) > maxS3CredentialBytes || bytes.ContainsAny(value, "\r\n\x00") {
+					return ErrUnavailable
+				}
+				*pair.target = append([]byte(nil), value...)
+				return nil
+			})
+			if err != nil || len(*pair.target) < 1 {
+				cancel()
+				e.binary.Close()
+				guard.Close()
+				root.Close()
+				return nil, ErrIdentity
+			}
+		}
+		a.s3Owner[b.PolicyID] = creds
 	}
 	return a, nil
 }
@@ -96,6 +155,17 @@ func (a *Adapter) Close() error {
 		a.cancel()
 		go func() {
 			a.calls.Wait()
+			for _, creds := range a.s3Owner {
+				clear(creds.AccessKey)
+				clear(creds.SecretKey)
+			}
+			for _, password := range a.ownerPasswords {
+				clear(password)
+			}
+			a.mu.Lock()
+			a.s3Owner = map[string]*s3Credentials{}
+			a.ownerPasswords = map[string][]byte{}
+			a.mu.Unlock()
 			err := errors.Join(a.source.close(), a.engine.binary.Close(), a.guard.Close(), a.root.Close())
 			if len(a.uncertain) > 0 {
 				err = errors.Join(err, ErrUncertain)
@@ -252,10 +322,21 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	}
 	accepted := map[string]map[string]string{}
 	for _, b := range a.bindings {
-		if verifyConfig(b) != nil || !nativeLocksAbsent(b) {
+		if verifyConfig(b) != nil {
+			return ErrUncertain
+		}
+		if !nativeLocksAbsent(b) {
 			return ErrUncertain
 		}
 		accepted[b.PolicyID] = map[string]string{}
+	}
+	digests := map[string]map[string]string{}
+	for _, b := range a.bindings {
+		points, e := a.rawDigests(ctx, b)
+		if e != nil {
+			return e
+		}
+		digests[b.PolicyID] = points
 	}
 	for _, entry := range entries {
 		if ctx.Err() != nil {
@@ -300,10 +381,7 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 		}
 	}
 	for _, b := range a.bindings {
-		points, e := rawSnapshots(b)
-		if e != nil {
-			return e
-		}
+		points := digests[b.PolicyID]
 		if len(points) != len(accepted[b.PolicyID]) {
 			return ErrUncertain
 		}
@@ -331,12 +409,31 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	a.mu.Unlock()
 	return nil
 }
+
+// rawDigests maps the native snapshot identity to its digest: the local
+// snapshot file digest for the local model and the pinned engine's raw JSON
+// entry digest for network repositories (read under the owner's authority).
+func (a *Adapter) rawDigests(ctx context.Context, b Binding) (map[string]string, error) {
+	if s3Repository(b) {
+		return a.engine.snapshotsRaw(ctx, b, a.ownerPasswords[b.PolicyID], a.s3Owner[b.PolicyID])
+	}
+	return rawSnapshots(b)
+}
+
+// rawDigestsFor reads the digest source under the held claim's credentials.
+func (a *Adapter) rawDigestsFor(ctx context.Context, b Binding, password []byte, creds *s3Credentials) (map[string]string, error) {
+	if s3Repository(b) {
+		return a.engine.snapshotsRaw(ctx, b, password, creds)
+	}
+	return rawSnapshots(b)
+}
+
 func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byte, creds *s3Credentials) ([]Snapshot, error) {
 	points, err := a.engine.snapshots(ctx, b, password, creds)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := rawSnapshots(b)
+	raw, err := a.rawDigestsFor(ctx, b, password, creds)
 	if err != nil || len(raw) != len(points) {
 		return nil, ErrUncertain
 	}
@@ -547,8 +644,11 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 					matches++
 				}
 			}
-			raw, e := rawSnapshots(b)
-			if e != nil || matches != 1 || raw[summary.SnapshotID] == "" || !nativeLocksAbsent(b) {
+			raw, e := a.rawDigestsFor(ctx, b, password, creds)
+			if e != nil {
+				return e
+			}
+			if matches != 1 || raw[summary.SnapshotID] == "" || !nativeLocksAbsent(b) {
 				return ErrUncertain
 			}
 			result.Status = "committed"
@@ -565,7 +665,7 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 			if e != nil {
 				return e
 			}
-			raw, e := rawSnapshots(b)
+			raw, e := a.rawDigestsFor(ctx, b, password, creds)
 			if e != nil || !nativeLocksAbsent(b) {
 				return ErrUncertain
 			}

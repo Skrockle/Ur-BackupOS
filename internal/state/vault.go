@@ -454,6 +454,48 @@ func (s *Store) UseJobSecret(ctx context.Context, c Claim, ref VaultReference, i
 	}
 	return nil
 }
+
+// UseOwnerSecret releases one vault secret to the local adapter owner without
+// a job claim: the opaque value flows exclusively through the vault under the
+// local owner's authority, never argv, URLs or logs (SEC-008). The caller
+// owns the identity file.
+func (s *Store) UseOwnerSecret(ctx context.Context, ref VaultReference, identityFile string, consume func(io.Reader) error) error {
+	var plain []byte
+	defer func() { clear(plain) }()
+	err := s.vaultOperation(ctx, LocalVaultCaller(), "secret.released", ref.ID, func(ctx context.Context, tx *sql.Tx, p access.Principal) error {
+		if consume == nil || !validID(ref.ID) || ref.Version < 1 || ref.Version > maxSecretVersions {
+			return errVault
+		}
+		if _, err := vaultConfig(ctx, tx); err != nil {
+			return err
+		}
+		m, err := readVaultSecret(ctx, tx, ref.ID)
+		if err != nil {
+			return err
+		}
+		m.Version = ref.Version
+		if !metadataAllowed(p, m) {
+			return errVault
+		}
+		identity, err := secrets.ReadIdentity(identityFile)
+		if err != nil {
+			return err
+		}
+		plain, err = decryptVaultVersion(ctx, tx, m, identity)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return errVault
+	}
+	if err = consume(bytes.NewReader(plain)); err != nil {
+		return errors.New("backend secret consumer failed")
+	}
+	return nil
+}
+
 func (s *Store) VaultRecoveryPending(ctx context.Context) (bool, error) {
 	pending := false
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {

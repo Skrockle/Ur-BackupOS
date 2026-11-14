@@ -327,3 +327,28 @@ func TestVaultScopedMetadataForeignSecretAndRekeyRollback(t *testing.T) {
 		t.Fatal("untrusted stored audit text escaped validation")
 	}
 }
+
+// The local adapter owner releases one vault secret without a job claim: the
+// opaque value flows exclusively through the vault under the local owner's
+// authority, absent versions and foreign secrets fail closed.
+func TestUseOwnerSecretReleasesVaultValue(t *testing.T) {
+	s, _, key := vaultFixture(t)
+	defer s.Close()
+	ctx := context.Background()
+	owner := LocalVaultCaller()
+	marker := []byte("synthetic-owner-secret-marker")
+	if err := s.PutVaultSecret(ctx, owner, secretSpec(), 0, marker); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	if err := s.UseOwnerSecret(ctx, VaultReference{ID: "nas-password", Version: 1}, key, func(r io.Reader) error { var e error; got, e = io.ReadAll(r); return e }); err != nil || string(got) != string(marker) {
+		t.Fatal("owner release", err)
+	}
+	called := false
+	if err := s.UseOwnerSecret(ctx, VaultReference{ID: "nas-password", Version: 3}, key, func(io.Reader) error { called = true; return nil }); err == nil || called {
+		t.Fatal("absent version released secret")
+	}
+	if err := s.UseOwnerSecret(ctx, VaultReference{ID: "absent-owner-secret", Version: 1}, key, func(io.Reader) error { called = true; return nil }); err == nil || called {
+		t.Fatal("absent secret released")
+	}
+}
