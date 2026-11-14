@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "status": "development-only",
+  "name": "rustfs",
+  "upstream_version": "1.0.5",
+  "profile": "rustfs-1.0.5-ubos.1",
+  "platform": "linux/amd64",
+  "distribution": "release-binary",
+  "asset_url": "https://github.com/rustfs/rustfs/releases/download/1.0.5/rustfs-linux-x86_64-gnu-v1.0.5.zip",
+  "zip_sha256": "5addae2f74756bf80104d0975e6347cda843bc2daffdfcd1f0cb80118b95cbd0",
+  "zip_sha512": "ad21c7e1ca1e6b975e7931514fa2a1ec9a929a4328c084280f3dd5f39d8aeab6c2deebd5e0046230c5b600a67430ebeb197055fe1956ff5d8fbfeadc514fa773",
+  "sha256_sums_url": "https://github.com/rustfs/rustfs/releases/download/1.0.5/SHA256SUMS",
+  "sha512_sums_url": "https://github.com/rustfs/rustfs/releases/download/1.0.5/SHA512SUMS",
+  "sums_signature": "keine signierten Summen im 1.0.5-Release; Herkunftsstufe niedriger als die GPG-Kette der Go-Engines, Restrisiko dokumentiert",
+  "provenance": {
+    "predicate_type": "https://slsa.dev/provenance/v1 (in-toto Statement v1, unsigniert)",
+    "file": "rustfs-1.0.5.provenance.json",
+    "git_commit": "34e6449ed90e3d3a106f6655342e0b3127f33082",
+    "builder": "https://github.com/rustfs/rustfs/actions",
+    "subject_digest_match": true
+  },
+  "binary_sha256": "316894c467167288384c0a8512deba4b7d5be0adc301670d29c79730c5029198",
+  "binary_bytes": 375717688,
+  "binary_note": "rustfs aus dem gegen die Summen geprueften Zip; SHA256 vor Ausfuehrung gegen dieses Feld pruefen",
+  "sbom_url": "https://github.com/rustfs/rustfs/releases/download/1.0.5/rustfs-1.0.5.sbom.cdx.json",
+  "notes": "Offen: Build aus gepinnter Quelle mit fixierter Rust-Toolchain als staerkere Herkunftsstufe; Schwachstellenpruefung vor jeder Lieferung; Admin-User-Verwaltung in 1.0.5 nicht implementiert (docs/development/2026-11-14-rustfs-lab.md)."
+}
