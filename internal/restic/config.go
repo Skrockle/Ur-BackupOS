@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
@@ -28,11 +29,72 @@ type Binding struct {
 	Password               state.VaultReference `json:"password"`
 	SourceProfileDirectory string               `json:"source_profile_directory,omitempty"`
 	SourceProfileSHA256    string               `json:"source_profile_sha256,omitempty"`
+	// S3 repository binding (RepositoryKind "s3"): the pinned TLS endpoint,
+	// the per-source append-only bucket and the repository prefix inside it.
+	// The repository format stays pinned by NativeRepositoryID and the
+	// engine's version-2 identity check. Credentials never appear in the
+	// manifest: they are opaque vault references, resolved only at runtime.
+	Endpoint    string                `json:"s3_endpoint,omitempty"`
+	Bucket      string                `json:"s3_bucket,omitempty"`
+	Prefix      string                `json:"s3_prefix,omitempty"`
+	S3AccessKey *state.VaultReference `json:"s3_access_key,omitempty"`
+	S3SecretKey *state.VaultReference `json:"s3_secret_key,omitempty"`
 }
 
 // restRepository reports whether the binding addresses the repository through
 // the pinned REST server rather than the local repository path.
 func restRepository(b Binding) bool { return b.RepositoryKind == "rest" }
+
+// s3Repository reports whether the binding addresses the repository through
+// the pinned S3 endpoint rather than the local repository path.
+func s3Repository(b Binding) bool { return b.RepositoryKind == "s3" }
+
+// networkRepository reports whether the binding addresses a repository over
+// the network; the local repository path checks do not apply.
+func networkRepository(b Binding) bool { return restRepository(b) || s3Repository(b) }
+
+// s3EndpointValid enforces the pinned TLS endpoint form: https is mandatory
+// (SEC-004), and credentials or a path never appear at the endpoint — the
+// repository address is s3:https://host[:port]/bucket[/prefix].
+func s3EndpointValid(endpoint string) bool {
+	rest, ok := strings.CutPrefix(endpoint, "https://")
+	if !ok || rest == "" {
+		return false
+	}
+	return !strings.ContainsAny(rest, "@/ \t\r\n\x00")
+}
+
+// s3BucketValid enforces the per-source bucket name: one append-only bucket
+// per source, named like an S3 bucket (3-63 lowercase/dash characters).
+func s3BucketValid(bucket string) bool {
+	if len(bucket) < 3 || len(bucket) > 63 || bucket[0] == '-' || bucket[len(bucket)-1] == '-' {
+		return false
+	}
+	for _, r := range bucket {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// s3PrefixValid accepts an optional repository prefix inside the bucket: a
+// clean relative path without traversal, dot segments or control characters.
+func s3PrefixValid(prefix string) bool {
+	if prefix == "" {
+		return true
+	}
+	if strings.HasPrefix(prefix, "/") || strings.HasSuffix(prefix, "/") || strings.ContainsAny(prefix, "\\\x00\r\n") {
+		return false
+	}
+	for _, segment := range strings.Split(prefix, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
+}
 
 type Config struct {
 	Store                                   *state.Store
@@ -125,7 +187,22 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 	sort.Slice(out.Bindings, func(i, j int) bool { return out.Bindings[i].PolicyID < out.Bindings[j].PolicyID })
 	seen := map[string]bool{}
 	for _, b := range out.Bindings {
+		// The repository backend is fail-closed: only the local path model, the
+		// pinned REST backend and the S3 backend are qualified; an unknown
+		// RepositoryKind never silently degrades to the local repository path.
+		if b.RepositoryKind != "" && b.RepositoryKind != "rest" && b.RepositoryKind != "s3" {
+			return runtimeManifest{}, ErrUnavailable
+		}
 		if !identifiers.Valid(b.PolicyID) || !identifiers.Valid(b.SourceID) || !identifiers.Valid(b.RepositoryID) || !digestID(b.NativeRepositoryID) || !digestID(b.NativeConfigSHA256) || !identifiers.Valid(b.Password.ID) || b.Password.Version < 1 || b.Password.Version > 32 || seen[b.PolicyID] || seen["repo:"+b.RepositoryID] || seen["source:"+b.SourceID] {
+			return runtimeManifest{}, ErrUnavailable
+		}
+		if s3Repository(b) && (b.S3AccessKey == nil || b.S3SecretKey == nil || !identifiers.Valid(b.S3AccessKey.ID) || b.S3AccessKey.Version < 1 || b.S3AccessKey.Version > 32 || !identifiers.Valid(b.S3SecretKey.ID) || b.S3SecretKey.Version < 1 || b.S3SecretKey.Version > 32) {
+			return runtimeManifest{}, ErrIdentity
+		}
+		// The per-source scoping binds one append-only bucket to one source:
+		// two S3 bindings sharing a bucket would merge two sources into one
+		// append-only scope and are rejected.
+		if s3Repository(b) && seen["bucket:"+b.Bucket] {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		if c.SourceProcess == nil {
@@ -138,39 +215,46 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 		seen[b.PolicyID] = true
 		seen["repo:"+b.RepositoryID] = true
 		seen["source:"+b.SourceID] = true
+		if s3Repository(b) {
+			seen["bucket:"+b.Bucket] = true
+		}
 		deferredSource := !create && c.SourceProcess != nil
-		if restRepository(b) && (b.RepositoryURL == "" || b.CACertPath == "" || !filepath.IsAbs(b.CACertPath) || filepath.Clean(b.CACertPath) != b.CACertPath) {
+		if s3Repository(b) {
+			// TLS is mandatory for the S3 backend (SEC-004): the pinned https
+			// endpoint, the per-source append-only bucket, the repository
+			// prefix and the CA that verifies the endpoint are all part of the
+			// immutable binding.
+			if !s3EndpointValid(b.Endpoint) || !s3BucketValid(b.Bucket) || !s3PrefixValid(b.Prefix) || b.CACertPath == "" || !filepath.IsAbs(b.CACertPath) || filepath.Clean(b.CACertPath) != b.CACertPath {
+				return runtimeManifest{}, ErrIdentity
+			}
+		} else if restRepository(b) && (b.RepositoryURL == "" || b.CACertPath == "" || !filepath.IsAbs(b.CACertPath) || filepath.Clean(b.CACertPath) != b.CACertPath) {
 			return runtimeManifest{}, ErrIdentity
 		}
 		if !filepath.IsAbs(b.SourcePath) || filepath.Clean(b.SourcePath) != b.SourcePath || b.SourcePath == string(filepath.Separator) {
 			return runtimeManifest{}, ErrUnavailable
 		}
-		if !deferredSource && privateDirectory(b.SourcePath) != nil || !restRepository(b) && privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+		if !deferredSource && privateDirectory(b.SourcePath) != nil || !networkRepository(b) && privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		if contained(b.SourcePath, c.VaultIdentity) || contained(b.SourcePath, c.Store.Directory()) || contained(c.Store.Directory(), b.SourcePath) {
 			return runtimeManifest{}, ErrIdentity
 		}
-		if !restRepository(b) && (contained(b.RepositoryPath, c.VaultIdentity) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath)) {
+		if !networkRepository(b) && (contained(b.RepositoryPath, c.VaultIdentity) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath)) {
 			return runtimeManifest{}, ErrIdentity
 		}
-		paths := []string{b.SourcePath}
-		if !restRepository(b) {
-			paths = append(paths, b.RepositoryPath)
-		}
-		for _, p := range paths {
+		for _, p := range bindingPaths(b) {
 			if contained(p, c.RuntimeDirectory) || contained(c.RuntimeDirectory, p) {
 				return runtimeManifest{}, ErrUnavailable
 			}
 		}
 		if c.SourceProcess != nil {
-			for _, path := range paths {
+			for _, path := range bindingPaths(b) {
 				if contained(path, c.SourceProcess.ScratchDirectory) || contained(c.SourceProcess.ScratchDirectory, path) {
 					return runtimeManifest{}, ErrUnavailable
 				}
 			}
 		}
-		if !restRepository(b) && (contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath)) {
+		if !networkRepository(b) && (contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath)) {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		found := false
@@ -191,11 +275,32 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 		if !found {
 			return runtimeManifest{}, ErrIdentity
 		}
+		if s3Repository(b) {
+			// The RustFS credentials run as opaque vault bindings (SEC-008):
+			// both references must resolve inside the vault with the matching
+			// source, repository and purpose before the binding is accepted.
+			for _, credential := range []struct {
+				ref     state.VaultReference
+				purpose string
+			}{{*b.S3AccessKey, "s3-access-key"}, {*b.S3SecretKey, "s3-secret-key"}} {
+				present := false
+				for _, s := range secrets {
+					if s.ID == credential.ref.ID && s.SourceID == b.SourceID && s.RepositoryID == b.RepositoryID && s.Purpose == credential.purpose && s.Version >= credential.ref.Version {
+						present = true
+					}
+				}
+				if !present {
+					return runtimeManifest{}, ErrIdentity
+				}
+			}
+		}
 	}
 	for i, a := range out.Bindings {
 		for _, b := range out.Bindings[i+1:] {
-			for _, ap := range []string{a.SourcePath, a.RepositoryPath} {
-				for _, bp := range []string{b.SourcePath, b.RepositoryPath} {
+			// Network bindings carry no repository path; only the local model
+			// contributes one to the overlap check.
+			for _, ap := range bindingPaths(a) {
+				for _, bp := range bindingPaths(b) {
 					if contained(ap, bp) || contained(bp, ap) {
 						return runtimeManifest{}, ErrIdentity
 					}
@@ -208,6 +313,18 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 	}
 	return out, nil
 }
+
+// bindingPaths lists the filesystem paths a binding protects: the source and,
+// for the local model, the repository directory. Network repositories carry no
+// local path.
+func bindingPaths(b Binding) []string {
+	paths := []string{b.SourcePath}
+	if !networkRepository(b) {
+		paths = append(paths, b.RepositoryPath)
+	}
+	return paths
+}
+
 func openRuntime(c Config, manifest runtimeManifest, create bool) (*os.Root, *os.File, error) {
 	path, err := privatefs.Destination(c.RuntimeDirectory)
 	if err != nil || path != c.RuntimeDirectory {

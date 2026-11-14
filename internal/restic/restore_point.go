@@ -50,9 +50,9 @@ func (a *Adapter) QualifyRestorePoint(ctx context.Context, claim state.Claim, de
 		return QualifiedRestorePoint{}, err
 	}
 	var qualified QualifiedRestorePoint
-	err = a.withPassword(ctx, current, b, func(password []byte) error {
+	err = a.withPassword(ctx, current, b, func(password []byte, creds *s3Credentials) error {
 		var err error
-		qualified, err = a.qualifyRestoreNative(ctx, b, request, pointJob, password)
+		qualified, err = a.qualifyRestoreNative(ctx, b, request, pointJob, password, creds)
 		if err != nil {
 			return err
 		}
@@ -90,11 +90,11 @@ func (a *Adapter) pointJob(ctx context.Context, b Binding, pointID, reference st
 	}
 	return state.Claim{}, ErrUncertain
 }
-func (a *Adapter) qualifyRestoreNative(ctx context.Context, b Binding, request state.RestoreRequest, job state.Claim, password []byte) (QualifiedRestorePoint, error) {
-	return a.qualifyNativePoint(ctx, b, request.PointReference, job, password)
+func (a *Adapter) qualifyRestoreNative(ctx context.Context, b Binding, request state.RestoreRequest, job state.Claim, password []byte, creds *s3Credentials) (QualifiedRestorePoint, error) {
+	return a.qualifyNativePoint(ctx, b, request.PointReference, job, password, creds)
 }
-func (a *Adapter) qualifyNativePoint(ctx context.Context, b Binding, reference string, job state.Claim, password []byte) (QualifiedRestorePoint, error) {
-	points, err := a.nativeInventory(ctx, b, password)
+func (a *Adapter) qualifyNativePoint(ctx context.Context, b Binding, reference string, job state.Claim, password []byte, creds *s3Credentials) (QualifiedRestorePoint, error) {
+	points, err := a.nativeInventory(ctx, b, password, creds)
 	if err != nil {
 		return QualifiedRestorePoint{}, err
 	}

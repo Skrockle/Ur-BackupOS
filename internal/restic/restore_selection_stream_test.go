@@ -200,7 +200,7 @@ func TestNativeDumpStreamArgumentsStayLiteralAndCommandBound(t *testing.T) {
 		if validNativeDump(args) {
 			t.Fatal("unsafe selector accepted", selector)
 		}
-		result, err := (&engine{}).invokeOutput(context.Background(), Binding{}, nil, time.Time{}, &bytes.Buffer{}, args...)
+		result, err := (&engine{}).invokeOutput(context.Background(), Binding{}, nil, nil, time.Time{}, &bytes.Buffer{}, args...)
 		if err == nil || result.Started || !result.Quiet {
 			t.Fatal("invalid selector reached native execution")
 		}

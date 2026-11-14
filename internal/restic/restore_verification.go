@@ -109,12 +109,12 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 			resultErr = ErrUncertain
 		}
 	}()
-	resultErr = a.withPassword(ctx, op.claim, op.binding, func(password []byte) error {
-		point, err := a.qualifyRestoreInspection(op, e, password)
+	resultErr = a.withPassword(ctx, op.claim, op.binding, func(password []byte, creds *s3Credentials) error {
+		point, err := a.qualifyRestoreInspection(op, e, password, creds)
 		if err != nil {
 			return err
 		}
-		catalog, err := a.loadRestoreCatalog(ctx, op.claim, op.binding, point, password, func() bool { return destination.Check() == nil })
+		catalog, err := a.loadRestoreCatalog(ctx, op.claim, op.binding, point, password, creds, func() bool { return destination.Check() == nil })
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		}
 		defer clearRestoreTargetScratch(targetState)
 		facts, err := compareRestoreSelection(ctx, catalog, e.plan.Paths, func(selector string, consume func(io.Reader) error) error {
-			native, err := a.engine.invokeStream(ctx, op.binding, password, consume, "dump", "--archive", "tar", point.SnapshotID()+":"+op.binding.SourcePath, selector)
+			native, err := a.engine.invokeStream(ctx, op.binding, password, creds, consume, "dump", "--archive", "tar", point.SnapshotID()+":"+op.binding.SourcePath, selector)
 			if !native.Quiet {
 				return ErrUncertain
 			}
@@ -177,7 +177,7 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		if err := checkRestoreTargetStable(ctx, op.root, catalog, targetState); err != nil {
 			return err
 		}
-		freshPoint, err := a.qualifyRestoreInspection(op, e, password)
+		freshPoint, err := a.qualifyRestoreInspection(op, e, password, creds)
 		if err != nil || freshPoint.SnapshotID() != point.SnapshotID() || freshPoint.digest != point.digest || !freshPoint.snapshot.Time.Equal(point.snapshot.Time) {
 			if err != nil {
 				return err

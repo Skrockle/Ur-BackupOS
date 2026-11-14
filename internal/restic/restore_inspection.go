@@ -112,8 +112,8 @@ func (a *Adapter) openRestoreInspectionMode(ctx context.Context, claim state.Cla
 	return &restoreInspection{ctx, current, pointJob, request, b, start, process, journal, root, target}, cleanup, nil
 }
 
-func (a *Adapter) qualifyRestoreInspection(op *restoreInspection, e *RestoreExecution, password []byte) (QualifiedRestorePoint, error) {
-	point, err := a.qualifyRestoreNative(op.ctx, op.binding, op.request, op.pointJob, password)
+func (a *Adapter) qualifyRestoreInspection(op *restoreInspection, e *RestoreExecution, password []byte, creds *s3Credentials) (QualifiedRestorePoint, error) {
+	point, err := a.qualifyRestoreNative(op.ctx, op.binding, op.request, op.pointJob, password, creds)
 	if err != nil {
 		return point, err
 	}

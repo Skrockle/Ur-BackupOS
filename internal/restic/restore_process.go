@@ -137,8 +137,8 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 	if err != nil {
 		return execution, err
 	}
-	resultErr = a.withPassword(ctx, current, b, func(password []byte) error {
-		point, err := a.qualifyRestoreNative(ctx, b, request, pointJob, password)
+	resultErr = a.withPassword(ctx, current, b, func(password []byte, creds *s3Credentials) error {
+		point, err := a.qualifyRestoreNative(ctx, b, request, pointJob, password, creds)
 		if err != nil {
 			return err
 		}

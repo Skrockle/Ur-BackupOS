@@ -101,7 +101,14 @@ func (a *Adapter) pruneJobParameters(ctx context.Context, claim state.Claim) (st
 	if err != nil || !a.pruneProfile() || claim.Kind != "prune" || claim.ArchiveTargetID != "" || r.PolicyID != claim.PolicyID {
 		return state.PruneRequest{}, ErrUnavailable
 	}
-	if _, ok := a.bindings[claim.PolicyID]; !ok {
+	b, ok := a.bindings[claim.PolicyID]
+	if !ok {
+		return state.PruneRequest{}, ErrUnavailable
+	}
+	// The S3 bucket policy is append-only: deletion is denied at the storage
+	// layer, so the prune profile never runs against an S3 binding. The
+	// rejection comes before any journal or native work.
+	if s3Repository(b) {
 		return state.PruneRequest{}, ErrUnavailable
 	}
 	return r, nil
@@ -174,13 +181,13 @@ func (a *Adapter) executePrune(ctx context.Context, claim state.Claim) error {
 		}
 		return nil
 	}
-	err = a.withPassword(ctx, current, b, func(password []byte) error {
-		if _, err := a.engine.invoke(ctx, b, password, time.Time{}, "prune", "--max-unused", "5%", "--max-repack-size", MaxRepackPerPass); err != nil {
+	err = a.withPassword(ctx, current, b, func(password []byte, creds *s3Credentials) error {
+		if _, err := a.engine.invoke(ctx, b, password, creds, time.Time{}, "prune", "--max-unused", "5%", "--max-repack-size", MaxRepackPerPass); err != nil {
 			return err
 		}
 		// The engine invokes with --json: the check reports its summary as
 		// JSON with the error count.
-		check, err := a.engine.invoke(ctx, b, password, time.Time{}, "check")
+		check, err := a.engine.invoke(ctx, b, password, creds, time.Time{}, "check")
 		if err != nil {
 			return err
 		}

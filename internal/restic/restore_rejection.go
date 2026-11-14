@@ -257,12 +257,12 @@ func (a *Adapter) PreflightRestoreSelection(ctx context.Context, claim state.Cla
 			resultErr = ErrUncertain
 		}
 	}()
-	resultErr = a.withPassword(op.ctx, op.claim, op.binding, func(password []byte) error {
-		point, err := a.qualifyRestoreNative(op.ctx, op.binding, op.request, op.pointJob, password)
+	resultErr = a.withPassword(op.ctx, op.claim, op.binding, func(password []byte, creds *s3Credentials) error {
+		point, err := a.qualifyRestoreNative(op.ctx, op.binding, op.request, op.pointJob, password, creds)
 		if err != nil {
 			return err
 		}
-		catalog, err := a.loadRestoreCatalog(op.ctx, op.claim, op.binding, point, password, func() bool { return op.destination.Check() == nil })
+		catalog, err := a.loadRestoreCatalog(op.ctx, op.claim, op.binding, point, password, creds, func() bool { return op.destination.Check() == nil })
 		if err != nil {
 			return err
 		}
@@ -326,15 +326,15 @@ func (a *Adapter) inspectRestoreRejection(ctx context.Context, current state.Cla
 		return outcome, err
 	}
 	defer release()
-	resultErr = a.withPassword(op.ctx, op.claim, op.binding, func(password []byte) error {
-		point, err := a.qualifyRestoreNative(op.ctx, op.binding, op.request, op.pointJob, password)
+	resultErr = a.withPassword(op.ctx, op.claim, op.binding, func(password []byte, creds *s3Credentials) error {
+		point, err := a.qualifyRestoreNative(op.ctx, op.binding, op.request, op.pointJob, password, creds)
 		if err != nil {
 			return err
 		}
 		if point.SnapshotID() != proof.record.SnapshotID || point.digest != proof.record.SnapshotDigest {
 			return ErrIdentity
 		}
-		catalog, err := a.loadRestoreCatalog(op.ctx, op.claim, op.binding, point, password, func() bool { return op.destination.Check() == nil })
+		catalog, err := a.loadRestoreCatalog(op.ctx, op.claim, op.binding, point, password, creds, func() bool { return op.destination.Check() == nil })
 		if err != nil {
 			return err
 		}

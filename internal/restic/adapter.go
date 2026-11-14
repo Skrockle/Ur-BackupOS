@@ -133,14 +133,14 @@ func (a *Adapter) binding(ctx context.Context, c state.Claim) (Binding, error) {
 	}
 	return b, nil
 }
-func (a *Adapter) withPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte) error) error {
+func (a *Adapter) withPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte, *s3Credentials) error) error {
 	var startBefore time.Time
 	if c.Kind == state.CatalogJob && !c.Reconciling {
 		startBefore = c.StartBefore
 	}
 	return a.withPasswordBefore(ctx, c, b, startBefore, consume)
 }
-func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Binding, startBefore time.Time, consume func([]byte) error) error {
+func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Binding, startBefore time.Time, consume func([]byte, *s3Credentials) error) error {
 	var componentErr error
 	err := a.config.Store.UseJobSecret(ctx, c, b.Password, a.config.VaultIdentity, func(reader io.Reader) error {
 		password, e := io.ReadAll(io.LimitReader(reader, 1025))
@@ -153,11 +153,23 @@ func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Bindi
 			componentErr = ErrUnavailable
 			return componentErr
 		}
-		if e = a.engine.identityBefore(ctx, b, password, startBefore); e != nil {
+		var creds *s3Credentials
+		if s3Repository(b) {
+			// The S3 credentials resolve under the held claim, opaque from the
+			// vault; they are cleared when this consumer returns (SEC-008).
+			creds, e = a.s3VaultCredentials(ctx, c, b)
+			if e != nil {
+				componentErr = ErrUnavailable
+				return componentErr
+			}
+			defer clear(creds.AccessKey)
+			defer clear(creds.SecretKey)
+		}
+		if e = a.engine.identityBefore(ctx, b, password, creds, startBefore); e != nil {
 			componentErr = e
 			return e
 		}
-		componentErr = consume(password)
+		componentErr = consume(password, creds)
 		return componentErr
 	})
 	if err == nil {
@@ -170,6 +182,43 @@ func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Bindi
 	}
 	return ErrUnavailable
 }
+
+// maxS3CredentialBytes bounds one S3 credential value: the S3 specification
+// allows at most 128 characters per access/secret key.
+const maxS3CredentialBytes = 128
+
+// s3VaultCredentials resolves the opaque S3 credential pair for the binding
+// from the vault under the held claim. Credentials never appear in the
+// manifest, the repository address, argv or logs (SEC-008); the caller owns
+// the returned values and must clear them after use.
+func (a *Adapter) s3VaultCredentials(ctx context.Context, c state.Claim, b Binding) (*s3Credentials, error) {
+	if !s3Repository(b) {
+		return nil, nil
+	}
+	creds := &s3Credentials{}
+	pairs := []struct {
+		ref    state.VaultReference
+		target *[]byte
+	}{{*b.S3AccessKey, &creds.AccessKey}, {*b.S3SecretKey, &creds.SecretKey}}
+	for _, pair := range pairs {
+		err := a.config.Store.UseJobSecret(ctx, c, pair.ref, a.config.VaultIdentity, func(reader io.Reader) error {
+			value, e := io.ReadAll(io.LimitReader(reader, maxS3CredentialBytes+1))
+			if e != nil {
+				return ErrUnavailable
+			}
+			if len(value) < 1 || len(value) > maxS3CredentialBytes || bytes.ContainsAny(value, "\r\n\x00") {
+				return ErrUnavailable
+			}
+			*pair.target = append([]byte(nil), value...)
+			return nil
+		})
+		if err != nil || pair.target == nil || len(*pair.target) < 1 {
+			return nil, ErrUnavailable
+		}
+	}
+	return creds, nil
+}
+
 func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	ctx, leave, err := a.enter(ctx)
 	if err != nil {
@@ -282,8 +331,8 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	a.mu.Unlock()
 	return nil
 }
-func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byte) ([]Snapshot, error) {
-	points, err := a.engine.snapshots(ctx, b, password)
+func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byte, creds *s3Credentials) ([]Snapshot, error) {
+	points, err := a.engine.snapshots(ctx, b, password, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -342,8 +391,8 @@ func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, er
 	if op != nil && !sameRequest(op.Request, makeRequest(a.manifest.Instance, b, c)) {
 		return outcome, ErrUncertain
 	}
-	err = a.withPassword(ctx, c, b, func(password []byte) error {
-		points, e := a.nativeInventory(ctx, b, password)
+	err = a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+		points, e := a.nativeInventory(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}
@@ -433,12 +482,12 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 			return ErrUnavailable
 		}
 	}
-	return a.withPassword(ctx, c, b, func(password []byte) error {
+	return a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
 		if !nativeLocksAbsent(b) {
 			return ErrUncertain
 		}
 		// Check the native inventory before preparing an irreversible launch record.
-		if _, e := a.nativeInventory(ctx, b, password); e != nil {
+		if _, e := a.nativeInventory(ctx, b, password, creds); e != nil {
 			return e
 		}
 		if !c.StartBefore.IsZero() && !time.Now().Before(c.StartBefore) {
@@ -458,7 +507,7 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 		if a.source != nil {
 			native, runErr = a.source.invoke(ctx, a.engine, a.config.Store, b, c, a.manifest.Instance, password)
 		} else {
-			native, runErr = a.engine.invoke(ctx, b, password, c.StartBefore, args...)
+			native, runErr = a.engine.invoke(ctx, b, password, creds, c.StartBefore, args...)
 		}
 		if !native.Quiet {
 			a.mu.Lock()
@@ -484,7 +533,7 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 		if runErr == nil && summaryErr == nil {
 			// Native metadata is read again after the process exited. It must identify
 			// precisely this operation; the stdout snapshot ID is never sufficient.
-			points, e := a.engine.snapshots(ctx, b, password)
+			points, e := a.engine.snapshots(ctx, b, password, creds)
 			if e != nil {
 				return e
 			}
@@ -512,7 +561,7 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 			result.Status = "failed"
 			// Exit 3 can publish a partial snapshot. Keep its identity as a rejected
 			// artifact so startup never mistakes it for a healthy recovery point.
-			points, e := a.engine.snapshots(ctx, b, password)
+			points, e := a.engine.snapshots(ctx, b, password, creds)
 			if e != nil {
 				return e
 			}

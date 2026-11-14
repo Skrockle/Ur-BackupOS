@@ -54,11 +54,14 @@ func openEngine(binary, runtimeDir string, guard *os.File) (*engine, error) {
 	}
 	return &engine{f, guard, runtimeDir}, nil
 }
-func (e *engine) invoke(ctx context.Context, b Binding, password []byte, startBefore time.Time, args ...string) (nativeResult, error) {
-	return e.invokeOutput(ctx, b, password, startBefore, nil, args...)
+func (e *engine) invoke(ctx context.Context, b Binding, password []byte, creds *s3Credentials, startBefore time.Time, args ...string) (nativeResult, error) {
+	return e.invokeOutput(ctx, b, password, creds, startBefore, nil, args...)
 }
 
-func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, startBefore time.Time, output io.Writer, args ...string) (nativeResult, error) {
+// invokeOutput runs the pinned engine with the binding's repository address.
+// The S3 credentials reach the engine through the process environment only
+// (SEC-008); the output must never carry the password or the credentials.
+func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, creds *s3Credentials, startBefore time.Time, output io.Writer, args ...string) (nativeResult, error) {
 	failed := nativeResult{Exit: -1, Quiet: true}
 	if output != nil && !validNativeDump(args) {
 		return failed, ErrProtocol
@@ -86,12 +89,8 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, s
 	if err != nil || closeErr != nil {
 		return failed, ErrUnavailable
 	}
-	repo := b.RepositoryPath
-	if restRepository(b) {
-		repo = b.RepositoryURL
-	}
-	options := []string{"--repo", repo, "--password-file", "/proc/self/fd/4", "--json", "--no-cache"}
-	if restRepository(b) {
+	options := []string{"--repo", repositoryAddress(b), "--password-file", "/proc/self/fd/4", "--json", "--no-cache"}
+	if networkRepository(b) {
 		options = append(options, "--cacert", b.CACertPath)
 	}
 	options = append(options, args...)
@@ -100,6 +99,14 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, s
 	cmd, err := platformCommand(processCtx, e.binary, r, e.guard, e.runtime, options)
 	if err != nil {
 		return failed, err
+	}
+	if s3Repository(b) {
+		// Fail-closed: the S3 engine requires the opaque vault credential pair;
+		// it reaches the process through the environment, never argv (SEC-008).
+		if creds == nil {
+			return failed, ErrUnavailable
+		}
+		cmd.Env = append(cmd.Env, s3CredentialEnvironment(creds.AccessKey, creds.SecretKey)...)
 	}
 	out, stderr := &boundedOutput{cancel: cancelProcess}, &boundedOutput{cancel: cancelProcess}
 	var progress *progressOutput
@@ -135,6 +142,9 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, s
 	if bytes.Contains(out.Bytes(), password) || bytes.Contains(stderr.Bytes(), password) {
 		return nativeResult{Exit: -1, Started: true, Quiet: result.Quiet}, ErrProtocol
 	}
+	if creds != nil && (bytes.Contains(out.Bytes(), creds.AccessKey) || bytes.Contains(stderr.Bytes(), creds.AccessKey) || bytes.Contains(out.Bytes(), creds.SecretKey) || bytes.Contains(stderr.Bytes(), creds.SecretKey)) {
+		return nativeResult{Exit: -1, Started: true, Quiet: result.Quiet}, ErrProtocol
+	}
 	result.Stdout = append([]byte(nil), out.Bytes()...)
 	if processCtx.Err() != nil || err != nil || !result.Quiet {
 		return result, ErrEngine
@@ -167,12 +177,60 @@ func validNativeDump(args []string) bool {
 	canonical, err := literalpaths.CanonicalPaths([]string{name})
 	return err == nil && len(canonical) == 1 && canonical[0] == name && name != "."
 }
+
+// repositoryAddress reports the native --repo address for the binding: the
+// local repository path, the pinned REST URL or the pinned S3 endpoint form.
+func repositoryAddress(b Binding) string {
+	switch {
+	case restRepository(b):
+		return b.RepositoryURL
+	case s3Repository(b):
+		return s3RepositoryAddress(b)
+	default:
+		return b.RepositoryPath
+	}
+}
+
+// s3RepositoryAddress builds the restic S3 target from the pinned binding:
+// s3:https://host[:port]/bucket[/prefix]. Credentials never appear in the
+// address; they reach the engine through the process environment (SEC-008).
+func s3RepositoryAddress(b Binding) string {
+	address := "s3:" + b.Endpoint + "/" + b.Bucket
+	if b.Prefix != "" {
+		address += "/" + b.Prefix
+	}
+	return address
+}
+
+// s3Credentials is the opaque RustFS credential pair resolved from the vault
+// at runtime under the held claim. It never appears in the manifest, the
+// repository address, argv or logs (SEC-008).
+type s3Credentials struct {
+	AccessKey []byte
+	SecretKey []byte
+}
+
+// s3CredentialEnvironment returns the environment pair restic's S3 backend
+// reads. The pair reaches the pinned engine through the process environment,
+// never argv, the repository address or logs (SEC-008).
+func s3CredentialEnvironment(access, secret []byte) []string {
+	return []string{"AWS_ACCESS_KEY_ID=" + string(access), "AWS_SECRET_ACCESS_KEY=" + string(secret)}
+}
+
 func verifyConfig(b Binding) error {
 	if restRepository(b) {
 		// The REST backend keeps its config on the appliance; the engine's
 		// identity invocation binds the repository over the network, so the
 		// binding must carry the REST URL and the pinned TLS CA.
 		if b.RepositoryURL == "" || b.CACertPath == "" {
+			return ErrIdentity
+		}
+		return nil
+	}
+	if s3Repository(b) {
+		// The S3 backend keeps its config in the bucket; the binding must
+		// carry the pinned TLS endpoint, the per-source bucket and the CA.
+		if b.Endpoint == "" || b.Bucket == "" || b.CACertPath == "" {
 			return ErrIdentity
 		}
 		return nil
@@ -187,11 +245,11 @@ func verifyConfig(b Binding) error {
 	}
 	return nil
 }
-func (e *engine) identity(ctx context.Context, b Binding, password []byte) error {
-	return e.identityBefore(ctx, b, password, time.Time{})
+func (e *engine) identity(ctx context.Context, b Binding, password []byte, creds *s3Credentials) error {
+	return e.identityBefore(ctx, b, password, creds, time.Time{})
 }
-func (e *engine) identityBefore(ctx context.Context, b Binding, password []byte, startBefore time.Time) error {
-	result, err := e.invoke(ctx, b, password, startBefore, "cat", "config")
+func (e *engine) identityBefore(ctx context.Context, b Binding, password []byte, creds *s3Credentials, startBefore time.Time) error {
+	result, err := e.invoke(ctx, b, password, creds, startBefore, "cat", "config")
 	if err != nil {
 		return err
 	}
@@ -207,8 +265,8 @@ func (e *engine) identityBefore(ctx context.Context, b Binding, password []byte,
 	}
 	return nil
 }
-func (e *engine) snapshots(ctx context.Context, b Binding, password []byte) ([]Snapshot, error) {
-	result, err := e.invoke(ctx, b, password, time.Time{}, "snapshots")
+func (e *engine) snapshots(ctx context.Context, b Binding, password []byte, creds *s3Credentials) ([]Snapshot, error) {
+	result, err := e.invoke(ctx, b, password, creds, time.Time{}, "snapshots")
 	if err != nil {
 		return nil, err
 	}

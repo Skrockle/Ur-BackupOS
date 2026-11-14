@@ -50,12 +50,12 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 			resultErr = ErrUncertain
 		}
 	}()
-	resultErr = a.withPassword(ctx, current, b, func(password []byte) error {
-		point, err := a.qualifyRestoreInspection(op, execution, password)
+	resultErr = a.withPassword(ctx, current, b, func(password []byte, creds *s3Credentials) error {
+		point, err := a.qualifyRestoreInspection(op, execution, password, creds)
 		if err != nil {
 			return err
 		}
-		native, err := a.engine.invoke(ctx, b, password, time.Time{}, "cat", "tree", point.SnapshotID()+":"+filepath.Dir(b.SourcePath))
+		native, err := a.engine.invoke(ctx, b, password, creds, time.Time{}, "cat", "tree", point.SnapshotID()+":"+filepath.Dir(b.SourcePath))
 		if !native.Quiet {
 			a.fenceRestore(current.ExecutionID)
 			return ErrUncertain

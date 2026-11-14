@@ -36,8 +36,8 @@ func (a *Adapter) RetentionCandidates(ctx context.Context, c state.Claim, policy
 		return nil, ErrUncertain
 	}
 	var verdicts []archives.Verdict
-	err = a.withPassword(ctx, c, b, func(password []byte) error {
-		points, e := a.nativeInventory(ctx, b, password)
+	err = a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+		points, e := a.nativeInventory(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}

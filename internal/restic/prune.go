@@ -86,8 +86,8 @@ func (a *Adapter) pruneInternal(ctx context.Context, c state.Claim, b Binding, p
 		return PruneOutcome{}, err
 	}
 	var outcome PruneOutcome
-	err = a.withPassword(ctx, c, b, func(password []byte) error {
-		points, e := a.nativeInventory(ctx, b, password)
+	err = a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+		points, e := a.nativeInventory(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}
@@ -111,10 +111,10 @@ func (a *Adapter) pruneInternal(ctx context.Context, c state.Claim, b Binding, p
 		args := make([]string, 0, len(ids)+1)
 		args = append(args, "forget")
 		args = append(args, ids...)
-		if _, e = a.engine.invoke(ctx, b, password, time.Time{}, args...); e != nil {
+		if _, e = a.engine.invoke(ctx, b, password, creds, time.Time{}, args...); e != nil {
 			return e
 		}
-		points, e = a.nativeInventory(ctx, b, password)
+		points, e = a.nativeInventory(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}

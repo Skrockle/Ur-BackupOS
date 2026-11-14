@@ -12,12 +12,12 @@ import (
 // scheduled catalog jobs.
 // Only the fixed authenticated snapshot/root and bounded native tree IDs enter
 // the engine. live keeps the owning destination/inspection binding current.
-func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b Binding, point QualifiedRestorePoint, password []byte, live func() bool) (*restoreCatalog, error) {
+func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b Binding, point QualifiedRestorePoint, password []byte, creds *s3Credentials, live func() bool) (*restoreCatalog, error) {
 	load := func(kind, selector string) ([]byte, error) {
 		if _, err := a.config.Store.InspectClaim(ctx, claim, time.Now().UTC()); err != nil || ctx.Err() != nil || !live() {
 			return nil, ErrUnavailable
 		}
-		native, err := a.engine.invoke(ctx, b, password, time.Time{}, "cat", kind, selector)
+		native, err := a.engine.invoke(ctx, b, password, creds, time.Time{}, "cat", kind, selector)
 		if !native.Quiet {
 			a.fenceRestore(claim.ExecutionID)
 			return nil, ErrUncertain

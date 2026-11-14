@@ -56,8 +56,8 @@ func consumeNativeStream(ctx context.Context, produce func(context.Context, io.W
 	return finished.result, finished.err
 }
 
-func (e *engine) invokeStream(ctx context.Context, b Binding, password []byte, consume func(io.Reader) error, args ...string) (nativeResult, error) {
+func (e *engine) invokeStream(ctx context.Context, b Binding, password []byte, creds *s3Credentials, consume func(io.Reader) error, args ...string) (nativeResult, error) {
 	return consumeNativeStream(ctx, func(operation context.Context, w io.Writer) (nativeResult, error) {
-		return e.invokeOutput(operation, b, password, time.Time{}, w, args...)
+		return e.invokeOutput(operation, b, password, creds, time.Time{}, w, args...)
 	}, consume)
 }

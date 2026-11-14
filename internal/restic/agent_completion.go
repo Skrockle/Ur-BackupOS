@@ -241,7 +241,7 @@ func (v *AgentCompletion) Close() error {
 	}
 }
 
-func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte) error) error {
+func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte, *s3Credentials) error) error {
 	var componentErr error
 	err := v.store.UseJobSecret(ctx, c, b.Password, v.vaultIdentity, func(reader io.Reader) error {
 		password, e := io.ReadAll(io.LimitReader(reader, 1025))
@@ -254,11 +254,13 @@ func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Bin
 			componentErr = ErrUnavailable
 			return componentErr
 		}
-		if e = v.engine.identityBefore(ctx, b, password, time.Time{}); e != nil {
+		if e = v.engine.identityBefore(ctx, b, password, nil, time.Time{}); e != nil {
 			componentErr = e
 			return e
 		}
-		componentErr = consume(password)
+		// The agent-completion verification carries no S3 credentials: agent
+		// paths are not qualified for the S3 backend and fail closed (SEC-008).
+		componentErr = consume(password, nil)
 		return componentErr
 	})
 	if err == nil {
@@ -291,8 +293,8 @@ func (v *AgentCompletion) Verify(ctx context.Context, c state.Claim) (VerifiedAg
 		// A foreign policy is never adopted for independent verification.
 		return outcome, ErrUnavailable
 	}
-	err = v.withPassword(ctx, c, b, func(password []byte) error {
-		points, e := v.engine.snapshots(ctx, b, password)
+	err = v.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+		points, e := v.engine.snapshots(ctx, b, password, nil)
 		if e != nil {
 			return e
 		}

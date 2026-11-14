@@ -36,19 +36,19 @@ func (a *Adapter) authenticateCatalogResult(ctx context.Context, current state.C
 	defer cancel()
 	stop := a.observeReadClaim(operation, current, destination, true, state.CatalogJob, cancel)
 	defer stop()
-	err := a.withPasswordBefore(operation, current, b, time.Time{}, func(password []byte) error {
+	err := a.withPasswordBefore(operation, current, b, time.Time{}, func(password []byte, creds *s3Credentials) error {
 		job, err := a.pointJob(operation, b, intent.PointJobID, intent.PointReference)
 		if err != nil {
 			return err
 		}
-		point, err := a.qualifyNativePoint(operation, b, intent.PointReference, job, password)
+		point, err := a.qualifyNativePoint(operation, b, intent.PointReference, job, password, creds)
 		if err != nil {
 			return err
 		}
 		if result.SnapshotID != point.SnapshotID() || result.SnapshotDigest != point.digest || !result.SnapshotTime.Equal(point.snapshot.Time) || result.Created < intent.Created.Unix() || result.Created > time.Now().UTC().Unix() {
 			return ErrUncertain
 		}
-		catalog, err := a.loadRestoreCatalog(operation, current, b, point, password, func() bool { return destination.Check() == nil })
+		catalog, err := a.loadRestoreCatalog(operation, current, b, point, password, creds, func() bool { return destination.Check() == nil })
 		if err != nil {
 			return err
 		}

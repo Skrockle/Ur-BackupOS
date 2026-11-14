@@ -104,16 +104,16 @@ func (a *Adapter) executeCatalog(ctx context.Context, claim state.Claim) error {
 	}
 	var point QualifiedRestorePoint
 	var payload []byte
-	err = a.withPassword(operation, current, b, func(password []byte) error {
+	err = a.withPassword(operation, current, b, func(password []byte, creds *s3Credentials) error {
 		job, err := a.pointJob(operation, b, intent.PointJobID, intent.PointReference)
 		if err != nil {
 			return err
 		}
-		point, err = a.qualifyNativePoint(operation, b, intent.PointReference, job, password)
+		point, err = a.qualifyNativePoint(operation, b, intent.PointReference, job, password, creds)
 		if err != nil {
 			return err
 		}
-		catalog, err := a.loadRestoreCatalog(operation, current, b, point, password, func() bool { return destination.Check() == nil })
+		catalog, err := a.loadRestoreCatalog(operation, current, b, point, password, creds, func() bool { return destination.Check() == nil })
 		if err != nil {
 			return err
 		}
