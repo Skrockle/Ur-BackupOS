@@ -64,3 +64,13 @@ Aufbau: restic-Repository `ubos-lab-restic` auf dem EC:2-Set (restic 0.19.1, Dig
 - **Systemzustand nach beiden Cuts:** XFS-Journal-Recovery bei jedem Mount ohne Reparatur; EC:2-Set nach beiden Neustarts `online: 8, offline: 0`; vorhandene Snapshots beim Neustart korrekt abgeglichen.
 
 Offen: physische Ausfalltests auf einem isolierten Testhost (Kriterium 4); E2E-Abnahme baut auf #33, #34 und #35 auf.
+## Paar-Zyklus: zwei gleichzeitige Plattenausfälle (Abnahmekriterium 2, zweiter gemessener Zyklus)
+
+Zyklus: vdisk4 (Label `ubos-lab-vdd`, Set-Position 2) und vdisk7 (`ubos-lab-vdg`, Position 5) abgekoppelt → Kaltstart mit 6/8 → beide Slots ersetzt (frische LUKS2-Container mit gleichem Label/Keyfile, XFS-Anlage durch den Nutzer — Agenten-Blockliste) → Server mit 8 Drives → Heal.
+
+- **Kaltstart (6/8):** Linux bootet sauber, kein Boot-Hang. RustFS verweigert den Start: `Local disk initialization failed: InconsistentDisk` — konsistent mit dem 7/8-Befund, kein degradierter Start mit unvollständigem Set.
+- **Bonus-Befund (safety check):** Beim ersten Startversuch mit falscher Volume-Liste (leere Verzeichnisse der fehlenden Slots auf der Systemplatte vda statt gemounteter Drives) lehnte die distinct-physical-disk-Prüfung den Start korrekt ab: `local erasure endpoints must use distinct physical disks; detected shared devices [vda => …]` — ein weiterer fail-closed-Schutz.
+- **Ersetzung beider Slots:** frische LUKS2-Container mit Label/Keyfile, `format.json` aus derselben Deployment mit `xl.this` = Set-Positions-UUID des jeweiligen Slots (Position 2: `e5fe4f3a…`, Position 5: `c790de00…`, aus `sets[0]` einer gesunden Platte) → Server startet: `online: 8, offline: 0, unknown: 0, standardSCParity: 2`.
+- **Heal aus dem EC:2-Limitfall:** Mit K=6/M=2 ist der Zwei-Platten-Ausfall der Grenzfall — der Heal rekonstruierte auf beiden frischen Slots aus exakt den 6 verbliebenen Drives: je 89 Objekt-Dateien, 58 xl.meta (System-Metadaten inklusive).
+- **Datenintegrität:** `restic check` → „no errors were found" (2/2 Snapshots); beide Snapshots vorhanden (73001275, 7aa03167); Restore von Snapshot 2 byte-identisch bis auf den bekannten Page-Cache-Fall (`newcut2` = ungespülte Live-Writes des Cut-2-Datensatzes, im commitierten Snapshot enthalten); beide Testobjekte via SigV4 bytegleich zurückgelesen (probe.bin 65.551 B, healed-check.bin 100 MiB).
+- **Renumbering:** Die wiedergehängten Platten landen erneut am Device-Ende (`/dev/vdh`, `/dev/vdi`); die on-disk LUKS-Labels bleiben die stabile Identität.
