@@ -115,6 +115,9 @@ jobs:
                   echo "  $f: covered by unit suite and critical-path Full CI" ;;
                 .github/workflows/*)
                   echo "  $f: covered by workflow lint" ;;
+                docs/*|*.md)
+                  # Documentation cannot affect compilation or tests.
+                  echo "  $f: documentation-only" ;;
                 *)
                   # Shared components and unmapped paths: fail-closed.
                   run_all=1 ;;
