@@ -37,9 +37,6 @@ jobs:
           go-version-file: .go-version
           cache: true
           cache-dependency-path: go.sum
-      - name: Run context (temporary diagnostics)
-        run: |
-          echo "github.workflow=[${{ github.workflow }}] event=[$GITHUB_EVENT_NAME] ref=[$GITHUB_REF] inputs=[$GITHUB_INPUTS]"
       - name: Formatting check
         run: make fmt-check
       - name: Unit tests
