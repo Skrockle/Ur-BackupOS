@@ -42,7 +42,7 @@ Die rohe `snapshots --json`-Form (restic 0.19.1): Array aus Snapshotobjekten mit
 
 - **Nebenlauf mit mehreren Lock-Objekten:** der Verdict belegt den Ein-Backup-Fall; mehrere gleichzeitige Backups und ihr Abbild in `locks/` (Mehrzahl) sind nicht in diesem Lauf gezählt.
 - **Lock-Objekt-Inhalt:** Name, Prefix und Lebenszyklus sind belegt; der verschlüsselte Lock-Inhalt (restic-JSON mit PID/Hostname) wurde nicht entschlüsselt ausgelesen — für das Mapping nicht nötig.
-- **TLS-Anker der Adapterkonfiguration:** `rustfs_cert.pem` verifiziert den VM-Endpoint nicht (siehe Umgebungsabweichung); die korrekte CA-Bindung im `URBACKUPOS_S3_ADAPTER_CA`-Vertrag ist zu korrigieren bzw. zu qualifizieren.
+- **TLS-Anker der Adapterkonfiguration:** die erste Einzelmessung aus dem eigenen Python-Kontext war nicht reproduzierbar; die Gegenprobe und die Adapterläufe belegen, dass beide Anker (`rustfs_cert.pem`, `gen-certs/ca.pem`) den VM-Endpoint mit strikter TLS-Prüfung verifizieren. Als `URBACKUPOS_S3_ADAPTER_CA` sind beide Dateien wirksam; die langfristig saubere Form bleibt der Aussteller-Anker (`gen-certs/ca.pem`), falls das Blattzertifikat rotiert.
 - **Getrennte Wartungsidentität / clientseitiger Append-only:** bleibt offen (RustFS IAM 501, siehe [RustFS-Labornachweis](2026-11-14-rustfs-lab.md)).
 
 ## Grenzen
