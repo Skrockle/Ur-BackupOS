@@ -178,18 +178,36 @@ func TestUnknownAndStartupConflictNeverExecute(t *testing.T) {
 	}
 }
 
+// Verify the retry transition synchronously, without relying on the worker's
+// scheduling speed or cancelling an in-flight operation after only 50 ms.
 func TestExitCodeDoesNotMeanSuccess(t *testing.T) {
 	for _, exitError := range []bool{false, true} {
 		t.Run(fmt.Sprint("exit-error-", exitError), func(t *testing.T) {
 			s, _ := store(t)
-			a := &synthetic{committed: map[string]string{}, executeErr: exitError, skipCommit: true}
+			ctx := context.Background()
+			claim, err := s.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &synthetic{
+				committed:  map[string]string{},
+				recovered:  true,
+				executeErr: exitError,
+				skipCommit: true,
+			}
 			r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: time.Second}
-			ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-			defer cancel()
-			r.Run(ctx)
-			snapshot, _ := s.Snapshot(context.Background())
-			if snapshot.Jobs[0].State != "queued" {
-				t.Fatal("absence did not schedule safe bounded retry")
+			if err := r.perform(ctx, claim); err != nil {
+				t.Fatal(err)
+			}
+			if n := a.execute.Load(); n != 1 {
+				t.Fatalf("expected exactly one native execution, got %d", n)
+			}
+			inventory, err := s.Inventory(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(inventory) != 1 || inventory[0].State != "queued" || inventory[0].Attempt != 1 || inventory[0].ExecutionID != "" {
+				t.Fatalf("absence did not schedule safe bounded retry: %+v", inventory)
 			}
 		})
 	}
