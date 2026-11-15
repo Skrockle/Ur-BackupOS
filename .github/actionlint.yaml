@@ -1,3 +1,7 @@
 self-hosted-runner:
+  # Custom labels reported by the self-hosted Gitea hardware runners
+  # (gitea-runner-hw01/hw02, VLAN 40). ubuntu-24.04 is also a known hosted
+  # label; listing it here documents that it is served by our own runners.
   labels:
     - ci-hw
+    - ubuntu-24.04

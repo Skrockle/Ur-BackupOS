@@ -2,6 +2,11 @@ name: Publish native development updates
 
 on:
   workflow_call:
+    inputs:
+      publish_dev_channel:
+        description: 'Must be the literal string "true"; publishing is skipped otherwise'
+        type: string
+        required: true
     secrets:
       DEVELOPMENT_TUF_KEYS:
         required: true
@@ -15,7 +20,11 @@ concurrency:
 
 jobs:
   publish:
-    if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    # The only caller is the guarded development-update job in ci-full.yml.
+    # The old `github.workflow == 'CI'` check did not evaluate as intended on
+    # this Gitea instance; the explicit input is observable in run logs and
+    # fails closed when the workflow is called without it.
+    if: inputs.publish_dev_channel == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
