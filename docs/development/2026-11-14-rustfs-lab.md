@@ -26,7 +26,7 @@
 
 ## Offen (sperrt die #35-Abnahme)
 
-- **Getrennte Wartungsidentität:** RustFS 1.0.5 implementiert die MinIO-kompatible Admin-User-Verwaltung nicht (`add-user`/`set-user-policy` → 501 NotImplemented); per-Quelle-Identitäten sind nicht anlegbar. Quellenfremde Zugriffe und clientseitiger Append-only (Delete nur auf `locks/`) sind deshalb nicht per-User testbar. Die Admin-API ist nur mit denselben Root-Credentials erreichbar.
+- **Getrennte Wartungsidentität:** RustFS 1.0.5 implementiert die MinIO-kompatible Admin-User-Verwaltung nicht (`add-user`/`set-user-policy` → 501 NotImplemented); per-Quelle-Identitäten sind nicht anlegbar. Quellenfremde Zugriffe und clientseitiger Append-only (Delete nur auf `locks/`) sind deshalb nicht per-User testbar. Die Admin-API ist nur mit denselben Root-Credentials erreichbar. **Korrektur (15.11., [IAM-Qualifikation](2026-11-15-rustfs-iam-qualification.md)):** das Probe sprach den MinIO-Legacy-Pfad `/minio/admin/v3` an; der dokumentierte Pfad `/rustfs/admin/v3` implementiert User-Verwaltung und Policy-Bindung (`set-user-or-group-policy`, Param `userOrGroup`) — getrennte Wartungsidentität und per-User Append-only (Delete nur auf `locks/`) sind ausdrückbar und wirksam (DELETE auf Daten 403, auf `locks/` 204).
 - **Schreiben über vorhandene Backupobjekte:** Die Löschablehnung über Bucket-Policy-Deny ist nachgewiesen; ein PutObject-Verbot vorhandener Objekte ist über S3-Policies nicht direkt ausdrückbar (Kandidaten: Object-Lock/Versionierung, zu qualifizieren).
 - **Build aus gepinnter Quelle** mit fixierter Rust-Toolchain als stärkere Herkunftsstufe (die Release-Summen sind unsigniert).
 - **Schwachstellenprüfung** des RustFS-Binärstands vor jeder Lieferung.
