@@ -5,3 +5,4 @@ self-hosted-runner:
   labels:
     - ci-hw
     - ubuntu-24.04
+    - ubuntu-latest
