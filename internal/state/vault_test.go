@@ -177,6 +177,64 @@ func TestVaultManagedUserRecheckedAfterOperation(t *testing.T) {
 	}
 }
 
+func TestVaultJobCancellationAndAuditFailureRollBack(t *testing.T) {
+	for _, scenario := range []string{"cancel before", "cancel during", "audit failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, _, key := vaultFixture(t)
+			defer s.Close()
+			ctx := context.Background()
+			claim := mustClaim(t, s, time.Now().UTC())
+			if err := s.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic-cancellation-marker")); err != nil {
+				t.Fatal(err)
+			}
+			var before int
+			if err := s.db.QueryRow("SELECT count(*) FROM vault_events").Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "audit failure" {
+				if _, err := s.db.Exec(`CREATE TRIGGER reject_test_vault_event BEFORE INSERT ON vault_events BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			operationCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if scenario == "cancel before" {
+				cancel()
+			}
+			called := false
+			err := s.vaultOperation(operationCtx, VaultCaller{job: &claim}, "secret.released", "nas-password", func(ctx context.Context, tx *sql.Tx, _ access.Principal) error {
+				called = true
+				if _, err := tx.ExecContext(ctx, "INSERT INTO sources(id,kind) VALUES(?,?)", "uncommitted-source", "linux"); err != nil {
+					return err
+				}
+				if scenario == "cancel during" {
+					cancel()
+				}
+				return nil
+			})
+			if err == nil || called != (scenario != "cancel before") {
+				t.Fatalf("callback=%v error=%v", called, err)
+			}
+			var after, inserted int
+			if err := s.db.QueryRow("SELECT count(*) FROM vault_events").Scan(&after); err != nil || after != before {
+				t.Fatalf("audit changed after failed transaction: %d -> %d, %v", before, after, err)
+			}
+			if err := s.db.QueryRow("SELECT count(*) FROM sources WHERE id='uncommitted-source'").Scan(&inserted); err != nil || inserted != 0 {
+				t.Fatalf("partial transaction survived: %d, %v", inserted, err)
+			}
+			if _, err := s.InspectClaim(ctx, claim, time.Now().UTC()); err != nil {
+				t.Fatalf("failure changed protected claim: %v", err)
+			}
+			if scenario == "cancel before" || scenario == "audit failure" {
+				consumed := false
+				if err := s.UseJobSecret(operationCtx, claim, VaultReference{ID: "nas-password", Version: 1}, key, func(io.Reader) error { consumed = true; return nil }); err == nil || consumed {
+					t.Fatal("failed operation released secret")
+				}
+			}
+		})
+	}
+}
+
 func TestVaultVersionsAuditAndJobBinding(t *testing.T) {
 	s, dir, key := vaultFixture(t)
 	defer s.Close()
