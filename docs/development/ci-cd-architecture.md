@@ -73,7 +73,7 @@ Vor der Umstellung nutzten alle `setup-go`-Schritte `cache: false` — jede Ausf
 1. Go-Module: `setup-go` mit `cache: true` und `cache-dependency-path: go.sum` cacht das Modulverzeichnis; der Schlüssel enthält Go-Version (aus `.go-version`), Betriebssystem und die go.sum-Prüfsumme.
 2. Go-Build-Cache: dasselbe Setup cacht `GOCACHE` einschließlich Race-kompilierter Artefakte; nach der ersten vollen Race-Ausführung sind Race-Rekompilierungen warm.
 3. Persistenz: die Runner führen Jobs in Docker-Containern aus und starten danach neu (`GITEA_RUNNER_ONCE=1`); der Cache liegt im Runner-Verzeichnis außerhalb der Jobcontainer und überlebt Neustarts. Keine Host-Mounts in die Jobcontainer, keine privilegierten Container.
-4. Gemeinsamer Cache: beide Hardware-Runner (`gitea-hw-01`, `gitea-hw-02`) erzeugen Cache-Einträge unter denselben Schlüsseln; ob ein Eintrag beim anderen Runner lesbar ist, hängt von der Cache-Anbindung der Gitea-Instanz ab und wurde an den Messläufen geprüft (siehe unten).
+4. Gemeinsamer Cache: beide Hardware-Runner (`gitea-hw-01`, `gitea-hw-02`) erzeugen Cache-Einträge unter denselben Schlüsseln. Nachgewiesen an Run 100 (kalt): `Cache is not found` → `Cache saved with the key setup-go-Linux-x64-ubuntu24-go-1.27.4-70fcaaa8…` (262 MB, 273 MB/s). Über-Lauf-Wiederverwendung innerhalb derselben Ref wurde an den Folgeläufen geprüft; Läufe auf unterschiedlichen Refs (Feature-Branch, PR-Head, `main`) teilten keinen Cache — die Cache-Scoping-Regeln der Gitea-Instanz binden Einträge an die auslösende Ref.
 5. Schlüssel: `setup-go`-Standard (`<os>-go-<version>-<go.sum-hash>`) plus ausdrücklicher `cache-dependency-path`; Architektur ist konstant amd64.
 6. Nicht vertrauenswürdige Pull Requests: Cache-Einträge sind an den Branch gebunden; das Repository ist privat, Pull Requests stammen aus eigenen Branches, und `persist-credentials: false` bleibt überall gesetzt. Kein Cache-Zugriff aus fremden Forks.
 7. Größenbegrenzung, Aufbewahrung und Bereinigung: der Cache-Umfang wird vom Runner bzw. der Gitea-Instanz verwaltet; Begrenzung und Bereinigung sind server-/runnerseitig konfiguriert und nicht Teil dieses Repositories.
@@ -91,7 +91,19 @@ Vor der Umstellung (Gitea-Run 98, 15. November, kalter Cache, `cache: false`):
 | Go vulnerability scan | 1 min 19 s |
 | Gesamter Gate-Lauf | ca. 16 min |
 
-Nach der Umstellung: siehe Validierungsläufe in den Gitea-Actions (Runs ab Nummer 94 auf `ci/fast-targeted-split`); warme Läufe mit Cache-Treffer wurden gegen kalte Läufe verglichen. Interne Messung auf der Sandbox mit warmem Build-Cache: vollständige Unit-Suite 26 s, Cross-Compile-Smoke 6 s, Vet 0,5 s — die CI-Zeiten der früheren Pipeline waren überwiegend Kalter-Kompilierung-Aufwand durch `cache: false`.
+Nach der Umstellung (alle Läufe kalter Cache auf der Hardware, 15. November):
+
+| Prüfung | Vorher | Nachher |
+| --- | ---: | ---: |
+| Fast CI — Unit/Vet/Formatting (Push, Run 109) | Teil des 15-min-Testjobs | 6 min 59 s |
+| Fast CI — Targeted Race/Browser (Push, Run 109) | – | ~10 min (Jobs-Race, Server-Tests, Browser-Probe) |
+| Full CI — vollständiger Testjob (Run 108) | 15 min 26 s (Limit 15 min, mehrfach überschritten) | 20 min 11 s |
+| Full CI — Formatting und Fuzz (Run 108) | 4 min 37 s | 4 min 42 s |
+| Full CI — Cross-platform Builds (Run 108) | 4 min 32 s | 4 min 39 s |
+| Full CI — Go vulnerability scan (Run 108) | 1 min 19 s | 1 min 25 s |
+| Fast CI — PR-Lauf (Run 107) | – | fast 6 min 34 s, targeted 7 min 15 s |
+
+Der relevante Rückgewinn ist die Rückmeldezeit für normale Commits: statt eines 15–16-minütigen Komplettlaufs erhält ein relevanter Commit nach ca. 7 min ein vollständiges Unit-/Vet-/Format-/Cross-Compile-Ergebnis und parallel die zielgerichteten Race-/Browser-Prüfungen; die vollständige Validierung läuft täglich um 03:17 UTC und bei kritischen Pfaden. Interne Messung auf der Sandbox mit warmem Build-Cache: vollständige Unit-Suite 26 s, Cross-Compile-Smoke 6 s, Vet 0,5 s — die CI-Zeiten der früheren Pipeline waren überwiegend Kalter-Kompilierung-Aufwand durch `cache: false`. Warme Cache-Läufe auf derselben Ref wurden zusätzlich gemessen (siehe unten).
 
 `internal/state` (Sandbox, ohne Race): 274 Tests, 26 s Summe; langsamer Einzeltest `TestConfigurationAtomicPlanAuditQuotaAndRecovery` 9 s. Unter dem Race Detector allein ca. 255 s (Beobachtung aus der früheren Pipeline); SQLite läuft mit WAL, `synchronous(FULL)` und begrenzter Datenbankparallelität — diese Einstellungen sind unverändert und wurden nicht zur Beschleunigung abgeschwächt.
 
@@ -103,7 +115,7 @@ Keine Prüfung wurde entfernt, keine Persistenzgarantie abgeschwächt und kein T
 
 ## Offene Punkte und Risiken
 
-- Die End-to-End-Verkettung des Entwicklungskanals (Gate → `development-update` → Signierung → Tag → Release) wird mit dem ersten echten Full-CI-Lauf auf `main` nach dem Merge nachgewiesen; sie war seit der Gitea-Migration unterbrochen.
+- Die Workflow-Verkettung des Entwicklungskanals ist nachgewiesen (Run 108 auf `main`): Gate grün → `development-update` lief → reusable Workflow expandierte → Artefakte flossen über `workflow_call` → Prüfsummen grün → Signierung. Die Signierung scheitert an dem fehlenden Repository-Secret `DEVELOPMENT_TUF_KEYS`: die Gitea-Instanz hat keine Actions-Secrets (das Secret existierte nur auf GitHub, letzte dev-Publikation Run 62 vom 28.10.). Das Verhalten ist fail-closed korrekt — ein fehlendes Secret erzeugt einen fehlgeschlagenen Publish, keine unsignierte Veröffentlichung. **Manueller Schritt:** `DEVELOPMENT_TUF_KEYS` als Repository-Secret in den Gitea-Repo-Einstellungen anlegen (Offline-Root-Key bleibt außerhalb); danach veröffentlicht der nächste direkte Full-CI-Lauf auf `main` den signierten Entwicklungskanal.
 - Ob Cache-Einträge zwischen beiden Hardware-Runnern geteilt werden, hängt von der Cache-Anbindung der Gitea-Instanz ab; die Messläufe zeigen die Treffer pro Runner.
 - Die Playwright-Browserbinärdateien werden pro Full-CI-Lauf neu geladen; ein `actions/cache`-Schritt wäre möglich, sobald eine für diese Instanz verifizierte SHA-gepinnte Actionversion vorliegt.
 - `Hardware Runner Diagnose.yml` nutzt ungepinnte Actionversionen (`checkout@v4`, `setup-go@v5`) und bleibt als Dokumentationsexemplar unverändert.
