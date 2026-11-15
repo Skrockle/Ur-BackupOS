@@ -254,7 +254,13 @@ func TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence(t *testing.T) 
 	if err := service.start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(30 * time.Millisecond)
+	// The service loop polls every 5 ms; wait for the expected verification
+	// attempt instead of a fixed sleep. A fixed 30 ms window failed on an
+	// otherwise green run under the race detector and parallel package tests.
+	until := time.Now().Add(2 * time.Second)
+	for verifier.count() == 0 && time.Now().Before(until) {
+		time.Sleep(time.Millisecond)
+	}
 	if err := service.Close(); err != nil {
 		t.Fatal(err)
 	}
