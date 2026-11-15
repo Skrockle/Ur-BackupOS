@@ -1,5 +1,13 @@
 # AP03 / #13: Identitäts- und Berechtigungsarbeit
 
+## Teilplan: Claimprüfung im gemeinsamen Vault-Owner (Gitea #6)
+
+- Ziel: Jobaufrufe bereits im gemeinsamen Vault-Owner transaktional an einen aktuellen Claim und seine Locks binden. Die vorhandenen fachlichen Scope-, Dispatch- und Abschlussprüfungen bleiben erforderlich; keine neue öffentliche Schnittstelle oder Schemaänderung.
+- Anforderungen/Sicherheit: REQ-CLIENT-001, REQ-UI-002, REQ-OPS-003; SEC-005/008/019. Gefälschte, abgelaufene oder nicht mehr geschützte Claims dürfen den Operationscallback nicht erreichen. Verweigerungen bleiben wie bisher begrenzt und bereinigt auditiert; keine Secretwerte in Belegen.
+- Ausführung/Nachweise: gemeinsame `vaultActor`-Authentifizierung und vorhandenes `checkedClaim` in derselben Transaktion verwenden; Regressionen für gültige, gefälschte, abgelaufene und locklose Claims vor der Änderung ausführen. Anschließend State-/Gesamttests, Vet, Format und Race prüfen.
+- Wiederanlauf: bestehende Epochen- und Recoverybarrieren bleiben unverändert. Die Prüfung erteilt keine Start-, Backend- oder Commitfreigabe und ersetzt keine Betriebsgates oder tatsächlichen Restoretests.
+- Lokaler Nachweis (Linux/amd64, Go 1.27.4): Regression vor Änderung für alle drei ungültigen Claims fehlgeschlagen, danach einschließlich Auditprüfung bestanden. `go test -count=1 ./...`, `go vet ./...`, Formatprüfung und `go test -race -count=1 ./internal/state` bestanden. Keine CI-, Hosttrennungs- oder Produktfreigabe aus diesem Teilnachweis.
+
 ## Fünfter Abschnitt: externe Auditsicherung und Recoveryadministration
 
 [Sicherheitsentscheidung und Arbeitsvertrag](../../architecture/2026-10-27-audit-witness.md). Zusammenhängend implementieren: Schema 5, vorbereitete idempotente Publikation, unabhängiger nativer mTLS-Auditdienst, bestätigte Rotation mit Sequenzanker, begrenzter Serverworker, frische extern gebundene Recoveryadministration. Alte Identitäten vollständig widerrufen; ausschließlich neuer lesender Administrator, weiterhin gesperrte Backendjobs/Secrets. Native Negativ-/Verbindungsverlust-/Prozessverlust-/Wiederanlauf-/Recoverytests und CI vor Teilabnahme. Keine allgemeine Produkt-/Backendfreigabe.

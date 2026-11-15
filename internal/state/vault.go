@@ -148,6 +148,14 @@ func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action
 			return errVault
 		}
 		actor, authErr := vaultActor(ctx, tx, c, now)
+		// A job actor is meaningful only while its current claim and all
+		// resource locks remain valid in this same transaction. Individual
+		// operations must still check their own scope and dispatch rules.
+		if authErr == nil && c.job != nil {
+			if _, err := s.checkedClaim(ctx, tx, *c.job, now); err != nil {
+				authErr = errVault
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "SAVEPOINT vault_operation"); err != nil {
 			return err
 		}

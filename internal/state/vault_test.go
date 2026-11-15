@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -35,6 +36,45 @@ func vaultFixture(t *testing.T) (*Store, string, string) {
 
 func secretSpec() VaultSecret {
 	return VaultSecret{ID: "nas-password", SourceID: "nas-1", RepositoryID: "local-1", Purpose: "restic-password"}
+}
+
+func TestVaultJobActorRequiresCurrentProtectedClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		alter   func(*testing.T, *Store, *Claim)
+		allowed bool
+	}{
+		{name: "current", allowed: true},
+		{name: "forged token", alter: func(t *testing.T, _ *Store, c *Claim) { c.Token = strings.Repeat("a", 32) }},
+		{name: "expired", alter: func(t *testing.T, s *Store, c *Claim) {
+			if _, err := s.db.Exec("UPDATE job_runs SET lease_until=? WHERE job_id=?", time.Now().Add(-time.Second).UnixNano(), c.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "missing lock", alter: func(t *testing.T, s *Store, c *Claim) {
+			if _, err := s.db.Exec("DELETE FROM job_locks WHERE job_id=?", c.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := vaultFixture(t)
+			defer s.Close()
+			claim := mustClaim(t, s, time.Now().UTC())
+			if tc.alter != nil {
+				tc.alter(t, s, &claim)
+			}
+			called := false
+			err := s.vaultOperation(context.Background(), VaultCaller{job: &claim}, "secret.released", "nas-password", func(context.Context, *sql.Tx, access.Principal) error { called = true; return nil })
+			if (err == nil) != tc.allowed || called != tc.allowed {
+				t.Fatalf("allowed=%v, callback=%v, err=%v", tc.allowed, called, err)
+			}
+			var accepted int
+			if err := s.db.QueryRow("SELECT accepted FROM vault_events WHERE action='secret.released' ORDER BY seq DESC LIMIT 1").Scan(&accepted); err != nil || (accepted == 1) != tc.allowed {
+				t.Fatalf("audit accepted=%d, err=%v", accepted, err)
+			}
+		})
+	}
 }
 
 func TestVaultVersionsAuditAndJobBinding(t *testing.T) {
