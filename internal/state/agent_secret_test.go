@@ -24,7 +24,7 @@ type agentSecretFixture struct {
 }
 
 func TestVaultAgentActorBoundAndRechecked(t *testing.T) {
-	for _, scenario := range []string{"valid", "wrong agent", "wrong role", "revoked during operation"} {
+	for _, scenario := range []string{"valid", "wrong agent", "wrong role", "bootstrap job", "local job", "revoked during operation"} {
 		t.Run(scenario, func(t *testing.T) {
 			f := newAgentSecretFixture(t)
 			caller := VaultCaller{job: &f.claim, Fingerprint: f.fingerprint, Principal: access.Principal{ID: f.binding.AgentID(), Role: access.Agent}}
@@ -33,6 +33,10 @@ func TestVaultAgentActorBoundAndRechecked(t *testing.T) {
 				caller.Principal.ID = "another-agent"
 			case "wrong role":
 				caller.Principal.Role = access.Administrator
+			case "bootstrap job":
+				caller.Bootstrap = true
+			case "local job":
+				caller.local = true
 			}
 			called := false
 			err := f.store.vaultOperation(context.Background(), caller, "secret.released", f.binding.SecretID(), func(ctx context.Context, tx *sql.Tx, _ access.Principal) error {
