@@ -58,18 +58,32 @@ jobs:
             --version "$SEQUENCE" --commit "$COMMIT"
       - name: Publish immutable version name after successful signing
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          TOKEN: ${{ github.token }}
+          API_BASE: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
           SEQUENCE: ${{ github.run_number }}
           COMMIT: ${{ github.sha }}
         run: |
           [[ "$SEQUENCE" =~ ^[1-9][0-9]{0,9}$ ]]
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [ -n "$API_BASE" ] || { echo 'github.api_url is not set'; exit 1; }
           tag="dev-$SEQUENCE-${COMMIT:0:12}"
-          gh api --method POST "repos/$GH_REPO/git/refs" \
-            -f "ref=refs/tags/$tag" -f "sha=$COMMIT" --silent
-          gh release create "$tag" feed/* --verify-tag --draft --prerelease --latest=false \
-            --title "$tag – native development programs" \
-            --notes 'Signed TUF development feed. Only the explicitly enabled private user installation is eligible. No backup, database, host-package or production-service updates. Keep the offline root key outside GitHub.'
+          auth="Authorization: token $TOKEN"
+          # Atomic creation fails if the ref already exists. Never reuse a tag
+          # whose source may differ from the tested commit.
+          curl -sfS -X POST "$API_BASE/repos/$REPO/git/refs" \
+            -H "$auth" -H 'Content-Type: application/json' \
+            -d "{\"ref\":\"refs/tags/$tag\",\"sha\":\"$COMMIT\"}" > /dev/null
+          release_id=$(curl -sfS -X POST "$API_BASE/repos/$REPO/releases" \
+            -H "$auth" -H 'Content-Type: application/json' \
+            -d "{\"tag_name\":\"$tag\",\"name\":\"$tag - native development programs\",\"draft\":true,\"prerelease\":true,\"body\":\"Signed TUF development feed. Only the explicitly enabled private user installation is eligible. No backup, database, host-package or production-service updates. Keep the offline root key outside the repository.\"}" \
+            | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
+          [ -n "$release_id" ] || { echo 'release id not found'; exit 1; }
+          for asset in feed/*; do
+            curl -sfS -X POST "$API_BASE/repos/$REPO/releases/$release_id/assets?name=$(basename "$asset")" \
+              -H "$auth" -F "attachment=@$asset" > /dev/null
+          done
           # Updaters ignore drafts. Publish only after every asset was uploaded.
-          gh release edit "$tag" --draft=false --prerelease --latest=false
+          curl -sfS -X PATCH "$API_BASE/repos/$REPO/releases/$release_id" \
+            -H "$auth" -H 'Content-Type: application/json' \
+            -d '{"draft":false,"prerelease":true}' > /dev/null
