@@ -10,7 +10,9 @@
 
 ## Umgebungsabweichung (TLS-Anker)
 
-Die im Adapterlauf-Umfeld benannte Datei `~/lab/rustfs-certs/rustfs_cert.pem` verifiziert **keinen** der erreichbaren Endpoints (9100 Sandbox, 19110 Tunnel): der TLS-Handshake scheitert mit „unable to get local issuer certificate" — sie ist ein Blattzertifikat, dessen Ausstellerkette lokal nicht vorliegt. Der funktionierende Trust-Anker beider Instanzen ist `~/lab/rustfs-lab/gen-certs/ca.pem` (CN `localhost`, Aussteller „Ur-BackupOS Lab CA (synthetic)"); der Lauf benutzt ihn für restic (`--cacert`) und SigV4. Für die Adapterkonfiguration bedeutet das: ein `URBACKUPOS_S3_ADAPTER_CA` auf `rustfs_cert.pem` scheitert bei aktiver TLS-Prüfung.
+Erste Messung: die im Adapterlauf-Umfeld benannte Datei `~/lab/rustfs-certs/rustfs_cert.pem` schien **keinen** der erreichbaren Endpoints zu verifizieren („unable to get local issuer certificate" aus dem eigenen Python-Kontext) — der funktionierende Trust-Anker beider Instanzen schien `~/lab/rustfs-lab/gen-certs/ca.pem` (CN `localhost`, Aussteller „Ur-BackupOS Lab CA (synthetic)"), den der Lauf für restic (`--cacert`) und SigV4 benutzt.
+
+**Gegenprobe (Parent-Verifikation, widerspricht der ersten Messung):** beide Anker verifizieren den VM-Endpoint (Tunnel 19110 → 9110) mit strikter Prüfung — `curl --cacert ~/lab/rustfs-certs/rustfs_cert.pem` und `curl --cacert ~/lab/rustfs-lab/gen-certs/ca.pem` liefern je **200** ohne `-k`. Auch der Adapterlauf lief zweimal grün mit `--cacert rustfs_cert.pem`. Die erste Messung ist mit curl nicht reproduzierbar; wahrscheinliche Ursache ist der eigene SSL-Kontext des SigV4-Helfers (dessen `ssl_ctx` nicht den übergebenen Anker nutzt), nicht der Anker selbst. Für die Adapterkonfiguration folgt daraus kein Muss: beide Dateien sind als `URBACKUPOS_S3_ADAPTER_CA` wirksam; die langfristig saubere Form bleibt der Aussteller-Anker (`gen-certs/ca.pem`), falls das Blattzertifikat rotiert.
 
 ## Nachweise
 
