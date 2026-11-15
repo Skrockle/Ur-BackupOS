@@ -322,3 +322,83 @@ func TestRestoreServerProtectionAllowsOnlyMissingCanonicalSource(t *testing.T) {
 		t.Fatal("missing repository accepted")
 	}
 }
+
+// The S3 job section is a separate adapter behind the common router: it
+// carries only S3 bindings (the source-process path is not qualified for S3),
+// its own runtime directory and policies disjoint from the local adapter's.
+func TestLocalJobsS3SectionContract(t *testing.T) {
+	base := testsupport.TempDir(t)
+	dir := func(name string) string {
+		p := filepath.Join(base, name)
+		if err := os.Mkdir(p, 0700); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	trust := dir("trust")
+	file := func(name string) string {
+		p := filepath.Join(trust, name)
+		if err := os.WriteFile(p, []byte("synthetic"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cfg := Config{CertificateFile: file("cert"), KeyFile: file("key"), ClientCAFile: file("ca")}
+	c := LocalJobs{
+		RuntimeDirectory: dir("runtime"),
+		SourceProcess:    &native.SourceProcessConfig{ScratchDirectory: dir("scratch")},
+		Bindings:         []native.Binding{{PolicyID: "local-daily", SourcePath: dir("source"), RepositoryPath: dir("repo"), SourceProfileDirectory: dir("profile")}},
+		S3: &LocalS3Jobs{
+			RuntimeDirectory: dir("s3-runtime"),
+			Bindings:         []native.Binding{{PolicyID: "s3-daily", RepositoryKind: "s3", Endpoint: "https://127.0.0.1:9110", Bucket: "s3-source-backups", CACertPath: filepath.Join(base, "s3-ca.pem"), SourcePath: dir("s3-source")}},
+		},
+	}
+	if err := os.WriteFile(c.S3.Bindings[0].CACertPath, []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The S3 section is protected like the local one and its trust anchor is
+	// not exposed to any worker root.
+	if err := protectLocalJobs(cfg, c, nil, nil); err != nil {
+		t.Fatal("s3 section protection rejected", err)
+	}
+	s3Runtime := *c.S3
+	s3Runtime.Bindings = append([]native.Binding(nil), c.S3.Bindings...)
+	s3Runtime.RuntimeDirectory = trust
+	unsafe := c
+	unsafe.S3 = &s3Runtime
+	if err := protectLocalJobs(cfg, unsafe, nil, nil); err == nil {
+		t.Fatal("server trust exposed to the s3 worker root")
+	}
+	unsafeS3 := *c.S3
+	unsafeS3.Bindings = append([]native.Binding(nil), c.S3.Bindings...)
+	unsafeS3.Bindings[0].SourcePath = trust
+	unsafe = c
+	unsafe.S3 = &unsafeS3
+	if err := protectLocalJobs(cfg, unsafe, nil, nil); err == nil {
+		t.Fatal("server trust exposed to the s3 source root")
+	}
+
+	// Fail-closed contract: only S3 bindings, no source profile, policies
+	// disjoint from the local adapter's.
+	localKind := *c.S3
+	localKind.Bindings = append([]native.Binding(nil), c.S3.Bindings...)
+	localKind.Bindings[0].RepositoryKind = ""
+	if validLocalS3Jobs(&localKind, c.Bindings) {
+		t.Fatal("s3 section with a local-kind binding accepted")
+	}
+	profiled := *c.S3
+	profiled.Bindings = append([]native.Binding(nil), c.S3.Bindings...)
+	profiled.Bindings[0].SourceProfileDirectory = c.Bindings[0].SourceProfileDirectory
+	if validLocalS3Jobs(&profiled, c.Bindings) {
+		t.Fatal("s3 section with a source profile accepted")
+	}
+	shared := *c.S3
+	shared.Bindings = append([]native.Binding(nil), c.S3.Bindings...)
+	shared.Bindings[0].PolicyID = c.Bindings[0].PolicyID
+	if validLocalS3Jobs(&shared, c.Bindings) {
+		t.Fatal("s3 section sharing a local policy accepted")
+	}
+	if !validLocalS3Jobs(c.S3, c.Bindings) {
+		t.Fatal("coherent s3 section rejected")
+	}
+}

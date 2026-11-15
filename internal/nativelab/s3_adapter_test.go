@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -25,6 +26,7 @@ import (
 	"encoding/json"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/server"
 	"ur-backupos/internal/state"
 )
 
@@ -378,5 +380,176 @@ func TestS3AdapterlaufBackupRestoreUndWiederanlauf(t *testing.T) {
 	left, e := store.Inventory(ctx)
 	if e != nil || len(left) != 2 {
 		t.Fatal("completed jobs missing after the restart", e)
+	}
+}
+
+// The productive registration: the S3 job section registers at the common
+// router — one runner, disjoint policies, each owner inventories its own
+// native resources. A backup on the S3 policy completes through the server
+// and commits its durable reference (SEC-012).
+func TestNativeServerOwnsS3SourceJobsViaRouter(t *testing.T) {
+	env := newS3AdapterlaufEnv(t)
+	f := newSourceAdapterFixture(t, false)
+	ctx := context.Background()
+	s3EnsureBucket(t, env)
+	seed := make([]byte, 8)
+	if _, e := rand.Read(seed); e != nil {
+		t.Fatal(e)
+	}
+	prefix := "router-" + hex.EncodeToString(seed)
+	repoAddress := "s3:" + strings.TrimPrefix(env.endpoint, "https://") + "/" + env.bucket + "/" + prefix
+	s3ResticRun(t, env, f.lab, repoAddress, "init", "--repository-version", "2")
+	var repoID struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(s3ResticRun(t, env, f.lab, repoAddress, "cat", "config"), &repoID) != nil || len(repoID.ID) != 64 {
+		t.Fatal("native repository UUID unavailable")
+	}
+	source := filepath.Join(f.lab.root, "s3-source")
+	if e := os.Mkdir(source, 0o700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(source, "file.txt"), bytes.Repeat([]byte("s3-router-fixture\n"), 4096), 0o600); e != nil {
+		t.Fatal(e)
+	}
+	for _, e := range []error{
+		f.store.CreateTarget(ctx, state.Target{ID: "s3-repo", Kind: "s3"}),
+		f.store.CreatePolicy(ctx, state.Policy{ID: "s3-daily", SourceID: "lab-source", TargetID: "s3-repo"}),
+		f.store.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "s3-repository-password", SourceID: "lab-source", RepositoryID: "s3-repo", Purpose: "restic-password"}, 0, bytes.TrimSpace(f.lab.password)),
+		f.store.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "s3-access", SourceID: "lab-source", RepositoryID: "s3-repo", Purpose: "s3-access-key"}, 0, []byte(env.access)),
+		f.store.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "s3-secret", SourceID: "lab-source", RepositoryID: "s3-repo", Purpose: "s3-secret-key"}, 0, []byte(env.secret)),
+		f.store.Enqueue(ctx, state.Job{ID: "s3-router-first", PolicyID: "s3-daily"}),
+	} {
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	s3Binding := native.Binding{
+		PolicyID:           "s3-daily",
+		SourceID:           "lab-source",
+		RepositoryID:       "s3-repo",
+		NativeRepositoryID: repoID.ID,
+		NativeConfigSHA256: strings.Repeat("b", 64),
+		SourcePath:         source,
+		RepositoryKind:     "s3",
+		Endpoint:           env.endpoint,
+		Bucket:             env.bucket,
+		Prefix:             prefix,
+		CACertPath:         env.caPath,
+		Password:           state.VaultReference{ID: "s3-repository-password", Version: 1},
+		S3AccessKey:        &state.VaultReference{ID: "s3-access", Version: 1},
+		S3SecretKey:        &state.VaultReference{ID: "s3-secret", Version: 1},
+	}
+	// Provision the S3 runtime explicitly: the server opens it, never
+	// initializes or migrates it.
+	s3Runtime := filepath.Join(f.lab.root, "s3-native-runtime")
+	s3Adapter, e := native.Initialize(ctx, native.Config{Store: f.store, Binary: f.config.Binary, RuntimeDirectory: s3Runtime, VaultIdentity: f.config.VaultIdentity, Bindings: []native.Binding{s3Binding}})
+	if e != nil {
+		t.Fatal("s3 runtime provisioning", e)
+	}
+	if e = s3Adapter.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if e = f.adapter.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if e = f.store.Close(); e != nil {
+		t.Fatal(e)
+	}
+	cfg, roots, admin := managedJobServerConfig(t, f)
+	localJobs := *cfg.LocalJobs
+	localJobs.S3 = &server.LocalS3Jobs{RuntimeDirectory: s3Runtime, Bindings: []native.Binding{s3Binding}}
+	cfg.LocalJobs = &localJobs
+
+	// Negative first: server trust inside the S3 runtime is rejected before
+	// any runner can start.
+	unsafe := filepath.Join(s3Runtime, "synthetic-unsafe-server-key.pem")
+	keyBytes, err := os.ReadFile(cfg.KeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(unsafe, keyBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad := cfg
+	bad.KeyFile = unsafe
+	if candidate, err := server.New(bad); err == nil {
+		candidate.Close()
+		t.Fatal("s3 runtime exposed server trust")
+	}
+	if err = os.Remove(unsafe); err != nil {
+		t.Fatal(err)
+	}
+	frontend, err := server.New(cfg)
+	if err != nil {
+		t.Fatal("s3 router registration", err)
+	}
+	listener, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		frontend.Close()
+		t.Fatal(err)
+	}
+	runCtx, cancel := context.WithCancel(ctx)
+	done := make(chan error, 1)
+	go func() { done <- frontend.Serve(runCtx, listener) }()
+	stopped := false
+	stop := func() {
+		if stopped {
+			return
+		}
+		stopped = true
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error("managed job server shutdown", err)
+			}
+		case <-time.After(12 * time.Second):
+			t.Error("managed job server did not stop")
+			frontend.Close()
+		}
+	}
+	t.Cleanup(stop)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{admin.certificate}, MinVersion: tls.VersionTLS13}, MaxConnsPerHost: 1}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	origin := "https://" + listener.Addr().String()
+	until := time.Now().Add(90 * time.Second)
+	completed := false
+	for time.Now().Before(until) {
+		response, err := client.Get(origin + "/api/v1/jobs/s3-router-first")
+		if err != nil {
+			t.Fatal("s3 router job mTLS request failed", err)
+		}
+		raw, err := io.ReadAll(io.LimitReader(response.Body, 8192))
+		response.Body.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var job state.Job
+		if response.StatusCode != 200 || json.Unmarshal(raw, &job) != nil {
+			t.Fatal("s3 router job status unavailable")
+		}
+		if job.State == "succeeded" {
+			completed = true
+			break
+		}
+		if job.State == "failed" {
+			t.Fatal("s3 router job failed")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !completed {
+		t.Fatal("s3 router job did not complete")
+	}
+	stop()
+	controller, err := state.Open(ctx, cfg.StateDir)
+	if err != nil {
+		t.Fatal("server did not release shared store after owner join", err)
+	}
+	defer controller.Close()
+	inventory, err := controller.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || len(inventory[0].Reference) != 64 {
+		t.Fatal("s3 router lost native commit", err)
 	}
 }

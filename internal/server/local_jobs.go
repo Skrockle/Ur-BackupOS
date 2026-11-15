@@ -29,12 +29,75 @@ type LocalJobs struct {
 	LeaseMillis      int64                       `json:"lease_millis"`
 	RecoveryMillis   int64                       `json:"recovery_millis"`
 	Restores         *LocalRestores              `json:"restores,omitempty"`
+	S3               *LocalS3Jobs                `json:"s3,omitempty"`
 }
+
+// LocalS3Jobs is the private S3 job section: a separate adapter behind the
+// common router. It carries only S3 bindings — the managed source process
+// path is not qualified for the S3 backend, so the S3 backups run from the
+// appliance under the owner's authority.
+type LocalS3Jobs struct {
+	RuntimeDirectory string           `json:"runtime_directory"`
+	Bindings         []native.Binding `json:"bindings"`
+}
+
+// validLocalS3Jobs enforces the S3 section contract: only S3 bindings without
+// a source profile, an own runtime directory and policies disjoint from the
+// local adapter's (the router requires disjoint policies).
+func validLocalS3Jobs(s *LocalS3Jobs, local []native.Binding) bool {
+	if s == nil {
+		return true
+	}
+	if !filepath.IsAbs(s.RuntimeDirectory) || filepath.Clean(s.RuntimeDirectory) != s.RuntimeDirectory || len(s.Bindings) < 1 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, b := range local {
+		seen[b.PolicyID] = true
+	}
+	for _, b := range s.Bindings {
+		if b.RepositoryKind != "s3" || b.SourceProfileDirectory != "" || seen[b.PolicyID] {
+			return false
+		}
+	}
+	return true
+}
+
 type ownedJobAdapter interface {
 	jobs.Adapter
 	Close() error
 	Done() <-chan struct{}
 }
+
+// routedJobAdapter closes every child owner and reports Done only after all
+// of them joined: the router routes, the children own their native resources.
+type routedJobAdapter struct {
+	jobs.Adapter
+	children []ownedJobAdapter
+	done     chan struct{}
+}
+
+func newRoutedJobAdapter(router jobs.Adapter, children ...ownedJobAdapter) *routedJobAdapter {
+	done := make(chan struct{})
+	go func() {
+		for _, child := range children {
+			<-child.Done()
+		}
+		close(done)
+	}()
+	return &routedJobAdapter{Adapter: router, children: children, done: done}
+}
+
+func (a *routedJobAdapter) Close() error {
+	var errs []error
+	for _, child := range a.children {
+		errs = append(errs, child.Close())
+	}
+	return errors.Join(errs...)
+}
+
+func (a *routedJobAdapter) Done() <-chan struct{} { return a.done }
+
 type localJobService struct {
 	mu                  sync.Mutex
 	runner              *jobs.Runner
@@ -58,6 +121,14 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 	if cfg.AuditWitnessFile != "" {
 		protected = append(protected, cfg.AuditWitnessFile)
 	}
+	if c.S3 != nil {
+		// The S3 CA is a trust anchor: it stays outside every worker root.
+		for _, b := range c.S3.Bindings {
+			if b.CACertPath != "" {
+				protected = append(protected, b.CACertPath)
+			}
+		}
+	}
 	if witness != nil {
 		protected = append(protected, witness.TrustFiles()...)
 	}
@@ -72,7 +143,21 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 	}
 	roots := []workerRoot{{c.RuntimeDirectory, false}, {c.SourceProcess.ScratchDirectory, false}}
 	for _, b := range c.Bindings {
-		roots = append(roots, workerRoot{b.SourcePath, c.Restores != nil}, workerRoot{b.RepositoryPath, false}, workerRoot{b.SourceProfileDirectory, false})
+		roots = append(roots, workerRoot{b.SourcePath, c.Restores != nil})
+		// Network bindings carry no local repository path and no source
+		// profile; only the local model contributes those roots.
+		if b.RepositoryPath != "" {
+			roots = append(roots, workerRoot{b.RepositoryPath, false})
+		}
+		if b.SourceProfileDirectory != "" {
+			roots = append(roots, workerRoot{b.SourceProfileDirectory, false})
+		}
+	}
+	if c.S3 != nil {
+		roots = append(roots, workerRoot{c.S3.RuntimeDirectory, false})
+		for _, b := range c.S3.Bindings {
+			roots = append(roots, workerRoot{b.SourcePath, false})
+		}
 	}
 	for _, entry := range roots {
 		root := entry.path
@@ -110,7 +195,7 @@ func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, rece
 		return nil, nil
 	}
 	c := *cfg.LocalJobs
-	if store == nil || !cfg.ManagedIdentities || recovery || !validLocalJobLimits(c) {
+	if store == nil || !cfg.ManagedIdentities || recovery || !validLocalJobLimits(c) || !validLocalS3Jobs(c.S3, c.Bindings) {
 		return nil, errors.New("local jobs require active managed state and bounded source profile")
 	}
 	if err := protectLocalJobs(cfg, c, witness, receiver); err != nil {
@@ -124,8 +209,28 @@ func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, rece
 	if err != nil {
 		return nil, errors.New("provisioned local job runtime unavailable")
 	}
-	runner := &jobs.Runner{Store: store, Adapter: adapter, Workers: c.Workers, OperationTimeout: time.Duration(c.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(c.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(c.RecoveryMillis) * time.Millisecond}
-	return &localJobService{runner: runner, adapter: adapter, restoreDestinations: append([]restorebinding.Binding(nil), nativeConfig.RestoreDestinations...), restoreAutomatic: nativeConfig.RestoreJobs, restoreLiteralV2: nativeConfig.RestoreLiteralV2, catalogEnabled: nativeConfig.CatalogJobs}, nil
+	runnerAdapter := jobs.Adapter(adapter)
+	owned := ownedJobAdapter(adapter)
+	if c.S3 != nil {
+		// The S3 section registers at the common router: one runner, disjoint
+		// policies, each owner inventories its own native resources.
+		s3Config := native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.S3.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.S3.Bindings}
+		s3Adapter, err := native.Open(context.Background(), s3Config)
+		if err != nil {
+			adapter.Close()
+			return nil, errors.New("provisioned local job runtime unavailable")
+		}
+		router, err := jobs.NewRouter(adapter, s3Adapter)
+		if err != nil {
+			adapter.Close()
+			s3Adapter.Close()
+			return nil, errors.New("provisioned local job runtime unavailable")
+		}
+		runnerAdapter = router
+		owned = newRoutedJobAdapter(router, adapter, s3Adapter)
+	}
+	runner := &jobs.Runner{Store: store, Adapter: runnerAdapter, Workers: c.Workers, OperationTimeout: time.Duration(c.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(c.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(c.RecoveryMillis) * time.Millisecond}
+	return &localJobService{runner: runner, adapter: owned, restoreDestinations: append([]restorebinding.Binding(nil), nativeConfig.RestoreDestinations...), restoreAutomatic: nativeConfig.RestoreJobs, restoreLiteralV2: nativeConfig.RestoreLiteralV2, catalogEnabled: nativeConfig.CatalogJobs}, nil
 }
 func (s *localJobService) start(ctx context.Context) error {
 	s.mu.Lock()
