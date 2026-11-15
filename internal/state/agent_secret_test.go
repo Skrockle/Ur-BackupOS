@@ -3,11 +3,13 @@ package state
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"ur-backupos/internal/access"
 	"ur-backupos/internal/agentbinding"
 	"ur-backupos/internal/agentgrant"
 	"ur-backupos/internal/agentwire"
@@ -19,6 +21,42 @@ type agentSecretFixture struct {
 	directory, key, agentKey, fingerprint string
 	claim                                 Claim
 	binding                               agentbinding.Binding
+}
+
+func TestVaultAgentActorBoundAndRechecked(t *testing.T) {
+	for _, scenario := range []string{"valid", "wrong agent", "wrong role", "revoked during operation"} {
+		t.Run(scenario, func(t *testing.T) {
+			f := newAgentSecretFixture(t)
+			caller := VaultCaller{job: &f.claim, Fingerprint: f.fingerprint, Principal: access.Principal{ID: f.binding.AgentID(), Role: access.Agent}}
+			switch scenario {
+			case "wrong agent":
+				caller.Principal.ID = "another-agent"
+			case "wrong role":
+				caller.Principal.Role = access.Administrator
+			}
+			called := false
+			err := f.store.vaultOperation(context.Background(), caller, "secret.released", f.binding.SecretID(), func(ctx context.Context, tx *sql.Tx, _ access.Principal) error {
+				called = true
+				if scenario == "revoked during operation" {
+					_, err := tx.ExecContext(ctx, "UPDATE identity_credentials SET revoked_at=? WHERE fingerprint=?", time.Now().Unix(), f.fingerprint)
+					return err
+				}
+				return nil
+			})
+			wantSuccess := scenario == "valid"
+			wantCallback := wantSuccess || scenario == "revoked during operation"
+			if (err == nil) != wantSuccess || called != wantCallback {
+				t.Fatalf("success=%v callback=%v err=%v", wantSuccess, called, err)
+			}
+			var accepted, revoked int
+			if err := f.store.db.QueryRow("SELECT accepted FROM vault_events WHERE action='secret.released' ORDER BY seq DESC LIMIT 1").Scan(&accepted); err != nil || (accepted == 1) != wantSuccess {
+				t.Fatalf("audit accepted=%d err=%v", accepted, err)
+			}
+			if err := f.store.db.QueryRow("SELECT revoked_at FROM identity_credentials WHERE fingerprint=?", f.fingerprint).Scan(&revoked); err != nil || revoked != 0 {
+				t.Fatalf("credential mutation escaped rollback: %d, %v", revoked, err)
+			}
+		})
+	}
 }
 
 func newAgentSecretFixture(t *testing.T, finite ...bool) agentSecretFixture {

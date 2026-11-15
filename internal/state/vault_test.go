@@ -77,6 +77,44 @@ func TestVaultJobActorRequiresCurrentProtectedClaim(t *testing.T) {
 	}
 }
 
+func TestVaultJobClaimRecheckedAfterOperation(t *testing.T) {
+	for _, scenario := range []string{"valid", "lease expires", "lock removed"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, _, _ := vaultFixture(t)
+			defer s.Close()
+			ctx := context.Background()
+			claim := mustClaim(t, s, time.Now().UTC())
+			called := false
+			err := s.vaultOperation(ctx, VaultCaller{job: &claim}, "secret.released", "nas-password", func(ctx context.Context, tx *sql.Tx, _ access.Principal) error {
+				called = true
+				switch scenario {
+				case "lease expires":
+					expiry := time.Now().Add(200 * time.Millisecond)
+					if _, err := tx.ExecContext(ctx, "UPDATE job_runs SET lease_until=? WHERE job_id=?", expiry.UnixNano(), claim.ID); err != nil {
+						return err
+					}
+					time.Sleep(time.Until(expiry) + 10*time.Millisecond)
+				case "lock removed":
+					_, err := tx.ExecContext(ctx, "DELETE FROM job_locks WHERE job_id=?", claim.ID)
+					return err
+				}
+				return nil
+			})
+			wantSuccess := scenario == "valid"
+			if !called || (err == nil) != wantSuccess {
+				t.Fatalf("callback=%v success=%v err=%v", called, wantSuccess, err)
+			}
+			var accepted, locks int
+			if err := s.db.QueryRow("SELECT accepted FROM vault_events WHERE action='secret.released' ORDER BY seq DESC LIMIT 1").Scan(&accepted); err != nil || (accepted == 1) != wantSuccess {
+				t.Fatalf("audit accepted=%d, err=%v", accepted, err)
+			}
+			if err := s.db.QueryRow("SELECT count(*) FROM job_locks WHERE job_id=?", claim.ID).Scan(&locks); err != nil || locks == 0 {
+				t.Fatalf("locks not preserved after decision: %d, %v", locks, err)
+			}
+		})
+	}
+}
+
 func TestVaultVersionsAuditAndJobBinding(t *testing.T) {
 	s, dir, key := vaultFixture(t)
 	defer s.Close()

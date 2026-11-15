@@ -88,7 +88,7 @@ func vaultActor(ctx context.Context, tx *sql.Tx, c VaultCaller, now time.Time) (
 	if c.job != nil {
 		if c.Fingerprint != "" {
 			principal, e := authenticateIdentity(ctx, tx, c.Fingerprint, now)
-			if e != nil || principal.Role != access.Agent {
+			if e != nil || principal.Role != access.Agent || c.Principal.Role != access.Agent || principal.ID != c.Principal.ID {
 				return access.Principal{}, errVault
 			}
 			return principal, nil
@@ -162,6 +162,19 @@ func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action
 		decision = authErr
 		if decision == nil {
 			decision = fn(ctx, tx, actor)
+		}
+		// Cryptographic or filesystem work in fn may outlast the lease. Never
+		// commit an accepted release using only the earlier authorization check.
+		if decision == nil && c.job != nil {
+			now := time.Now().UTC()
+			if _, err := s.checkedClaim(ctx, tx, *c.job, now); err != nil {
+				decision = errVault
+			}
+			if decision == nil && c.Fingerprint != "" {
+				if fresh, err := vaultActor(ctx, tx, c, now); err != nil || fresh.ID != actor.ID {
+					decision = errVault
+				}
+			}
 		}
 		if decision != nil {
 			if _, err := tx.ExecContext(ctx, "ROLLBACK TO vault_operation"); err != nil {
