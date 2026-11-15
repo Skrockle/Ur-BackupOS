@@ -30,20 +30,32 @@ Erste Messung: die im Adapterlauf-Umfeld benannte Datei `~/lab/rustfs-certs/rust
 
 Die rohe `snapshots --json`-Form (restic 0.19.1): Array aus Snapshotobjekten mit `time` (lokale Zeit, Nanosekunden, hier `+01:00`), `tree`, `paths`, `hostname`, `username`, `uid`/`gid`, `program_version`, `summary` (`backup_start`/`backup_end`, `files_new`, `data_added`, …), `id`, `short_id` und optional `parent`. Diese Felder sind pro Snapshot fest gespeichert und werden nicht pro Aufruf regeneriert; das leere Repo liefert `[]`.
 
+## Nebenlauf (Ergänzung, lokale gepinnte Instanz)
+
+Zwei gleichzeitige `restic backup`-Läufe (src3/src4, je ~40 MB zufällig) gegen ein frisches Repo auf der lokalen gepinnten 1.0.5-Instanz (`127.0.0.1:9100`, dieselbe 1.0.5-ZIP, TLS), Lock-Polling per SigV4 alle ~50 ms (22 Abfragen, Lauf 1,2 s):
+
+| Nachweis | Ergebnis |
+| --- | --- |
+| Zwei gleichzeitige Backups | ✓ beide erfolgreich (nicht-exklusive Locks erlaubt) |
+| Lock-Objekte unter `locks/` | ✓ **2 verschiedene Objekte** beobachtet, **maximal 2 gleichzeitig** sichtbar |
+| `locks/` nach beiden Backups | ✓ leer (Nachlauf-Polling) |
+| `snapshots --json` zweimal sofort | ✓ byte-identisch (2 Snapshots) |
+
+Reproduktionsrezept: [scripts/qual-s3-concurrent-locks.py](../../scripts/qual-s3-concurrent-locks.py). Damit ist der Ein-Backup-Fall des Hauptlaufs um den Nebenlauf ergänzt: mehrere gleichzeitige Backups bilden sich in der Mehrzahl der Lock-Objekte ab.
+
 ## Verdict
 
 **(a) Listenkonsistenz: Ja.** Drei Repo-Stände (0/1/2 Snapshots), je zwei sofort aufeinanderfolgende `restic snapshots --json`-Aufrufe liefern byte-identische Ausgabe (SHA256 je Paar gleich, Bytevergleich sauber); auch `--no-lock` vs. mit Lock und Aufrufe Sekunden auseinander liefern identische Bytes. Die Digest-Bindung des S3-Backendadapters (SHA256 der rohen JSON-Einträge aus der gepinnten Engine) hält damit zwischen Commit und Abgleich gegen diese Engine- und RustFS-Version.
 
 **(b) Lock-Mapping:** Locks liegen unter `<prefix>/locks/<64-Hex-ID>` (restic-Zufalls-ID, 32 Byte); keine Temp-Objekte unter `locks/`. Das Backup-Objekt existiert vom Backupstart bis zum Abschluss (17/17 Polls, SIGSTOP-Fenster zeigt genau 1) und wird danach entfernt (0). `--no-lock` erzeugt gar kein Objekt; lesende `snapshots`-Aufrufe erzeugen ihr nicht-exklusives Leselock transient (netto 0). Ein fehlendes Lock-Objekt ist damit ein brauchbares — aber nicht exklusives — Ruhezeichen; es ersetzt keinen dauerhaft bestätigten Backendabschluss (SEC-012).
 
-**Restrisiken:** Die Byte-Identität gilt pro Engineversion — die JSON-Form ist an restic 0.19.1 gebunden; ein Engine-Wechsel ändert die Bytes und damit den Digest, der Enginepin ist Teil der Bindung. Die Lock-Anwesenheit ist eine Momentaufnahme: bei Netzwerkanbindung kann das Entfernen beobachtbar verzögert sein, und unter echtem Nebenlauf wären mehrere Lock-Objekte gleichzeitig sichtbar (restic-Locks sind nicht-exklusiv) — „genau 1" ist nur im Ein-Backup-Fall beobachtet. Eine echte inhaltliche Änderung (neuer Snapshot durch einen parallelen Backup) ändert den Digest legitim; das ist kein Konsistenzfehler.
+**Restrisiken:** Die Byte-Identität gilt pro Engineversion — die JSON-Form ist an restic 0.19.1 gebunden; ein Engine-Wechsel ändert die Bytes und damit den Digest, der Enginepin ist Teil der Bindung. Die Lock-Anwesenheit ist eine Momentaufnahme: bei Netzwerkanbindung kann das Entfernen beobachtbar verzögert sein. Der Nebenlauf (siehe oben) belegt die Mehrzahl: zwei gleichzeitige Backups zeigten maximal 2 gleichzeitig sichtbare Lock-Objekte (restic-Locks sind nicht-exklusiv). Eine echte inhaltliche Änderung (neuer Snapshot durch einen parallelen Backup) ändert den Digest legitim; das ist kein Konsistenzfehler.
 
 ## Offen
 
-- **Nebenlauf mit mehreren Lock-Objekten:** der Verdict belegt den Ein-Backup-Fall; mehrere gleichzeitige Backups und ihr Abbild in `locks/` (Mehrzahl) sind nicht in diesem Lauf gezählt.
 - **Lock-Objekt-Inhalt:** Name, Prefix und Lebenszyklus sind belegt; der verschlüsselte Lock-Inhalt (restic-JSON mit PID/Hostname) wurde nicht entschlüsselt ausgelesen — für das Mapping nicht nötig.
 - **TLS-Anker der Adapterkonfiguration:** die erste Einzelmessung aus dem eigenen Python-Kontext war nicht reproduzierbar; die Gegenprobe und die Adapterläufe belegen, dass beide Anker (`rustfs_cert.pem`, `gen-certs/ca.pem`) den VM-Endpoint mit strikter TLS-Prüfung verifizieren. Als `URBACKUPOS_S3_ADAPTER_CA` sind beide Dateien wirksam; die langfristig saubere Form bleibt der Aussteller-Anker (`gen-certs/ca.pem`), falls das Blattzertifikat rotiert.
-- **Getrennte Wartungsidentität / clientseitiger Append-only:** bleibt offen (RustFS IAM 501, siehe [RustFS-Labornachweis](2026-11-14-rustfs-lab.md)).
+- **Getrennte Wartungsidentität / clientseitiger Append-only:** durch die [IAM-Qualifikation](2026-11-15-rustfs-iam-qualification.md) widerlegt — der dokumentierte Admin-Pfad `/rustfs/admin/v3` implementiert User-Verwaltung und Policy-Bindung; der per-User Append-only (Delete nur auf `locks/`) ist ausdrückbar und wirksam (DELETE auf Daten 403, auf `locks/` 204).
 
 ## Grenzen
 
