@@ -38,7 +38,7 @@ Canned Policy: Allow `GetObject`/`PutObject`/`ListBucket` auf Bucket und `/*`; `
 ## Offen
 
 - **VM-Instanz (Tunnel 19110):** die IAM-Kette ist auf der lokalen gepinnten Instanz belegt (dieselbe 1.0.5-ZIP); die VM-Root-Credentials lagen dem Lab nicht vor (`InvalidAccessKeyId`), die dortigen Adapter-Credentials sind auf S3-Aktionen beschränkt. Eine Wiederholung der IAM-Kette gegen die VM-Instanz bleibt offen.
-- **Anbindung (Kriterium 3):** Bucket-Anlage (Lock-Bucket, siehe [Object-Lock-Qualifikation](2026-11-15-s3-object-lock-qualification.md)), User- und Policyanlage durch die Wartungsidentität sowie der tatsächliche Adapterlauf mit per-Source-User bleiben die Betriebskriterien.
+- **Anbindung (Kriterium 3):** Bucket-Anlage (Lock-Bucket, siehe [Object-Lock-Qualifikation](2026-11-15-s3-object-lock-qualification.md)), User- und Policyanlage durch die Wartungsidentität sowie der tatsächliche Adapterlauf mit per-Source-User bleiben die Betriebskriterien. Die User- und Policyanlage durch die Wartungsidentität und der restic-Betriebsfluss mit per-Source-User (init/Backup/Prune-Claim) sind zwischenzeitlich durch die [per-Source-IAM-Qualifikation](2026-11-15-s3-persource-iam-qualification.md) belegt; der tatsächliche Adapterlauf an der gemeinsamen Job-/Vault-/Commitlogik bleibt Betriebskriterium.
 - **ListBucket mit Query-Param** (`list-type=2`): `SignatureDoesNotMatch` aus dem Lab-Signer — Kanonisierungsfrage des Python-Helfers, nicht der Engine; der restic-eigene S3-Client ist in allen Laboraufen unauffällig.
 
 ## Grenzen
