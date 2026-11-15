@@ -69,11 +69,11 @@ jobs:
           [ -n "$API_BASE" ] || { echo 'github.api_url is not set'; exit 1; }
           tag="dev-$SEQUENCE-${COMMIT:0:12}"
           auth="Authorization: token $TOKEN"
-          # Atomic creation fails if the ref already exists. Never reuse a tag
+          # Atomic creation fails if the tag already exists. Never reuse a tag
           # whose source may differ from the tested commit.
-          curl -sfS -X POST "$API_BASE/repos/$REPO/git/refs" \
+          curl -sfS -X POST "$API_BASE/repos/$REPO/tags" \
             -H "$auth" -H 'Content-Type: application/json' \
-            -d "{\"ref\":\"refs/tags/$tag\",\"sha\":\"$COMMIT\"}" > /dev/null
+            -d "{\"tag_name\":\"$tag\",\"target_commitish\":\"$COMMIT\",\"message\":\"native development programs at $COMMIT\"}" > /dev/null
           release_id=$(curl -sfS -X POST "$API_BASE/repos/$REPO/releases" \
             -H "$auth" -H 'Content-Type: application/json' \
             -d "{\"tag_name\":\"$tag\",\"name\":\"$tag - native development programs\",\"draft\":true,\"prerelease\":true,\"body\":\"Signed TUF development feed. Only the explicitly enabled private user installation is eligible. No backup, database, host-package or production-service updates. Keep the offline root key outside the repository.\"}" \
