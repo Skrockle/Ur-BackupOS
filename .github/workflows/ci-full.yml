@@ -1,0 +1,214 @@
+name: Full CI
+
+on:
+  # Full validation for every check: scheduled daily, manual, for releases
+  # (workflow_call from Development release) and for critical-path changes.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_verify:
+        description: 'Set by Development release; disables development channel publishing for this run'
+        type: string
+        default: ''
+  push:
+    branches: [main]
+    # Critical paths run the complete validation immediately in addition to
+    # Fast CI: TUF/trust chain, security components, release infrastructure
+    # and the CI definition itself. All other paths validate through Fast CI
+    # plus the daily schedule.
+    paths:
+      - '.github/workflows/**'
+      - '.go-version'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Makefile'
+      - 'deploy/**'
+      - 'internal/pki/**'
+      - 'internal/secrets/**'
+      - 'internal/updates/**'
+      - 'internal/witness/**'
+      - 'internal/agentgrant/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: full-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows/macOS test legs are paused for the Linux-first development phase
+        # (owner decision, 2026-11-02). Re-enable with:
+        #   os: [ubuntu-24.04, windows-latest, macos-latest]
+        os: [ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Unit tests
+        run: go test -count=1 ./...
+      - name: Namespace availability and fail-closed probe
+        if: runner.os == 'Linux'
+        run: go test ./internal/restoreview -count=1 -v
+      - name: Vet
+        run: go vet ./...
+      - name: Native browser administration with synthetic mTLS
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: bash tools/browser-probe.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux' && success()
+        with:
+          name: browser-administration-proof
+          path: .build/ui/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Native development update and rollback
+        if: runner.os != 'Windows'
+        env:
+          URBACKUPOS_NATIVE_UPDATE_TEST: '1'
+        run: go test -count=1 ./internal/updates -run '^TestNativeProgramSet$'
+      - name: Race and coverage
+        if: runner.os != 'Windows'
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os != 'Windows'
+        with:
+          name: coverage-${{ matrix.os }}
+          path: coverage.out
+          if-no-files-found: error
+          retention-days: 14
+
+  quality:
+    name: Formatting and fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - run: make fmt-check fuzz
+      - name: Lint workflows
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          actionlint -shellcheck=""
+
+  security:
+    name: Go vulnerability scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Install pinned scanner
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+      - run: govulncheck ./...
+      - name: Reject the unmaintained OpenPGP package
+        run: |
+          go list -deps ./... > dependency-packages.txt
+          if grep -Eq '^golang.org/x/crypto/openpgp(/|$)' dependency-packages.txt; then
+            echo 'The unsafe legacy OpenPGP package must not enter our binaries.'
+            exit 1
+          fi
+      - name: Keep the source launcher outside controller and key-storage dependencies
+        run: |
+          go list -deps ./cmd/urbackupos-source-exec > source-exec-dependencies.txt
+          if grep -Eq '^(ur-backupos/internal/(state|secrets|server|pki|access|restic)$|modernc.org/|filippo.io/)' source-exec-dependencies.txt; then
+            echo 'The source launcher must not import controller, issuer, or Vault storage code.'
+            exit 1
+          fi
+
+  build:
+    name: Cross-platform builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - run: make dist
+      - name: Build tested publisher and include public trust root
+        run: |
+          mkdir -p .build/publisher
+          go build -trimpath -buildvcs=true -o .build/publisher/urbackupos-release ./cmd/urbackupos-release
+          cp deploy/updates/development-root.json .build/publisher/1.root.json
+      - name: Verify checksums
+        working-directory: .build/dist
+        run: sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: development-binaries
+          path: .build/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: development-publisher
+          path: .build/publisher/
+          if-no-files-found: error
+          retention-days: 14
+
+  gate:
+    name: CI gate
+    if: always()
+    needs: [test, quality, security, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every check
+        env:
+          RESULTS: ${{ join(needs.*.result, ',') }}
+        run: |
+          test "$RESULTS" = 'success,success,success,success'
+
+  development-update:
+    needs: gate
+    # Publishes the signed development channel only for direct runs on main
+    # (push, schedule, dispatch). When Full CI is invoked via workflow_call
+    # (Development release verify), inputs.release_verify is 'true' and
+    # publishing stays skipped. The previous `github.workflow == 'CI'` guard
+    # did not evaluate as intended on this Gitea instance and silently skipped
+    # every publishing run since the migration; the explicit input guard is
+    # observable in run logs instead.
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.release_verify != 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/development-updates.yml
+    with:
+      publish_dev_channel: ${{ 'true' }}
+    secrets:
+      DEVELOPMENT_TUF_KEYS: ${{ secrets.DEVELOPMENT_TUF_KEYS }}

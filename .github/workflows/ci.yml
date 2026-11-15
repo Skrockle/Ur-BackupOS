@@ -1,182 +1,31 @@
-name: CI
+name: Fast CI
 
 on:
   push:
     branches: [main]
-    # Documentation-only pushes skip the heavy jobs. The daily schedule run
-    # (03:17 UTC) keeps the signed development channel publishing, and
-    # workflow_call/workflow_dispatch runs are unaffected.
+    # Documentation-only pushes trigger neither Fast CI nor Full CI. The daily
+    # Full CI schedule (03:17 UTC) keeps the signed development channel
+    # publishing; workflow_call/workflow_dispatch runs are unaffected.
     paths-ignore:
       - 'docs/**'
       - '**.md'
       - '**/*.md'
   pull_request:
   workflow_dispatch:
-  workflow_call:
-  schedule:
-    - cron: '17 3 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: fast-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOTOOLCHAIN: local
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # Windows/macOS test legs are paused for the Linux-first development phase
-        # (owner decision, 2026-11-02). Re-enable with:
-        #   os: [ubuntu-24.04, windows-latest, macos-latest]
-        os: [ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: .go-version
-          cache: false
-      - name: Unit tests
-        run: go test -count=1 ./...
-      - name: Namespace availability and fail-closed probe
-        if: runner.os == 'Linux'
-        run: go test ./internal/restoreview -count=1 -v
-      - name: Vet
-        run: go vet ./...
-      - name: Native browser administration with synthetic mTLS
-        if: runner.os == 'Linux'
-        timeout-minutes: 8
-        shell: bash
-        run: |
-          npm install --prefix .build/browser-tools --ignore-scripts --no-audit --no-fund playwright@1.62.1 axe-core@4.10.3
-          node .build/browser-tools/node_modules/playwright/cli.js install --with-deps chromium
-          fixture_dir=$(mktemp -d)
-          export URBACKUPOS_BROWSER_FIXTURE="$fixture_dir/fixture.json"
-          go test ./internal/server -run '^TestBrowserLiveFixture$' -count=1 -timeout=3m > .build/browser-fixture.log 2>&1 &
-          fixture_pid=$!
-          trap 'touch "$URBACKUPOS_BROWSER_FIXTURE.stop"; wait "$fixture_pid"' EXIT
-          for attempt in {1..100}; do
-            test -f "$URBACKUPOS_BROWSER_FIXTURE" && break
-            kill -0 "$fixture_pid" || { cat .build/browser-fixture.log; exit 1; }
-            sleep 0.1
-          done
-          test -f "$URBACKUPOS_BROWSER_FIXTURE"
-          export NODE_EXTRA_CA_CERTS
-          NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_FIXTURE,"utf8")).ca)')
-          export NODE_PATH="$PWD/.build/browser-tools/node_modules"
-          node tools/browser-check.cjs "$URBACKUPOS_BROWSER_FIXTURE" "$PWD/.build/ui"
-          export URBACKUPOS_BROWSER_RESTORE_FIXTURE="$fixture_dir/restore.json"
-          go test ./internal/server -run '^TestBrowserRestoreLiveFixture$' -count=1 -timeout=3m > .build/browser-restore-fixture.log 2>&1 &
-          restore_pid=$!
-          trap 'touch "$URBACKUPOS_BROWSER_FIXTURE.stop" "$URBACKUPOS_BROWSER_RESTORE_FIXTURE.stop"; wait "$fixture_pid"; wait "$restore_pid"' EXIT
-          for attempt in {1..100}; do
-            test -f "$URBACKUPOS_BROWSER_RESTORE_FIXTURE" && break
-            kill -0 "$restore_pid" || { cat .build/browser-restore-fixture.log; exit 1; }
-            sleep 0.1
-          done
-          test -f "$URBACKUPOS_BROWSER_RESTORE_FIXTURE"
-          NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_RESTORE_FIXTURE,"utf8")).ca)')
-          node tools/browser-restore-check.cjs "$URBACKUPOS_BROWSER_RESTORE_FIXTURE" "$PWD/.build/ui/restore"
-          for catalog_mode in available queued expired; do
-            export URBACKUPOS_BROWSER_CATALOG_FIXTURE="$fixture_dir/catalog-$catalog_mode.json"
-            export URBACKUPOS_BROWSER_CATALOG_MODE="$catalog_mode"
-            if test "$catalog_mode" = available; then export URBACKUPOS_BROWSER_CATALOG_MODE=""; fi
-            go test ./internal/server -run '^TestBrowserCatalogLiveFixture$' -count=1 -timeout=3m > ".build/browser-catalog-$catalog_mode-fixture.log" 2>&1 &
-            catalog_pid=$!
-            trap 'touch "$URBACKUPOS_BROWSER_FIXTURE.stop" "$URBACKUPOS_BROWSER_RESTORE_FIXTURE.stop" "$URBACKUPOS_BROWSER_CATALOG_FIXTURE.stop"; wait "$fixture_pid"; wait "$restore_pid"; wait "$catalog_pid"' EXIT
-            for attempt in {1..100}; do
-              test -f "$URBACKUPOS_BROWSER_CATALOG_FIXTURE" && break
-              kill -0 "$catalog_pid" || { cat ".build/browser-catalog-$catalog_mode-fixture.log"; exit 1; }
-              sleep 0.1
-            done
-            test -f "$URBACKUPOS_BROWSER_CATALOG_FIXTURE"
-            NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_CATALOG_FIXTURE,"utf8")).ca)')
-            node tools/browser-catalog-check.cjs "$URBACKUPOS_BROWSER_CATALOG_FIXTURE" "$PWD/.build/ui/catalog-$catalog_mode" "$catalog_mode"
-            wait "$catalog_pid"
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'Linux' && success()
-        with:
-          name: browser-administration-proof
-          path: .build/ui/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Native development update and rollback
-        if: runner.os != 'Windows'
-        env:
-          URBACKUPOS_NATIVE_UPDATE_TEST: '1'
-        run: go test -count=1 ./internal/updates -run '^TestNativeProgramSet$'
-      - name: Race and coverage
-        if: runner.os != 'Windows'
-        run: go test -race -count=1 -coverprofile=coverage.out ./...
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os != 'Windows'
-        with:
-          name: coverage-${{ matrix.os }}
-          path: coverage.out
-          if-no-files-found: error
-          retention-days: 14
-
-  quality:
-    name: Formatting and fuzz
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: .go-version
-          cache: false
-      - run: make fmt-check fuzz
-      - name: Lint workflows
-        run: |
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          actionlint -shellcheck=""
-
-  security:
-    name: Go vulnerability scan
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: .go-version
-          cache: false
-      - name: Install pinned scanner
-        run: go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
-      - run: govulncheck ./...
-      - name: Reject the unmaintained OpenPGP package
-        run: |
-          go list -deps ./... > dependency-packages.txt
-          if grep -Eq '^golang.org/x/crypto/openpgp(/|$)' dependency-packages.txt; then
-            echo 'The unsafe legacy OpenPGP package must not enter our binaries.'
-            exit 1
-          fi
-      - name: Keep the source launcher outside controller and key-storage dependencies
-        run: |
-          go list -deps ./cmd/urbackupos-source-exec > source-exec-dependencies.txt
-          if grep -Eq '^(ur-backupos/internal/(state|secrets|server|pki|access|restic)$|modernc.org/|filippo.io/)' source-exec-dependencies.txt; then
-            echo 'The source launcher must not import controller, issuer, or Vault storage code.'
-            exit 1
-          fi
-
-  build:
-    name: Cross-platform builds
+  fast:
+    name: Unit tests, vet and formatting
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -186,48 +35,120 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          cache: false
-      - run: make dist
-      - name: Build tested publisher and include public trust root
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Formatting check
+        run: make fmt-check
+      - name: Unit tests
+        # Full suite without -short: only one test honors testing.Short
+        # (TestCatalogDisplayBoundsEncodedExpansion, 64 MiB encoded-budget
+        # boundary), so -short would silently skip exactly that boundary test.
+        # Opt-in native/browser probes skip with an explicit message by design
+        # (URBACKUPOS_NATIVE_UPDATE_TEST, URBACKUPOS_BROWSER_* fixtures).
+        run: go test -count=1 ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Cross-platform compile smoke
+        # Replaces the paused Windows/macOS test legs at compile level; full
+        # cross-builds with checksums stay in Full CI (make dist).
         run: |
-          mkdir -p .build/publisher
-          go build -trimpath -buildvcs=true -o .build/publisher/urbackupos-release ./cmd/urbackupos-release
-          cp deploy/updates/development-root.json .build/publisher/1.root.json
-      - name: Verify checksums
-        working-directory: .build/dist
-        run: sha256sum --check SHA256SUMS
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: development-binaries
-          path: .build/dist/
-          if-no-files-found: error
-          retention-days: 14
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./...
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: development-publisher
-          path: .build/publisher/
-          if-no-files-found: error
-          retention-days: 14
-
-  gate:
-    name: CI gate
-    if: always()
-    needs: [test, quality, security, build]
+  targeted:
+    name: Targeted race and browser tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 25
     steps:
-      - name: Require every check
-        env:
-          RESULTS: ${{ join(needs.*.result, ',') }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Determine changed paths
         run: |
-          test "$RESULTS" = 'success,success,success,success'
-
-  development-update:
-    needs: gate
-    if: github.workflow == 'CI' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-    permissions:
-      contents: write
-    uses: ./.github/workflows/development-updates.yml
-    secrets:
-      DEVELOPMENT_TUF_KEYS: ${{ secrets.DEVELOPMENT_TUF_KEYS }}
+          set -eu
+          mkdir -p .build
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+            git fetch --no-tags origin "$base"
+            git diff --name-only "$base...HEAD" > .build/changed-paths.txt
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            before="${{ github.event.before }}"
+            if [ -z "$before" ] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
+              : > .build/changed-paths.txt
+            else
+              git diff --name-only "$before" "${{ github.sha }}" > .build/changed-paths.txt
+            fi
+          else
+            # workflow_dispatch and unknown events: fail-closed, full sets.
+            : > .build/changed-paths.txt
+          fi
+          sed 's/^/  changed: /' .build/changed-paths.txt || true
+      - name: Targeted component tests
+        # Fail-closed rule: an empty diff, an unknown before-SHA, a non-push
+        # event or a changed shared component runs the full race suite instead
+        # of skipping tests. Only mapped paths run their targeted sets.
+        run: |
+          set -eu
+          changed=$(cat .build/changed-paths.txt 2>/dev/null || true)
+          run_state=0; run_jobs=0; run_restic=0; run_browser=0; run_all=0
+          if [ -z "$changed" ]; then
+            run_all=1
+          else
+            while IFS= read -r f; do
+              case "$f" in
+                internal/state/*)
+                  run_state=1 ;;
+                internal/jobs/*)
+                  run_jobs=1 ;;
+                internal/restic/*)
+                  run_restic=1 ;;
+                internal/server/*|tools/browser-*)
+                  run_browser=1 ;;
+                internal/pki/*|internal/secrets/*|internal/updates/*|internal/witness/*|internal/agentgrant/*)
+                  # Unit suite above plus critical-path Full CI cover these.
+                  echo "  $f: covered by unit suite and critical-path Full CI" ;;
+                .github/workflows/*|.github/*)
+                  # Workflow definitions and Actions config: covered by lint.
+                  echo "  $f: covered by workflow lint" ;;
+                docs/*|*.md)
+                  # Documentation cannot affect compilation or tests.
+                  echo "  $f: documentation-only" ;;
+                *)
+                  # Shared components and unmapped paths: fail-closed.
+                  run_all=1 ;;
+              esac
+            done <<CHANGED
+          $changed
+          CHANGED
+          fi
+          status=0
+          if [ "$run_all" = 1 ]; then
+            echo 'Shared or unmapped paths detected: full race suite (fail-closed).'
+            go test -race -count=1 ./... || status=$?
+          fi
+          if [ "$run_state" = 1 ]; then
+            echo 'internal/state changed: state race, persistence and recovery tests.'
+            go test -race -count=1 ./internal/state || status=$?
+          fi
+          if [ "$run_jobs" = 1 ]; then
+            echo 'internal/jobs changed: job control, retry and race tests.'
+            go test -race -count=1 ./internal/jobs || status=$?
+          fi
+          if [ "$run_restic" = 1 ]; then
+            echo 'internal/restic changed: backup, restore and recovery race tests.'
+            go test -race -count=1 ./internal/restic || status=$?
+          fi
+          if [ "$run_browser" = 1 ]; then
+            # Server tests first: they belong to the server mapping and warm
+            # the test binary the browser probe needs as its fixture server.
+            echo 'internal/server or browser probes changed: server and browser integration tests.'
+            go test -count=1 ./internal/server || status=$?
+            bash tools/browser-probe.sh || status=$?
+          fi
+          exit $status

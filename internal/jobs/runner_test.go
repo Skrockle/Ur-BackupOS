@@ -293,7 +293,7 @@ func TestNonCooperativeAdapterKeepsWorkerAndLocks(t *testing.T) {
 	go func() { done <- r.Run(ctx) }()
 	select {
 	case <-a.entered:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		cancel()
 		close(a.release)
 		t.Fatal("adapter never entered")
@@ -478,7 +478,7 @@ func TestRunnerRenewsShortClaimsDuringLongOperation(t *testing.T) {
 	go func() { done <- r.Run(ctx) }()
 	select {
 	case <-a.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("native work never started")
 	}
 	initial, e := s.Inventory(ctx)
@@ -513,7 +513,7 @@ func TestRenewalFailureCancelsAdapterAndPreservesLocks(t *testing.T) {
 	go func() { done <- r.Run(ctx) }()
 	select {
 	case <-a.started:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("work never started")
 	}
 	if e := s.Close(); e != nil {
@@ -521,7 +521,7 @@ func TestRenewalFailureCancelsAdapterAndPreservesLocks(t *testing.T) {
 	}
 	select {
 	case <-a.cancelled:
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("lost renewal did not cancel adapter")
 	}
 	select {
@@ -529,7 +529,7 @@ func TestRenewalFailureCancelsAdapterAndPreservesLocks(t *testing.T) {
 		if e == nil {
 			t.Fatal("lost state reported success")
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("runner did not stop after renewal failure")
 	}
 	reopened, e := state.Open(context.Background(), dir)

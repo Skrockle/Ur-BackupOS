@@ -1,0 +1,109 @@
+# CI/CD-Architektur
+
+Stand: 15. November 2026. Gilt zusammen mit [AGENTS.md](../../AGENTS.md), dem [Anforderungskatalog](../requirements/software-requirements.md) und den [Sicherheitsanforderungen](../security/security-requirements.md). Dieses Dokument beschreibt die Aufteilung von Fast CI, zielgerichteten Prüfungen und Full CI, die Publish-Gates und die Cache-Strategie; es behauptet keine Produktfreigaben.
+
+## Ziel und Grenzen
+
+Die frühere Pipeline führte bei nahezu jedem relevanten Commit sämtliche Prüfungen aus (Voll-Testjob ca. 14–15 min, Race und Coverage ca. 7 min). Ziel der Aufteilung ist schnelle Rückmeldung bei jedem relevanten Commit, zielgerichtete Zusatzprüfungen nach Abhängigkeit und vollständige Validierung täglich, vor Releases und bei kritischen Änderungen. Sicherheitskritische Tests, Release-Prüfungen, Signierung und die bestehenden Schutzmechanismen sind unverändert erhalten.
+
+## Workflows
+
+| Workflow | Datei | Trigger | Inhalt |
+| --- | --- | --- | --- |
+| Fast CI | `.github/workflows/ci.yml` | Push auf `main` (ohne `docs/**` und `**.md`), Pull Request, `workflow_dispatch` | Unit-Suite ohne `-short`, Vet, fmt-check, Cross-Compile-Smoke, zielgerichtete Race-/Browser-Tests |
+| Full CI | `.github/workflows/ci-full.yml` | täglich 03:17 UTC (wie bisher), `workflow_dispatch`, `workflow_call` (Release-Verify), Push auf `main` bei kritischen Pfaden | Bisherige Prüfungen vollständig: Unit, Race + Coverage, Fuzz, `govulncheck`, Browser-Integration, Cross-Builds, Workflow-Lint, Gate, Development-Publishing |
+| Development release | `.github/workflows/release.yml` | `workflow_dispatch` von `main` | Verify über Full CI (`workflow_call`), danach Draft-Prerelease wie bisher |
+| Publish native development updates | `.github/workflows/development-updates.yml` | `workflow_call` ausschließlich aus der Full CI | Signierter TUF-Feed, Tag und Release wie bisher |
+| Hardware Runner Diagnose | `.github/workflows/Hardware Runner Diagnose.yml` | `workflow_dispatch` | unverändert (Dokumentationsexemplar) |
+
+Dokumentationsänderungen lösen weder Fast CI noch Full CI aus; der tägliche Full-CI-Slauf hält den signierten Entwicklungskanal aktiv.
+
+## Fast CI
+
+Enthalten bei jedem relevanten Commit:
+
+- `make fmt-check` (gofmt über `cmd` und `internal`).
+- `go test -count=1 ./...` — die vollständige Unit-Suite.
+- `go vet ./...` (kompiliert den gesamten Baum für linux/amd64).
+- Cross-Compile-Smoke: `GOOS=windows GOARCH=amd64` und `GOOS=darwin GOARCH=arm64` über `./...` — ersetzt den Wert der pausierten Windows-/macOS-Testbeine auf Kompilebene; vollständige Cross-Builds mit Prüfsummen bleiben in der Full CI (`make dist`).
+- Zielgerichtete Race- und Browser-Tests (siehe unten).
+
+`go test -short` ist bewusst nicht im Einsatz: nur ein einziger Test im Baum berücksichtigt `testing.Short` (`TestCatalogDisplayBoundsEncodedExpansion`, 64-MiB-Encoded-Budget-Boundary), `-short` würde also genau diesen sicherheitsrelevanten Boundary-Test stumm überspringen. Opt-in-Nativ- und Browserprobes (`URBACKUPOS_NATIVE_UPDATE_TEST`, `URBACKUPOS_BROWSER_*`-Fixtures) überspringen mit ausdrücklicher Meldung by design; die Full CI setzt beide Umgebungsvariablen und führt sie aus.
+
+## Zielgerichtete Prüfungen (Fail-closed)
+
+Der `targeted`-Job der Fast CI berechnet die geänderten Pfade (Push: `github.event.before` → `github.sha`; PR: `base...HEAD`) und führt die zugeordneten Prüfungen aus:
+
+| Geänderte Pfade | Zusätzliche Prüfungen |
+| --- | --- |
+| `internal/state/**` | `go test -race ./internal/state` — SQLite-, Persistenz- und Recovery-Tests |
+| `internal/jobs/**` | `go test -race ./internal/jobs` — Jobsteuerung, Retry, Race |
+| `internal/restic/**` | `go test -race ./internal/restic` — Backup-, Restore- und Recovery-Tests |
+| `internal/server/**`, `tools/browser-*` | Browser-Integration (`tools/browser-probe.sh`); Server-Tests laufen in der Unit-Suite |
+| `internal/pki/**`, `internal/secrets/**`, `internal/updates/**`, `internal/witness/**`, `internal/agentgrant/**` | Unit-Suite deckt sie ab; kritische Pfade lösen zusätzlich die Full CI aus |
+| `.github/workflows/**` | Workflow-Lint (läuft in beiden Workflows) |
+| alle übrigen Pfade | **Fail-closed:** volle Race-Suite `go test -race ./...` |
+
+Fail-closed-Regel: leerer Diff, unbekannter `before`-SHA (Force-Push, erster Push), Nicht-Push-Event (`workflow_dispatch`), Erkennungsfehler oder Änderungen an gemeinsam genutzten Komponenten (`identifiers`, `privatefs`, `strictjson`, `agentwire`, `buildinfo` und alle nicht zugeordneten Pfade) führen zur vollen Race-Suite. Ein Fehler in der Änderungserkennung kann kein grünes Ergebnis durch ausgelassene Tests erzeugen.
+
+Die Zuordnung beruht auf der Reverse-Dependency-Analyse des Baums: `internal/state` wird von `jobs`, `restic` und `server` importiert, `internal/restic` von `server`, `internal/jobs` von `restic` und `server`.
+
+## Full CI
+
+Die Full CI führt alle bisherigen Prüfungen unverändert aus: Unit-Tests, vollständiger Race Detector mit Coverage, Fuzz-Smoke (`make fuzz`), `govulncheck` mit den Dependency-Invarianten (OpenPGP-Ausschluss, Source-Launcher-Grenzen), Browser-Integration, Native-Update- und Rollback-Test, Cross-Builds mit Prüfsummen und getestetem Publisher, Workflow-Lint mit actionlint und der CI gate, der jede Teilergebnis erzwingt.
+
+Kritische Pfade, die zusätzlich zur Fast CI sofort die vollständige Validierung auslösen: `.github/workflows/**`, `.go-version`, `go.mod`, `go.sum`, `Makefile`, `deploy/**`, `internal/pki/**`, `internal/secrets/**`, `internal/updates/**`, `internal/witness/**`, `internal/agentgrant/**` — die TUF-Vertrauenskette, Security-Komponenten, Release-Infrastruktur und die CI-Definition selbst. Alle übrigen Pfade validieren über die Fast CI plus den täglichen Schedule-Lauf; `internal/state` erhält zusätzlich die zielgerichteten Race-/Recovery-Tests innerhalb Minuten und die vollständige Validierung täglich.
+
+Ausführung: täglich um 03:17 UTC, manuell über `workflow_dispatch`, verbindlich vor Releases über `workflow_call` aus dem `Development release`-Workflow und bei kritischen Pfaden. Die Coverage-Anforderungen entsprechen vollständig der früheren Pipeline; alle früheren Jobs (`test`, `quality`, `security`, `build`, `gate`, `development-update`) sind erhalten.
+
+## Release- und Publishing-Gates
+
+- `Development release` (manuell von `main`): Verify ruft die Full CI für denselben Commit-SHA auf (`workflow_call`, `release_verify: 'true'`), danach Draft-Prerelease mit atomarem Tag-Anhang wie bisher. Ohne grüne Full-Validierung für denselben SHA wird nichts veröffentlicht.
+- Full-CI-`gate`: erzwingt `success,success,success,success` über alle vier Jobs.
+- `development-update`: veröffentlicht den signierten Entwicklungskanal ausschließlich für direkte Runs auf `main` (Push, Schedule, Dispatch). Beim Release-Verify (`workflow_call`) bleibt der Job über den expliziten Input `release_verify` übersprungen.
+- `development-updates.yml` prüft den Input `publish_dev_channel` fail-closed: ohne den wörtlichen Wert `'true'` wird nicht veröffentlicht.
+- Signierung, TUF-Vertrauenskette, Artefaktprüfung (`sha256sum --check`), unveränderliche Versionsnamen und der Draft-zuerst-Publish-Ablauf sind unverändert.
+
+Der frühere `github.workflow == 'CI'`-Vergleich wertete auf dieser Gitea-Instanz nicht wie beabsichtigt aus: seit der Gitea-Migration (letzte veröffentliche Version war Run 62 vom 28. Oktober auf GitHub) wurde `development-update` in jedem Gitea-Lauf still übersprungen, obwohl Gate und Schedule grün waren. Der Ersatz über explizite `workflow_call`-Inputs ist in den Run-Protokollen sichtbar und scheitert geschlossen, wenn der Workflow ohne die Inputs aufgerufen wird.
+
+## Caching
+
+Vor der Umstellung nutzten alle `setup-go`-Schritte `cache: false` — jede Ausführung lud Module neu und kompilierte ohne Build-Cache. Jetzt:
+
+1. Go-Module: `setup-go` mit `cache: true` und `cache-dependency-path: go.sum` cacht das Modulverzeichnis; der Schlüssel enthält Go-Version (aus `.go-version`), Betriebssystem und die go.sum-Prüfsumme.
+2. Go-Build-Cache: dasselbe Setup cacht `GOCACHE` einschließlich Race-kompilierter Artefakte; nach der ersten vollen Race-Ausführung sind Race-Rekompilierungen warm.
+3. Persistenz: die Runner führen Jobs in Docker-Containern aus und starten danach neu (`GITEA_RUNNER_ONCE=1`); der Cache liegt im Runner-Verzeichnis außerhalb der Jobcontainer und überlebt Neustarts. Keine Host-Mounts in die Jobcontainer, keine privilegierten Container.
+4. Gemeinsamer Cache: beide Hardware-Runner (`gitea-hw-01`, `gitea-hw-02`) erzeugen Cache-Einträge unter denselben Schlüsseln; ob ein Eintrag beim anderen Runner lesbar ist, hängt von der Cache-Anbindung der Gitea-Instanz ab und wurde an den Messläufen geprüft (siehe unten).
+5. Schlüssel: `setup-go`-Standard (`<os>-go-<version>-<go.sum-hash>`) plus ausdrücklicher `cache-dependency-path`; Architektur ist konstant amd64.
+6. Nicht vertrauenswürdige Pull Requests: Cache-Einträge sind an den Branch gebunden; das Repository ist privat, Pull Requests stammen aus eigenen Branches, und `persist-credentials: false` bleibt überall gesetzt. Kein Cache-Zugriff aus fremden Forks.
+7. Größenbegrenzung, Aufbewahrung und Bereinigung: der Cache-Umfang wird vom Runner bzw. der Gitea-Instanz verwaltet; Begrenzung und Bereinigung sind server-/runnerseitig konfiguriert und nicht Teil dieses Repositories.
+
+## Laufzeiten
+
+Vor der Umstellung (Gitea-Run 98, 15. November, kalter Cache, `cache: false`):
+
+| Prüfung | Dauer |
+| --- | ---: |
+| Vollständiger Testjob | 15 min 26 s |
+| Race und Coverage (Step) | ca. 7 min |
+| Formatting und Fuzz | 4 min 37 s |
+| Cross-platform Builds | 4 min 32 s |
+| Go vulnerability scan | 1 min 19 s |
+| Gesamter Gate-Lauf | ca. 16 min |
+
+Nach der Umstellung: siehe Validierungsläufe in den Gitea-Actions (Runs ab Nummer 94 auf `ci/fast-targeted-split`); warme Läufe mit Cache-Treffer wurden gegen kalte Läufe verglichen. Interne Messung auf der Sandbox mit warmem Build-Cache: vollständige Unit-Suite 26 s, Cross-Compile-Smoke 6 s, Vet 0,5 s — die CI-Zeiten der früheren Pipeline waren überwiegend Kalter-Kompilierung-Aufwand durch `cache: false`.
+
+`internal/state` (Sandbox, ohne Race): 274 Tests, 26 s Summe; langsamer Einzeltest `TestConfigurationAtomicPlanAuditQuotaAndRecovery` 9 s. Unter dem Race Detector allein ca. 255 s (Beobachtung aus der früheren Pipeline); SQLite läuft mit WAL, `synchronous(FULL)` und begrenzter Datenbankparallelität — diese Einstellungen sind unverändert und wurden nicht zur Beschleunigung abgeschwächt.
+
+## Sicherheitsgrenzen
+
+Unverändert erhalten: vollständiger Race Detector und Coverage in der Full CI, Fuzz-Smoke, `govulncheck` mit Dependency-Invarianten, Browser-Integration mit synthetischem mTLS, Native-Update- und Rollback-Test, Cross-Builds mit Prüfsummen, signierter TUF-Development-Kanal mit Online-Key aus den Secrets, atomare Tag-Anhänge, Draft-zuerst-Publish, SHA-gepinnte Actionversionen, `persist-credentials: false`, unprivilegierte Jobcontainer ohne Docker-Socket, täglicher Schedule-Lauf um 03:17 UTC.
+
+Keine Prüfung wurde entfernt, keine Persistenzgarantie abgeschwächt und kein Timeout ignoriert. Der einzige Testfix (deterministisches Abwarten statt fixem 30-ms-Schlaf in `TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence`) stärkt die Determinismus und behält alle Schutzassertionen.
+
+## Offene Punkte und Risiken
+
+- Die End-to-End-Verkettung des Entwicklungskanals (Gate → `development-update` → Signierung → Tag → Release) wird mit dem ersten echten Full-CI-Lauf auf `main` nach dem Merge nachgewiesen; sie war seit der Gitea-Migration unterbrochen.
+- Ob Cache-Einträge zwischen beiden Hardware-Runnern geteilt werden, hängt von der Cache-Anbindung der Gitea-Instanz ab; die Messläufe zeigen die Treffer pro Runner.
+- Die Playwright-Browserbinärdateien werden pro Full-CI-Lauf neu geladen; ein `actions/cache`-Schritt wäre möglich, sobald eine für diese Instanz verifizierte SHA-gepinnte Actionversion vorliegt.
+- `Hardware Runner Diagnose.yml` nutzt ungepinnte Actionversionen (`checkout@v4`, `setup-go@v5`) und bleibt als Dokumentationsexemplar unverändert.
