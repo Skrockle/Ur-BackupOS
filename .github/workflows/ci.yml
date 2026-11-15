@@ -113,7 +113,8 @@ jobs:
                 internal/pki/*|internal/secrets/*|internal/updates/*|internal/witness/*|internal/agentgrant/*)
                   # Unit suite above plus critical-path Full CI cover these.
                   echo "  $f: covered by unit suite and critical-path Full CI" ;;
-                .github/workflows/*)
+                .github/workflows/*|.github/*)
+                  # Workflow definitions and Actions config: covered by lint.
                   echo "  $f: covered by workflow lint" ;;
                 docs/*|*.md)
                   # Documentation cannot affect compilation or tests.
@@ -144,7 +145,10 @@ jobs:
             go test -race -count=1 ./internal/restic || status=$?
           fi
           if [ "$run_browser" = 1 ]; then
-            echo 'internal/server or browser probes changed: browser integration tests.'
+            # Server tests first: they belong to the server mapping and warm
+            # the test binary the browser probe needs as its fixture server.
+            echo 'internal/server or browser probes changed: server and browser integration tests.'
+            go test -count=1 ./internal/server || status=$?
             bash tools/browser-probe.sh || status=$?
           fi
           exit $status
