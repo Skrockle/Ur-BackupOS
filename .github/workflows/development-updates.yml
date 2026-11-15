@@ -25,7 +25,7 @@ jobs:
     # this Gitea instance; the explicit input is observable in run logs and
     # fails closed when the workflow is called without it.
     if: inputs.publish_dev_channel == 'true' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
       contents: write
