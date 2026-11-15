@@ -24,7 +24,7 @@ jobs:
 
   draft:
     needs: verify
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
