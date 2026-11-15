@@ -1,6 +1,6 @@
 # S3-Backendadapter: Teilplan für die Anbindung an Job-, Vault- und Commitlogik
 
-14. November 2026, #7 (AP04) und #35 (AP04/AP14) Kriterium 3. Grundlage: [RustFS-Entscheidung](../architecture/2026-11-14-rustfs-primary-storage.md) und die [Labor-Nachweise](../development/2026-11-14-rustfs-8disk-set.md) vom 14.11.2026 (Backup/Restore über S3, Append-only über Bucket-Policy, Multipart, Konkurrenz, Stromausfall vor/nach Commit). Vor Implementierung konkretisierter Teilplan; Status: vorgeschlagen.
+14. November 2026, #7 (AP04) und #35 (AP04/AP14) Kriterium 3. Grundlage: [RustFS-Entscheidung](../../architecture/2026-11-14-rustfs-primary-storage.md) und die [Labor-Nachweise](../../development/2026-11-14-rustfs-8disk-set.md) vom 14.11.2026 (Backup/Restore über S3, Append-only über Bucket-Policy, Multipart, Konkurrenz, Stromausfall vor/nach Commit). Vor Implementierung konkretisierter Teilplan; Status: vorgeschlagen.
 
 ## Ziel
 
