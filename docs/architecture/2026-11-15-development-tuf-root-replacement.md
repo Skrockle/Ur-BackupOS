@@ -1,6 +1,6 @@
 # Ersatz des TUF-Trust-Roots des nativen Entwicklungskanals
 
-Stand: 15. November 2026. Verantwortlich: Hermes Agent (Auftrag Justus); Review durch die Full-CI-Signierung und die erste erfolgreiche Publikation. Status: **vorläufig entschieden** — angenommen mit dem ersten erfolgreichen signierten Lauf auf Gitea. Betroffen: nativer Entwicklungskanal (`urbackupos-check`/`urbackupos-update`, TUF-Vertrauenskette, `deploy/updates/development-root.json`, Repository-Secret `DEVELOPMENT_TUF_KEYS`). Anforderungen: REQ-OPS-001/002/004; SEC-001/003/006/008/011/018/020/021. Vorherige Entscheidung: [Nativer Entwicklungskanal](../development/2026-10-25-development-updates.md).
+Stand: 15. November 2026. Verantwortlich: Hermes Agent (Auftrag Justus); Review durch die Full-CI-Signierung und die erste erfolgreiche Publikation. Status: **angenommen** — nachgewiesen mit Run 120 auf Gitea (15. November 2026): Gate grün, Signierung mit dem neuen Root erfolgreich, Tag `dev-113-2c5faa5412a7` zeigt exakt auf den geprüften Commit, Prerelease mit zehn Assets veröffentlicht. Betroffen: nativer Entwicklungskanal (`urbackupos-check`/`urbackupos-update`, TUF-Vertrauenskette, `deploy/updates/development-root.json`, Repository-Secret `DEVELOPMENT_TUF_KEYS`). Anforderungen: REQ-OPS-001/002/004; SEC-001/003/006/008/011/018/020/021. Vorherige Entscheidung: [Nativer Entwicklungskanal](../development/2026-10-25-development-updates.md).
 
 ## Kontext und Auslöser
 
@@ -27,4 +27,4 @@ Da keine bestehenden Installationen existieren (Nutzerbestätigung 15.11.2026), 
 
 ## Nachweis und Freigabe
 
-Init auf der Sandbox-VM (Linux, Go 1.27.4) am 15. November 2026; Fingerabdruck des öffentlichen Roots: `381d4ab8a576c7ccc55247cfab4a6ad778c7f0b257f979875c8743e76b7690e6`. Freigabekriterium für „angenommen": die erste erfolgreiche signierte Publikation auf Gitea (Gate grün, Tag `dev-…` und Draft-Prerelease) als Run-Nachweis.
+Init auf der Sandbox-VM (Linux, Go 1.27.4) am 15. November 2026; Fingerabdruck des öffentlichen Roots: `381d4ab8a576c7ccc55247cfab4a6ad778c7f0b257f979875c8743e76b7690e6`. Freigabekriterium für „angenommen": erfüllt — Run 120 (Gate grün, Signierung, Tag `dev-113-2c5faa5412a7` am geprüften Commit, Prerelease mit zehn Assets).
