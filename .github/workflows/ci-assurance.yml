@@ -27,8 +27,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
       - name: Audit harness mutation / negative controls
         run: python3 tools/python_test_audit.py --start tools --pattern 'test_ci_assurance.py'
       - name: Audit JSON result parser negative controls
