@@ -134,6 +134,35 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 		}
 		a.s3Owner[b.PolicyID] = creds
 	}
+	if create {
+		for _, b := range manifest.Bindings {
+			if !s3Repository(b) || b.S3ObjectLock == nil {
+				continue
+			}
+			// The adapter owner provisions the per-source bucket with the
+			// contracted object lock (REQ-RET-001, SEC-013): the adapter
+			// identity carries the maintenance authority for bucket creation
+			// (Nutzerentscheidung 15.11.). Fail-closed: a missing provision or
+			// a protection mismatch aborts the initialization instead of
+			// silently skipping the qualified protection.
+			creds := a.s3Owner[b.PolicyID]
+			provisioner, perr := newS3Provisioner(b, creds.AccessKey, creds.SecretKey)
+			if perr != nil {
+				cancel()
+				e.binary.Close()
+				guard.Close()
+				root.Close()
+				return nil, perr
+			}
+			if perr = provisioner.provision(lifetime, b.Bucket, b.S3ObjectLock); perr != nil {
+				cancel()
+				e.binary.Close()
+				guard.Close()
+				root.Close()
+				return nil, perr
+			}
+		}
+	}
 	return a, nil
 }
 func (a *Adapter) enter(ctx context.Context) (context.Context, func(), error) {

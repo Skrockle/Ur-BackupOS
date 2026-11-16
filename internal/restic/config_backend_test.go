@@ -387,3 +387,46 @@ func TestS3VaultCredentialsResolveUnderHeldClaim(t *testing.T) {
 		}
 	}
 }
+
+// The S3 object-lock contract belongs to the S3 backend and carries the
+// qualified protection: GOVERNANCE is rejected (bypassable), the retention
+// window is at least one day, and a contract on another repository model is
+// rejected fail-closed.
+func TestS3ObjectLockContractValidation(t *testing.T) {
+	f := newBackendFixture(t)
+	f.s3VaultSecrets()
+	cfg := f.config()
+
+	governance := f.s3Binding()
+	governance.S3ObjectLock = &S3ObjectLockContract{Mode: "GOVERNANCE", Days: 1}
+	cfg.Bindings = []Binding{governance}
+	if _, err := validateConfig(context.Background(), cfg, true); err != ErrIdentity {
+		t.Fatalf("GOVERNANCE contract must fail with ErrIdentity, got %v", err)
+	}
+
+	zeroDays := f.s3Binding()
+	zeroDays.S3ObjectLock = &S3ObjectLockContract{Mode: "COMPLIANCE", Days: 0}
+	cfg.Bindings = []Binding{zeroDays}
+	if _, err := validateConfig(context.Background(), cfg, true); err != ErrIdentity {
+		t.Fatalf("zero-day contract must fail with ErrIdentity, got %v", err)
+	}
+
+	onLocal := f.localBinding()
+	onLocal.S3ObjectLock = &S3ObjectLockContract{Mode: "COMPLIANCE", Days: 1}
+	cfg.Bindings = []Binding{onLocal}
+	if _, err := validateConfig(context.Background(), cfg, true); err != ErrUnavailable {
+		t.Fatalf("object-lock contract on the local model must fail with ErrUnavailable, got %v", err)
+	}
+
+	cfg.Bindings = []Binding{f.s3Binding()}
+	if _, err := validateConfig(context.Background(), cfg, true); err != nil {
+		t.Fatalf("binding without a contract must stay accepted, got %v", err)
+	}
+
+	withContract := f.s3Binding()
+	withContract.S3ObjectLock = &S3ObjectLockContract{Mode: "COMPLIANCE", Days: 1}
+	cfg.Bindings = []Binding{withContract}
+	if _, err := validateConfig(context.Background(), cfg, true); err != nil {
+		t.Fatalf("valid COMPLIANCE/1 contract must be accepted, got %v", err)
+	}
+}

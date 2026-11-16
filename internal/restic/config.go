@@ -39,6 +39,11 @@ type Binding struct {
 	Prefix      string                `json:"s3_prefix,omitempty"`
 	S3AccessKey *state.VaultReference `json:"s3_access_key,omitempty"`
 	S3SecretKey *state.VaultReference `json:"s3_secret_key,omitempty"`
+	// The optional object-lock contract from the target contract (REQ-RET-001,
+	// SEC-013): when present, the adapter provisions the bucket with the lock
+	// at initialization and verifies the protection fail-closed. The S3 Days
+	// unit is days: Days=1 maps to the 24-h native retention window.
+	S3ObjectLock *S3ObjectLockContract `json:"s3_object_lock,omitempty"`
 }
 
 // restRepository reports whether the binding addresses the repository through
@@ -94,6 +99,21 @@ func s3PrefixValid(prefix string) bool {
 		}
 	}
 	return true
+}
+
+// S3ObjectLockContract is the per-source bucket protection contract from the
+// immutable binding (REQ-RET-001, SEC-013): the qualified COMPLIANCE mode with
+// the retention window in days. GOVERNANCE is rejected (bypassable,
+// nachgewiesen); the S3 Days unit is days.
+type S3ObjectLockContract struct {
+	Mode string `json:"mode,omitempty"`
+	Days int    `json:"days,omitempty"`
+}
+
+// s3ObjectLockContractValid enforces the qualified protection contract: the
+// COMPLIANCE mode and a retention window of at least one day.
+func s3ObjectLockContractValid(c S3ObjectLockContract) bool {
+	return c.Mode == "COMPLIANCE" && c.Days >= 1 && c.Days <= 3650
 }
 
 type Config struct {
@@ -228,6 +248,14 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 				return runtimeManifest{}, ErrIdentity
 			}
 		} else if restRepository(b) && (b.RepositoryURL == "" || b.CACertPath == "" || !filepath.IsAbs(b.CACertPath) || filepath.Clean(b.CACertPath) != b.CACertPath) {
+			return runtimeManifest{}, ErrIdentity
+		}
+		if !s3Repository(b) && b.S3ObjectLock != nil {
+			// The object-lock contract belongs to the S3 backend: a contract on
+			// any other repository model is rejected fail-closed.
+			return runtimeManifest{}, ErrUnavailable
+		}
+		if s3Repository(b) && b.S3ObjectLock != nil && !s3ObjectLockContractValid(*b.S3ObjectLock) {
 			return runtimeManifest{}, ErrIdentity
 		}
 		if !filepath.IsAbs(b.SourcePath) || filepath.Clean(b.SourcePath) != b.SourcePath || b.SourcePath == string(filepath.Separator) {
