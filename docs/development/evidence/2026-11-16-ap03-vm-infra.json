@@ -1,0 +1,41 @@
+{
+  "qualification": "ap03-vm-infra",
+  "date": "2026-11-16",
+  "basis": "48be33c",
+  "issue": 6,
+  "environment": {
+    "host": "ur-backupos-dev / 192.168.1.173",
+    "service": "urbackupos-server-ap03.service (systemd, Restart=on-failure, NoNewPrivileges)",
+    "service_account": "urbackupos-svc uid=994 nologin",
+    "state": "LUKS2 container UUID 59906fbd-e6d1-4998-bdd3-06a82bdcf3f7, XFS, /srv/ubos-ap03-state",
+    "listen": "127.0.0.1:9300 (fail-closed loopback only)",
+    "client_host": "sandbox 192.168.1.68 via SSH tunnel (TLS end-to-end)"
+  },
+  "offline_pki": {
+    "issuer_audit_state": "separate state (schema 14)",
+    "authority": "pki-ca-init, ECDSA P-256, key as PKCS#8-in-age (0600)",
+    "client_certs": "pki-request/pki-issue, ClientAuth EKU, 12h",
+    "agent_key": "never left the client host"
+  },
+  "steps": [
+    {"step": "administrator status over tunnel", "result": "pass"},
+    {"step": "enroll with invitation token", "result": "pass"},
+    {"step": "token replay denial", "result": "pass"},
+    {"step": "authenticated identity read", "result": "pass"},
+    {"step": "rotation prepared with new certificate chain", "result": "pass"},
+    {"step": "rotated enrollment consumes invitation", "result": "pass"},
+    {"step": "old binding retired", "result": "pass"},
+    {"step": "permanent revocation by administrator", "result": "pass"},
+    {"step": "revoked identity denied", "result": "pass"}
+  ],
+  "runtime_seconds": 0.04,
+  "findings": [
+    "Schema-FKs erzwingen bestehende Quelle-/Repositoryobjekte; Anlage nur über den gemeinsamen auditierten CreateConfiguration-Owner (Lab-Seed tools/qual-ap03-seed)."
+  ],
+  "residual_risks": [
+    "same hypervisor base (Tower); no physical separation, power-loss or real HDD failure evidence (#36 remains a separate gate)",
+    "LUKS auto-open at boot not configured (manual open+mount before service start)",
+    "authority keys in appliance root private dir; external key recovery remains AP20/AP21",
+    "invitation token 10 minutes, certificates 12 hours, synthetic lab material only"
+  ]
+}
