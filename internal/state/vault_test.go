@@ -3,6 +3,7 @@ package state
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"os"
@@ -35,6 +36,203 @@ func vaultFixture(t *testing.T) (*Store, string, string) {
 
 func secretSpec() VaultSecret {
 	return VaultSecret{ID: "nas-password", SourceID: "nas-1", RepositoryID: "local-1", Purpose: "restic-password"}
+}
+
+func TestVaultJobActorRequiresCurrentProtectedClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		alter   func(*testing.T, *Store, *Claim)
+		allowed bool
+	}{
+		{name: "current", allowed: true},
+		{name: "forged token", alter: func(t *testing.T, _ *Store, c *Claim) { c.Token = strings.Repeat("a", 32) }},
+		{name: "expired", alter: func(t *testing.T, s *Store, c *Claim) {
+			if _, err := s.db.Exec("UPDATE job_runs SET lease_until=? WHERE job_id=?", time.Now().Add(-time.Second).UnixNano(), c.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "missing lock", alter: func(t *testing.T, s *Store, c *Claim) {
+			if _, err := s.db.Exec("DELETE FROM job_locks WHERE job_id=?", c.ID); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := vaultFixture(t)
+			defer s.Close()
+			claim := mustClaim(t, s, time.Now().UTC())
+			if tc.alter != nil {
+				tc.alter(t, s, &claim)
+			}
+			called := false
+			err := s.vaultOperation(context.Background(), VaultCaller{job: &claim}, "secret.released", "nas-password", func(context.Context, *sql.Tx, access.Principal) error { called = true; return nil })
+			if (err == nil) != tc.allowed || called != tc.allowed {
+				t.Fatalf("allowed=%v, callback=%v, err=%v", tc.allowed, called, err)
+			}
+			var accepted int
+			if err := s.db.QueryRow("SELECT accepted FROM vault_events WHERE action='secret.released' ORDER BY seq DESC LIMIT 1").Scan(&accepted); err != nil || (accepted == 1) != tc.allowed {
+				t.Fatalf("audit accepted=%d, err=%v", accepted, err)
+			}
+		})
+	}
+}
+
+func TestVaultJobClaimRecheckedAfterOperation(t *testing.T) {
+	for _, scenario := range []string{"valid", "lease expires", "lock removed"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, _, _ := vaultFixture(t)
+			defer s.Close()
+			ctx := context.Background()
+			claim := mustClaim(t, s, time.Now().UTC())
+			called := false
+			err := s.vaultOperation(ctx, VaultCaller{job: &claim}, "secret.released", "nas-password", func(ctx context.Context, tx *sql.Tx, _ access.Principal) error {
+				called = true
+				switch scenario {
+				case "lease expires":
+					expiry := time.Now().Add(200 * time.Millisecond)
+					if _, err := tx.ExecContext(ctx, "UPDATE job_runs SET lease_until=? WHERE job_id=?", expiry.UnixNano(), claim.ID); err != nil {
+						return err
+					}
+					time.Sleep(time.Until(expiry) + 10*time.Millisecond)
+				case "lock removed":
+					_, err := tx.ExecContext(ctx, "DELETE FROM job_locks WHERE job_id=?", claim.ID)
+					return err
+				}
+				return nil
+			})
+			wantSuccess := scenario == "valid"
+			if !called || (err == nil) != wantSuccess {
+				t.Fatalf("callback=%v success=%v err=%v", called, wantSuccess, err)
+			}
+			var accepted, locks int
+			if err := s.db.QueryRow("SELECT accepted FROM vault_events WHERE action='secret.released' ORDER BY seq DESC LIMIT 1").Scan(&accepted); err != nil || (accepted == 1) != wantSuccess {
+				t.Fatalf("audit accepted=%d, err=%v", accepted, err)
+			}
+			if err := s.db.QueryRow("SELECT count(*) FROM job_locks WHERE job_id=?", claim.ID).Scan(&locks); err != nil || locks == 0 {
+				t.Fatalf("locks not preserved after decision: %d, %v", locks, err)
+			}
+		})
+	}
+}
+
+func TestVaultManagedUserRecheckedAfterOperation(t *testing.T) {
+	for _, scenario := range []string{"valid", "expired", "revoked", "role changed", "scope removed", "scope substituted"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, _, _ := vaultFixture(t)
+			defer s.Close()
+			ctx := context.Background()
+			if err := s.CreateTarget(ctx, Target{ID: "local-2", Kind: "local"}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now().UTC()
+			credential := testCredential(t, 999, now)
+			principal := access.Principal{ID: "operator-1", Role: access.BackupOperator, SourceIDs: []string{"nas-1"}, RepositoryIDs: []string{"local-1"}}
+			token, err := s.InviteIdentity(ctx, principal, credential, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.EnrollIdentity(ctx, token, credential, now); err != nil {
+				t.Fatal(err)
+			}
+			called := false
+			caller := VaultCaller{Principal: principal, Fingerprint: credential.Fingerprint()}
+			err = s.vaultOperation(ctx, caller, "secret.stored", "nas-password", func(ctx context.Context, tx *sql.Tx, p access.Principal) error {
+				called = true
+				switch scenario {
+				case "expired":
+					until := time.Now().Unix() + 1
+					if _, err := tx.ExecContext(ctx, "UPDATE identity_credentials SET not_after=? WHERE fingerprint=?", until, credential.Fingerprint()); err != nil {
+						return err
+					}
+					time.Sleep(time.Until(time.Unix(until, 0)) + 10*time.Millisecond)
+				case "revoked":
+					_, err := tx.ExecContext(ctx, "UPDATE identity_credentials SET revoked_at=? WHERE fingerprint=?", time.Now().Unix(), credential.Fingerprint())
+					return err
+				case "role changed":
+					_, err := tx.ExecContext(ctx, "UPDATE identities SET role=? WHERE id=?", access.Auditor, principal.ID)
+					return err
+				case "scope removed":
+					_, err := tx.ExecContext(ctx, "DELETE FROM identity_repositories WHERE identity_id=?", principal.ID)
+					return err
+				case "scope substituted":
+					p.RepositoryIDs[0] = "local-2"
+					_, err := tx.ExecContext(ctx, "UPDATE identity_repositories SET repository_id=? WHERE identity_id=?", "local-2", principal.ID)
+					return err
+				}
+				return nil
+			})
+			wantSuccess := scenario == "valid"
+			if !called || (err == nil) != wantSuccess {
+				t.Fatalf("callback=%v success=%v err=%v", called, wantSuccess, err)
+			}
+			var accepted int
+			if err := s.db.QueryRow("SELECT accepted FROM vault_events WHERE action='secret.stored' ORDER BY seq DESC LIMIT 1").Scan(&accepted); err != nil || (accepted == 1) != wantSuccess {
+				t.Fatalf("audit accepted=%d err=%v", accepted, err)
+			}
+			actual, err := s.AuthenticateIdentity(ctx, credential.Fingerprint(), time.Now().UTC())
+			if err != nil || !samePrincipal(actual, principal) {
+				t.Fatalf("identity mutation escaped rollback: %v", err)
+			}
+		})
+	}
+}
+
+func TestVaultJobCancellationAndAuditFailureRollBack(t *testing.T) {
+	for _, scenario := range []string{"cancel before", "cancel during", "audit failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			s, _, key := vaultFixture(t)
+			defer s.Close()
+			ctx := context.Background()
+			claim := mustClaim(t, s, time.Now().UTC())
+			if err := s.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic-cancellation-marker")); err != nil {
+				t.Fatal(err)
+			}
+			var before int
+			if err := s.db.QueryRow("SELECT count(*) FROM vault_events").Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "audit failure" {
+				if _, err := s.db.Exec(`CREATE TRIGGER reject_test_vault_event BEFORE INSERT ON vault_events BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			operationCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if scenario == "cancel before" {
+				cancel()
+			}
+			called := false
+			err := s.vaultOperation(operationCtx, VaultCaller{job: &claim}, "secret.released", "nas-password", func(ctx context.Context, tx *sql.Tx, _ access.Principal) error {
+				called = true
+				if _, err := tx.ExecContext(ctx, "INSERT INTO sources(id,kind) VALUES(?,?)", "uncommitted-source", "linux"); err != nil {
+					return err
+				}
+				if scenario == "cancel during" {
+					cancel()
+				}
+				return nil
+			})
+			if err == nil || called != (scenario != "cancel before") {
+				t.Fatalf("callback=%v error=%v", called, err)
+			}
+			var after, inserted int
+			if err := s.db.QueryRow("SELECT count(*) FROM vault_events").Scan(&after); err != nil || after != before {
+				t.Fatalf("audit changed after failed transaction: %d -> %d, %v", before, after, err)
+			}
+			if err := s.db.QueryRow("SELECT count(*) FROM sources WHERE id='uncommitted-source'").Scan(&inserted); err != nil || inserted != 0 {
+				t.Fatalf("partial transaction survived: %d, %v", inserted, err)
+			}
+			if _, err := s.InspectClaim(ctx, claim, time.Now().UTC()); err != nil {
+				t.Fatalf("failure changed protected claim: %v", err)
+			}
+			if scenario == "cancel before" || scenario == "audit failure" {
+				consumed := false
+				if err := s.UseJobSecret(operationCtx, claim, VaultReference{ID: "nas-password", Version: 1}, key, func(io.Reader) error { consumed = true; return nil }); err == nil || consumed {
+					t.Fatal("failed operation released secret")
+				}
+			}
+		})
+	}
 }
 
 func TestVaultVersionsAuditAndJobBinding(t *testing.T) {

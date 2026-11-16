@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"time"
 
 	"filippo.io/age"
@@ -86,9 +87,12 @@ func migrateVaultTx(ctx context.Context, tx *sql.Tx) error {
 
 func vaultActor(ctx context.Context, tx *sql.Tx, c VaultCaller, now time.Time) (access.Principal, error) {
 	if c.job != nil {
+		if c.local || c.Bootstrap {
+			return access.Principal{}, errVault
+		}
 		if c.Fingerprint != "" {
 			principal, e := authenticateIdentity(ctx, tx, c.Fingerprint, now)
-			if e != nil || principal.Role != access.Agent {
+			if e != nil || principal.Role != access.Agent || c.Principal.Role != access.Agent || principal.ID != c.Principal.ID {
 				return access.Principal{}, errVault
 			}
 			return principal, nil
@@ -148,12 +152,40 @@ func (s *Store) vaultOperationGuarded(ctx context.Context, c VaultCaller, action
 			return errVault
 		}
 		actor, authErr := vaultActor(ctx, tx, c, now)
+		originalActor := actor
+		originalActor.SourceIDs = slices.Clone(actor.SourceIDs)
+		originalActor.RepositoryIDs = slices.Clone(actor.RepositoryIDs)
+		// A job actor is meaningful only while its current claim and all
+		// resource locks remain valid in this same transaction. Individual
+		// operations must still check their own scope and dispatch rules.
+		if authErr == nil && c.job != nil {
+			if _, err := s.checkedClaim(ctx, tx, *c.job, now); err != nil {
+				authErr = errVault
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "SAVEPOINT vault_operation"); err != nil {
 			return err
 		}
 		decision = authErr
 		if decision == nil {
 			decision = fn(ctx, tx, actor)
+		}
+		// Cryptographic or filesystem work in fn may outlast the lease. Never
+		// commit an accepted release using only the earlier authorization check.
+		if decision == nil && c.job != nil {
+			now := time.Now().UTC()
+			if _, err := s.checkedClaim(ctx, tx, *c.job, now); err != nil {
+				decision = errVault
+			}
+		}
+		// Managed identities can expire during work even though SQLite
+		// serializes revocation. Preserve the role and full object scopes used
+		// by the operation as well as the certificate binding.
+		if decision == nil && c.Fingerprint != "" && !c.Bootstrap {
+			fresh, err := vaultActor(ctx, tx, c, time.Now().UTC())
+			if err != nil || !samePrincipal(fresh, originalActor) {
+				decision = errVault
+			}
 		}
 		if decision != nil {
 			if _, err := tx.ExecContext(ctx, "ROLLBACK TO vault_operation"); err != nil {
