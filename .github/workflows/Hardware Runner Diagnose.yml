@@ -2,18 +2,85 @@ name: Hardware Runner Diagnose
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/Hardware Runner Diagnose.yml'
+  schedule:
+    # Weekly, away from the daily Full CI run. One available runner is sampled;
+    # a shared label cannot guarantee that every runner is covered.
+    - cron: '43 4 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
 
 jobs:
   diagnose:
-    runs-on: ci-hw
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          go-version-file: go.mod
-
-      - name: Retry-Test 10-mal ausführen
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: true
+          cache-dependency-path: go.sum
+      - name: Runner resource and race-compiler smoke
+        run: |
+          set -eu
+          printf 'Runner: %s\n' "$RUNNER_NAME"
+          uname -srmo
+          df -Pk "$RUNNER_TEMP"
+          free -m
+          available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')
+          case "$available_kib" in ''|*[!0-9]*) echo 'Cannot read available disk space'; exit 1;; esac
+          if [ "$available_kib" -lt 2097152 ]; then
+            echo 'Less than 2 GiB free for CI temporary files'
+            exit 1
+          fi
+          command -v gcc
+          go version
+          scratch=$(mktemp -d "$RUNNER_TEMP/ubos-runner-probe.XXXXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          cat > "$scratch/race_test.go" <<'GO'
+          package runnerprobe
+          import (
+            "os"
+            "path/filepath"
+            "sync"
+            "testing"
+            "time"
+          )
+          func TestRaceRuntime(t *testing.T) {
+            var mu sync.Mutex
+            var n int
+            var wg sync.WaitGroup
+            for i := 0; i < 2; i++ {
+              wg.Add(1)
+              go func() { defer wg.Done(); mu.Lock(); n++; mu.Unlock() }()
+            }
+            wg.Wait()
+            if n != 2 { t.Fatal(n) }
+          }
+          func TestTempSync(t *testing.T) {
+            f, err := os.Create(filepath.Join(t.TempDir(), "sync-probe"))
+            if err != nil { t.Fatal(err) }
+            defer f.Close()
+            start := time.Now()
+            for i := 0; i < 16; i++ {
+              if _, err := f.Write([]byte("ci-probe\n")); err != nil { t.Fatal(err) }
+              if err := f.Sync(); err != nil { t.Fatal(err) }
+            }
+            t.Logf("16 small writes plus sync: %s", time.Since(start))
+          }
+          GO
+          (cd "$scratch" && TMPDIR="$scratch" GO111MODULE=off CGO_ENABLED=1 go test -race -v -count=1 -timeout=2m)
+      - name: Retry test ten times (manual diagnostics)
+        if: github.event_name == 'workflow_dispatch'
         run: |
           go test -race -count=10 -timeout=20m \
             -run '^TestExitCodeDoesNotMeanSuccess$/^exit-error-true$' \
