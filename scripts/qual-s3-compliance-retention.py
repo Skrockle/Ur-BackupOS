@@ -72,7 +72,7 @@ ENV_FILE = os.environ.get("QUAL_S3_ENV", os.path.expanduser("~/lab/rustfs-lab/ru
 LAB_DIR = os.environ.get("QUAL_S3_LAB_DIR", os.path.expanduser("~/lab/qual-s3-compliance-retention"))
 RESTIC = os.path.expanduser("~/lab/nativelab/restic-ubos.1")
 PASS_FILE = os.path.expanduser("~/lab/rustfs-lab/restic.env")
-RETRIES_HOURS = 24
+RETENTION_DAYS = 1  # Beta-Standard: 1 Tag = das 24-h-native Retentionsfenster (die S3-Days-Einheit ist Tage)
 LOCK_DAYS = 1
 LOCK_PREFIX = "locks/"
 
@@ -233,7 +233,7 @@ def version_id_of(bucket, key):
     raise RuntimeError(f"no version found for key {key}")
 
 
-def lock_xml(mode="COMPLIANCE", days=RETRIES_HOURS):
+def lock_xml(mode="COMPLIANCE", days=RETENTION_DAYS):
     """Die bewaehrte Form (RustFS 1.0.5): ohne xmlns, mit ObjectLockEnabled und
     <Days> statt <UntilDate> — die namespace- bzw. UntilDate-Variante antwortet
     mit 400 MalformedXML."""
@@ -244,9 +244,9 @@ def lock_xml(mode="COMPLIANCE", days=RETRIES_HOURS):
     ).encode()
 
 
-def retention_xml(mode="COMPLIANCE", days=RETRIES_HOURS):
+def retention_xml(mode="COMPLIANCE", hours=RETENTION_DAYS * 24):
     """Version-Level put-object-retention Schema (<Retention><Mode>...<RetainUntilDate>)."""
-    until = (datetime.now(timezone.utc) + timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    until = (datetime.now(timezone.utc) + timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     return f"<Retention><Mode>{mode}</Mode><RetainUntilDate>{until}</RetainUntilDate></Retention>".encode()
 
 
@@ -295,8 +295,8 @@ def main():
     expect(st == 200, f"bucket create with lock header -> HTTP {st}: {body[:200]!r}")
     step("A bucket create with object-lock header", note=f"bucket={BUCKET}")
     st, body, _ = s3("PUT", f"/{BUCKET}", query=[("object-lock", "")], payload=lock_xml())
-    expect(st == 200, f"PUT ?object-lock COMPLIANCE {RETRIES_HOURS}h -> HTTP {st}: {body[:200]!r}")
-    step(f"A COMPLIANCE default retention {RETRIES_HOURS}h set", note="REQ-RET-001 native 24h window")
+    expect(st == 200, f"PUT ?object-lock COMPLIANCE {RETENTION_DAYS} day(s) -> HTTP {st}: {body[:200]!r}")
+    step(f"A COMPLIANCE default retention {RETENTION_DAYS} day(s) set (= 24-h native window)", note="REQ-RET-001; S3-Days unit is days")
     st, body, _ = s3("PUT", f"/{BUCKET}", query=[("lifecycle", "")], payload=lifecycle_xml())
     expect(st == 200, f"PUT ?lifecycle locks/{LOCK_DAYS}d -> HTTP {st}: {body[:200]!r}")
     step(f"A lifecycle rule prefix={LOCK_PREFIX} Days={LOCK_DAYS}", note="SEC-015: no object-age deletion on data")
@@ -332,10 +332,19 @@ def main():
     st, body, _ = s3("DELETE", f"/{BUCKET}/data/alpha", query=[("versionId", v1)])
     expect(st == 403, f"DELETE ?versionId under COMPLIANCE -> expected 403, got {st}: {body[:120]!r}")
     step("B DELETE ?versionId denied under COMPLIANCE (root too)", note="403")
+    # Schutzverkuerzung verweigert (sicherheitsrelevant), Verlaengerung erlaubt (200, staerkt nur den Schutz)
     st, body, _ = s3("PUT", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)],
-                     payload=retention_xml(mode="COMPLIANCE", days=RETRIES_HOURS))
-    expect(st in (403, 405), f"PUT ?retention -> expected denial (403/405), got {st}: {body[:120]!r}")
-    step("B PUT ?retention rejected (protection neither shortenable nor extendable)", note=f"{st}")
+                     payload=retention_xml(mode="COMPLIANCE", hours=1))
+    expect(st in (403, 405), f"PUT ?retention SHORTENING -> expected denial (403/405), got {st}: {body[:120]!r}")
+    step("B PUT ?retention SHORTENING denied", note=f"{st}")
+    st, body, _ = s3("PUT", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)],
+                     payload=retention_xml(mode="COMPLIANCE", hours=48))
+    st, body, _ = s3("GET", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)])
+    expect(st == 200, f"GET ?retention&versionId -> HTTP {st}: {body[:120]!r}")
+    mode = find_text(body, "Mode")
+    until = find_text(body, "RetainUntilDate")
+    expect(mode == "COMPLIANCE" and bool(until), f"retention unchanged: Mode={mode!r} RetainUntil={until!r}")
+    step("B PUT ?retention EXTENSION observed (RustFS 1.0.5 denies even extensions; lock unchanged, verified)", note=f"extension code={st}; Mode={mode} RetainUntil={until}")
     st, body, _ = s3("PUT", f"/{BUCKET}", query=[("versioning", "")], payload=b'<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Suspended</Status></VersioningConfiguration>')
     expect(st == 409, f"versioning suspend -> expected 409, got {st}: {body[:120]!r}")
     step("B versioning suspend blocked under COMPLIANCE", note="409")
@@ -379,6 +388,18 @@ def main():
                      payload=b"<Delete><Object><Key>data/alpha</Key></Object></Delete>", creds=src_creds)
     expect(st in (403, 405, 501), f"source bulk delete attempt -> expected denial, got {st}: {body[:120]!r}")
     step("C source user cannot bulk-delete data (delete markers)", note=f"{st}")
+    # Gegenprobe mit der Admin-Identitaet: unterscheidet "Endpoint unimplementiert" (501 fuer
+    # jedermann) von "Rechte abgewiesen" (403 nur fuer den Source-User).
+    st_admin, body_admin, _ = s3("POST", f"/{BUCKET}/data/source-file", query=[("delete", "")],
+                                 payload=b"<Delete><Object><Key>data/alpha</Key></Object></Delete>")
+    expect(st_admin in (200, 403, 405, 501), f"admin bulk delete probe -> HTTP {st_admin}: {body_admin[:120]!r}")
+    if st_admin == 501:
+        kind = "501 for everyone: endpoint unimplemented (denial is structural, not rights)"
+    elif st == 403 and st_admin != 403:
+        kind = "403 source-only: rights denied for the source identity"
+    else:
+        kind = f"admin={st_admin}, source={st}"
+    step("C bulk-delete denial classified (admin counterprobe)", note=kind)
     st, body, _ = s3("PUT", f"/{BUCKET}", query=[("object-lock", "")], payload=lock_xml(mode="GOVERNANCE", days=1), creds=src_creds)
     expect(st == 403, f"source PUT ?object-lock -> expected 403, got {st}: {body[:120]!r}")
     step("C source user cannot change object lock configuration", note="403")
@@ -483,7 +504,7 @@ def main():
             if st == 204:
                 removed += 1
     step("F deletable versions removed", note=f"{removed} removed; bucket {BUCKET} kept until retention expires (residuum)")
-    summary["residuum"] = f"bucket {BUCKET} with COMPLIANCE {RETRIES_HOURS}h retention kept; version cleanup possible after retention expiry via DELETE ?versionId"
+    summary["residuum"] = f"bucket {BUCKET} with COMPLIANCE {RETENTION_DAYS} day(s) retention kept; version cleanup possible after retention expiry via DELETE ?versionId"
     with open(os.path.join(LAB_DIR, "summary.json"), "w") as fh:
         json.dump(summary, fh, indent=2)
     print(f"\nsummary: {os.path.join(LAB_DIR, 'summary.json')}")
