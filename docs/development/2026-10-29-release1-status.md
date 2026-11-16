@@ -37,6 +37,10 @@ QNAP bleibt v1-Pflicht. Proxmox kommt nach v1 ausschließlich als Clientteil, ke
 
 Die Zugangslücke ist ein Übergabefehler zwischen früherem Bootstrap und jetzigem Arbeitsplatz. Kein Passwort wurde damals als verfügbar dokumentiert. Benutzer/Einrichtung nicht erneut raten, keine Hostkey-/SSH-Schutzprüfung abschalten und keine erneuten Benutzerfragen nach der eigenen Einrichtung. Ein neu erzeugter lokaler Schlüssel ist nur vorbereitet, noch **nicht** auf der VM autorisiert. Wiederherstellung erfordert den bestehenden Zugang vom ursprünglichen Rechner oder einen vorhandenen authentifizierten VM-/Hypervisoradministrationsweg. Keine fremden Systeme zur Überbrückung durchsuchen oder Zugänge ausprobieren.
 
+## Nachtrag vom 16. November: Zugang zur Test-Appliance
+
+Der Nutzer hat den Zugang als `admin` zu 192.168.1.173 eingerichtet; der bisher dokumentierte Hostfingerprint wurde bestätigt. Ein neuer isolierter nativer Backup-/Restorevorlauf auf der VM ist bestanden: [Ergebnis und Grenzen](2026-11-16-appliance-native-restic.md). Die historischen Angaben zur früher fehlenden Authentifizierung unten beschreiben den damaligen Stand, nicht den heutigen Zugang. Die Probe verwendete die Home-Platte, nicht das Acht-Platten-Set; weitere Geräte-, S3- und Produktabnahmen bleiben offen.
+
 ## Neuer realer restic-Vorlauf auf Rocky10
 
 [Native Laborentscheidung](../architecture/2026-10-29-native-restic-lab.md), ausführbarer Go-Test `internal/nativelab`, [maschinenlesbarer bereinigter Bericht](evidence/2026-10-29-restic-rocky10.json). Offizielles restic 0.19.1, GPG-Signatur und signierte Prüfsumme vor Ausführung geprüft; eigener Binärdigest fixiert. Der Nutzerauftrag autorisiert nur neue isolierte synthetische Testdaten, keine Sicherung von Home-/Produktionsdaten oder Hostgeräten.
