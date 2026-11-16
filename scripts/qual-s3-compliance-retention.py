@@ -23,7 +23,7 @@ Default Retention und Lifecycle-Management). Fuehrt gegen die gepinnte Instanz:
      PUT data/alpha v1; PUT data/alpha v2 (Ueberschreibung -> neue Version,
      alte bleibt); DELETE data/alpha (plain DELETE -> Delete-Marker 204);
      GET ?versions (2 Versionen + 1 Marker); DELETE ?versionId (v1) -> 403
-     auch fuer root; PUT ?retention&versionId -> 405; PUT ?versioning=Suspended
+     auch fuer root; PUT ?retention&versionId (Verkuerzung) -> 403; PUT ?versioning=Suspended
      -> 409; DELETE ?versionId mit Governance-Bypass -> 403 (COMPLIANCE
      schliesst den Bypass); GET data/alpha -> 404 (aktuelle Ansicht verborgen).
   C) Angriffsmodell (kompromittierter Source-User): /rustfs/admin/v3 canned
@@ -52,6 +52,7 @@ ausgegeben. Lab-Artefakte liegen unter ~/lab/qual-s3-compliance-retention/.
 Synthetische Daten; keine Produktfreigabe.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -305,7 +306,8 @@ def main():
     mode = find_text(body, "Mode")
     days = find_text(body, "Days")
     expect(mode == "COMPLIANCE", f"object-lock mode: {mode!r}")
-    step("A GET ?object-lock verifies COMPLIANCE", note=f"Mode={mode} Days={days}")
+    expect(days == str(RETENTION_DAYS), f"object-lock default days: expected {RETENTION_DAYS}, got {days!r}")
+    step("A GET ?object-lock verifies COMPLIANCE + default Days", note=f"Mode={mode} Days={days}")
     st, body, _ = s3("GET", f"/{BUCKET}", query=[("lifecycle", "")])
     expect(st == 200, f"GET ?lifecycle -> HTTP {st}: {body[:200]!r}")
     expect(LOCK_PREFIX in body.decode(errors="replace"), "lifecycle rule prefix missing")
@@ -332,19 +334,31 @@ def main():
     st, body, _ = s3("DELETE", f"/{BUCKET}/data/alpha", query=[("versionId", v1)])
     expect(st == 403, f"DELETE ?versionId under COMPLIANCE -> expected 403, got {st}: {body[:120]!r}")
     step("B DELETE ?versionId denied under COMPLIANCE (root too)", note="403")
-    # Schutzverkuerzung verweigert (sicherheitsrelevant), Verlaengerung erlaubt (200, staerkt nur den Schutz)
+    # Schutzverkuerzung verweigert (sicherheitsrelevant); Verlaengerung beobachtend dokumentiert
+    # (flaky auf 1.0.5: 200 und 403 beobachtet). Der PUT-Status wird separat erfasst und nie
+    # durch ein nachfolgendes GET ueberschrieben; der Lock bleibt in jedem Fall COMPLIANCE.
     st, body, _ = s3("PUT", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)],
                      payload=retention_xml(mode="COMPLIANCE", hours=1))
     expect(st in (403, 405), f"PUT ?retention SHORTENING -> expected denial (403/405), got {st}: {body[:120]!r}")
     step("B PUT ?retention SHORTENING denied", note=f"{st}")
-    st, body, _ = s3("PUT", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)],
-                     payload=retention_xml(mode="COMPLIANCE", hours=48))
     st, body, _ = s3("GET", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)])
-    expect(st == 200, f"GET ?retention&versionId -> HTTP {st}: {body[:120]!r}")
+    expect(st == 200, f"GET ?retention&versionId before extension -> HTTP {st}: {body[:120]!r}")
+    until_before = find_text(body, "RetainUntilDate")
+    expect(bool(until_before), f"retention before extension unreadable: {until_before!r}")
+    st_put, _, _ = s3("PUT", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)],
+                      payload=retention_xml(mode="COMPLIANCE", hours=48))
+    st, body, _ = s3("GET", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)])
+    expect(st == 200, f"GET ?retention&versionId after extension -> HTTP {st}: {body[:120]!r}")
     mode = find_text(body, "Mode")
     until = find_text(body, "RetainUntilDate")
-    expect(mode == "COMPLIANCE" and bool(until), f"retention unchanged: Mode={mode!r} RetainUntil={until!r}")
-    step("B PUT ?retention EXTENSION observed (RustFS 1.0.5 denies even extensions; lock unchanged, verified)", note=f"extension code={st}; Mode={mode} RetainUntil={until}")
+    expect(mode == "COMPLIANCE" and bool(until), f"retention after extension: Mode={mode!r} RetainUntil={until!r}")
+    if st_put == 200:
+        expect(until != until_before, f"extension accepted ({st_put}) but RetainUntil unchanged")
+        extension = "accepted, RetainUntil extended"
+    else:
+        expect(until == until_before, f"extension denied ({st_put}) but RetainUntil changed")
+        extension = f"denied ({st_put}), RetainUntil unchanged"
+    step("B PUT ?retention EXTENSION observed, lock stays COMPLIANCE", note=extension)
     st, body, _ = s3("PUT", f"/{BUCKET}", query=[("versioning", "")], payload=b'<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Suspended</Status></VersioningConfiguration>')
     expect(st == 409, f"versioning suspend -> expected 409, got {st}: {body[:120]!r}")
     step("B versioning suspend blocked under COMPLIANCE", note="409")
@@ -384,22 +398,47 @@ def main():
     st, body, _ = s3("DELETE", f"/{BUCKET}/data/alpha", query=[("versionId", v1)], creds=src_creds)
     expect(st == 403, f"source DELETE ?versionId -> expected 403, got {st}: {body[:120]!r}")
     step("C source user cannot delete protected versions", note="403")
-    st, body, _ = s3("POST", f"/{BUCKET}/data/source-file", query=[("delete", "")],
-                     payload=b"<Delete><Object><Key>data/alpha</Key></Object></Delete>", creds=src_creds)
-    expect(st in (403, 405, 501), f"source bulk delete attempt -> expected denial, got {st}: {body[:120]!r}")
-    step("C source user cannot bulk-delete data (delete markers)", note=f"{st}")
-    # Gegenprobe mit der Admin-Identitaet: unterscheidet "Endpoint unimplementiert" (501 fuer
-    # jedermann) von "Rechte abgewiesen" (403 nur fuer den Source-User).
-    st_admin, body_admin, _ = s3("POST", f"/{BUCKET}/data/source-file", query=[("delete", "")],
-                                 payload=b"<Delete><Object><Key>data/alpha</Key></Object></Delete>")
-    expect(st_admin in (200, 403, 405, 501), f"admin bulk delete probe -> HTTP {st_admin}: {body_admin[:120]!r}")
-    if st_admin == 501:
-        kind = "501 for everyone: endpoint unimplemented (denial is structural, not rights)"
-    elif st == 403 and st_admin != 403:
-        kind = "403 source-only: rights denied for the source identity"
+    # Kanonische Form der Delete-Objects-API: POST /{bucket}?delete mit Content-MD5 —
+    # nicht POST auf einen Objektpfad (die Form antwortet 501, Endpoint unhandled). Die
+    # kanonische Form antwortet 200 mit je-Objekt-Result: <Deleted> oder <Error><Code>.
+    # Append-only beweist sich je Objekt: der Source-User bekommt AccessDenied je Key.
+    bulk_payload = b"<Delete><Object><Key>data/alpha</Key></Object></Delete>"
+    bulk_headers = {"content-md5": base64.b64encode(hashlib.md5(bulk_payload).digest()).decode()}
+
+    def bulk_result_code(resp_body):
+        for node in xml_root(resp_body).iter():
+            if node.tag.split("}")[-1] != "Error":
+                continue
+            code = key = ""
+            for child in node:
+                name = child.tag.split("}")[-1]
+                if name == "Code":
+                    code = child.text or ""
+                elif name == "Key":
+                    key = child.text or ""
+            if key == "data/alpha":
+                return code
+        return None
+
+    st, body, _ = s3("POST", f"/{BUCKET}", query=[("delete", "")], payload=bulk_payload,
+                     extra=bulk_headers, creds=src_creds)
+    if st == 200:
+        bulk_denied = bulk_result_code(body)
+        expect(bulk_denied == "AccessDenied", f"bulk delete: data/alpha not denied for source ({bulk_denied!r}): {body[:200]!r}")
     else:
-        kind = f"admin={st_admin}, source={st}"
-    step("C bulk-delete denial classified (admin counterprobe)", note=kind)
+        bulk_denied = f"HTTP {st}"
+        expect(st in (403, 405), f"source bulk delete attempt (canonical POST ?delete) -> expected 200 per-object denial or 403/405, got {st}: {body[:120]!r}")
+    step("C source user cannot bulk-delete data (canonical POST ?delete, per-object denial)", note=f"HTTP {st}; data/alpha: {bulk_denied}")
+    # Gegenprobe mit der Admin-Identitaet: ordnet die Verweigerung rechtebasiert (nur Source)
+    # oder strukturell (fuer jedermann) ein.
+    st_admin, body_admin, _ = s3("POST", f"/{BUCKET}", query=[("delete", "")], payload=bulk_payload,
+                                 extra=bulk_headers)
+    if st_admin == 200:
+        admin_note = f"HTTP 200, data/alpha: {bulk_result_code(body_admin) or 'Deleted (allowed)'}"
+    else:
+        admin_note = f"HTTP {st_admin}"
+    kind = f"source={bulk_denied}, admin={admin_note}"
+    step("C bulk-delete behavior classified (admin counterprobe, canonical POST ?delete)", note=kind)
     st, body, _ = s3("PUT", f"/{BUCKET}", query=[("object-lock", "")], payload=lock_xml(mode="GOVERNANCE", days=1), creds=src_creds)
     expect(st == 403, f"source PUT ?object-lock -> expected 403, got {st}: {body[:120]!r}")
     step("C source user cannot change object lock configuration", note="403")
@@ -411,6 +450,10 @@ def main():
                      creds=src_creds)
     expect(st == 403, f"source PUT ?versioning -> expected 403, got {st}: {body[:120]!r}")
     step("C source user cannot change versioning", note="403")
+    st, body, _ = s3("PUT", f"/{BUCKET}/data/alpha", query=[("retention", ""), ("versionId", v1)],
+                     payload=retention_xml(mode="COMPLIANCE", hours=1), creds=src_creds)
+    expect(st in (403, 405), f"source PUT ?retention SHORTENING -> expected denial, got {st}: {body[:120]!r}")
+    step("C source user cannot change object retention", note=f"{st} (PutObjectRetention not granted)")
     st, body = admin("DELETE", "/rustfs/admin/v3/remove-canned-policy", query=f"name={POLICY}", creds=src_creds)
     expect(st == 403, f"source admin API -> expected 403, got {st}: {body[:120]!r}")
     step("C source user has no admin API access", note="403")

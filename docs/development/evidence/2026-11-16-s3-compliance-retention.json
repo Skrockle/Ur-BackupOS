@@ -9,23 +9,86 @@
     "admin_identity": "Adapter-Credentials aus 0600-Env-Datei",
     "data": "synthetisch, eigene Buckets/User/Policyen"
   },
-  "bucket": "qual-compliance-ap35-20261116-120624",
-  "runtime_steps_passed": 30,
-  "count_basis": "30 step() calls in scripts/qual-s3-compliance-retention.py; the phases below list 33 rows including 3 form-finding entries",
+  "bucket": "qual-compliance-ap35-20261116-134617",
+  "runtime_steps_passed": 33,
+  "count_basis": "33 step() calls in scripts/qual-s3-compliance-retention.py (AST count, programmatically verified); the phases below list 33 rows - no hand count",
   "retention_days": 1,
-  "retention_note": "S3-Days unit is DAYS: Days=1 = the 24-h native window; an earlier run with Days=24 qualified 24 days by mistake and was discarded",
+  "retention_note": "S3-Days unit is DAYS: Days=1 = the 24-h native window; the default days value is ASSERTED at runtime (GET ?object-lock checks Mode and Days)",
   "steps": [
-    {"phase": "A", "steps": ["bucket create with object-lock header", "COMPLIANCE default retention Days=1 (= 24-h native window)", "lifecycle rule prefix locks/ Days=1", "GET ?object-lock verified (Mode=COMPLIANCE Days=1)", "GET ?lifecycle verified", "form finding: no xmlns + ObjectLockEnabled + Days (400 MalformedXML on xmlns/UntilDate)", "form finding: empty COMPLIANCE buckets with default retention not deletable (DELETE Bucket 409)"], "result": "pass"},
-    {"phase": "B", "steps": ["overwrite creates new version (old retained)", "plain DELETE creates delete marker", "DELETE ?versionId 403 under COMPLIANCE (admin too)", "PUT ?retention SHORTENING denied 403 in every observation", "PUT ?retention EXTENSION observed (RustFS 1.0.5 inconsistent: 200 and 403; lock unchanged verified)", "versioning suspend 409", "governance bypass ineffective 403"], "result": "pass"},
-    {"phase": "C", "steps": ["source user writes own prefix 200", "protected versions readable (recovery availability kept)", "data DELETE 403", "DELETE ?versionId 403", "bulk delete 501", "bulk-delete denial classified via admin counterprobe (501 for everyone: endpoint unimplemented, structural not rights)", "PUT ?object-lock 403", "PUT ?lifecycle 403", "PUT ?versioning 403", "admin API 403"], "result": "pass"},
-    {"phase": "D", "steps": ["restic init exit 0", "backups 1+2 exit 0", "restore byte-identical", "forget exit 0", "prune exit 0 with explicit residue report (16 versions / 8 delete markers)", "locks/ lifecycle still active (self-clean delayed by inherited default retention)"], "result": "pass"},
-    {"phase": "E", "steps": ["corrupted config breaks restic access", "recovery via GET ?versionId from version history", "config restored, byte-identical restore"], "result": "pass"},
-    {"phase": "F", "steps": ["source user and policy removed", "deletable versions removed, bucket kept as residue until retention expires"], "result": "pass"}
+    {
+      "phase": "A",
+      "steps": [
+        "A bucket create with object-lock header — bucket=qual-compliance-ap35-20261116-134617",
+        "A COMPLIANCE default retention 1 day(s) set (= 24-h native window) — REQ-RET-001; S3-Days unit is days",
+        "A lifecycle rule prefix=locks/ Days=1 — SEC-015: no object-age deletion on data",
+        "A GET ?object-lock verifies COMPLIANCE + default Days — Mode=COMPLIANCE Days=1",
+        "A GET ?lifecycle verifies locks/ rule"
+      ],
+      "result": "pass"
+    },
+    {
+      "phase": "B",
+      "steps": [
+        "B overwrite creates new version, old version retained — versions=2",
+        "B plain DELETE creates delete marker, current view hidden — markers=1",
+        "B DELETE ?versionId denied under COMPLIANCE (root too) — 403",
+        "B PUT ?retention SHORTENING denied — 403",
+        "B PUT ?retention EXTENSION observed, lock stays COMPLIANCE — accepted, RetainUntil extended",
+        "B versioning suspend blocked under COMPLIANCE — 409",
+        "B governance bypass ineffective under COMPLIANCE — 403"
+      ],
+      "result": "pass"
+    },
+    {
+      "phase": "C",
+      "steps": [
+        "C source user writes own prefix — 200",
+        "C source user can still read protected versions — recovery availability kept",
+        "C source user cannot delete data objects — 403 (DeleteObject only locks/*)",
+        "C source user cannot delete protected versions — 403",
+        "C source user cannot bulk-delete data (canonical POST ?delete, per-object denial) — HTTP 200; data/alpha: AccessDenied",
+        "C bulk-delete behavior classified (admin counterprobe, canonical POST ?delete) — source=AccessDenied, admin=HTTP 200, data/alpha: Deleted (allowed)",
+        "C source user cannot change object lock configuration — 403",
+        "C source user cannot change lifecycle rules — 403",
+        "C source user cannot change versioning — 403",
+        "C source user cannot change object retention — 403 (PutObjectRetention not granted)",
+        "C source user has no admin API access — 403"
+      ],
+      "result": "pass"
+    },
+    {
+      "phase": "D",
+      "steps": [
+        "D restic init on lock bucket — exit 0",
+        "D backups 1+2 under active COMPLIANCE retention — exit 0 each",
+        "D restore byte-identical from protected storage — exit 0",
+        "D forget one snapshot (metadata only) — exit 0",
+        "D prune under active retention — exit 0; residue: 16 versions / 9 delete markers remain until retention passes (no silent space claim)",
+        "D locks/ lifecycle rule still active after restic — self-cleaning for restic locks"
+      ],
+      "result": "pass"
+    },
+    {
+      "phase": "E",
+      "steps": [
+        "E corrupted config breaks restic access (logische Beschaedigung belegt) — exit != 0",
+        "E recovery from protected version restores full access — byte-identical restore"
+      ],
+      "result": "pass"
+    },
+    {
+      "phase": "F",
+      "steps": [
+        "F source user and policy removed — no residual credentials",
+        "F deletable versions removed — 2 removed; bucket qual-compliance-ap35-20261116-134617 kept until retention expires (residuum)"
+      ],
+      "result": "pass"
+    }
   ],
   "review": {
     "reviewer": "independent subagent review (Hermes delegation, 2026-11-16)",
-    "route_note": "delegation ran on the parent model (glm-5.3-flash); the deep route (openai-codex, gpt-6.1-sol) did not apply - findings re-verified by the parent before applying",
-    "result": "no blockers; 4 non-blocking documentation findings, all confirmed and fixed in this commit"
+    "route_note": "review 1 ran on the parent model (glm-5.3-flash); review 2 ran on the deep route at runtime - model gpt-6.1-sol, provider openai-codex (verified via the delegation batch header and the subagent's own runtime metadata, not only config)",
+    "result": "review 2: 7 findings, all confirmed and fixed (step counter, Days=1 assertion, PUT/GET extension status separation, arch doc contradictions, source retention probe added, bulk-delete classification corrected to rights-based per-object denial on the canonical POST /{bucket}?delete form); the corrected repro script re-qualified the beta standard end-to-end (this run)"
   },
   "not_passed_here": [
     "physische Ausfallmatrix #36 (Stromausfall, HDD-Ausfall, physisch getrennte Hosts) - separates Hardware-Gate",

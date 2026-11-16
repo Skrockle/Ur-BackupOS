@@ -36,6 +36,13 @@ class XmlTests(unittest.TestCase):
         self.assertIn("<Days>", text)
         self.assertNotIn("UntilDate", text)
 
+    def test_lock_xml_default_is_beta_standard_days_1(self):
+        body = PROBE["lock_xml"]()
+        text = body.decode()
+        self.assertIn("<Mode>COMPLIANCE</Mode>", text)
+        self.assertIn("<Days>1</Days>", text)
+        self.assertNotIn("UntilDate", text)
+
     def test_lifecycle_xml_scopes_locks_prefix_only(self):
         body = PROBE["lifecycle_xml"]()
         text = body.decode()
