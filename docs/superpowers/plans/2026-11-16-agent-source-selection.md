@@ -34,12 +34,20 @@ REQ-ARCH-002, REQ-CLIENT-001/002; SEC-006/011/017/018.
    `CreateConfiguration`-Owner validiert die Auswahl streng (SEC-011) und
    auditiert sie über das vorhandene Audit-Action-Katalogverhalten; kein
    neues Audit-Action (Schema 18 ohne CHECK-Erweiterung).
-3. `internal/restic/config.go` — das Binding (unveränderliche
-   Runtime-Manifest) trägt die validierte Auswahl; die Runtime-Bindungsprüfung
-   vergleicht sie bytegleich.
-4. `internal/restic/engine.go` — die Engine mappt die Auswahl fail-closed auf
-   `--include`/`--exclude` (keine freien Optionen, Muster kommen ausschließlich
-   aus dem validierten Modell, nie argv-geformt vom Request).
+3. `internal/state/sourceselection.go` — Abweichung vom ursprünglichen
+   Teilplan, sichtbar gemacht und konsistent korrigiert: die Auswahl ist
+   **nicht** Teil des unveränderlichen Runtime-Manifests. Sie wird zur
+   Ausführungszeit fail-closed aus dem gemeinsamen Store gelesen
+   (`Store.SourceSelectionForPolicy`): eine absente Auswahl ist der Nullwert
+   (kein stiller Default), ein gespeichertes Modell, das den Vertrag nicht
+   mehr erfüllt, scheitert geschlossen. Grund: die Auswahl ist gewöhnliche
+   auditierte Konfiguration (je Policy änderbar, ohne das Runtime-Manifest
+   neu zu provisionieren); das Manifest bleibt Runtime-Identität
+   (Endpoint/Bucket/Prefix/CA).
+4. `internal/restic/adapter.go` (`Execute`) — die Engine-Argumentzuordnung
+   mappt die Auswahl fail-closed auf `--include`/`--exclude` (keine freien
+   Optionen, Muster kommen ausschließlich aus dem validierten Modell, nie
+   argv-geformt vom Request).
 5. Touchpoints des Schema-Bumps (Checkliste, adaptiert N=18): validateVersion,
    Migrate-Kette, Restore-Kette, `migrateInitial`-Tabelle, Legacy-Drop-Listen
    (catalog_compat, CLI-Migrationstest) und die nativelab-

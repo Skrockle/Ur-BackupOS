@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 17
+const SchemaVersion = 18
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -206,7 +206,29 @@ var tablesV15 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV14["vault_events"], "'identity.denied'", "'identity.denied','retention.pinned','retention.unpinned'", 1)
 	return r
 }()
-var tables = tablesV17
+
+// sourceSelectionTable is the qualified per-policy file selection: bounded
+// include/exclude pattern lists and the consistency profile the execution
+// must apply. The mode is fail-closed at the schema level (only the
+// qualified live-file mode is expressible); the record is configuration,
+// never an execution permission.
+var sourceSelectionTable = `CREATE TABLE policy_selection (
+ policy_id TEXT PRIMARY KEY NOT NULL REFERENCES policies(id) ON DELETE RESTRICT,
+ mode TEXT NOT NULL CHECK(mode IN ('live-files')),
+ include TEXT NOT NULL DEFAULT '' CHECK(length(include)<=4096),
+ exclude TEXT NOT NULL DEFAULT '' CHECK(length(exclude)<=4096),
+ created INTEGER NOT NULL CHECK(created>0)
+) STRICT`
+
+var tablesV18 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV17 {
+		r[k] = v
+	}
+	r["policy_selection"] = sourceSelectionTable
+	return r
+}()
+var tables = tablesV18
 
 // dbBackupTable is the durable database backup record: the qualified engine,
 // the bound start position (LSN and timeline) and the needed log-chain range
@@ -294,6 +316,16 @@ func migrateDbBackupsTx(ctx context.Context, tx *sql.Tx) error {
 // migrateDenialEventsTx rebuilds the change-ledger action catalog so failed
 // security-relevant accesses become acknowledged vault events. The verified
 // rename/copy pattern preserves every existing event byte-for-byte.
+// migrateSourceSelectionTx adds the qualified per-policy file selection
+// table. No new ledger actions are introduced, so vault_events is unchanged.
+func migrateSourceSelectionTx(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, sourceSelectionTable); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "PRAGMA user_version=18")
+	return err
+}
+
 func migrateDenialEventsTx(ctx context.Context, tx *sql.Tx) error {
 	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_denial_events", tablesV14["vault_events"], "INSERT INTO vault_events SELECT * FROM before_denial_events", "DROP TABLE before_denial_events", "PRAGMA user_version=14"} {
 		if _, err := tx.ExecContext(ctx, q); err != nil {
@@ -309,7 +341,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -401,6 +433,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV15
 	} else if expected == 16 {
 		definitions = tablesV16
+	} else if expected == 17 {
+		definitions = tablesV17
 	}
 	var app, version int
 	var pageSize int

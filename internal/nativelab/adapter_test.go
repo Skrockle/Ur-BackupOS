@@ -703,7 +703,9 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 			t.Fatal(err)
 		}
 	}
-	for _, extra := range []string{"db_backups", "catalog_requests", "retention_pins", "prune_requests"} {
+	// Schema 18 added the qualified per-policy file selection; the
+	// reconstructed historical schemas 9 and 12 predate it.
+	for _, extra := range []string{"db_backups", "catalog_requests", "retention_pins", "prune_requests", "policy_selection"} {
 		if _, err := tx.Exec("DROP TABLE " + extra); err != nil {
 			t.Fatal(err)
 		}
