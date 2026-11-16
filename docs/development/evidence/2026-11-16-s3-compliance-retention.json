@@ -1,0 +1,31 @@
+{
+  "qualification": "s3-compliance-retention",
+  "date": "2026-11-16",
+  "issue": 35,
+  "decision": "2026-11-16-s3-compliance-retention.md (Nutzerentscheidung 16.11.)",
+  "environment": {
+    "backend": "RustFS 1.0.5 gepinnt, 8er-EC:2-Set auf ur-backupos-dev",
+    "endpoint": "SSH-Tunnel 127.0.0.1:19110 -> VM:9110 (TLS, Lab-CA)",
+    "admin_identity": "Adapter-Credentials aus 0600-Env-Datei",
+    "data": "synthetisch, eigene Buckets/User/Policyen"
+  },
+  "bucket": "qual-compliance-ap35-20261116-112352",
+  "runtime_steps_passed": 29,
+  "steps": [
+    {"phase": "A", "steps": ["bucket create with object-lock header", "COMPLIANCE default retention 24h", "lifecycle rule prefix locks/ Days=1", "GET ?object-lock verified", "GET ?lifecycle verified", "form finding: no xmlns + ObjectLockEnabled + Days (400 MalformedXML on xmlns/UntilDate)"], "result": "pass"},
+    {"phase": "B", "steps": ["overwrite creates new version (old retained)", "plain DELETE creates delete marker", "DELETE ?versionId 403 under COMPLIANCE (admin too)", "PUT ?retention 403 (neither shortenable nor extendable)", "versioning suspend 409", "governance bypass ineffective 403"], "result": "pass"},
+    {"phase": "C", "steps": ["source user writes own prefix 200", "protected versions readable (recovery availability kept)", "data DELETE 403", "DELETE ?versionId 403", "bulk delete 501", "PUT ?object-lock 403", "PUT ?lifecycle 403", "PUT ?versioning 403", "admin API 403"], "result": "pass"},
+    {"phase": "D", "steps": ["restic init exit 0", "backups 1+2 exit 0", "restore byte-identical", "forget exit 0", "prune exit 0 with explicit residue report (16 versions / 8 delete markers)", "locks/ lifecycle still active"], "result": "pass"},
+    {"phase": "E", "steps": ["corrupted config breaks restic access", "recovery via GET ?versionId from version history", "config restored, byte-identical restore"], "result": "pass"},
+    {"phase": "F", "steps": ["source user and policy removed", "deletable versions removed, bucket kept as residue until retention expires"], "result": "pass"}
+  ],
+  "not_passed_here": [
+    "physische Ausfallmatrix #36 (Stromausfall, HDD-Ausfall, physisch getrennte Hosts) - separates Hardware-Gate",
+    "produktiver Adapter-/Provisionierungslauf (Bucket-Anlage mit Lock aus dem Adapterpfad)"
+  ],
+  "residual_risks": [
+    "aktuelle Ansicht bleibt gegen die Schreibidentitaet angreifbar; Recovery ueber Versionshistory innerhalb COMPLIANCE/24h",
+    "nach Retentionsablauf administrativ bereinigte Versionen endgueltig weg",
+    "Verlust der Wartungsidentitaet blockiert die versionen-bewusste Bereinigung (kein Datenverlust)"
+  ]
+}
