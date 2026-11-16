@@ -72,6 +72,26 @@ def require(condition, detail):
         raise RuntimeError(detail)
 
 
+def require_local_target(url, port):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        valid = (parsed.scheme == "https" and parsed.hostname == "127.0.0.1" and parsed.port == port
+                 and parsed.username is None and parsed.password is None and not parsed.fragment)
+    except ValueError:
+        valid = False
+    require(valid, "request left the isolated TLS endpoint")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        return None
+
+
+def restrict_client(client, port):
+    client.meta.events.register("before-send.s3", lambda request, **_: require_local_target(request.url, port))
+    return client
+
+
 def denied(fn, label):
     from botocore.exceptions import ClientError
     try:
@@ -126,12 +146,13 @@ def admin_request(port, ca, access, secret, path, params, payload=None):
     from botocore.credentials import Credentials
     query = urllib.parse.urlencode(sorted(params.items()))
     url = f"https://127.0.0.1:{port}/rustfs/admin/v3/{path}?{query}"
+    require_local_target(url, port)
     body = b"" if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     request = AWSRequest(method="PUT", url=url, data=body, headers={"Content-Type": "application/json"})
     S3SigV4Auth(Credentials(access, secret), "s3", "us-east-1").add_auth(request)
     prepared = request.prepare()
     http_request = urllib.request.Request(prepared.url, data=body, method="PUT", headers=dict(prepared.headers))
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect(),
                                          urllib.request.HTTPSHandler(context=ssl.create_default_context(cafile=str(ca))))
     try:
         with opener.open(http_request, timeout=10) as response:
@@ -448,11 +469,12 @@ def main():
         proc = None
         try:
             def make_client(ca, key=access, password=secret):
-                return boto3.client("s3", endpoint_url=f"https://127.0.0.1:{port}", verify=str(ca),
-                                    aws_access_key_id=key, aws_secret_access_key=password, region_name="us-east-1",
-                                    config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
-                                                  proxies={}, retries={"max_attempts": 0}, connect_timeout=2,
-                                                  read_timeout=30, request_checksum_calculation="when_required"))
+                client = boto3.client("s3", endpoint_url=f"https://127.0.0.1:{port}", verify=str(ca),
+                                      aws_access_key_id=key, aws_secret_access_key=password, region_name="us-east-1",
+                                      config=Config(signature_version="s3v4", s3={"addressing_style": "path"},
+                                                    proxies={}, retries={"max_attempts": 0}, connect_timeout=2,
+                                                    read_timeout=30, request_checksum_calculation="when_required"))
+                return restrict_client(client, port)
 
             def start():
                 child = subprocess.Popen(command, cwd=root, env=env, pass_fds=(executable.fileno(),),

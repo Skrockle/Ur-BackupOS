@@ -6,7 +6,7 @@
 
 Linux/amd64, Kernel `6.12.0-211.74.1.el10_2`, Python 3.12.15, OpenSSL 3.5.8, boto3 1.43.94 und botocore 1.43.127. RustFS 1.0.5 aus dem lokal vorhandenen ZIP mit SHA-256 `5addae2f74756bf80104d0975e6347cda843bc2daffdfcd1f0cb80118b95cbd0`; das extrahierte Binary wurde gegen den Repositorypin `316894c467167288384c0a8512deba4b7d5be0adc301670d29c79730c5029198` geprüft. restic 0.19.1 wurde gegen den reproduzierten Projektpin `0196ad084c189da99b47cc6dfab3a738d5196949864034851faa86d0b233800e` geprüft. Die Herkunftsgrenze des RustFS-Release-Binaries bleibt bestehen: die Upstream-Summen sind nicht signiert und der Upstream-Digest wurde nicht aus der Quelle reproduziert.
 
-Das [Rezept](../../scripts/qual-s3-multipart-object-lock.py) verlangt ein ausdrückliches Opt-in und startet ausschließlich einen eigenen RustFS-Prozess auf einer neu gewählten Loopback-Adresse. Es erzeugt eine private temporäre Datenablage, eigene Test-CA, Serverzertifikat und synthetische Credentials. Der Client verwendet das Standard-S3-SDK mit strikter CA-Prüfung, ohne Proxy und ohne übernehmbaren externen Endpoint. Der Prozess wird vor Entfernung seines eigenen temporären Verzeichnisses beendet. Es wurden keine vorhandenen Buckets, realen Zugangsdaten oder Hostgeräte angesprochen.
+Das [Rezept](../../scripts/qual-s3-multipart-object-lock.py) verlangt ein ausdrückliches Opt-in und startet ausschließlich einen eigenen RustFS-Prozess auf einer neu gewählten Loopback-Adresse. Es erzeugt eine private temporäre Datenablage, eigene Test-CA, Serverzertifikat und synthetische Credentials. Das Standard-S3-SDK prüft vor jedem Sendeversuch explizit das eigene HTTPS-Loopbackziel; administrative Anfragen folgen keinen Weiterleitungen. Beide verwenden strikte CA-Prüfung und keinen Proxy. restic erhält denselben festen lokalen Endpoint und die Test-CA. Eine Netzwerk-Namespace-Isolation wird nicht behauptet. Der Prozess wird vor Entfernung seines eigenen temporären Verzeichnisses beendet. Es wurden keine vorhandenen Buckets, realen Zugangsdaten oder Hostgeräte angesprochen.
 
 ## Ergebnisse
 
@@ -23,7 +23,7 @@ Der endgültige Ablauf wurde auf frisch erzeugten Instanzen wiederholt ausgefüh
 | Multipart-Abort der Quellidentität | Die Policy erlaubt `AbortMultipartUpload` nur unter `locks/`: Ein Abort unter dem Datenprefix liefert 403, und ein hochgeladener Part bleibt im offenen Upload sichtbar. Die privilegierte Laboridentität konnte diesen Upload anschließend abbrechen. |
 | Überschreiben durch Quellidentität | Ein erneuter Multipart-Upload auf denselben Datenkey ist erlaubt und ersetzt die aktuelle Ansicht durch eine neue geschützte Version. Die erste Version bleibt für die privilegierte Identität mit Versions-ID bytegleich lesbar. |
 | Tatsächlicher restic-Lauf | Mit der quellgebundenen Identität wurden 144 MiB synthetische Daten gesichert. Dieselbe Identität konnte anschließend den aktuellen `config`-Key überschreiben; `restic snapshots` schlug fehl. Nach dem Rückspielen des zuvor versionsgebunden gelesenen `config`-Inhalts durch die privilegierte Laboridentität war der Snapshot wieder lesbar und der Restore per SHA-256 bytegleich. Nach Serverneustart gelang ein zweiter vollständiger Restore. |
-| Nativer Multipart-Poll | Im endgültigen Lauf während des restic-Backups kein Multipart-Upload beobachtet (34 Stichproben im zuletzt geprüften Lauf). Das ist wegen des Abtastintervalls kein Beweis für die Abwesenheit. Der gepinnte Quelltext setzt für das S3-Backend eine Partgröße von 200 MiB; restic weist Pack-Ziele über 128 MiB ab. Ein nativer Multipart-Lauf bleibt damit nicht nachgewiesen. |
+| Nativer Multipart-Poll | Im endgültigen Lauf während des restic-Backups kein Multipart-Upload beobachtet (38 Stichproben im letzten gespeicherten Lauf). Das ist wegen des Abtastintervalls kein Beweis für die Abwesenheit. Der gepinnte Quelltext setzt für das S3-Backend eine Partgröße von 200 MiB; restic weist Pack-Ziele über 128 MiB ab. Ein nativer Multipart-Lauf bleibt damit nicht nachgewiesen. |
 | Kontrollierter Neustart | Die geprüften SDK- und Quellversionen, ihre Retention und IAM-Objektgrenzen bleiben erhalten; der abgebrochene Upload erzeugt keine Objektversion. Versionsdeletes bleiben abgewiesen. |
 | Falsche TLS-CA | Die SDK-Verbindung scheitert; kein Klartext- oder ungeprüfter TLS-Fallback. |
 
@@ -39,7 +39,14 @@ uv run --no-project --python /usr/bin/python3 --with boto3==1.43.94 --with botoc
   --restic /ABS/PFAD/restic-ubos.1
 ```
 
-Fehlendes `--run`, ein relativer Pfad, ein Symlink und jeweils ein gleich großes RustFS-/restic-Binary mit falschem Digest wurden separat abgewiesen. In einer separaten kontrollierten SIGTERM-Injektion nach dem Start der eigenen Instanz und vor den Uploadfällen wurden das RustFS-Kind und das temporäre Verzeichnis nachweislich beendet beziehungsweise entfernt. SIGKILL, Stromverlust oder ein abrupt beendeter Host garantieren diese Bereinigung nicht. Die Probe gibt ausschließlich Versionen der Entwicklungswerkzeuge, öffentliche Binarydigests und aggregierte Ergebnisse aus.
+Die SDK-Zielbindung und Redirect-Sperre lassen sich ohne Server oder Engines separat prüfen:
+
+```sh
+uv run --no-project --python /usr/bin/python3 --with boto3==1.43.94 --with botocore==1.43.127 \
+  python -m unittest discover -s scripts -p 'test_qual_s3_multipart_object_lock.py'
+```
+
+Fehlendes `--run`, ein relativer Pfad, ein Symlink und jeweils ein gleich großes RustFS-/restic-Binary mit falschem Digest wurden separat abgewiesen. Der SDK-Sendehook wies fremden Host, falschen Port, Klartext, Benutzerinfo und Fragment ab; administrative Redirects wurden verweigert. In einer separaten kontrollierten SIGTERM-Injektion nach dem Start der eigenen Instanz und vor den Uploadfällen wurden das RustFS-Kind und das temporäre Verzeichnis nachweislich beendet beziehungsweise entfernt. SIGKILL, Stromverlust oder ein abrupt beendeter Host garantieren diese Bereinigung nicht. Die Probe gibt ausschließlich Versionen der Entwicklungswerkzeuge, öffentliche Binarydigests und aggregierte Ergebnisse aus.
 
 ## Offene Grenzen
 
