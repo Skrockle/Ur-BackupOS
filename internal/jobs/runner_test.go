@@ -287,13 +287,20 @@ func TestFixedWorkersBoundIndependentOperations(t *testing.T) {
 func TestNonCooperativeAdapterKeepsWorkerAndLocks(t *testing.T) {
 	s, _ := store(t)
 	a := &blockingAdapter{synthetic: &synthetic{committed: map[string]string{}}, entered: make(chan struct{}, 1), release: make(chan struct{})}
-	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: 20 * time.Millisecond}
+	// This test exercises cancellation of a non-cooperative callback, not a
+	// deadline during startup or the claim's pre-execution checks. Leave those
+	// enough time to complete on a busy race-enabled CI runner.
+	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: 30 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- r.Run(ctx) }()
 	select {
 	case <-a.entered:
-	case <-time.After(5 * time.Second):
+	case err := <-done:
+		cancel()
+		close(a.release)
+		t.Fatalf("runner stopped before adapter entered: %v", err)
+	case <-time.After(30 * time.Second):
 		cancel()
 		close(a.release)
 		t.Fatal("adapter never entered")
