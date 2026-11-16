@@ -189,7 +189,7 @@ func parseVaultArchive(plain []byte) (map[string][]byte, error) {
 		return nil, errVaultRecovery
 	}
 	var manifest vaultManifest
-	if strictjson.Decode(files["manifest.json"], &manifest) != nil || manifest.Format != 1 || (manifest.Schema != schemaVersion && manifest.Schema != 4 && manifest.Schema != 5 && manifest.Schema != 6 && manifest.Schema != 7 && manifest.Schema != 8 && manifest.Schema != 9 && manifest.Schema != 10 && manifest.Schema != 11 && manifest.Schema != 12 && manifest.Schema != 13 && manifest.Schema != 14 && manifest.Schema != 15) || !validRandomID(manifest.ExportID) || !bytes.HasPrefix(files["state.db"], []byte("SQLite format 3\x00")) {
+	if strictjson.Decode(files["manifest.json"], &manifest) != nil || manifest.Format != 1 || (manifest.Schema != schemaVersion && manifest.Schema != 4 && manifest.Schema != 5 && manifest.Schema != 6 && manifest.Schema != 7 && manifest.Schema != 8 && manifest.Schema != 9 && manifest.Schema != 10 && manifest.Schema != 11 && manifest.Schema != 12 && manifest.Schema != 13 && manifest.Schema != 14 && manifest.Schema != 15 && manifest.Schema != 16 && manifest.Schema != 17) || !validRandomID(manifest.ExportID) || !bytes.HasPrefix(files["state.db"], []byte("SQLite format 3\x00")) {
 		return nil, errVaultRecovery
 	}
 	if _, err := age.ParseX25519Identity(strings.TrimSpace(string(files["vault-identity.txt"]))); err != nil {
@@ -336,6 +336,11 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 	}
 	if manifest.Schema <= 16 {
 		if err = migrateDbBackupsTx(ctx, tx); err != nil {
+			return errVaultRecovery
+		}
+	}
+	if manifest.Schema <= 17 {
+		if err = migrateSourceSelectionTx(ctx, tx); err != nil {
 			return errVaultRecovery
 		}
 	}

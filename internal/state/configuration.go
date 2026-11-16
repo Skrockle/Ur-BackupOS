@@ -10,10 +10,11 @@ import (
 // Configuration registers PUBLIC metadata only. No backend/host action occurs.
 // Exactly one object, with an optional schedule attached to a new policy.
 type Configuration struct {
-	Source   *Source
-	Target   *Target
-	Policy   *Policy
-	Schedule *Schedule
+	Source    *Source
+	Target    *Target
+	Policy    *Policy
+	Schedule  *Schedule
+	Selection *SourceSelection
 }
 
 func (v Configuration) object() (action, id string, valid bool) {
@@ -37,6 +38,13 @@ func (v Configuration) object() (action, id string, valid bool) {
 		if v.Policy == nil || v.Schedule.PolicyID != v.Policy.ID || v.Schedule.ID != v.Policy.ID {
 			valid = false
 		} else if _, err := v.Schedule.location(); err != nil {
+			valid = false
+		}
+	}
+	if v.Selection != nil {
+		if v.Policy == nil || v.Selection.PolicyID != v.Policy.ID {
+			valid = false
+		} else if !ValidSourceSelection(*v.Selection) {
 			valid = false
 		}
 	}
@@ -71,6 +79,9 @@ func (s *Store) CreateConfiguration(ctx context.Context, c VaultCaller, v Config
 			}
 			if v.Schedule != nil {
 				return insertScheduleTx(ctx, tx, *v.Schedule)
+			}
+			if v.Selection != nil {
+				return insertSelectionTx(ctx, tx, *v.Selection)
 			}
 			return nil
 		}

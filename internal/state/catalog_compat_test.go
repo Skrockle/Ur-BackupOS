@@ -50,6 +50,15 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 	if _, err := tx.Exec("DROP TABLE prune_requests"); err != nil {
 		t.Fatal(err)
 	}
+	// Schema 18 adds the qualified per-policy file selection; every historical
+	// schema predates it. The selection must be empty before the downgrade.
+	var selection int
+	if err := tx.QueryRow("SELECT count(*) FROM policy_selection").Scan(&selection); err != nil || selection != 0 {
+		t.Fatal("cannot discard real source selection")
+	}
+	if _, err := tx.Exec("DROP TABLE policy_selection"); err != nil {
+		t.Fatal(err)
+	}
 	if err := rebuildJobRunsTx(ctx, tx, tablesV12["job_runs"]); err != nil {
 		t.Fatal(err)
 	}

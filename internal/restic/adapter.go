@@ -608,6 +608,12 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 			return ErrUnavailable
 		}
 	}
+	// The qualified per-policy file selection is configuration, read at
+	// execution time; a stored model that fails the contract fails closed.
+	selection, err := a.config.Store.SourceSelectionForPolicy(ctx, b.PolicyID)
+	if err != nil {
+		return ErrUnavailable
+	}
 	return a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
 		if !nativeLocksAbsent(b) {
 			return ErrUncertain
@@ -626,6 +632,12 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 		args := []string{"backup", "--host", b.SourceID}
 		for _, tag := range executionTags(a.manifest.Instance, b.PolicyID, c.ID, c.ExecutionID) {
 			args = append(args, "--tag", tag)
+		}
+		for _, pattern := range selection.Include {
+			args = append(args, "--include="+pattern)
+		}
+		for _, pattern := range selection.Exclude {
+			args = append(args, "--exclude="+pattern)
 		}
 		args = append(args, "--", b.SourcePath)
 		var native nativeResult
