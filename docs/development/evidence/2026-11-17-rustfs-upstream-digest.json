@@ -1,0 +1,77 @@
+{
+  "qualification": "rustfs-upstream-digest-reproduction",
+  "date": "2026-11-17",
+  "issue": 35,
+  "doc": "2026-11-17-rustfs-upstream-digest-reproduction.md",
+  "environment": {
+    "host": "Sandbox-VM (hermescoding-vm), 7.5 GiB RAM, kein C-Compiler, kein sudo",
+    "source": "github.com/rustfs/rustfs @ 34e6449ed90e3d3a106f6655342e0b3127f33082 (Provenanz-Subject-Commit, HEAD verifiziert, Arbeitskopie leer)",
+    "exact_toolchain_build": {
+      "rustup_toolchain": "1.99.1-x86_64-unknown-linux-gnu",
+      "source_date_epoch": 1794318688,
+      "source_date_epoch_utc": "2026-11-10 13:51:28 +00:00 (exakt die Upstream-Build-Zeit)",
+      "cargo_incremental": "0",
+      "tz": "UTC",
+      "linker": "zig cc 0.17.0 als cc-Wrapper",
+      "protoc": "36.2",
+      "profile": "cargo build --release --locked --features pyroscope --config profile.release.strip=none -p rustfs --bin rustfs",
+      "duration": "63m 33s",
+      "zigbuild_variant": "cargo-zigbuild, target x86_64-unknown-linux-gnu.2.31, 50m 32s"
+    },
+    "upstream_runner": {
+      "job": "Build RustFS (linux-x86_64-gnu)",
+      "runner": "sm-standard-4-rwxhw-runner-vq7ll (self-hosted)",
+      "duration": "37m 43s (2026-11-10 13:47:39Z-14:25:22Z)"
+    }
+  },
+  "binaries": [
+    {
+      "label": "upstream",
+      "bytes": 375717688,
+      "sha256": "316894c467167288384c0a8512deba4b7d5be0adc301670d29c79730c5029198",
+      "rustc": "1.99.1 (58cf8f9c3 2026-10-13)"
+    },
+    {
+      "label": "exact-toolchain-rebuild",
+      "bytes": 375704712,
+      "sha256": "17c3f0112f9efb430eb511d301837d6e6729dbb79a12607894a9eb4a1f52fc57",
+      "rustc": "1.99.1 (58cf8f9c3 2026-10-13)"
+    },
+    {
+      "label": "cargo-zigbuild",
+      "bytes": 375809776,
+      "sha256": "8bc932f11d6d6ec3f703fd8ef0aed51049ea97c04fea0962e52009f726e54758",
+      "rustc": "1.100.0"
+    },
+    {
+      "label": "first-source-build",
+      "bytes": 366420392,
+      "sha256": "a24ccae631a4646b154b7e883c71b7eace269bc99f11dae2bb222d1b0f13ac65",
+      "rustc": "1.100.0"
+    }
+  ],
+  "checks": {
+    "version_output_byte_equal": true,
+    "version_output_sha256": "08837c72e42784f28bff1dc607279eb6f76da4c47ddd21915b49db976cc73580",
+    "protoc_full_descriptor_byte_equal": true,
+    "embedded_timestamps_byte_equal": true,
+    "binary_byte_equal": false,
+    "size_delta_bytes": 12976
+  },
+  "embedded_path_counts": {
+    "upstream": {
+      "/home/runner": 4288,
+      "/home/hermes": 0,
+      "/home/runner/work": 0
+    },
+    "exact_toolchain_rebuild": {
+      "/home/runner": 0,
+      "/home/hermes": 3955,
+      "/tmp/rustfs-exact-repro": 423
+    }
+  },
+  "cause": "CARGO_HOME build paths embedded in debuginfo (strip=none) + linker/section-layout delta (zig lld vs runner cc); workspace paths are relative and path strings equal length, so the size delta is linker-only",
+  "verdict": "Upstream digest not byte-reproducible in this environment (needs /home/runner CARGO_HOME and the self-hosted runner cc); provenance binding remains the pinned ZIP",
+  "count_basis": "sha256/bytes re-hashed 2026-11-17 from /home/hermes/lab/rustfs-pin/extracted/rustfs and /tmp/rustfs-exact-repro/target/x86_64-unknown-linux-gnu/release/rustfs; --version outputs hashed 2026-11-17; path counts via bytes.count() 2026-11-17; no lab console files committed",
+  "lab_evidence": "~/lab/rustfs-repro-20261116/ (digests.json, final-verification.json, build-environment.json, embedded-build-inputs.json, actual-source-build-job.json)"
+}

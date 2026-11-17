@@ -12,7 +12,7 @@
 
 - Binary: `target/release/rustfs`, 366.420.392 B, SHA256 `a24ccae631a4646b154b7e883c71b7eace269bc99f11dae2bb222d1b0f13ac65`, Laufzeit 55m 12s (`-j 2` nach OOM-Kill bei `-j 4` auf 7,5-GiB-VM).
 - Das Binary meldet selbst: `rustfs 1.0.5`, `git commit 34e6449ed90e3d3a106f6655342e0b3127f33082`, `git tag 1.0.5`, `rustc 1.100.0 (0ef1bc386 2026-11-09)`, `build profile: release`, `build target: x86_64-unknown-linux-gnu`, `git status:` leer. Der gepinnte Commit ist also in das Binary eingebrannt und gegen die Arbeitskopie geprueft.
-- **Abweichung vom Upstream-Binary:** der Digest weicht vom SHA256SUMS-geprueften ZIP-Binary (`316894c4…`, extrahiert aus dem gepinnten ZIP) ab — erwartet: andere Toolchain (zig cc/clang 19 statt der GitHub-Runner-Toolchain, rustc 1.100.0 statt des Build-Zeitpunkts). Der Upstream-Digest bleibt der Referenz-Pin fuer das Release-Binary; der Quell-Build ist ein eigener Build mit eigener Digest-Bindung (`a24ccae6…`). Reproduktion des Upstream-Digests aus der Quelle ist offen (die Release-Workflow nutzt cargo-zigbuild mit glibc-2.31-Target und ARC-Runnern).
+- **Abweichung vom Upstream-Binary:** der Digest weicht vom SHA256SUMS-geprueften ZIP-Binary (`316894c4…`, extrahiert aus dem gepinnten ZIP) ab — erwartet: andere Toolchain (zig cc/clang 19 statt der GitHub-Runner-Toolchain, rustc 1.100.0 statt des Build-Zeitpunkts). Der Upstream-Digest bleibt der Referenz-Pin fuer das Release-Binary; der Quell-Build ist ein eigener Build mit eigener Digest-Bindung (`a24ccae6…`). Reproduktion des Upstream-Digests aus der Quelle ist inzwischen geprueft: [Upstream-Digest-Reproduktion](2026-11-17-rustfs-upstream-digest-reproduction.md) — exakte Upstream-Toolchain (rustc 1.99.1, SOURCE_DATE_EPOCH), `--version`-Output und Protoc-Descriptor byte-gleich, Binärdigest nicht byte-gleich; Ursache quantifiziert (eingebettete Runner-CARGO_HOME-Pfade, Linker-Layout); Referenz bleibt der ZIP-Pin.
 
 ## Schwachstellenpruefung (cargo-audit 0.23.0, 1509 Advisories)
 
@@ -28,4 +28,4 @@ Gegen `Cargo.lock` des gepinnten Commits:
 
 ## Grenzen
 
-Sandbox-VM, kein reproduzierter Upstream-Digest; die Toolchain-Abweichung (zig cc) ist dokumentiert. Keine Produktfreigabe; das Release-Binary bleibt am gepinnten Upstream-Digest (`316894c4…` Binary / `5addae2f…` ZIP) verankert.
+Sandbox-VM, kein reproduzierter Upstream-Digest; die Toolchain-Abweichung (zig cc) ist dokumentiert, der Reproduktionsversuch mit exakter Upstream-Toolchain und die quantifizierte Ursache im [Upstream-Digest-Doc](2026-11-17-rustfs-upstream-digest-reproduction.md). Keine Produktfreigabe; das Release-Binary bleibt am gepinnten Upstream-Digest (`316894c4…` Binary / `5addae2f…` ZIP) verankert.

@@ -23,5 +23,5 @@
   "binary_bytes": 375717688,
   "binary_note": "rustfs aus dem gegen die Summen geprueften Zip; SHA256 vor Ausfuehrung gegen dieses Feld pruefen",
   "sbom_url": "https://github.com/rustfs/rustfs/releases/download/1.0.5/rustfs-1.0.5.sbom.cdx.json",
-  "notes": "Offen: Build aus gepinnter Quelle mit fixierter Rust-Toolchain als staerkere Herkunftsstufe; Schwachstellenpruefung vor jeder Lieferung; Admin-User-Verwaltung in 1.0.5 nicht implementiert (docs/development/2026-11-14-rustfs-lab.md)."
+  "notes": "Build aus gepinnter Quelle qualifiziert (docs/development/2026-11-15-rustfs-source-build.md); Upstream-Digest byte-exakt nicht reproduzierbar aus der Quelle - Ursache: eingebettete Runner-Buildpfade und Linker-Layout (docs/development/2026-11-17-rustfs-upstream-digest-reproduction.md); Referenz bleibt dieses ZIP. Schwachstellenpruefung vor jeder Lieferung. Admin-User-Verwaltung: der 14.11.-Befund (501, MinIO-Legacy-Pfad) ist korrigiert - /rustfs/admin/v3 implementiert sie vollstaendig (docs/development/2026-11-15-rustfs-iam-qualification.md)."
 }
