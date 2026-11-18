@@ -19,6 +19,12 @@
 
 **Ablaufgrenze:** Der erste automatische Neustart wurde nach vier Minuten SSH-Timeout abgebrochen; der Nutzer startete die Lab-VM erneut. Die Boot-Phase wurde manuell fortgesetzt. Der Ablauf war also kein unbeaufsichtigter abgeschlossener Matrix-Zyklus. Zwei lokale Treiberfehler (fehlende Probe-Datei vor PUT; nicht gesetzter RustFS-Logpfad im Resume) wurden behoben, aber der Gesamttreiber ist nicht qualifiziert. Rohlogs und Skripte liegen nur auf der Lab-VM unter `/opt/ubos-lab/matrix/`, ohne Secrets im Repo.
 
+## Ergaenzung 18.11.2026: 28 nicht-destruktive Startverweigerungen auf vorhandenem Set
+
+Die acht existierenden, gemounteten Lab-LUKS2/XFS-Geraete wurden **ohne Unmount, Inhaltsloeschung, neue Formatierung oder VM-Neustart** fuer eine begrenzte Negativmatrix verwendet: RustFS wurde je Paar gestoppt und mit nur den sechs verbliebenen Mountpfaden kalt gestartet. Fuer 27 Paare endete der Prozess mit `InconsistentDisk`. Beim Paar 6-7 endete er mit `pool topology mismatch: stored 8 drives ... configured 6 drives` (separater Wiederholungstest mit Exitcode 1); auch dieses Paar wurde also fail-closed verweigert, aber nicht mit demselben Fehlergrund. Alle 28 unterschiedlichen Kombinationen sind in [der Ergebnisliste](evidence/2026-11-18-restore-pair-startup-matrix.jsonl) erfasst. Danach wurde RustFS mit acht Pfaden gestartet und die Admin-API zeigte erneut 8/8 online, EC:2. Die erste Aufzeichnung des Paars 6-7 lautete `reason=other`, weil der Treiber nur nach `InconsistentDisk` suchte; der Eintrag wurde **nach** dem separaten kontrollierten Wiederholungstest und nicht stillschweigend korrigiert.
+
+**Abgrenzung:** Das simuliert zwei fehlende Pfade beim Serverstart; die Platten blieben physisch und logisch gemountet. Weder 28 VM-Kaltstarts noch 28 Wiederherstellungen oder Heals wurden dadurch nachgewiesen. Die unvollstaendigen Metadaten von Paar 0-1 bleiben offen; weitere Inhaltsloeschung auf dem gemeinsamen Set bleibt verboten.
+
 ## Restarbeit Kriterium 2: 28-Paar-Ausfallmatrix
 
 Ziel: alle C(8,2) = 28 Paare von Set-Positionen abdecken. **Dieser urspruengliche Ablauf ist seit dem Zwischenbefund oben gesperrt und darf auf dem gemeinsam genutzten Set nicht fortgesetzt werden.** Nur nach Isolierung eines #36-eigenen Sets und neuer Freigabe des Metadaten-Nachweises je Paar (i, j):
