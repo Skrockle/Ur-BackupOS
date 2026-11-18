@@ -1,0 +1,102 @@
+{
+  "backend": {
+    "online": 8,
+    "offline": 0,
+    "parity": 2,
+    "sets": [
+      1
+    ],
+    "perSet": [
+      8
+    ]
+  },
+  "pair": [
+    0,
+    1
+  ],
+  "disks": {
+    "vdb": {
+      "mounted": true,
+      "files": 38,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": false,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": false
+      }
+    },
+    "vdc": {
+      "mounted": true,
+      "files": 28,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": false,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": false
+      }
+    },
+    "vdd": {
+      "mounted": true,
+      "files": 30,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": true
+      }
+    },
+    "vde": {
+      "mounted": true,
+      "files": 30,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": true
+      }
+    },
+    "vdf": {
+      "mounted": true,
+      "files": 30,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": true
+      }
+    },
+    "vdg": {
+      "mounted": true,
+      "files": 30,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": true
+      }
+    },
+    "vdh": {
+      "mounted": true,
+      "files": 30,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": true
+      }
+    },
+    "vdi": {
+      "mounted": true,
+      "files": 30,
+      "metadata_present": {
+        ".rustfs.sys/buckets/ap36-probe/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/buckets/ap36-restic/.metadata.bin/xl.meta": true,
+        ".rustfs.sys/config/iam/format.json/xl.meta": true
+      }
+    }
+  },
+  "restic_snapshot": "82539e7c",
+  "restic_check_read_data": "2/2 packs no errors",
+  "restore": "12/12 12MiB byte-identical",
+  "heal_attempts": [
+    "automatic",
+    "admin cluster deep",
+    "admin bucket deep ap36-probe",
+    "admin bucket deep ap36-restic",
+    "admin erasure set 0/0 deep"
+  ],
+  "result": "metadata incomplete on replacement disks"
+}

@@ -25,6 +25,16 @@ Die acht existierenden, gemounteten Lab-LUKS2/XFS-Geraete wurden **ohne Unmount,
 
 **Abgrenzung:** Das simuliert zwei fehlende Pfade beim Serverstart; die Platten blieben physisch und logisch gemountet. Weder 28 VM-Kaltstarts noch 28 Wiederherstellungen oder Heals wurden dadurch nachgewiesen. Die unvollstaendigen Metadaten von Paar 0-1 bleiben offen; weitere Inhaltsloeschung auf dem gemeinsamen Set bleibt verboten.
 
+## Isoliertes #36-Set auf denselben acht Platten: Paar 0-1 (18.11.2026)
+
+Auf jedem der acht verifizierten LUKS2/XFS-Mounts liegt ein **eigenes** Verzeichnis `ap36-only`. RustFS 1.0.5 startete dort auf Port 9112 getrennt vom bisherigen 9110-Set mit EC:2, acht Online-Drives und zwei nur fuer #36 angelegten Buckets (`ap36-restic`, `ap36-probe`). Keine zusaetzlichen Platten, keine Aenderung an den anderen Bucket-Verzeichnissen. Restic-Snapshot `82539e7c` enthaelt 12 synthetische Dateien (12 MiB).
+
+Beim simulierten Ersatz von Position 0-1 wurden **nur** die beiden `ap36-only`-Verzeichnisse geleert und mit positionsrichtigem `format.json` neu angelegt (kein XFS-/LUKS-Neuformatieren). Ein Start mit sechs Pfaden verweigerte mit `InconsistentDisk`, mit allen acht Pfaden war RustFS wieder 8/8 EC:2. Das paarspezifische Probeobjekt ist bytegleich lesbar. `restic check --read-data` las 2/2 Packs ohne Fehler, und alle 12 Dateien wurden byteidentisch aus Snapshot `82539e7c` restauriert.
+
+**Heal fehlgeschlagen:** Nach >900 Sekunden sowie explizitem Root-, Bucket- und Erasure-Set-Deep-Heal fehlten auf **beiden** Ersatzpositionen weiterhin die Shards von `.rustfs.sys/buckets/{ap36-probe,ap36-restic}/.metadata.bin` und `.rustfs.sys/config/iam/format.json`. Die Admin-Aufgaben meldeten `finished` und heilten Nutzobjekte, aber die Systemmetadaten-Luecke blieb; [strukturierte Zustandsevidenz](evidence/2026-11-18-restore-isolated-pair-0-1.json). Ein sauberer restic-Restore ist daher **keine** bestandene Inhalts-**und**-Metadaten-Heilung. Keine weiteren destruktiven Paare als bestanden werten.
+
+**Quellcode-Hypothese, noch nicht durch Rust-Regressionstest bestaetigt:** Bei RustFS Tag `1.0.5` traversiert der Cluster-Root-Heal in `crates/heal/src/heal/task/heal_bucket.rs` Benutzer-Buckets und `.rustfs.sys/pool.bin`, aber nicht die oben fehlenden Systemobjekte. `crates/ecstore/src/set_disk/ops/bucket.rs` filtert `.rustfs.sys` aus der normalen Bucket-Liste; `crates/heal/src/heal/erasure_healer.rs` bindet interne Metadatenreparatur an explizite Ersatz-Targets, die der Admin-Request in `rustfs/src/admin/handlers/heal.rs` nicht setzt. Das erklaert den reproduzierten Befund und ist ein Blocker fuer Kriterium 2 mit dem gepinnten 1.0.5-Binary. Ein neues Backend oder Quellcodefix waere eine **separate** Qualifikation; kein stillschweigender Pin-Wechsel. Physischer Host (Kriterium 4) und #33/#34-E2E bleiben getrennt offen.
+
 ## Restarbeit Kriterium 2: 28-Paar-Ausfallmatrix
 
 Ziel: alle C(8,2) = 28 Paare von Set-Positionen abdecken. **Dieser urspruengliche Ablauf ist seit dem Zwischenbefund oben gesperrt und darf auf dem gemeinsam genutzten Set nicht fortgesetzt werden.** Nur nach Isolierung eines #36-eigenen Sets und neuer Freigabe des Metadaten-Nachweises je Paar (i, j):
