@@ -1,0 +1,164 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"ur-backupos/internal/testsupport"
+)
+
+func TestBrowserStorageReadOnlyAccess(t *testing.T) {
+	f := liveBrowserFixture(t)
+	admin := catalogBrowserLogin(t, f, "admin")
+	const route = "/admin/storage"
+	call := func(s catalogBrowserSession, method, path string, form url.Values, want int) string {
+		t.Helper()
+		status, body := catalogBrowserCall(t, f, s, method, path, form)
+		if status != want {
+			t.Fatalf("%s %s returned %d, want %d", method, path, status, want)
+		}
+		return body
+	}
+	body := call(admin, http.MethodGet, route, nil, 200)
+	for _, text := range []string{`aria-current="page"`, `href="/admin/storage"`, "No local storage observation configured", "Capacity", "Devices", "Heal"} {
+		if !strings.Contains(body, text) {
+			t.Errorf("missing %q", text)
+		}
+	}
+	if strings.Contains(body, `action="/admin/storage`) {
+		t.Fatal("storage action exposed")
+	}
+	call(catalogBrowserSession{client: f.client(t, "admin")}, http.MethodGet, route, nil, 303)
+	for _, role := range []string{"operator", "auditor"} {
+		nonAdmin := catalogBrowserLogin(t, f, role)
+		body := call(nonAdmin, http.MethodGet, route, nil, 403)
+		if strings.Contains(body, `href="/admin/storage"`) || strings.Contains(body, "No local storage observation configured") {
+			t.Fatal("storage exposed to", role)
+		}
+	}
+	call(admin, http.MethodGet, route+"?path=private", nil, 400)
+	call(admin, http.MethodPost, route, url.Values{"csrf": {admin.csrf}}, 405)
+	call(admin, http.MethodPut, route, nil, 405)
+}
+
+func storageFixtureJSON(observed time.Time, devices string, heal string) string {
+	return fmt.Sprintf(`{"version":1,"observed_at":%q,"capacity":{"total_bytes":20000000000,"free_bytes":12000000000},"devices":%s%s}`, observed.UTC().Format(time.RFC3339), devices, heal)
+}
+
+func newStorageObservationFixturePath(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(testsupport.TempDir(t), "observations")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "storage.json")
+}
+
+func TestBrowserStorageObservation(t *testing.T) {
+	path := newStorageObservationFixturePath(t)
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.StorageObservationFile = path })
+	admin := catalogBrowserLogin(t, f, "admin")
+	call := func(want int, texts ...string) string {
+		t.Helper()
+		code, body := catalogBrowserCall(t, f, admin, "GET", "/admin/storage", nil)
+		if code != want {
+			t.Fatalf("status = %d, want %d", code, want)
+		}
+		for _, text := range texts {
+			if !strings.Contains(body, text) {
+				t.Errorf("missing %q", text)
+			}
+		}
+		for _, text := range []string{path, "private-marker"} {
+			if strings.Contains(body, text) {
+				t.Fatal("raw input exposed")
+			}
+		}
+		return body
+	}
+	write := func(value string) {
+		t.Helper()
+		tmp := path + ".next"
+		if err := os.WriteFile(tmp, []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(tmp, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	call(503, "Storage observation unavailable")
+	now := time.Now().UTC().Truncate(time.Second)
+	allOnline := `[{"slot":2,"state":"online","replacement":true},{"slot":1,"state":"online","replacement":false}]`
+	mixed := strings.Replace(allOnline, `"slot":1,"state":"online"`, `"slot":1,"state":"missing"`, 1)
+	heal := func(at time.Time, result string) string {
+		return fmt.Sprintf(`,"heal":{"checked_at":%q,"result":%q}`, at.Format(time.RFC3339), result)
+	}
+	data := storageFixtureJSON(now, allOnline, "")
+	write(data)
+	call(200, "20,000,000,000 B", "12,000,000,000 B", "2 of 2 observed", "Replacement", "Not independently checked", "UTC")
+	b, err := os.ReadFile(path)
+	if err != nil || string(b) != data {
+		t.Fatal("GET altered the observation file", err)
+	}
+	write(storageFixtureJSON(now, allOnline, heal(now, "incomplete")))
+	call(200, "2 of 2 observed", "Independent check found incomplete heal")
+	write(storageFixtureJSON(now, allOnline, heal(now, "verified")))
+	call(200, "2 of 2 observed", "Independently verified at the time shown")
+	write(storageFixtureJSON(now, mixed, ""))
+	call(200, "1 of 2 observed", "Missing", "Not independently checked")
+	write(storageFixtureJSON(now, allOnline, heal(now.Add(-16*time.Minute), "verified")))
+	if body := call(200, "2 of 2 observed", "Heal check is stale"); strings.Contains(body, "Independently verified at the time shown") {
+		t.Fatal("stale Heal displayed as verified")
+	}
+	write(storageFixtureJSON(now.Add(-16*time.Minute), allOnline, ""))
+	if body := call(200, "Storage observation is stale", "Not independently checked"); strings.Contains(body, "20,000,000,000 B") || strings.Contains(body, "2 of 2 observed") {
+		t.Fatal("stale values displayed")
+	}
+	for name, malformed := range map[string]string{
+		"raw field":                 strings.Replace(data, `"version":1`, `"version":1,"path":"private-marker"`, 1),
+		"duplicate field":           strings.Replace(data, `"version":1`, `"version":1,"version":1`, 1),
+		"duplicate slot":            strings.Replace(data, `"slot":2`, `"slot":1`, 1),
+		"capacity exceeds total":    strings.Replace(data, "12000000000", "22000000000", 1),
+		"free absent":               strings.Replace(data, `,"free_bytes":12000000000`, "", 1),
+		"replacement absent":        strings.Replace(data, `,"replacement":true`, "", 1),
+		"raw device state":          strings.Replace(data, `"online"`, `"private-marker"`, 1),
+		"future observation":        storageFixtureJSON(now.Add(time.Hour), allOnline, ""),
+		"heal later than inventory": storageFixtureJSON(now, allOnline, heal(now.Add(time.Second), "verified")),
+		"backend-reported result":   storageFixtureJSON(now, allOnline, heal(now, "completed")),
+		"oversize":                  strings.Repeat(" ", 8<<10) + data,
+		"trailing value":            data + `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			write(malformed)
+			call(503, "Storage observation unavailable")
+		})
+	}
+	write(data)
+	if err := os.Chmod(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	call(503, "Storage observation unavailable")
+	if err := os.Chmod(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0644); err != nil {
+		t.Fatal(err)
+	}
+	call(503, "Storage observation unavailable")
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path+".original", path); err != nil {
+		t.Fatal(err)
+	}
+	call(503, "Storage observation unavailable")
+}

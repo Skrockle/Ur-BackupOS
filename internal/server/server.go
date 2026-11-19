@@ -42,17 +42,18 @@ type Client struct {
 }
 
 type Config struct {
-	Listen            string               `json:"listen"`
-	CertificateFile   string               `json:"certificate_file"`
-	KeyFile           string               `json:"key_file"`
-	ClientCAFile      string               `json:"client_ca_file"`
-	Clients           []Client             `json:"clients"`
-	StateDir          string               `json:"state_dir,omitempty"`
-	ManagedIdentities bool                 `json:"managed_identities,omitempty"`
-	AuditWitnessFile  string               `json:"audit_witness_file,omitempty"`
-	BrowserOrigin     string               `json:"browser_origin,omitempty"`
-	LocalJobs         *LocalJobs           `json:"local_jobs,omitempty"`
-	AgentCompletion   *AgentCompletionJobs `json:"agent_completion,omitempty"`
+	Listen                 string               `json:"listen"`
+	CertificateFile        string               `json:"certificate_file"`
+	KeyFile                string               `json:"key_file"`
+	ClientCAFile           string               `json:"client_ca_file"`
+	Clients                []Client             `json:"clients"`
+	StateDir               string               `json:"state_dir,omitempty"`
+	ManagedIdentities      bool                 `json:"managed_identities,omitempty"`
+	AuditWitnessFile       string               `json:"audit_witness_file,omitempty"`
+	BrowserOrigin          string               `json:"browser_origin,omitempty"`
+	StorageObservationFile string               `json:"storage_observation_file,omitempty"`
+	LocalJobs              *LocalJobs           `json:"local_jobs,omitempty"`
+	AgentCompletion        *AgentCompletionJobs `json:"agent_completion,omitempty"`
 }
 
 type Server struct {
@@ -255,6 +256,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if err != nil {
 			return nil, err
 		}
+		browser.storageObservationFile = cfg.StorageObservationFile
 	}
 	var jobService *localJobService
 	inflight := make(chan struct{}, 8)

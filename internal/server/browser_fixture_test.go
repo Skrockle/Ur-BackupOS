@@ -24,6 +24,7 @@ type browserFixture struct {
 	URL          string               `json:"url"`
 	CA           string               `json:"ca"`
 	Certificates map[string][2]string `json:"certificates"`
+	StorageFile  string               `json:"storage_file,omitempty"`
 	server       *Server
 	ca           certificateFixture
 	peers        map[string]certificateFixture
@@ -39,6 +40,11 @@ func configuredBrowserFixture(t *testing.T, restore bool, large ...bool) *browse
 }
 
 func browserFixtureWithCapabilities(t *testing.T, restore, catalogs bool, large ...bool) *browserFixture {
+	t.Helper()
+	return browserFixtureWithConfig(t, restore, catalogs, nil, large...)
+}
+
+func browserFixtureWithConfig(t *testing.T, restore, catalogs bool, setup func(*Config), large ...bool) *browserFixture {
 	t.Helper()
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("native state unsupported")
@@ -125,6 +131,9 @@ func browserFixtureWithCapabilities(t *testing.T, restore, catalogs bool, large 
 	cfg.Listen = listener.Addr().String()
 	cfg.BrowserOrigin = "https://" + cfg.Listen
 	f.URL = cfg.BrowserOrigin
+	if setup != nil {
+		setup(&cfg)
+	}
 	s, err := New(cfg)
 	if err != nil {
 		listener.Close()
@@ -180,7 +189,15 @@ func TestBrowserLiveFixture(t *testing.T) {
 	if !filepath.IsAbs(manifest) {
 		t.Fatal("absolute manifest path required")
 	}
-	writeLiveBrowserFixture(t, liveBrowserFixture(t, true), manifest)
+	path := newStorageObservationFixturePath(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	data := storageFixtureJSON(now, `[{"slot":1,"state":"online","replacement":true},{"slot":2,"state":"missing","replacement":false}]`, fmt.Sprintf(`,"heal":{"checked_at":%q,"result":"incomplete"}`, now.Format(time.RFC3339)))
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.StorageObservationFile = path }, true)
+	f.StorageFile = path
+	writeLiveBrowserFixture(t, f, manifest)
 }
 
 func TestBrowserRestoreLiveFixture(t *testing.T) {

@@ -1,0 +1,74 @@
+package server
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/strictjson"
+)
+
+const storageObservationLifetime = 15 * time.Minute
+const maxStorageSlots = 25
+
+type storageObservation struct {
+	Version    int       `json:"version"`
+	ObservedAt time.Time `json:"observed_at"`
+	Capacity   *struct {
+		Total *uint64 `json:"total_bytes"`
+		Free  *uint64 `json:"free_bytes"`
+	} `json:"capacity"`
+	Devices []storageDevice `json:"devices"`
+	Heal    *struct {
+		CheckedAt time.Time `json:"checked_at"`
+		Result    string    `json:"result"`
+	} `json:"heal"`
+}
+
+type storageDevice struct {
+	Slot        int    `json:"slot"`
+	State       string `json:"state"`
+	Replacement *bool  `json:"replacement"`
+}
+
+func readStorageObservation(path string) (storageObservation, error) {
+	var obs storageObservation
+	reject := errors.New("storage observation unavailable")
+	// This is a locally provisioned input, not a path supplied by HTTP. Recheck
+	// its private directory and file on every read so no cached data survives failure.
+	canonical, err := privatefs.Destination(path)
+	if err != nil || canonical != path {
+		return obs, reject
+	}
+	info, err := os.Lstat(filepath.Dir(path))
+	if err != nil || !info.IsDir() || !privatefs.PrivateOwned(info) {
+		return obs, reject
+	}
+	data, err := privatefs.ReadPrivate(path, 8<<10)
+	if err != nil || strictjson.Decode(data, &obs) != nil || obs.Version != 1 || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
+		return storageObservation{}, reject
+	}
+	if c := obs.Capacity; c != nil && (c.Total == nil || c.Free == nil || *c.Total == 0 || *c.Free > *c.Total) {
+		return storageObservation{}, reject
+	}
+	seen := [maxStorageSlots + 1]bool{}
+	for _, d := range obs.Devices {
+		if d.Slot < 1 || d.Slot > maxStorageSlots || seen[d.Slot] || d.Replacement == nil || (d.State != "online" && d.State != "missing" && d.State != "unknown") {
+			return storageObservation{}, reject
+		}
+		seen[d.Slot] = true
+	}
+	if h := obs.Heal; h != nil && (!validStorageTime(h.CheckedAt, obs.ObservedAt) || (h.Result != "verified" && h.Result != "incomplete")) {
+		return storageObservation{}, reject
+	}
+	slices.SortFunc(obs.Devices, func(a, b storageDevice) int { return a.Slot - b.Slot })
+	return obs, nil
+}
+
+func validStorageTime(at, until time.Time) bool {
+	_, offset := at.Zone()
+	return at.Year() >= 2000 && offset == 0 && !at.After(until)
+}

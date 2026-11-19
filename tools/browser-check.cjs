@@ -71,6 +71,53 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'overview-desktop.png'), fullPage: true });
     checks.push('keyboard login and skip link; security headers; runtime colors');
 
+    const storageLink = page.getByRole('link', { name: 'Speicher', exact: true });
+    await storageLink.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Speicher', exact: true })).toBeVisible();
+    await expect(storageLink).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('region', { name: 'Kapazität' })).toContainText('20.000.000.000 B');
+    await expect(page.getByRole('region', { name: 'Geräte', exact: true })).toContainText('1 von 2 beobachtet');
+    await expect(page.getByRole('row', { name: '1 Online Ersatzposition' })).toBeVisible();
+    await expect(page.getByRole('row', { name: /2 Fehlend/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Unabhängige Prüfung: Heal unvollständig');
+    await expect(page.locator('main form')).toHaveCount(0);
+    await accessibility(page, 'German dark storage');
+    await choose(page, 'English');
+    await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Capacity' })).toContainText('20,000,000,000 B');
+    await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Independent check found incomplete heal');
+    await choose(page, 'Light');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await accessibility(page, 'English light storage narrow');
+    await page.screenshot({ path: path.join(output, 'storage-english-light-narrow.png'), fullPage: true });
+    // Only the process-owned synthetic fixture file is changed, never a live input.
+    const observation = fs.readFileSync(fixture.storage_file);
+    const nextObservation = fixture.storage_file + '.probe-next';
+    const replaceObservation = value => {
+      fs.writeFileSync(nextObservation, value, { flag: 'wx', mode: 0o600 });
+      fs.renameSync(nextObservation, fixture.storage_file);
+    };
+    try {
+      replaceObservation('{"version":999}');
+      const unavailable = await page.reload();
+      assert.equal(unavailable.status(), 503);
+      await expect(page.getByRole('alert')).toContainText('Storage observation unavailable');
+      await expect(page.getByRole('region', { name: 'Capacity' })).not.toContainText('20,000,000,000');
+      await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Not independently checked');
+    } finally {
+      replaceObservation(observation);
+    }
+    assert.equal((await page.reload()).status(), 200);
+    checks.push('storage HTTP 503 hides former values and recovers on next valid observation');
+    await choose(page, 'Dark');
+    await choose(page, 'Deutsch');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto(fixture.url + '/admin/overview');
+    checks.push('read-only storage, keyboard navigation, separate capacity, device/replacement and independent Heal states');
+
     await choose(page, 'English');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('heading', { name: 'Operations overview', exact: true })).toBeVisible();
@@ -259,6 +306,11 @@ async function main() {
     checks.push('25-row pagination, search, no results, reset and browser Back');
 
     const operator = await make('operator');
+    await expect(operator.page.getByRole('link', { name: 'Speicher', exact: true })).toHaveCount(0);
+    const deniedStorage = await operator.page.goto(fixture.url + '/admin/storage');
+    assert.equal(deniedStorage.status(), 403);
+    await expect(operator.page.getByRole('alert')).toContainText('Speicher benötigt Administratorrechte');
+    await operator.page.goto(fixture.url + '/admin/overview');
     assert.equal(await operator.page.locator('[data-queued]').getAttribute('data-queued'), '27');
     assert.equal(await operator.page.locator('[data-energy]').count(), 0);
     await operator.page.goto(fixture.url + '/admin/jobs');
