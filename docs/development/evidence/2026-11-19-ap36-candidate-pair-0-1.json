@@ -1,0 +1,46 @@
+{
+  "after_heal": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "after_reverting_pin": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "after_start": [
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "before": [
+    false,
+    false,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "candidate_sha256": "63649613ba757264c934773bc690cea261837a6530c3be1a6d02c86a31dd4358",
+  "detail": "heal traversal completed; authoritative storage proof is unavailable for 29 objects; legacy objects lack independent payload identity proof; online drives do not certify payload integrity",
+  "summary": "finished",
+  "verified_restic_after_revert": true
+}

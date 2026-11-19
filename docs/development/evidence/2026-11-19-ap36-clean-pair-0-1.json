@@ -1,0 +1,116 @@
+{
+  "exit_6": 1,
+  "guest_reboot": true,
+  "metadata_after": {
+    "iam": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "probe": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "restic": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "metadata_before": {
+    "iam": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "probe": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "restic": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "metadata_empty_replacement": {
+    "iam": [
+      false,
+      false
+    ],
+    "probe": [
+      false,
+      false
+    ],
+    "restic": [
+      false,
+      false
+    ]
+  },
+  "mode_mtime_symlink": true,
+  "pair": [
+    0,
+    1
+  ],
+  "probe_sha256": "35f920a99589fdb2cb0febf2fc6bb89409e6f68e74b55785c8f3646923c70d8d",
+  "reason_6": "InconsistentDisk",
+  "recovery": "completed",
+  "replacements": [
+    {
+      "after_luks": "7e4bb0ad-3a8a-4a78-8227-bb4250b663c0",
+      "after_xfs": "67513ca5-81dd-455a-a5b3-7816b3fff46c",
+      "before_luks": "9854131d-3973-4b11-bb26-30658d3dfa9d",
+      "before_xfs": "4018d933-36e7-4bcf-b3fa-0e78815101ba",
+      "serial": "vdisk2",
+      "slot": 0
+    },
+    {
+      "after_luks": "2293f4e8-a98f-42a5-b8d3-f541fdd1cc4a",
+      "after_xfs": "95fa9bfb-4e09-48c9-a4cd-8a4427788a5a",
+      "before_luks": "e69bac80-5a58-46d6-a7fb-217c43e3e858",
+      "before_xfs": "030e2727-6cd3-4ac6-ae30-54b91cb977e6",
+      "serial": "vdisk3",
+      "slot": 1
+    }
+  ],
+  "restore_files": 4,
+  "seconds_6": 0.218,
+  "seconds_check": 0.813,
+  "seconds_recovery_after_ready": 2.019,
+  "seconds_restore": 0.746,
+  "seconds_start_8": 5.074,
+  "snapshot": "ea5cfd37b68a2a33113be8a0d66ade4586b42654d26a1484ce031a9fa7c839a9",
+  "task": "7d296ec8-93f8-423f-8f50-b2b64b99a8b3"
+}
