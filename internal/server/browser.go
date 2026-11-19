@@ -25,11 +25,12 @@ var browserTemplates = template.Must(template.New("page.html").ParseFS(browserAs
 const csrfCookieName = "__Host-urbackupos-csrf"
 
 type browserUI struct {
-	sessions          *access.Sessions
-	store             *state.Store
-	host              string
-	recovery, managed bool
-	jobs              *localJobService
+	sessions               *access.Sessions
+	store                  *state.Store
+	host                   string
+	recovery, managed      bool
+	jobs                   *localJobService
+	storageObservationFile string
 }
 type browserRow struct {
 	Cells     []string
@@ -57,7 +58,8 @@ type browserView struct {
 	ShowDenials                                                bool
 	Pools                                                      []state.JobPool
 	ListPath, CreatePath, CreateLabel, StateFilter             string
-	CanRestore                                                 bool
+	CanRestore, CanStorage                                     bool
+	Storage                                                    *browserStorageView
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -135,6 +137,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
+	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
@@ -158,7 +161,11 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		w.Header().Set("Allow", "GET, POST")
+		allow := "GET, POST"
+		if r.URL.Path == "/admin/storage" {
+			allow = "GET"
+		}
+		w.Header().Set("Allow", allow)
 		fail(405, "Diese Methode ist nicht verfügbar.")
 		return
 	}
@@ -242,6 +249,10 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			http.Redirect(w, r, "/admin/login", 303)
 			return
 		}
+	}
+	if r.URL.Path == "/admin/storage" {
+		b.storagePage(w, r, v, fail)
+		return
 	}
 	if r.URL.Path == "/admin/energy" {
 		if !v.CanManage || r.Method != "GET" || r.URL.RawQuery != "" {

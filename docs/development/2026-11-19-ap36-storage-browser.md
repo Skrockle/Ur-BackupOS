@@ -1,0 +1,9 @@
+# AP36: lesende Speicheransicht
+
+19. November 2026 · #36 · REQ-STOR-002, REQ-UI-001/002/003 · SEC-005/008. [Vertrag und Rückfall](../architecture/2026-11-19-browser-storage-observation.md).
+
+`/admin/storage` nutzt dieselbe mTLS-Sitzung und die vorhandene Administratorberechtigung für Speicher. Die Seite zeigt nutzbare Gesamt-/Freikapazität, beobachtete Gerätepositionen, fehlende Geräte und Ersatzpositionen getrennt vom unabhängig geprüften Heal. Ein fehlender oder veralteter Nachweis wird nicht aus Erreichbarkeit, Engine-Status oder Restore abgeleitet. Keine Schreibaktion und kein privilegierter Backendzugriff durch den Webdienst. Optionale lokale Eingabe mit 15 Minuten Gültigkeit; bei ungültiger Eingabe Fehler statt alter Zahlen.
+
+Build, `go test ./...`, `go vet ./...`, `make fmt-check` und `git diff --check` bestanden. Echter Chromium 151 mit explizit vertrauter synthetischer CA: [43 Prüfungen](evidence/2026-11-19-storage-browser.json), darunter Tastatur, beide Sprachen, hell/dunkel, 390 px, direkte Operator-403, HTTP 503 ohne alte Werte und erneutes Lesen nach Wiederherstellung der Eingabe. Zwei Speicheransichten ohne axe-A/AA-Befund; kein umfassender Accessibility-Audit. Die Go-mTLS-Prüfung deckt außerdem Auditor-/Sitzungsgrenzen, POST/PUT, stale Heal und ungültige/zu große/verlinkte Beobachtungen ab. Keine Produktfreigabe.
+
+Die geprüfte Browservorrichtung benutzt keine Labor- oder Betriebszertifikate. Der [VM-Nachweis und sichere Einstieg](2026-11-19-ap36-jobcut-admin-handoff.md) wird separat geführt. Für fortlaufende echte Werte ist ein freigegebener lokaler Beobachtungspublisher erforderlich; der Webserver füllt unbekannte Werte nicht selbst auf.
