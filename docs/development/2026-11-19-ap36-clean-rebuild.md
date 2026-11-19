@@ -26,6 +26,17 @@ Nach dem Gast-Neustart waren Slot 0 und 1 nicht gemountet; der Start mit nur sec
 
 **Wiederanlaufgrenze:** Der zunächst angestoßene Gast-Reboot um 10:28 Uhr brachte SSH nicht zurück. Nach einem weiteren Start um 11:02 Uhr lauschte `sshd` innerhalb weniger Sekunden; die erhaltenen Logs belegen nicht die Ursache des zuvor ausgebliebenen Wiederanlaufs. Paar 0/1 wurde erst nach bestätigtem Wechsel der Boot-ID fortgesetzt. Weitere RustFS-Kaltstarts ohne Gastneustart werden als eigene Nachweisart erfasst.
 
+## Ergebnis aller 28 virtuellen Plattenpaare
+
+Die [geprüfte Ergebnisliste](evidence/2026-11-19-ap36-clean-28-pairs.jsonl) enthält jedes ungeordnete Paar genau einmal samt Startfehler, Zeitmessungen, neuem LUKS-/XFS-Identitätenpaar je Ersatzslot, Snapshot und Recovery-Task. Paar 0/1 umfasst einen bestätigten Gast-Neustart. Die übrigen 27 Paare umfassen einen RustFS-Kaltstart mit sechs gemounteten Datenträgern, **keinen** weiteren VM-Neustart und **keinen** durch den Hypervisor simulierten Geräteentzug.
+
+- **28/28 Startverweigerungen mit sechs Pfaden:** 27-mal `InconsistentDisk`, für Paar 6/7 `pool topology mismatch`. Kein degradierter Dienst über diese Startvariante.
+- **56 Neuformatierungen auf den 28 Paaren:** pro Zyklus zwei neue LUKS2- und XFS-UUIDs, die sechs übrigen Platten blieben unverändert. RustFS 1.0.5 meldete danach 28 abgeschlossene automatische Ersatz-Recoveries. Die beobachtete Zeit ab 8/8-Bereitschaft bis zur Bestätigung lag zwischen 2,018 und 5,088 s (inklusive Abfrageintervall).
+- **28/28 erfolgreiche Datenprüfungen:** S3-Probe pro Paar bytegleich, `restic check --read-data` bestanden und alle 112 Snapshot-Dateien byteidentisch restauriert. Dateimodus, mtime und Symlinkziel stimmten in jedem Paar. Beide Bucket-Metadaten-Shards lagen nach dem automatischen Ersatz auf beiden Ersatzpositionen vor.
+- **0/28 vollständige IAM-Heals im gepinnten automatischen Pfad:** in jedem Paar fehlte der zuvor überall vorhandene IAM-Format-Shard auf jeweils beiden Ersatzpositionen. **28/28 manuelle Kandidaten-Heals** stellten ihn auf beiden Ersatzpositionen wieder her. Nach jedem Rückwechsel auf den Pin waren die Shards wieder auf 8/8 Positionen vorhanden, und `restic check --read-data` bestand erneut. Die Hinweise des Heals auf nicht unabhängig zertifizierte Objekte gelten weiter.
+
+Der letzte Laufzustand wurde auf der Labor-VM verifiziert: alle acht XFS-Mounts vorhanden, der Loopback-Dienst läuft wieder mit dem unveränderten RustFS-Pin. Die virtuelle Matrix mit manuellem Kandidaten-Heal ist belegt. Eine vollständige automatische Wiederherstellung mit dem Pin, eine 28-Paar-Matrix mit Gast-Neustarts, der physische Test und der separate Stromunterbrechungsnachweis am nativen Jobcommit bleiben offen.
+
 ## Abnahmegrenzen
 
 Die bisherigen [virtuellen Nachweise](2026-11-17-restore-8disk-matrix.md) behalten ihren eigenen Umfang. Ein vollständiger Heal wird nur mit getrennten Prüfwerten für beide Ersatzpositionen erfasst. `completed`, 8/8 online und ein lesbarer Snapshot allein reichen nicht. Ein VM-Neustart und physisches Abziehen oder Ausfallen einer Platte sind getrennte Ereignisse; erneutes LUKS2-/XFS-Formatieren einer virtuellen Platte ist kein physischer Ausfall. Die Snapshot-Commit-Probe aus dem [älteren Laborlauf](2026-11-14-rustfs-8disk-set.md) ist kein Beleg für den separaten nativen Jobcommit. Die physische Abnahme und die Ende-zu-Ende-Gates #33/#34 werden nicht durch diesen Laboraufbau geschlossen.
