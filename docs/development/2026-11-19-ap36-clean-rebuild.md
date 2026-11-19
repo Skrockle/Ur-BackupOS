@@ -53,6 +53,14 @@ Der separate Debug-Build aus RustFS-Commit `c82800da1a02c137010ecfe28bcaa2e06b2f
 
 Der Matrixdienst beendete sich erfolgreich. Der zunächst von ihm gestartete Rückfallprozess wurde beim Abbau der systemd-Servicegruppe mit beendet; der Pin wurde anschließend außerhalb der Matrix-Servicegruppe gestartet und anhand Binary-Pfad, SHA-256 und Listener geprüft. Diese Korrektur änderte keinen Paarbeleg. Die VM-Neustart-Matrix, der Stromunterbrechungsnachweis am nativen Jobcommit und der physische Test bleiben offen.
 
+## Temporärer Pin `ubos.2`: erster bestätigter Gast-Kaltstart
+
+Der bereits geprüfte Debug-Build wird gemäß [Patchentscheidung](../architecture/2026-11-19-rustfs-ap36-temporary-pin.md) vorübergehend als `rustfs-1.0.5-ubos.2` im isolierten AP36-Labor verwendet. Der unveränderte Upstream-Pin bleibt expliziter Rückfall/Referenz. Der laufende Prozess wurde anhand seines Executable-Digests und des Loopback-Listeners gebunden; vor der neuen Kampagne waren 8/8 Platten online, alle drei geprüften Metadatentypen vollständig, und `restic check --read-data` war erfolgreich.
+
+[Paar 0/3](evidence/2026-11-19-ap36-ubos2-cold-pair-0-3.json): geänderte Gast-Boot-ID, Sechs-Pfad-Start in 0,769 s verweigert (`InconsistentDisk`, Exit 1), zwei neue LUKS2-/XFS-Identitäten. Auf beiden leeren Ersatzpositionen fehlten initial die erwarteten Shards. Automatische Recovery 19,305 s nach bestätigter 8/8-Bereitschaft; IAM- und beide Bucket-Shards anschließend auf allen acht Positionen nachgewiesen. S3-Probe und `restic check --read-data` bestanden, vier Dateien byteidentisch restauriert, Modus, mtime und Symlink-Ziel bestätigt. Kein manueller Heal. Dieser Lauf ist ein Gast-Kaltstart mit `ubos.2`, kein abrupter Stromausfall.
+
+Der lokale opt-in Go-Test `TestNativeSourceOwnerRunnerReceiptCommitRestoreAndRestart` bestand separat mit gepinntem restic (264 Manifesteinträge). Er nutzt einen kontrollierten Runner-Neustart und ein lokales Repository. Er ersetzt keinen Unterbrechungstest vor/nach nativem Jobcommit auf dem EC-Set.
+
 ## Abnahmegrenzen
 
 Die bisherigen [virtuellen Nachweise](2026-11-17-restore-8disk-matrix.md) behalten ihren eigenen Umfang. Ein vollständiger Heal wird nur mit getrennten Prüfwerten für beide Ersatzpositionen erfasst. `completed`, 8/8 online und ein lesbarer Snapshot allein reichen nicht. Ein VM-Neustart und physisches Abziehen oder Ausfallen einer Platte sind getrennte Ereignisse; erneutes LUKS2-/XFS-Formatieren einer virtuellen Platte ist kein physischer Ausfall. Die Snapshot-Commit-Probe aus dem [älteren Laborlauf](2026-11-14-rustfs-8disk-set.md) ist kein Beleg für den separaten nativen Jobcommit. Die physische Abnahme und die Ende-zu-Ende-Gates #33/#34 werden nicht durch diesen Laboraufbau geschlossen.

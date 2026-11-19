@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "status": "development-only",
+  "name": "rustfs",
+  "upstream_version": "1.0.5",
+  "profile": "rustfs-1.0.5-ubos.2",
+  "platform": "linux/amd64",
+  "distribution": "local-patched-build",
+  "upstream_source": "https://github.com/rustfs/rustfs.git",
+  "upstream_commit": "34e6449ed90e3d3a106f6655342e0b3127f33082",
+  "source_commit": "c82800da1a02c137010ecfe28bcaa2e06b2f4cf4",
+  "source_tree": "facf936221ab1e1ec84ddd91e45bff593e570e39",
+  "cargo_lock_sha256": "7dc44268417d394e650665a3c9f89b2da62ebb8b828f84dbdd738a9fd840ecd1",
+  "patch_file": "rustfs-1.0.5-ubos.2.patch",
+  "patch_sha256": "e0721515e9e97cb9230fa942066e0a267259723b38f76581bc027087f25dca38",
+  "binary_name": "rustfs-1.0.5-ap36-auto-iam-linux-amd64",
+  "binary_sha256": "b0d323df3ba6593cf25d03b5a232c0ab35ba6799384f044f7b343421da2e1eab",
+  "binary_bytes": 522365136,
+  "binary_version": "rustfs 1.0.5-ap36-auto-iam",
+  "build_profile": "debug",
+  "target_triple": "x86_64-unknown-linux-gnu",
+  "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+  "scope": {
+    "pools": 1,
+    "erasure_sets": 1,
+    "qualified_width": 8,
+    "qualified_parity": 2
+  },
+  "fallback_profile": "rustfs-1.0.5-ubos.1"
+}

@@ -1,0 +1,119 @@
+{
+  "boot_after": "a1fb6bda-5604-48ca-9d90-95273b23eb14",
+  "boot_before": "a640377b-bcff-4585-b1e2-ea21875b240f",
+  "engine_sha256": "b0d323df3ba6593cf25d03b5a232c0ab35ba6799384f044f7b343421da2e1eab",
+  "exit_6": 1,
+  "guest_reboot": true,
+  "metadata_after": {
+    "iam": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "probe": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "restic": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "metadata_before": {
+    "iam": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "probe": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "restic": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "metadata_empty_replacement": {
+    "iam": [
+      false,
+      false
+    ],
+    "probe": [
+      false,
+      false
+    ],
+    "restic": [
+      false,
+      false
+    ]
+  },
+  "mode_mtime_symlink": true,
+  "pair": [
+    0,
+    3
+  ],
+  "probe_sha256": "92ada2ca83f65ecd6d672eeb02ef435d3ea87307868ba9a957d01b5bf476f022",
+  "reason_6": "InconsistentDisk",
+  "recovery": "completed",
+  "replacements": [
+    {
+      "after_luks": "3ac790a5-4933-4f51-8cec-049cbf1c1a52",
+      "after_xfs": "5ed3f100-e06d-4790-b045-d004d2c291f5",
+      "before_luks": "53ea59b3-e210-4536-bc68-865c3d1637c4",
+      "before_xfs": "0548845a-331a-45b5-91df-64161ec398fa",
+      "serial": "vdisk2",
+      "slot": 0
+    },
+    {
+      "after_luks": "359d7876-ff3a-42e5-8fb9-11fcc883c381",
+      "after_xfs": "80037b7b-9d76-40db-8597-93f5045c9e1b",
+      "before_luks": "ba26bfaa-c0ea-410b-ad21-a1ebd691c0d3",
+      "before_xfs": "46b6e50e-0315-432a-a550-4efdca2d05b7",
+      "serial": "vdisk5",
+      "slot": 3
+    }
+  ],
+  "restore_files": 4,
+  "seconds_6": 0.769,
+  "seconds_check": 2.487,
+  "seconds_recovery_after_ready": 19.305,
+  "seconds_restore": 1.173,
+  "seconds_start_8": 5.138,
+  "snapshot": "6df1eefaa551fe7badaaa3de67bb026092477b5d9342c4f1183829f5493eae90",
+  "task": "6b04ba1b-c4be-4880-a0c6-a52f6dc22c25"
+}

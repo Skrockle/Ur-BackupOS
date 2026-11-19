@@ -27,3 +27,15 @@ Die bekannte Schwachstellenprüfung ist zeitgebunden und muss vor jeder Lieferun
 ## RustFS 1.0.5 (Release-Binary, Labornutzung)
 
 `rustfs-1.0.5-ubos.1.json` fixiert das RustFS-1.0.5-Release-Binary (linux/amd64, GNU) mit Zip-Digests gegen die veröffentlichten SHA256SUMS/SHA512SUMS und dem SLSA-Provenanz-Subject (unsigniert, git commit 34e6449e…). Das 1.0.5-Release publiziert keine signierten Summen; die Herkunftsstufe ist deshalb niedriger als bei den Go-Engines (GPG-Kette), und der Build aus gepinnter Quelle mit fixierter Rust-Toolchain ist als Qualifikation belegt ([Quell-Build](../../docs/development/2026-11-15-rustfs-source-build.md); eigener Digest `a24ccae6…`, der Upstream-Digest bleibt Referenz-Pin für das Release-Binary und ist aus der Quelle nicht reproduziert). Vor Ausführung den Binary-Digest gegen das Pin prüfen und die Datei auf 0700 setzen. Dieses Profil ist kein Installationsauftrag und keine Betriebsfreigabe; die Schwachstellenprüfung wird vor jeder Lieferung wiederholt. Labornachweise und offene Punkte: [RustFS-Labornachweis](../../docs/development/2026-11-14-rustfs-lab.md).
+
+
+## RustFS 1.0.5 + AP36 (aktiver Entwicklungs-Pin)
+
+[`rustfs-1.0.5-ubos.2.json`](rustfs-1.0.5-ubos.2.json) ist der temporäre Pin für neue Tests des isolierten AP36-Sets. Der zugehörige [Patch](rustfs-1.0.5-ubos.2.patch) ist lokal versioniert. Das bereits qualifizierte Debug-Binary wird nicht im Git-Repository oder im Appliance-Updatekanal verteilt. Der bisherige Upstream-Pin `ubos.1` bleibt unverändert als Vergleich und Rückfall.
+
+```bash
+python3 scripts/verify-ap36-rustfs.py --source /pfad/zum/rustfs-checkout
+python3 scripts/verify-ap36-rustfs.py --binary /pfad/zum/lokalen/rustfs-binary
+```
+
+`--source` erwartet eine Git-Objektdatenbank mit dem Upstream-Basiscommit und prüft den Patch mit einem temporären Git-Index; Arbeitsbaum und regulärer Index werden nicht verändert. `--binary` prüft vor einer Ausführung die Größe und SHA-256 des vorhandenen Builds. Ein neu erzeugtes Binary darf nicht ohne neue Qualifikation oder Digestgleichheit verwendet werden. [Sicherheitsentscheidung, Rückfall und Ablösekriterien](../../docs/architecture/2026-11-19-rustfs-ap36-temporary-pin.md).

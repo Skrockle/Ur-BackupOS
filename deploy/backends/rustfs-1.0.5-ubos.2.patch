@@ -1,0 +1,638 @@
+From c82800da1a02c137010ecfe28bcaa2e06b2f4cf4 Mon Sep 17 00:00:00 2001
+From: Hermes <hermes@gozdzik.online>
+Date: Thu, 19 Nov 2026 12:56:20 +0100
+Subject: [PATCH] fix(heal): verify IAM format shards during automatic
+ replacement
+
+Limit placement to the single-pool, single-set topology. Reuse the replacement checkpoint and require physical readback from each admitted endpoint without allowing dangling IAM removal.
+
+Refs: #36
+---
+ crates/ecstore/src/store/heal.rs              |  30 +++
+ crates/heal/src/heal/erasure_healer.rs        | 210 +++++++++++++++---
+ crates/heal/src/heal/storage.rs               |  12 +
+ .../heal/tests/heal_iam_format_scope_test.rs  | 164 ++++++++++++++
+ .../tests/heal_pool_metadata_scope_test.rs    |   6 +
+ 5 files changed, 393 insertions(+), 29 deletions(-)
+ create mode 100644 crates/heal/tests/heal_iam_format_scope_test.rs
+
+diff --git a/crates/ecstore/src/store/heal.rs b/crates/ecstore/src/store/heal.rs
+index 09e2d9f..042efca 100644
+--- a/crates/ecstore/src/store/heal.rs
++++ b/crates/ecstore/src/store/heal.rs
+@@ -656,6 +656,36 @@ impl ECStore {
+         Ok(Arc::ptr_eq(&target_set, &pool.get_disks_by_key(POOL_META_NAME)))
+     }
+ 
++    /// AP36 intentionally supports only a single pool with a single erasure
++    /// set. Config objects are not replicated like pool.bin; neither the
++    /// pool.bin owner nor a missing IAM shard proves placement elsewhere.
++    pub fn replacement_iam_format_required(&self, opts: &HealOpts, targets: &[String]) -> Result<bool> {
++        let (Some(pool_index), Some(set_index)) = (opts.pool, opts.set) else {
++            return Err(Error::PreconditionFailed);
++        };
++        if targets.is_empty() || opts.dry_run || opts.no_lock || !opts.recreate {
++            return Err(Error::PreconditionFailed);
++        }
++        let pool = self
++            .pools
++            .get(pool_index)
++            .ok_or_else(|| invalid_heal_pool_index(pool_index, self.pools.len()))?;
++        let target_set = pool.disk_set.get(set_index).ok_or(Error::PreconditionFailed)?;
++        let mut unique = BTreeSet::new();
++        if targets.iter().any(|target| {
++            !unique.insert(target)
++                || target_set
++                    .set_endpoints
++                    .iter()
++                    .filter(|endpoint| endpoint.to_string() == *target)
++                    .count()
++                    != 1
++        }) {
++            return Err(Error::PreconditionFailed);
++        }
++        Ok(self.single_pool() && pool.disk_set.len() == 1)
++    }
++
+     /// Read the published bucket identity without fabricating or migrating metadata.
+     /// Absence is distinct from quorum, corruption and transaction-fence failures.
+     pub async fn replacement_bucket_incarnation_from_disk(self: &Arc<Self>, bucket: &str) -> Result<Option<uuid::Uuid>> {
+diff --git a/crates/heal/src/heal/erasure_healer.rs b/crates/heal/src/heal/erasure_healer.rs
+index fb49e83..7689af4 100644
+--- a/crates/heal/src/heal/erasure_healer.rs
++++ b/crates/heal/src/heal/erasure_healer.rs
+@@ -61,6 +61,7 @@ const NEW_VERSION_SKIP_GRACE_SECS: u64 = 60;
+ const NANOS_PER_SECOND: i128 = 1_000_000_000;
+ const DEFAULT_REPLACEMENT_PAGE_OBJECT_CONCURRENCY: usize = 2;
+ const REPLACEMENT_OBJECT_MAX_RETRIES: u32 = 2;
++const IAM_FORMAT_OBJECT: &str = "config/iam/format.json";
+ 
+ fn should_skip_new_version(mod_time_unix_nanos: Option<i128>, started_at_secs: u64) -> bool {
+     let Some(mod_time_unix_nanos) = mod_time_unix_nanos else {
+@@ -994,7 +995,7 @@ impl ErasureSetHealer {
+                     }
+                 }
+             }
+-            self.heal_replacement_pool_metadata(
++            self.heal_replacement_system_metadata(
+                 set_disk_id,
+                 &mut ErasureSetPassCounters {
+                     processed_objects: &mut processed_objects,
+@@ -1160,7 +1161,7 @@ impl ErasureSetHealer {
+         Ok(())
+     }
+ 
+-    async fn heal_replacement_pool_metadata(
++    async fn heal_replacement_system_metadata(
+         &self,
+         set_disk_id: &str,
+         counters: &mut ErasureSetPassCounters<'_>,
+@@ -1184,44 +1185,89 @@ impl ErasureSetHealer {
+ 
+         // pool.bin is stored in one hashed set per pool. Requiring it on any
+         // other replacement set would retry a healthy absence forever.
+-        if !self.storage.replacement_pool_metadata_required(&self.heal_opts)? {
+-            return Ok(());
++        if self.storage.replacement_pool_metadata_required(&self.heal_opts)? {
++            self.heal_replacement_metadata_object(
++                set_disk_id,
++                POOL_META_NAME,
++                &self.heal_opts,
++                target_endpoints,
++                counters,
++                resume_manager,
++                checkpoint_manager,
++            )
++            .await?;
+         }
+ 
+-        let object_key = format!("{RUSTFS_META_BUCKET}/{POOL_META_NAME}");
++        // Only a durable automatic replacement generation supplies the target
++        // binding for IAM. Do not extend manual/root or directory fallback heal.
++        let iam_targets = self.target_endpoints.as_ref();
++        if self.replacement_task_id.is_some()
++            && !self.heal_opts.dry_run
++            && *counters.failed_objects == 0
++            && *counters.skipped_objects == 0
++            && self.storage.replacement_iam_format_required(&self.heal_opts, iam_targets)?
++        {
++            let opts = HealOpts {
++                remove: false,
++                update_parity: false,
++                scan_mode: HealScanMode::Deep,
++                ..self.heal_opts
++            };
++            self.heal_replacement_metadata_object(
++                set_disk_id,
++                IAM_FORMAT_OBJECT,
++                &opts,
++                iam_targets,
++                counters,
++                resume_manager,
++                checkpoint_manager,
++            )
++            .await?;
++        }
++        Ok(())
++    }
++
++    #[allow(clippy::too_many_arguments)]
++    async fn heal_replacement_metadata_object(
++        &self,
++        set_disk_id: &str,
++        object: &str,
++        opts: &HealOpts,
++        target_endpoints: &[String],
++        counters: &mut ErasureSetPassCounters<'_>,
++        resume_manager: &ResumeManager,
++        checkpoint_manager: &CheckpointManager,
++    ) -> Result<()> {
++        let object_key = format!("{RUSTFS_META_BUCKET}/{object}");
+         let checkpoint_key = compose_key(&object_key, None);
+         if checkpoint_manager.is_object_settled(&checkpoint_key).await {
+             return Ok(());
+         }
+ 
+-        self.verify_replacement_identity_fence("pool metadata").await?;
++        self.verify_replacement_identity_fence(object).await?;
+         resume_manager
+-            .set_current_item(Some(RUSTFS_META_BUCKET.to_string()), Some(POOL_META_NAME.to_string()))
++            .set_current_item(Some(RUSTFS_META_BUCKET.to_string()), Some(object.to_string()))
+             .await?;
+ 
+-        let result = match self
+-            .storage
+-            .heal_object(RUSTFS_META_BUCKET, POOL_META_NAME, None, &self.heal_opts)
+-            .await
+-        {
++        let result = match self.storage.heal_object(RUSTFS_META_BUCKET, object, None, opts).await {
+             Ok((result, None)) if target_outcomes_complete(&result, target_endpoints) => {
+                 let object_size = result_object_size_u64(&result);
+                 match self
+                     .storage
+-                    .replacement_targets_have_version(RUSTFS_META_BUCKET, POOL_META_NAME, None, &self.heal_opts, target_endpoints)
++                    .replacement_targets_have_version(RUSTFS_META_BUCKET, object, None, opts, target_endpoints)
+                     .await
+                 {
+                     Ok(true) => (object_size, Ok(())),
+                     Ok(false) => (
+                         object_size,
+                         Err(Error::transient_skip(
+-                            "Skipped replacement pool metadata heal because target readback did not confirm the committed version",
++                            "Skipped replacement system metadata heal because target readback did not confirm the committed version",
+                         )),
+                     ),
+                     Err(err) => (
+                         object_size,
+                         Err(Error::transient_skip(format!(
+-                            "Skipped replacement pool metadata heal because target readback failed: {err}"
++                            "Skipped replacement system metadata heal because target readback failed: {err}"
+                         ))),
+                     ),
+                 }
+@@ -1229,7 +1275,7 @@ impl ErasureSetHealer {
+             Ok((result, None)) => (
+                 result_object_size_u64(&result),
+                 Err(Error::transient_skip(
+-                    "Skipped replacement pool metadata heal because a replacement target was not committed",
++                    "Skipped replacement system metadata heal because a replacement target was not committed",
+                 )),
+             ),
+             Ok((result, Some(err))) => {
+@@ -1241,7 +1287,7 @@ impl ErasureSetHealer {
+                     HealObjectOutcome::Absent | HealObjectOutcome::Transient => (
+                         object_size,
+                         Err(Error::transient_skip(format!(
+-                            "Skipped replacement pool metadata heal due to transient error: {err}"
++                            "Skipped replacement system metadata heal due to transient error: {err}"
+                         ))),
+                     ),
+                     HealObjectOutcome::Failed => (object_size, Err(err)),
+@@ -1255,7 +1301,7 @@ impl ErasureSetHealer {
+                 HealObjectOutcome::Absent | HealObjectOutcome::Transient => (
+                     0,
+                     Err(Error::transient_skip(format!(
+-                        "Skipped replacement pool metadata heal due to transient error: {err}"
++                        "Skipped replacement system metadata heal due to transient error: {err}"
+                     ))),
+                 ),
+                 HealObjectOutcome::Failed => (0, Err(err)),
+@@ -1276,9 +1322,9 @@ impl ErasureSetHealer {
+                     subsystem = LOG_SUBSYSTEM_ERASURE_HEALER,
+                     set_disk_id,
+                     bucket = RUSTFS_META_BUCKET,
+-                    object = POOL_META_NAME,
++                    object = object,
+                     state = "healed",
+-                    "Replacement pool metadata healed"
++                    "Replacement system metadata healed"
+                 );
+                 CheckpointObjectOutcome::Processed
+             }
+@@ -1293,10 +1339,10 @@ impl ErasureSetHealer {
+                     subsystem = LOG_SUBSYSTEM_ERASURE_HEALER,
+                     set_disk_id,
+                     bucket = RUSTFS_META_BUCKET,
+-                    object = POOL_META_NAME,
++                    object = object,
+                     state = "transient_skip",
+                     error = %message,
+-                    "Replacement pool metadata heal skipped due to transient error"
++                    "Replacement system metadata heal skipped due to transient error"
+                 );
+                 match err {
+                     Error::DanglingDeleteDeferred { retry_not_before } => {
+@@ -1315,10 +1361,10 @@ impl ErasureSetHealer {
+                     subsystem = LOG_SUBSYSTEM_ERASURE_HEALER,
+                     set_disk_id,
+                     bucket = RUSTFS_META_BUCKET,
+-                    object = POOL_META_NAME,
++                    object = object,
+                     state = "failed",
+                     error = %err,
+-                    "Replacement pool metadata heal failed"
++                    "Replacement system metadata heal failed"
+                 );
+                 CheckpointObjectOutcome::Failed
+             }
+@@ -1379,7 +1425,7 @@ impl ErasureSetHealer {
+                     identity: HealObjectIdentity {
+                         kind: HealObjectKind::Metadata,
+                         bucket: RUSTFS_META_BUCKET.to_string(),
+-                        object: POOL_META_NAME.to_string(),
++                        object: object.to_string(),
+                         version_id: None,
+                         bucket_incarnation_id: None,
+                         pool_index: self.heal_opts.pool,
+@@ -2522,7 +2568,7 @@ mod resume_loop_tests {
+         new_disk,
+     };
+     use crate::{Error, Result};
+-    use rustfs_heal_contracts::heal_channel::{HealOpts, HealRequestSource};
++    use rustfs_heal_contracts::heal_channel::{HealOpts, HealRequestSource, HealScanMode};
+     use rustfs_madmin::heal_commands::{HealDriveInfo, HealResultItem, Infos};
+     use std::collections::{HashMap, HashSet, VecDeque};
+     use std::sync::atomic::{AtomicBool, Ordering};
+@@ -2695,6 +2741,8 @@ mod resume_loop_tests {
+         replacement_target_identity_sequences: Mutex<VecDeque<Vec<ReplacementTargetIdentity>>>,
+         replacement_targets_unready: AtomicBool,
+         pool_metadata_placement: Mutex<Option<ReplacementCommitEvidence>>,
++        iam_format_required: AtomicBool,
++        iam_readback_targets: Mutex<Vec<Vec<String>>>,
+         bucket_metadata_calls: Mutex<Vec<String>>,
+         bucket_metadata_failure: AtomicBool,
+         fail_listing: AtomicBool,
+@@ -2934,6 +2982,9 @@ mod resume_loop_tests {
+                 None => Ok(true),
+             }
+         }
++        fn replacement_iam_format_required(&self, _opts: &HealOpts, _targets: &[String]) -> Result<bool> {
++            Ok(self.iam_format_required.load(Ordering::SeqCst))
++        }
+         async fn heal_replacement_bucket_metadata(&self, bucket: &str, _opts: &HealOpts, _targets: &[String]) -> Result<()> {
+             self.bucket_metadata_calls.lock().unwrap().push(bucket.to_owned());
+             if self.bucket_metadata_failure.load(Ordering::SeqCst) {
+@@ -2953,12 +3004,19 @@ mod resume_loop_tests {
+         }
+         async fn replacement_targets_have_version(
+             &self,
+-            _bucket: &str,
++            bucket: &str,
+             object: &str,
+             version_id: Option<&str>,
+-            _opts: &HealOpts,
+-            _targets: &[String],
++            opts: &HealOpts,
++            targets: &[String],
+         ) -> Result<bool> {
++            if object == "config/iam/format.json" {
++                assert_eq!(bucket, RUSTFS_META_BUCKET);
++                assert_eq!((opts.pool, opts.set), (Some(0), Some(0)));
++                assert!(!opts.remove && !opts.update_parity && !opts.no_lock);
++                assert_eq!(opts.scan_mode, HealScanMode::Deep);
++                self.iam_readback_targets.lock().unwrap().push(targets.to_vec());
++            }
+             match self
+                 .replacement_commit_evidence
+                 .lock()
+@@ -3747,6 +3805,100 @@ mod resume_loop_tests {
+         );
+     }
+ 
++    #[tokio::test]
++    async fn replacement_iam_format_requires_readback_from_both_targets() {
++        let iam = "config/iam/format.json";
++        let targets = vec!["replacement-a".to_string(), "replacement-b".to_string()];
++        let env = make_env_with_targets(targets.clone()).await;
++        let task_id = ResumeUtils::generate_task_id();
++        let ids = targets
++            .iter()
++            .map(|endpoint| crate::heal::resume::ReplacementTargetIdentity {
++                endpoint: endpoint.clone(),
++                canonical_path: format!("/mnt/{endpoint}"),
++                physical_device_ids: vec![format!("device-{endpoint}")],
++                filesystem_identity: format!("fs-{endpoint}"),
++            })
++            .collect();
++        ResumeManager::new_replacement_intent(
++            env.healer.disk.clone(),
++            task_id.clone(),
++            "pool_0_set_0".to_string(),
++            vec![],
++            targets.clone(),
++            ids,
++        )
++        .await
++        .unwrap();
++        let both_ok = |name: &str| {
++            let mut result = replacement_target_ok_result(&targets[0], name);
++            result
++                .after
++                .drives
++                .extend(replacement_target_ok_result(&targets[1], name).after.drives);
++            result
++        };
++        env.storage.set_result(POOL_META_NAME, None, both_ok(POOL_META_NAME));
++        env.storage
++            .set_result(iam, None, replacement_target_ok_result(&targets[0], iam));
++        env.storage.iam_format_required.store(true, Ordering::SeqCst);
++        env.storage.set_replacement_commit_evidence(iam, None, false);
++        let healer = ErasureSetHealer::new(
++            env.storage.clone(),
++            Arc::new(RwLock::new(HealProgress::new())),
++            CancellationToken::new(),
++            env.healer.disk.clone(),
++            HealOpts {
++                recreate: true,
++                remove: true,
++                update_parity: true,
++                pool: Some(0),
++                set: Some(0),
++                ..Default::default()
++            },
++            HealRequestSource::AutoHeal,
++        )
++        .with_replacement_targets(targets.clone(), Some(task_id.clone()));
++        let result = healer.heal_erasure_set(&[], "pool_0_set_0").await;
++        assert!(result.is_err(), "an unverified IAM shard must block replacement completion: {result:?}");
++        let state = ResumeManager::load_replacement_intent(env.healer.disk.clone(), &task_id)
++            .await
++            .unwrap()
++            .get_state()
++            .await;
++        assert!(!state.completed);
++        assert_eq!(state.retry_count, 1);
++        assert!(env.storage.calls().contains(&(iam.to_string(), None)));
++        assert!(
++            env.storage.iam_readback_targets.lock().unwrap().is_empty(),
++            "one reported target is insufficient"
++        );
++
++        env.storage.set_result(iam, None, both_ok(iam));
++        let result = healer.heal_erasure_set(&[], "pool_0_set_0").await;
++        assert!(result.is_err(), "both successful outcomes cannot substitute for physical readback");
++        let state = ResumeManager::load_replacement_intent(env.healer.disk.clone(), &task_id)
++            .await
++            .unwrap()
++            .get_state()
++            .await;
++        assert!(!state.completed);
++        assert_eq!(state.retry_count, 2);
++        assert_eq!(*env.storage.iam_readback_targets.lock().unwrap(), vec![targets.clone()]);
++
++        // A later pass must recheck the IAM record before publishing Verified.
++        env.storage.set_replacement_commit_evidence(iam, None, true);
++        healer.heal_erasure_set(&[], "pool_0_set_0").await.unwrap();
++        let state = ResumeManager::load_replacement_intent(env.healer.disk.clone(), &task_id)
++            .await
++            .unwrap()
++            .get_state()
++            .await;
++        assert!(state.completed);
++        assert_eq!(state.replacement_phase, crate::heal::resume::ReplacementPhase::Verified);
++        assert_eq!(*env.storage.iam_readback_targets.lock().unwrap(), vec![targets.clone(), targets]);
++    }
++
+     #[tokio::test]
+     async fn replacement_pool_metadata_placement_controls_completion() {
+         // Exercise both replacement intents and the admin/directory-backed path.
+diff --git a/crates/heal/src/heal/storage.rs b/crates/heal/src/heal/storage.rs
+index 4c28bdb..89b76c8 100644
+--- a/crates/heal/src/heal/storage.rs
++++ b/crates/heal/src/heal/storage.rs
+@@ -684,6 +684,12 @@ pub trait HealStorageAPI: Send + Sync {
+         Err(Error::other("replacement pool metadata placement is unsupported"))
+     }
+ 
++    /// Admit automatic IAM format repair only when its topology is supported.
++    /// Unknown placement is not evidence that the record is out of scope.
++    fn replacement_iam_format_required(&self, _opts: &HealOpts, _targets: &[String]) -> Result<bool> {
++        Err(Error::other("replacement IAM format placement is unsupported"))
++    }
++
+     /// Heal and physically verify bucket configuration on its replacement targets.
+     async fn heal_replacement_bucket_metadata(&self, _bucket: &str, _opts: &HealOpts, _targets: &[String]) -> Result<()> {
+         Err(Error::Storage(StorageError::PreconditionFailed))
+@@ -2025,6 +2031,12 @@ impl HealStorageAPI for ECStoreHealStorage {
+             .map_err(Error::Storage)
+     }
+ 
++    fn replacement_iam_format_required(&self, opts: &HealOpts, targets: &[String]) -> Result<bool> {
++        self.ecstore
++            .replacement_iam_format_required(opts, targets)
++            .map_err(Error::Storage)
++    }
++
+     async fn heal_replacement_bucket_metadata(&self, bucket: &str, opts: &HealOpts, targets: &[String]) -> Result<()> {
+         self.ecstore
+             .heal_replacement_bucket_metadata(bucket, opts, targets)
+diff --git a/crates/heal/tests/heal_iam_format_scope_test.rs b/crates/heal/tests/heal_iam_format_scope_test.rs
+new file mode 100644
+index 0000000..e0725d1
+--- /dev/null
++++ b/crates/heal/tests/heal_iam_format_scope_test.rs
+@@ -0,0 +1,164 @@
++// Copyright 2024 RustFS Team
++//
++// Licensed under the Apache License, Version 2.0 (the "License");
++// you may not use this file except in compliance with the License.
++// You may obtain a copy of the License at
++//
++//     http://www.apache.org/licenses/LICENSE-2.0
++//
++// Unless required by applicable law or agreed to in writing, software
++// distributed under the License is distributed on an "AS IS" BASIS,
++// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++// See the License for the specific language governing permissions and
++// limitations under the License.
++
++//! Physical IAM shard readback on synthetic paths, without replacement mounts.
++#![recursion_limit = "256"]
++
++use rustfs_heal::heal::storage::{ECStoreHealStorage, HealObjectOptions, HealPutObjReader, HealStorageAPI};
++use rustfs_heal_contracts::heal_channel::{HealOpts, HealScanMode};
++use std::time::Duration;
++use tokio_util::sync::CancellationToken;
++
++mod storage_api;
++use storage_api::endpoint_index::{ECStore, Endpoint, EndpointServerPools, Endpoints, PoolEndpoints, init_local_disks};
++use storage_api::integration::{NamespaceLocking as _, ObjectIO as _};
++use storage_api::pool_metadata::RUSTFS_META_BUCKET;
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
++async fn iam_format_has_physical_readback_on_each_replacement_target() {
++    let temp = tempfile::tempdir().unwrap();
++    let paths: Vec<_> = (0..8).map(|disk| temp.path().join(format!("disk{disk}"))).collect();
++    let endpoints: Vec<_> = paths
++        .iter()
++        .enumerate()
++        .map(|(disk, path)| {
++            std::fs::create_dir(path).unwrap();
++            let mut endpoint = Endpoint::try_from(path.to_str().unwrap()).unwrap();
++            endpoint.set_pool_index(0);
++            endpoint.set_set_index(0);
++            endpoint.set_disk_index(disk);
++            endpoint
++        })
++        .collect();
++    let targets: Vec<_> = endpoints[..2].iter().map(ToString::to_string).collect();
++    let pools = EndpointServerPools::from(vec![PoolEndpoints {
++        legacy: false,
++        set_count: 1,
++        drives_per_set: 8,
++        endpoints: Endpoints::from(endpoints),
++        cmd_line: "heal-iam-format-single-set".to_string(),
++        platform: "test".to_string(),
++    }]);
++    init_local_disks(pools.clone()).await.unwrap();
++    let shutdown = CancellationToken::new();
++    let store = ECStore::new("127.0.0.1:0".parse().unwrap(), pools, shutdown.clone())
++        .await
++        .unwrap();
++    let storage = ECStoreHealStorage::new(store.clone());
++    let opts = HealOpts {
++        recreate: true,
++        scan_mode: HealScanMode::Deep,
++        pool: Some(0),
++        set: Some(0),
++        ..Default::default()
++    };
++    let key = "config/iam/format.json";
++    let payload = br#"{"version":1}"#;
++    store
++        .put_object(
++            RUSTFS_META_BUCKET,
++            key,
++            &mut HealPutObjReader::from_vec(payload.to_vec()),
++            &HealObjectOptions::default(),
++        )
++        .await
++        .unwrap();
++    {
++        let lock = store.new_ns_lock(RUSTFS_META_BUCKET, key).await.unwrap();
++        let _guard = lock.get_write_lock(Duration::from_secs(30)).await.unwrap();
++    }
++    let object = |disk: usize| paths[disk].join(RUSTFS_META_BUCKET).join(key);
++    let meta = |disk: usize| object(disk).join("xl.meta");
++    assert!(
++        paths.iter().enumerate().all(|(i, _)| meta(i).is_file()),
++        "fixture must start with eight shards"
++    );
++    assert!(storage.replacement_iam_format_required(&opts, &targets).unwrap());
++    assert!(
++        storage
++            .replacement_iam_format_required(&HealOpts { set: None, ..opts }, &targets)
++            .is_err()
++    );
++    assert!(
++        storage
++            .replacement_iam_format_required(&HealOpts { set: Some(1), ..opts }, &targets)
++            .is_err()
++    );
++    assert!(storage.replacement_iam_format_required(&opts, &[]).is_err());
++    assert!(
++        storage
++            .replacement_iam_format_required(&opts, &[targets[0].clone(), targets[0].clone()])
++            .is_err()
++    );
++    assert!(
++        storage
++            .replacement_iam_format_required(&opts, &["unknown-endpoint".to_owned()])
++            .is_err()
++    );
++
++    let survivor_bytes = std::fs::read(meta(2)).unwrap();
++    std::fs::remove_dir_all(object(0)).unwrap();
++    std::fs::remove_dir_all(object(1)).unwrap();
++    assert!(
++        !storage
++            .replacement_targets_have_version(RUSTFS_META_BUCKET, key, None, &opts, &targets)
++            .await
++            .unwrap()
++    );
++    let (result, err) = storage.heal_object(RUSTFS_META_BUCKET, key, None, &opts).await.unwrap();
++    assert!(err.is_none(), "native IAM object heal failed: {err:?}");
++    for target in &targets {
++        assert_eq!(
++            result
++                .after
++                .drives
++                .iter()
++                .filter(|drive| &drive.endpoint == target && drive.state == "ok")
++                .count(),
++            1
++        );
++        assert!(
++            storage
++                .replacement_targets_have_version(RUSTFS_META_BUCKET, key, None, &opts, std::slice::from_ref(target))
++                .await
++                .unwrap()
++        );
++    }
++    assert!(meta(0).is_file() && meta(1).is_file());
++    assert_eq!(std::fs::read(meta(2)).unwrap(), survivor_bytes);
++
++    // One surviving replacement shard plus the original quorum is not proof
++    // that both replacement endpoints carry the object.
++    std::fs::remove_dir_all(object(1)).unwrap();
++    assert!(
++        storage
++            .replacement_targets_have_version(RUSTFS_META_BUCKET, key, None, &opts, &targets[..1])
++            .await
++            .unwrap()
++    );
++    assert!(
++        !storage
++            .replacement_targets_have_version(RUSTFS_META_BUCKET, key, None, &opts, &targets)
++            .await
++            .unwrap()
++    );
++    let mut reader = store
++        .get_object_reader(RUSTFS_META_BUCKET, key, None, http::HeaderMap::new(), &HealObjectOptions::default())
++        .await
++        .unwrap();
++    let mut actual = Vec::new();
++    tokio::io::copy(&mut reader, &mut actual).await.unwrap();
++    assert_eq!(actual, payload);
++    shutdown.cancel();
++}
+diff --git a/crates/heal/tests/heal_pool_metadata_scope_test.rs b/crates/heal/tests/heal_pool_metadata_scope_test.rs
+index 0fa819d..67b0222 100644
+--- a/crates/heal/tests/heal_pool_metadata_scope_test.rs
++++ b/crates/heal/tests/heal_pool_metadata_scope_test.rs
+@@ -141,6 +141,12 @@ async fn replacement_pool_metadata_follows_real_two_set_placement() {
+         let metadata_path = target_path.join(RUSTFS_META_BUCKET).join(POOL_META_NAME);
+         let owns_metadata = metadata_path.join("xl.meta").exists();
+         assert_eq!(storage.replacement_pool_metadata_required(&opts).unwrap(), owns_metadata);
++        assert!(
++            !storage
++                .replacement_iam_format_required(&opts, &[target_path.to_str().unwrap().to_owned()])
++                .unwrap(),
++            "multi-set IAM placement is outside AP36, including in the owner of pool.bin"
++        );
+         if owns_metadata {
+             assert!(owning_set.replace(set).is_none(), "only one set owns pool.bin");
+             std::fs::remove_dir_all(&metadata_path).unwrap();
+-- 
+2.52.0
+
