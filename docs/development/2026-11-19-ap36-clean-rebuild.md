@@ -61,6 +61,16 @@ Der bereits geprüfte Debug-Build wird gemäß [Patchentscheidung](../architectu
 
 Der lokale opt-in Go-Test `TestNativeSourceOwnerRunnerReceiptCommitRestoreAndRestart` bestand separat mit gepinntem restic (264 Manifesteinträge). Er nutzt einen kontrollierten Runner-Neustart und ein lokales Repository. Er ersetzt keinen Unterbrechungstest vor/nach nativem Jobcommit auf dem EC-Set.
 
+## Vollständige Gast-Kaltstartmatrix mit `ubos.2`
+
+[28 geprüfte Paarbelege](evidence/2026-11-19-ap36-ubos2-cold-28-pairs.jsonl) binden je zwei verschiedene Gast-Boot-IDs, Task, Snapshot, Engine-Digest und die LUKS2-/XFS-Identitäten der Ersatzdatenträger. Die Boot-IDs ergaben in Laufrichtung eine lückenlose Kette bis zur zuletzt beobachteten Gast-Boot-ID. Der erste Steuerlauf brach beim Revalidieren des historischen Einzelbelegs 0/3 ab, weil er dessen damalige Boot-ID mit der aktuellen verglich. Der korrigierte Lauf übernahm die drei vollständigen Belege ohne erneute Formatierung und setzte mit 0/4 fort.
+
+- **28/28 verweigerte Starts mit sechs Pfaden:** 27-mal `InconsistentDisk`, bei 6/7 `pool topology mismatch`.
+- **56/56 Ersatzpositionen** mit neuer LUKS2- und neuer XFS-UUID; IAM- und beide Bucket-Shards automatisch auf allen Ersatzpositionen nachgewiesen. 18,284 bis 25,647 s von bestätigter 8/8-Bereitschaft bis zum bestätigten Abschluss der automatischen Recovery. Kein manueller Heal.
+- **28/28 S3-Proben und `restic check --read-data` bestanden**, 112/112 reguläre Dateien byteidentisch restauriert; Modi, mtime und Symlink-Ziele bestätigt. Nach Ende des Laufs erneut 8/8 auf EC:2, verifizierte Binärdatei `ubos.2`, vollständige geprüfte Shards und bestandener `restic check --read-data`.
+
+Diese Kampagne deckt alle 28 Paarungen mit geordnetem VM-Neustart ab. Sie ist getrennt von der 28-Paar-Matrix mit ausschließlichen RustFS-Neustarts und ersetzt weder einen abrupten Stromausfall am nativen Jobcommit noch einen physischen Plattenausfall.
+
 ## Abnahmegrenzen
 
 Die bisherigen [virtuellen Nachweise](2026-11-17-restore-8disk-matrix.md) behalten ihren eigenen Umfang. Ein vollständiger Heal wird nur mit getrennten Prüfwerten für beide Ersatzpositionen erfasst. `completed`, 8/8 online und ein lesbarer Snapshot allein reichen nicht. Ein VM-Neustart und physisches Abziehen oder Ausfallen einer Platte sind getrennte Ereignisse; erneutes LUKS2-/XFS-Formatieren einer virtuellen Platte ist kein physischer Ausfall. Die Snapshot-Commit-Probe aus dem [älteren Laborlauf](2026-11-14-rustfs-8disk-set.md) ist kein Beleg für den separaten nativen Jobcommit. Die physische Abnahme und die Ende-zu-Ende-Gates #33/#34 werden nicht durch diesen Laboraufbau geschlossen.
