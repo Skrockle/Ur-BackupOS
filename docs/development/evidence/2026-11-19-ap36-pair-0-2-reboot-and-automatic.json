@@ -1,0 +1,283 @@
+{
+  "automatic_candidate_after_rustfs_restart": {
+    "engine_sha256": "b0d323df3ba6593cf25d03b5a232c0ab35ba6799384f044f7b343421da2e1eab",
+    "exit_6": 1,
+    "guest_reboot": false,
+    "metadata_after": {
+      "iam": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "restic": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "metadata_before": {
+      "iam": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "restic": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "metadata_empty_replacement": {
+      "iam": [
+        false,
+        false
+      ],
+      "probe": [
+        false,
+        false
+      ],
+      "restic": [
+        false,
+        false
+      ]
+    },
+    "mode_mtime_symlink": true,
+    "pair": [
+      0,
+      2
+    ],
+    "probe_sha256": "5fd82401d84c14c13e710054eb1a4387f0e80c3ab2a0b763610ad0105eb63ca9",
+    "reason_6": "InconsistentDisk",
+    "recovery": "completed",
+    "replacements": [
+      {
+        "after_luks": "28d84c4d-35bd-436f-a043-00992d6773a8",
+        "after_xfs": "ea7d8269-2e72-45dd-a3a2-5d2419e476ac",
+        "before_luks": "16abeb73-88bf-4343-958c-cc898043fad6",
+        "before_xfs": "813273e7-7f38-4cec-868f-a47339915d2b",
+        "serial": "vdisk2",
+        "slot": 0
+      },
+      {
+        "after_luks": "1db86340-52d5-4049-9be2-dc858178e6b5",
+        "after_xfs": "4b770e31-0cac-4753-84fe-3c52892380f8",
+        "before_luks": "0f5bf37a-58b8-4f61-8cc6-4b76e8fef0f9",
+        "before_xfs": "9b193865-bdfb-48b1-8a35-7fc0988aba71",
+        "serial": "vdisk4",
+        "slot": 2
+      }
+    ],
+    "restore_files": 4,
+    "seconds_6": 0.067,
+    "seconds_check": 1.583,
+    "seconds_recovery_after_ready": 10.165,
+    "seconds_restore": 1.116,
+    "seconds_start_8": 5.241,
+    "snapshot": "490ed838ed7afba1d2313c23d5c4f7b472f89bcaa0963188209faeca0d43c4ff",
+    "task": "011aa600-e66d-4be0-a8af-e6d87a933a7a"
+  },
+  "manual_candidate_after_pinned": {
+    "after_heal": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "after_reverting_pin": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "after_start": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "before": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "candidate_sha256": "63649613ba757264c934773bc690cea261837a6530c3be1a6d02c86a31dd4358",
+    "candidate_tested": true,
+    "detail": "heal traversal completed; authoritative storage proof is unavailable for 173 objects; legacy objects lack independent payload identity proof; online drives do not certify payload integrity",
+    "seconds": 7.316,
+    "summary": "finished",
+    "verified_restic_after_revert": true
+  },
+  "pinned_after_guest_restart": {
+    "exit_6": 1,
+    "guest_reboot": true,
+    "metadata_after": {
+      "iam": [
+        false,
+        true,
+        false,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "restic": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "metadata_before": {
+      "iam": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "probe": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "restic": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "metadata_empty_replacement": {
+      "iam": [
+        false,
+        false
+      ],
+      "probe": [
+        false,
+        false
+      ],
+      "restic": [
+        false,
+        false
+      ]
+    },
+    "mode_mtime_symlink": true,
+    "pair": [
+      0,
+      2
+    ],
+    "probe_sha256": "f209c7dc6141c41fea2c83cc5f01bcdd654735eb17f4ac148b27d0bc37cba23d",
+    "reason_6": "InconsistentDisk",
+    "recovery": "completed",
+    "replacements": [
+      {
+        "after_luks": "16abeb73-88bf-4343-958c-cc898043fad6",
+        "after_xfs": "813273e7-7f38-4cec-868f-a47339915d2b",
+        "before_luks": "2b23898b-7ba4-41c7-aee5-348ee3dcf168",
+        "before_xfs": "cd693c4a-c2d0-4bc6-b7dc-28d24612bd50",
+        "serial": "vdisk2",
+        "slot": 0
+      },
+      {
+        "after_luks": "0f5bf37a-58b8-4f61-8cc6-4b76e8fef0f9",
+        "after_xfs": "9b193865-bdfb-48b1-8a35-7fc0988aba71",
+        "before_luks": "a6a73c2b-6d00-480a-b5a1-8ec2b0345dbf",
+        "before_xfs": "e55e61a8-33e6-4b62-8d3b-d36f64bb2617",
+        "serial": "vdisk4",
+        "slot": 2
+      }
+    ],
+    "restore_files": 4,
+    "seconds_6": 0.319,
+    "seconds_check": 1.043,
+    "seconds_recovery_after_ready": 2.018,
+    "seconds_restore": 0.778,
+    "seconds_start_8": 6.091,
+    "snapshot": "d4a9e1420f9fc136171cd0258835156ddfc328bb8d5c5ac8764e2a4a2c234448",
+    "task": "4c5404eb-c3f7-4cec-a139-a952af8bd50c"
+  }
+}

@@ -37,6 +37,12 @@ Die [geprüfte Ergebnisliste](evidence/2026-11-19-ap36-clean-28-pairs.jsonl) ent
 
 Der letzte Laufzustand wurde auf der Labor-VM verifiziert: alle acht XFS-Mounts vorhanden, der Loopback-Dienst läuft wieder mit dem unveränderten RustFS-Pin. Die virtuelle Matrix mit manuellem Kandidaten-Heal ist belegt. Eine vollständige automatische Wiederherstellung mit dem Pin, eine 28-Paar-Matrix mit Gast-Neustarts, der physische Test und der separate Stromunterbrechungsnachweis am nativen Jobcommit bleiben offen.
 
+## Nachtrag: weiterer Gast-Kaltstart und erster automatischer Kandidaten-Heal
+
+Paar 0/2 konnte nach manuellem Neustart der Labor-VM und bestätigtem Wechsel der Boot-ID fortgesetzt werden. Der gepinnte RustFS-Stand verweigerte erneut den Sechs-Pfad-Start (`InconsistentDisk`); beide Ersatzplatten wurden neu formatiert und die Daten mit `restic check --read-data`, S3-Prüfsumme und vier byteidentischen Dateien bestätigt. Der alte automatische Pfad ließ beide IAM-Shards fehlen. Der manuelle Test-Build heilte sie. Damit liegen **zwei** verschiedene Paare mit bestätigtem Gast-Neustart vor.
+
+Ein **separater** Versuch für Paar 0/2 auf demselben Testset startete RustFS mit dem automatischen IAM-Test-Build `c82800da1a02c137010ecfe28bcaa2e06b2f4cf4`, ohne die VM erneut zu starten. Beide IAM-Shards fehlten auf den leeren Ersatzplatten und lagen nach der automatischen Recovery auf beiden Positionen vor. Es wurde kein manueller Heal ausgelöst. Die automatische Recovery wurde rund 10,2 s nach 8/8-Bereitschaft bestätigt. S3-Probe, `restic check --read-data` und Restore mit vier byteidentischen Dateien, Modus, Zeitstempel und Symlinkziel bestanden. [Getrennte Rohbelege](evidence/2026-11-19-ap36-pair-0-2-reboot-and-automatic.json). Kein Produkt-Pinwechsel.
+
 ## Abnahmegrenzen
 
 Die bisherigen [virtuellen Nachweise](2026-11-17-restore-8disk-matrix.md) behalten ihren eigenen Umfang. Ein vollständiger Heal wird nur mit getrennten Prüfwerten für beide Ersatzpositionen erfasst. `completed`, 8/8 online und ein lesbarer Snapshot allein reichen nicht. Ein VM-Neustart und physisches Abziehen oder Ausfallen einer Platte sind getrennte Ereignisse; erneutes LUKS2-/XFS-Formatieren einer virtuellen Platte ist kein physischer Ausfall. Die Snapshot-Commit-Probe aus dem [älteren Laborlauf](2026-11-14-rustfs-8disk-set.md) ist kein Beleg für den separaten nativen Jobcommit. Die physische Abnahme und die Ende-zu-Ende-Gates #33/#34 werden nicht durch diesen Laboraufbau geschlossen.
