@@ -1,0 +1,40 @@
+{
+  "vm": "ur-backupos-dev",
+  "vm_id": "93718a2abec33607a5d9c6eebaaff0e2",
+  "date_local": "2026-11-21",
+  "scope": "supervised abrupt VM guest interruption; not physical hardware",
+  "cases": [
+    {
+      "phase": "before-job-commit",
+      "boot_before": "08ff8cec-6155-4faa-9d2b-9b8cbce90dbd",
+      "boot_after": "067c8ec9-1448-4f07-b019-e3ff95b8c05b",
+      "snapshot_id": "0f2f4684c0401caa59fc7e5a0dfe150e5450cfb0eea33899e27f296ee9300c47",
+      "job_state_before_cut": "running",
+      "job_reference_before_cut": "",
+      "job_attempt_after_reconciliation": 1,
+      "repository_snapshot_ids_after_reconciliation": [
+        "0f2f4684c0401caa59fc7e5a0dfe150e5450cfb0eea33899e27f296ee9300c47"
+      ],
+      "repository_read_data_check": "passed",
+      "isolated_restore_manifest_entries": 264,
+      "operator_reported": "Unraid Force-Stop and Start",
+      "checkpoint_witness": "copied off-guest before force-stop"
+    },
+    {
+      "phase": "after-job-commit",
+      "boot_before": "067c8ec9-1448-4f07-b019-e3ff95b8c05b",
+      "boot_after": "d496c45d-ecf3-4170-b15a-8bb0ac95b0eb",
+      "snapshot_id": "8298800088404688ba417e4a147159a9e006b3c98541b0b35f8c31f46c68d9a1",
+      "job_state_before_cut": "succeeded",
+      "job_reference_before_cut": "8298800088404688ba417e4a147159a9e006b3c98541b0b35f8c31f46c68d9a1",
+      "job_attempt_after_reconciliation": 1,
+      "repository_snapshot_ids_after_reconciliation": [
+        "8298800088404688ba417e4a147159a9e006b3c98541b0b35f8c31f46c68d9a1"
+      ],
+      "repository_read_data_check": "passed",
+      "isolated_restore_manifest_entries": 264,
+      "operator_reported": "Unraid Force-Stop and Start",
+      "checkpoint_witness": "copied off-guest before force-stop"
+    }
+  ]
+}
