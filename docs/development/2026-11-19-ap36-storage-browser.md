@@ -11,3 +11,13 @@ Die geprüfte Browservorrichtung benutzt keine Labor- oder Betriebszertifikate. 
 ## Lesende VM-Vorprüfung am 20. November 2026
 
 21:57:31 UTC, `ur-backupos-dev`: Unter dem vorhandenen AP36-Operationslock Pin und acht unterschiedliche gemountete Geräte geprüft; der Admin-GET des Loopback-RustFS meldete für dasselbe EC:2-Set 8/8 online. Die Ersatzpositionen 7 und 8 (Anzeige ab 1) passten zum früheren Task und den verifizierten LUKS-/XFS-Identitäten. Auf beiden Positionen wurden IAM-Format sowie beide geprüften Bucket-Metadaten-Shards unabhängig auf den Mounts gefunden. Das ist nur ein Nachweis der Anwesenheit dieser Systemshards, kein vollständiger Objekt-Shard- oder Heal-Nachweis. Nutzbare Gesamt-/Freikapazität nicht qualifiziert. Keine Publikation an den Admin-Dienst, keine Änderung an VM, Diensten, Zertifikaten oder Geräten.
+
+## Beobachtung im Labor erneuern
+
+Auf dem bestehenden isolierten Set wurde der [Labor-Helfer](../../scripts/qual-ap36-storage-observation.py) trocken und mit atomarer Publikation ausgeführt. Anschließend renderten der authentifizierte VM-GET die beobachteten Gesamt-/Freiwerte, 8/8 und die Ersatzpositionen; kein Heal-Wert wurde veröffentlicht. Offline-Negativkontrollen: veraltete Kapazität unterdrückt, Offline-Gerät als fehlend, doppelte Position abgewiesen. Kein Timer, kein Neustart für einen Refresh. Ohne erneute Messung läuft die Ansicht absichtlich nach 15 Minuten ab.
+
+```sh
+ssh root@ur-backupos-dev 'timeout 50 flock -n /opt/ubos-lab/ap36-clean-v1/ap36-operation.lock python3 /root/ap03-infra/ap36-night-deploy/qual-ap36-storage-observation.py --publish'
+```
+
+Ohne `--publish` nur den bereinigten Entwurf ausgeben. Der Helfer verwendet den vorhandenen VM-lokalen SigV4/TLS-Laborclient für zwei GETs. Kein neuer Zugang, keine Backendmutationen und keine Produktkonfiguration.
