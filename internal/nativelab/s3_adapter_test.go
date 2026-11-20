@@ -251,8 +251,8 @@ func s3ResticRestore(t *testing.T, env s3AdapterlaufEnv, l nativeLab, repoAddres
 // through the shared runner, byte-identical restore, abort mid-flight and
 // restart — the journal reconciles the unknown outcome and the job completes
 // without a false success.
-func TestS3AdapterlaufBackupRestoreUndWiederanlauf(t *testing.T) {
-	env := newS3AdapterlaufEnv(t)
+func newS3JobFixture(t *testing.T, env s3AdapterlaufEnv) (adapterFixture, string) {
+	t.Helper()
 	l := newLab(t)
 	s3EnsureBucket(t, env)
 	seed := make([]byte, 8)
@@ -329,7 +329,18 @@ func TestS3AdapterlaufBackupRestoreUndWiederanlauf(t *testing.T) {
 		t.Fatal("adapter initialization", e)
 	}
 	t.Cleanup(func() { adapter.Close() })
+	return adapterFixture{lab: l, store: store, config: cfg, adapter: adapter}, repoAddress
+}
+
+func TestS3AdapterlaufBackupRestoreUndWiederanlauf(t *testing.T) {
+	env := newS3AdapterlaufEnv(t)
+	f, repoAddress := newS3JobFixture(t, env)
+	ctx := context.Background()
+	l, store, adapter, cfg := f.lab, f.store, f.adapter, f.config
+	binding := cfg.Bindings[0]
+	source := binding.SourcePath
 	stop := runQualifiedNativeRunner(t, store, adapter)
+	var e error
 
 	// Backup through the shared runner: success only after the durably
 	// confirmed native backend completion (SEC-012).

@@ -1,0 +1,11 @@
+=== RUN   TestAP36NativeS3JobCommitBoundary
+=== RUN   TestAP36NativeS3JobCommitBoundary/before-job-commit
+    ap36_job_boundary_test.go:95: boundary=before-job-commit independently observed backend snapshot=b359d10f2e66426d35cf436e06f4d470ddc40267a36ab30b69af28bfd68f38c4
+    ap36_job_boundary_test.go:153: reopen kept attempt=1 and exactly the original snapshot; repository check and isolated restore passed (264 manifest entries); no power cut
+=== RUN   TestAP36NativeS3JobCommitBoundary/after-job-commit
+    ap36_job_boundary_test.go:95: boundary=after-job-commit independently observed backend snapshot=0215ab8d748126d585fccd759f3240339bf0952f647993ec474c8246c9ef2332
+    ap36_job_boundary_test.go:153: reopen kept attempt=1 and exactly the original snapshot; repository check and isolated restore passed (264 manifest entries); no power cut
+--- PASS: TestAP36NativeS3JobCommitBoundary (38.15s)
+    --- PASS: TestAP36NativeS3JobCommitBoundary/before-job-commit (20.24s)
+    --- PASS: TestAP36NativeS3JobCommitBoundary/after-job-commit (17.91s)
+PASS
