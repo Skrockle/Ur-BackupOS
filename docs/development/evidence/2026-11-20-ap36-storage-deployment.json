@@ -1,0 +1,1 @@
+{"capacity": {"free_bytes": 124932849664, "total_bytes": 128345702400}, "heal_claimed": false, "observed_at": "2026-11-20T22:22:17+00:00", "online": 8, "positive_mtls_session": true, "replacements": [7, 8], "schema": 17, "service": "active-loopback", "version": "60a293e1a50762880c358bc7c9c70bf34a4320dd"}
