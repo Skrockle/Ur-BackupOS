@@ -255,13 +255,38 @@ func TestFixedWorkersBoundIndependentOperations(t *testing.T) {
 			}
 		}
 	}
-	a := &blockingAdapter{synthetic: &synthetic{committed: map[string]string{}}}
-	r := Runner{Store: s, Adapter: a, Workers: 2, OperationTimeout: time.Second}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() { done <- r.Run(ctx) }()
-	for ctx.Err() == nil {
+	// Hold the first wave until two independent callbacks entered. A short
+	// sleep inside a callback cannot establish overlap on a busy CI runner.
+	const jobs = 12
+	a := &blockingAdapter{synthetic: &synthetic{committed: map[string]string{}}, entered: make(chan struct{}, jobs), release: make(chan struct{})}
+	r := Runner{Store: s, Adapter: a, Workers: 2, OperationTimeout: 30 * time.Second}
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	done := make(chan struct{})
+	var runErr error
+	go func() { runErr = r.Run(ctx); close(done) }()
+	release := sync.OnceFunc(func() { close(a.release) })
+	defer func() {
+		release()
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("runner did not stop")
+		}
+	}()
+	for i := 0; i < r.Workers; i++ {
+		select {
+		case <-a.entered:
+		case <-done:
+			t.Fatalf("runner stopped before both workers entered: %v", runErr)
+		case <-ctx.Done():
+			t.Fatalf("only %d of %d workers entered", i, r.Workers)
+		}
+	}
+	release()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
 		snapshot, err := s.Snapshot(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -272,14 +297,18 @@ func TestFixedWorkersBoundIndependentOperations(t *testing.T) {
 				complete++
 			}
 		}
-		if complete == 12 {
+		if complete == jobs {
 			break
 		}
-		time.Sleep(5 * time.Millisecond)
+		select {
+		case <-ticker.C:
+		case <-done:
+			t.Fatalf("runner stopped with only %d completed jobs: %v", complete, runErr)
+		case <-ctx.Done():
+			t.Fatalf("only %d of %d jobs completed", complete, jobs)
+		}
 	}
-	cancel()
-	<-done
-	if a.execute.Load() != 12 || a.maximum.Load() != 2 {
+	if a.execute.Load() != jobs || a.maximum.Load() != int32(r.Workers) {
 		t.Fatalf("execution count/parallelism: %d / %d", a.execute.Load(), a.maximum.Load())
 	}
 }
