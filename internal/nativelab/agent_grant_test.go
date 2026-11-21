@@ -3,6 +3,7 @@
 package nativelab
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -106,7 +107,20 @@ func TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe(t *testing.T) {
 	}
 	original := f.l.password
 	f.l.password = []byte("synthetic-wrong-unused-original-pipe")
-	c, control, done := f.command(t, func(cmd *exec.Cmd) { cmd.ExtraFiles[2] = reader })
+	marker := bytes.TrimSpace(original)
+	if len(marker) == 0 {
+		t.Fatal("missing synthetic password marker")
+	}
+	c, control, done := f.command(t, func(cmd *exec.Cmd) {
+		for _, values := range [][]string{cmd.Args, cmd.Environ()} {
+			for _, value := range values {
+				if bytes.Contains([]byte(value), marker) {
+					t.Fatal("password in native launcher arguments or environment")
+				}
+			}
+		}
+		cmd.ExtraFiles[2] = reader
+	})
 	f.l.password = original
 	feedCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -117,6 +131,9 @@ func TestNativeAgentGrantVaultDispatchRecipientAndPasswordPipe(t *testing.T) {
 	launcherWait(t, done, 0)
 	cancel()
 	<-feedDone
+	if bytes.Contains(c.out.Bytes(), marker) || bytes.Contains(c.stderr.Bytes(), marker) {
+		t.Fatal("password in native launcher stdout or stderr")
+	}
 	summary, e := parseSummary(c.out.Bytes())
 	must(e)
 	target := filepath.Join(f.l.root, "grant-restore")
