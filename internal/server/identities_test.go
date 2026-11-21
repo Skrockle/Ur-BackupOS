@@ -133,9 +133,31 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	clientFor := func(cert certificateFixture) *http.Client {
 		transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{cert.cert}, MinVersion: tls.VersionTLS13}, MaxConnsPerHost: 1}
 		t.Cleanup(transport.CloseIdleConnections)
-		return &http.Client{Transport: transport, Timeout: time.Second}
+		return &http.Client{
+			Transport:     transport,
+			Timeout:       time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	oldClient, newClient, adminClient := clientFor(first), clientFor(second), clientFor(bootstrap)
+	// Respond to enrollment without reflecting the submitted credential in
+	// response headers (including redirects) or the response body.
+	assertTokenNotEchoed := func(response *http.Response, body []byte, presented string) {
+		t.Helper()
+		if presented == "" || bytes.Contains(body, []byte(presented)) {
+			t.Fatal("enrollment token missing from fixture or echoed in response body")
+		}
+		for name, values := range response.Header {
+			if strings.Contains(name, presented) {
+				t.Fatal("enrollment token echoed in response header name")
+			}
+			for _, value := range values {
+				if strings.Contains(value, presented) {
+					t.Fatal("enrollment token echoed in response header value")
+				}
+			}
+		}
+	}
 	connections := map[*http.Client]net.Conn{}
 	call := func(client *http.Client, method, path string, body any, want int) []byte {
 		t.Helper()
@@ -169,6 +191,9 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		if response.StatusCode != want {
 			t.Fatalf("%s %s: got %d want %d", method, path, response.StatusCode, want)
 		}
+		if path == "/api/v1/identities/enroll" {
+			assertTokenNotEchoed(response, output, body.(map[string]string)["token"])
+		}
 		if response.Header.Get("Cache-Control") != "no-store" {
 			t.Fatal("cacheable identity response")
 		}
@@ -180,7 +205,7 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		{`{"token":"` + token + `","role":"administrator"}`, ""},
 		{`{"token":"` + token + `","token":"` + token + `"}`, ""},
 		{`{"token":"` + token + `"}`, "https://untrusted.invalid"},
-		{strings.Repeat("x", (16<<10)+1), ""},
+		{`{"token":"` + token + `"}` + strings.Repeat(" ", (16<<10)+1), ""},
 	} {
 		req, _ := http.NewRequest("POST", "https://"+listener.Addr().String()+"/api/v1/identities/enroll", strings.NewReader(tc.body))
 		req.Header.Set("Content-Type", "application/json")
@@ -191,8 +216,12 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = io.Copy(io.Discard, response.Body)
+		output, readErr := io.ReadAll(response.Body)
 		response.Body.Close()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		assertTokenNotEchoed(response, output, token)
 		if response.StatusCode != 400 {
 			t.Fatal("invalid enrollment input was not rejected")
 		}
