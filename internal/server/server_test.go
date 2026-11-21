@@ -12,6 +12,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -302,6 +303,107 @@ func TestHandlerCannotBypassTLS(t *testing.T) {
 			t.Fatalf("unverified identity accepted: %d", w.Code)
 		}
 	}
+}
+
+// The server leaf is loaded at startup. A replacement must neither reset
+// persistent state nor change which clients are authenticated.
+func TestServerTLSKeyPairRotationPreservesStateAndClientTrust(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
+	cfg, ca, clientCert, _ := fixture(t)
+	cfg.StateDir = filepath.Join(t.TempDir(), "state")
+	ctx := context.Background()
+	store, err := state.Initialize(ctx, cfg.StateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateSource(ctx, state.Source{ID: "rotation-source", Kind: "linux"}); err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	initialPEM, err := os.ReadFile(cfg.CertificateFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial, _ := pem.Decode(initialPEM)
+	if initial == nil {
+		t.Fatal("missing initial server leaf")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(ca.certPEM) {
+		t.Fatal("missing test trust root")
+	}
+	probe := func(t *testing.T, wantLeaf []byte) {
+		t.Helper()
+		s, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		l, err := net.Listen("tcp", cfg.Listen)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serveCtx, cancel := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- s.Serve(serveCtx, l) }()
+		defer func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(6 * time.Second):
+				t.Error("server shutdown did not finish")
+			}
+		}()
+		get := func(clientCerts []tls.Certificate) (*http.Response, error) {
+			transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: clientCerts, MinVersion: tls.VersionTLS13}, DisableKeepAlives: true}
+			return (&http.Client{Transport: transport, Timeout: 2 * time.Second}).Get("https://" + l.Addr().String() + "/api/v1/status")
+		}
+		resp, err := get([]tls.Certificate{clientCert.cert})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 || !bytes.Equal(resp.TLS.PeerCertificates[0].Raw, wantLeaf) {
+			t.Fatal("handshake did not present expected server leaf")
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		if err != nil || resp.StatusCode != http.StatusOK || !bytes.Contains(body, []byte(`"state_available":true`)) || !bytes.Contains(body, []byte(`"sources":1`)) {
+			t.Fatalf("persistent state not visible through mTLS: status=%d, read error=%v", resp.StatusCode, err)
+		}
+		if resp, err := get(nil); err == nil {
+			resp.Body.Close()
+			t.Fatal("TLS accepted a connection without a client certificate")
+		} else {
+			// TLS over TCP exposes the peer alert as a net.OpError, not
+			// a tls.AlertError. Distinguish it from timeouts and resets.
+			var opErr *net.OpError
+			if !errors.As(err, &opErr) || opErr.Op != "remote error" || opErr.Err == nil || opErr.Err.Error() != "tls: certificate required" {
+				t.Fatalf("want peer TLS certificate_required alert, got %v", err)
+			}
+		}
+	}
+	probe(t, initial.Bytes)
+
+	rotated := issue(t, &ca, 20, x509.ExtKeyUsageServerAuth, false)
+	if err := os.WriteFile(cfg.CertificateFile, rotated.certPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := New(cfg); err == nil {
+		s.Close()
+		t.Fatal("server accepted a certificate paired with the old key")
+	}
+	if err := os.WriteFile(cfg.KeyFile, rotated.keyPEM, 0600); err != nil {
+		t.Fatal(err)
+	}
+	probe(t, rotated.der)
 }
 
 func TestExpiredServerCertificateIsRejectedAtStartup(t *testing.T) {
