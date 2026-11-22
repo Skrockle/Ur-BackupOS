@@ -1,12 +1,17 @@
 package state
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"ur-backupos/internal/auditwire"
 	"ur-backupos/internal/witness"
 )
@@ -132,5 +137,121 @@ func TestAuditRollbackWithEmptyBufferCannotPassLiveHead(t *testing.T) {
 	defer old.Close()
 	if err = old.PublishAudit(ctx, sink); err == nil {
 		t.Fatal("empty rolled-back buffer accepted current remote head")
+	}
+}
+
+// captureAuditSink observes batches passed to an in-process witness, not network bytes.
+type captureAuditSink struct {
+	*directAuditSink
+	batches  [][]byte
+	receipts []auditwire.Receipt
+}
+
+func (s *captureAuditSink) Publish(ctx context.Context, b auditwire.Batch) (auditwire.Receipt, error) {
+	raw, err := json.Marshal(b)
+	if err != nil {
+		return auditwire.Receipt{}, err
+	}
+	s.batches = append(s.batches, raw)
+	receipt, err := s.directAuditSink.Publish(ctx, b)
+	if err == nil {
+		s.receipts = append(s.receipts, receipt)
+	}
+	return receipt, err
+}
+
+func TestVaultMarkerAbsentFromPublishedAuditBatch(t *testing.T) {
+	s, _, key := vaultFixture(t)
+	defer s.Close()
+	ctx := context.Background()
+	marker := []byte("synthetic-published-vault-marker")
+	if err := s.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, marker); err != nil {
+		t.Fatal(err)
+	}
+	claim := mustClaim(t, s, time.Now().UTC())
+	if err := s.UseJobSecret(ctx, claim, VaultReference{ID: "nas-password", Version: 1}, key, func(r io.Reader) error {
+		got, err := io.ReadAll(r)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, marker) {
+			return errors.New("secret fixture mismatch")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.VaultAudit(ctx, LocalVaultCaller())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(events)
+	containsSecret := func(data []byte) bool {
+		return bytes.Contains(data, marker) || bytes.Contains(data, []byte(base64.StdEncoding.EncodeToString(marker)))
+	}
+	if err != nil || containsSecret(raw) {
+		t.Fatal("marker in serialized local audit or encoding failed")
+	}
+	status, err := s.AuditStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteDir := filepath.Join(t.TempDir(), "external")
+	remote, err := witness.Initialize(ctx, remoteDir, status.Instance, strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remote.Close()
+	sink := &captureAuditSink{directAuditSink: &directAuditSink{store: remote, fp: strings.Repeat("a", 64)}}
+	if err := s.PublishAudit(ctx, sink); err != nil {
+		t.Fatal(err)
+	}
+	if len(sink.batches) != 1 || len(sink.receipts) != 1 || containsSecret(sink.batches[0]) {
+		t.Fatal("marker in published audit or missing batch")
+	}
+	var batch auditwire.Batch
+	if err := json.Unmarshal(sink.batches[0], &batch); err != nil {
+		t.Fatal(err)
+	}
+	stored, released := false, false
+	for _, event := range batch.Vault {
+		if event.Action == "secret.stored" && event.Accepted {
+			stored = true
+		}
+		if event.Action == "secret.released" && event.Accepted {
+			released = true
+		}
+	}
+	if !stored || !released {
+		t.Fatal("published batch lacks tested store/release events")
+	}
+	head, err := remote.Head(ctx)
+	if err != nil || head.VaultThrough != int64(len(batch.Vault)) {
+		t.Fatal("witness did not confirm published events")
+	}
+	digest, canonical, err := auditwire.Digest(batch)
+	if err != nil || sink.receipts[0].Digest != digest || !bytes.Equal(canonical, sink.batches[0]) {
+		t.Fatal("witness receipt does not bind observed batch")
+	}
+	if err := remote.Close(); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(remoteDir, "witness.db")+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var storedPayload []byte
+	var storedDigest string
+	if err := db.QueryRowContext(ctx, "SELECT payload, digest FROM records WHERE id=?", batch.ID).Scan(&storedPayload, &storedDigest); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(storedPayload, canonical) || storedDigest != digest || containsSecret(storedPayload) {
+		t.Fatal("stored witness payload mismatch or marker present")
+	}
+	for _, contaminated := range [][]byte{append(append([]byte(nil), storedPayload...), marker...), append(append([]byte(nil), storedPayload...), []byte(base64.StdEncoding.EncodeToString(marker))...)} {
+		if !containsSecret(contaminated) {
+			t.Fatal("marker detection positive control failed")
+		}
 	}
 }
