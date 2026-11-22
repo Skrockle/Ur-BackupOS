@@ -102,3 +102,60 @@ func TestCreateConfigurationStoresSourceSelection(t *testing.T) {
 		t.Fatal("invalid selection left a row")
 	}
 }
+
+func TestCreateConfigurationStoresScheduleAndSelection(t *testing.T) {
+	s, _ := testStore(t)
+	defer s.Close()
+	ctx := context.Background()
+	if err := s.CreateSource(ctx, Source{ID: "src", Kind: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTarget(ctx, Target{ID: "tgt", Kind: "s3"}); err != nil {
+		t.Fatal(err)
+	}
+	change := Configuration{
+		Policy:    &Policy{ID: "plan", SourceID: "src", TargetID: "tgt"},
+		Schedule:  &Schedule{ID: "plan", PolicyID: "plan", Zone: "UTC", Hour: 4},
+		Selection: &SourceSelection{PolicyID: "plan", Mode: "live-files", Exclude: []string{"cache/**"}},
+	}
+	if err := s.CreateConfiguration(ctx, LocalVaultCaller(), change); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.SourceSelectionForPolicy(ctx, "plan")
+	if err != nil || got.Mode != "live-files" || len(got.Exclude) != 1 || got.Exclude[0] != "cache/**" {
+		t.Fatalf("selection missing or changed: %+v, err=%v", got, err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM schedules WHERE id='plan'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("schedule missing: count=%d err=%v", count, err)
+	}
+}
+
+func TestCreateConfigurationSelectionFailureRollsBackSchedule(t *testing.T) {
+	s, _ := testStore(t)
+	defer s.Close()
+	ctx := context.Background()
+	if err := s.CreateSource(ctx, Source{ID: "src", Kind: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTarget(ctx, Target{ID: "tgt", Kind: "s3"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("CREATE TRIGGER reject_selection BEFORE INSERT ON policy_selection BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"); err != nil {
+		t.Fatal(err)
+	}
+	change := Configuration{
+		Policy:    &Policy{ID: "plan", SourceID: "src", TargetID: "tgt"},
+		Schedule:  &Schedule{ID: "plan", PolicyID: "plan", Zone: "UTC", Hour: 4},
+		Selection: &SourceSelection{PolicyID: "plan", Mode: "live-files"},
+	}
+	if err := s.CreateConfiguration(ctx, LocalVaultCaller(), change); err == nil {
+		t.Fatal("selection insert failure accepted")
+	}
+	for _, query := range []string{"SELECT count(*) FROM policies WHERE id='plan'", "SELECT count(*) FROM schedules WHERE id='plan'", "SELECT count(*) FROM policy_selection WHERE policy_id='plan'"} {
+		var count int
+		if err := s.db.QueryRow(query).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("partial configuration: query=%s count=%d err=%v", query, count, err)
+		}
+	}
+}

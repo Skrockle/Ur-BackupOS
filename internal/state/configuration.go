@@ -78,7 +78,9 @@ func (s *Store) CreateConfiguration(ctx context.Context, c VaultCaller, v Config
 				return err
 			}
 			if v.Schedule != nil {
-				return insertScheduleTx(ctx, tx, *v.Schedule)
+				if err := insertScheduleTx(ctx, tx, *v.Schedule); err != nil {
+					return err
+				}
 			}
 			if v.Selection != nil {
 				return insertSelectionTx(ctx, tx, *v.Selection)
