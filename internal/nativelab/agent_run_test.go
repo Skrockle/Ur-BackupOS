@@ -246,5 +246,19 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 		t.Fatal("agent run status reports missing")
 	}
 	f.l.run(t, 0, "check", "--read-data")
+	restoreDir := filepath.Join(f.l.root, "agent-probe-restore")
+	must(os.Mkdir(restoreDir, 0o700))
+	f.l.run(t, 0, "restore", points[0].ID, "--target", restoreDir)
+	restored := filepath.Join(restoreDir, f.plan.Profile.Root)
+	for path, expected := range map[string]string{"kept.txt": "synthetic-kept", "cache-copy/kept.txt": "synthetic-not-prefix-excluded"} {
+		data, err := os.ReadFile(filepath.Join(restored, path))
+		if err != nil || string(data) != expected {
+			t.Fatalf("restored content mismatch for %s: %v", path, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(restored, "cache", "private.txt")); !os.IsNotExist(err) {
+		t.Fatalf("excluded file restored or stat failed: %v", err)
+	}
+	t.Log("synthetic CLI restore verified contents and excluded cache for agent-produced snapshot; not product restore path")
 	t.Log("actual agent run: encrypted-PKI mTLS watch, bound age grant, pinned launcher backup, fixed status binding and independent server-side completion resolve; the claim stayed protected and no fabricated commit occurred")
 }
