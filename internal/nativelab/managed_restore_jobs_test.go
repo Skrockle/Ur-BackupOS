@@ -30,6 +30,7 @@ func TestNativeServerOwnsPinnedLiteralRestoreWithoutSource(t *testing.T) {
 }
 func nativeServerPinnedRestore(t *testing.T, mode string) {
 	f := sourceAdapterFixtureCatalogOptions(t, false, true, true, true, mode == "browser-catalog")
+	checkJournal := startJournalMarkerCheck(t, f.lab.password)
 	ctx := context.Background()
 	source := f.config.Bindings[0].SourcePath
 	original, err := manifest(source)
@@ -356,5 +357,6 @@ func nativeServerPinnedRestore(t *testing.T, mode string) {
 	if readErr != nil || response.StatusCode != 200 || json.Unmarshal(raw, &historical) != nil || historical.State != "succeeded" {
 		t.Fatal("recovery changed committed restore")
 	}
+	checkJournal()
 	t.Logf("actual %s mTLS preview/create/retry and pinned server Runner/Vault/literal restore without original source, mTLS status, independent %d-entry content/metadata comparison, one attempt, joined store and history reopen; readiness remains blocked", mode, len(got))
 }

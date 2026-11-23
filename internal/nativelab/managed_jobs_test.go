@@ -23,6 +23,7 @@ import (
 
 func TestNativeServerOwnsLocalSourceJobsAndRestore(t *testing.T) {
 	f := newSourceAdapterFixture(t, false)
+	checkJournal := startJournalMarkerCheck(t, f.lab.password)
 	ctx := context.Background()
 	source := f.config.Bindings[0].SourcePath
 	want, err := manifest(source)
@@ -146,6 +147,7 @@ func TestNativeServerOwnsLocalSourceJobsAndRestore(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(want, got) {
 		t.Fatal("managed source restore differs", err)
 	}
+	checkJournal()
 	t.Logf("actual mTLS server owned local source Runner/Vault/commit; status read over TLS, readiness held, clean owner/store join and isolated restore (%d entries)", len(got))
 }
 
