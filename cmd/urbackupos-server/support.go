@@ -26,11 +26,19 @@ type supportSummary struct {
 func runSupportSummary(ctx context.Context, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("support-summary", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	dir := flags.String("dir", "", "absolute private offline state directory")
-	if flags.Parse(args) != nil || flags.NArg() != 0 || !filepath.IsAbs(*dir) {
-		return errors.New("invalid support summary arguments")
+	invalidArgs := errors.New("invalid support summary arguments")
+	var dir string
+	flags.Func("dir", "absolute private offline state directory", func(value string) error {
+		if dir != "" || !filepath.IsAbs(value) {
+			return invalidArgs
+		}
+		dir = value
+		return nil
+	})
+	if flags.Parse(args) != nil || flags.NArg() != 0 || dir == "" {
+		return invalidArgs
 	}
-	store, err := state.OpenInspection(ctx, *dir)
+	store, err := state.OpenInspection(ctx, dir)
 	if err != nil {
 		return errors.New("support summary state unavailable")
 	}

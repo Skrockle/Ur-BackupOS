@@ -89,3 +89,40 @@ func TestSupportSummaryExportsOnlyAllowlistedAuditAggregates(t *testing.T) {
 		}
 	}
 }
+
+func TestSupportSummaryRequiresOneExplicitTarget(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
+	ctx := context.Background()
+	base := testsupport.TempDir(t)
+	dir := filepath.Join(base, "selected")
+	other := filepath.Join(base, "different")
+	for _, path := range []string{dir, other} {
+		store, err := state.Initialize(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, args := range [][]string{{"--dir", dir}, {"--dir=" + dir}} {
+		var out bytes.Buffer
+		if err := run(ctx, append([]string{"support-summary"}, args...), &out); err != nil || !json.Valid(out.Bytes()) {
+			t.Fatal("one explicit target did not yield JSON")
+		}
+	}
+	for _, args := range [][]string{
+		{"--dir", dir, "--dir=" + other},
+		{"--dir=" + dir, "--dir", dir},
+		{"--dir=", "--dir", dir},
+		{"--dir", dir, "--dir=" + filepath.Join(base, "missing")},
+	} {
+		var out bytes.Buffer
+		err := run(ctx, append([]string{"support-summary"}, args...), &out)
+		if err == nil || err.Error() != "invalid support summary arguments" || out.Len() != 0 {
+			t.Fatalf("repeated target did not fail during argument validation (error=%t, output=%t)", err != nil, out.Len() != 0)
+		}
+	}
+}
