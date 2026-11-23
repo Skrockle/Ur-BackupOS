@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"reflect"
 
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/nativeexec"
@@ -63,6 +64,11 @@ func (l NativeLauncher) Start(ctx context.Context, plan sourceexec.Plan, passwor
 	}
 	handle, e := sourceprofile.Open(l.ProfileDir, plan.Binding, l.Protected)
 	if e != nil {
+		return nil, ErrRefused
+	}
+	profile, e := handle.Profile()
+	if e != nil || !reflect.DeepEqual(profile, plan.Profile) {
+		handle.Close()
 		return nil, ErrRefused
 	}
 	execution := &nativeExecution{files: []io.Closer{handle}}
