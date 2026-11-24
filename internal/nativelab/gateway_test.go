@@ -109,6 +109,11 @@ func runNetworkRestic(t *testing.T, l nativeLab, caFile string, certificate netw
 
 func runNetworkResticExpect(t *testing.T, l nativeLab, caFile string, certificate networkCertificate, timeout time.Duration, wantExit int, wantError string, args ...string) []byte {
 	t.Helper()
+	return runNetworkResticWithPrefix(t, l, caFile, certificate, nil, timeout, wantExit, wantError, args...)
+}
+
+func runNetworkResticWithPrefix(t *testing.T, l nativeLab, caFile string, certificate networkCertificate, prefix []string, timeout time.Duration, wantExit int, wantError string, args ...string) []byte {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	options := []string{"--cacert", caFile, "--tls-client-cert", "/proc/self/fd/4"}
@@ -129,6 +134,10 @@ func runNetworkResticExpect(t *testing.T, l nativeLab, caFile string, certificat
 	}
 	writer.Close()
 	c.cmd.ExtraFiles = append(c.cmd.ExtraFiles, reader)
+	if len(prefix) != 0 {
+		c.cmd.Args = append(append([]string(nil), prefix...), c.cmd.Args...)
+		c.cmd.Path = prefix[0]
+	}
 	code := 0
 	if e = c.cmd.Run(); e != nil {
 		var exit *exec.ExitError
