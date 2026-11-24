@@ -61,6 +61,7 @@ type Snapshot struct {
 	Targets                 []Target
 	Points                  []PointState
 	JobsRunning, JobsFailed uint64
+	jobObservation          jobObservation
 }
 
 // SnapshotSource must return promptly and own the returned slices. Implementations
@@ -81,9 +82,10 @@ func (s *Store) Publish(next Snapshot) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
-		s.state = Snapshot{ObservedAt: s.state.ObservedAt}
+		s.state = Snapshot{ObservedAt: s.state.ObservedAt, jobObservation: s.state.jobObservation}
 		return err
 	}
+	next.jobObservation = s.state.jobObservation
 	s.state = cloneSnapshot(next)
 	return nil
 }

@@ -23,6 +23,9 @@ var definitions = []metricDefinition{
 	{"archive_pending_points", "Number of required archive points not yet confirmed complete.", []string{"policy_id", "target_id"}},
 	{"archive_oldest_pending_timestamp_seconds", "Source consistency time of the oldest pending archive point.", []string{"policy_id", "target_id"}},
 	{"repository_check_last_success_timestamp_seconds", "Unix time of the last successful repository check by kind.", []string{"target_id", "kind"}},
+	{"jobs_snapshot_timestamp_seconds", "Unix time of the last successfully observed persistent job counts.", nil},
+	{"jobs_snapshot_valid", "Whether the latest persistent job observation is valid.", nil},
+	{"job_state_count", "Number of persisted job rows in a fixed state; not a backend-health check.", []string{"state"}},
 	{"jobs_running", "Number of business jobs currently known to be running.", nil},
 	{"jobs_failed", "Number of unresolved failed business jobs.", nil},
 }
@@ -55,6 +58,7 @@ func timestamp(value time.Time) float64 {
 
 func (c *collector) Collect(ch chan<- prometheus.Metric) {
 	s := c.source.Snapshot() // Exactly one coherent read per collection.
+	jobs := s.jobObservation
 	if err := validateSnapshot(s); err != nil {
 		previous := time.Time{}
 		// Store invalidation retains only a diagnostic timestamp. A malformed
@@ -73,6 +77,19 @@ func (c *collector) Collect(ch chan<- prometheus.Metric) {
 		valid = 1
 	}
 	emit("metrics_snapshot_valid", valid)
+	if jobs.configured {
+		emit("jobs_snapshot_timestamp_seconds", timestamp(jobs.at))
+		if jobs.valid {
+			emit("jobs_snapshot_valid", 1)
+			emit("job_state_count", float64(jobs.counts.Queued), "queued")
+			emit("job_state_count", float64(jobs.counts.Running), "running")
+			emit("job_state_count", float64(jobs.counts.Reconciling), "reconciling")
+			emit("job_state_count", float64(jobs.counts.Succeeded), "succeeded")
+			emit("job_state_count", float64(jobs.counts.Failed), "failed")
+		} else {
+			emit("jobs_snapshot_valid", 0)
+		}
+	}
 	if !s.Valid {
 		return
 	}

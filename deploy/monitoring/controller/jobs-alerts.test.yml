@@ -1,0 +1,76 @@
+rule_files:
+  - jobs-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="urbackupos-jobs",instance="absent-series"}'
+        values: '1+0x6'
+      - series: 'up{job="urbackupos-jobs",instance="absent-timestamp"}'
+        values: '1+0x6'
+      - series: 'urbackupos_jobs_snapshot_valid{job="urbackupos-jobs",instance="absent-timestamp"}'
+        values: '1+0x6'
+      - series: 'up{job="urbackupos-jobs",instance="invalid"}'
+        values: '1+0x6'
+      - series: 'urbackupos_jobs_snapshot_valid{job="urbackupos-jobs",instance="invalid"}'
+        values: '0 0 0 0 0 0 1'
+      - series: 'urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs",instance="invalid"}'
+        values: '1 1 1 1 1 1 360'
+      - series: 'up{job="urbackupos-jobs",instance="stale"}'
+        values: '1+0x6'
+      - series: 'urbackupos_jobs_snapshot_valid{job="urbackupos-jobs",instance="stale"}'
+        values: '1+0x6'
+      - series: 'urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs",instance="stale"}'
+        values: '1 1 1 1 1 1 360'
+      - series: 'urbackupos_job_state_count{job="urbackupos-jobs",instance="stale",state="reconciling"}'
+        values: '0 0 0 1 1 1 0'
+      - series: 'up{job="urbackupos-jobs",instance="reconciling"}'
+        values: '1+0x6'
+      - series: 'urbackupos_jobs_snapshot_valid{job="urbackupos-jobs",instance="reconciling"}'
+        values: '1+0x6'
+      - series: 'urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs",instance="reconciling"}'
+        values: '1+60x6'
+      - series: 'urbackupos_job_state_count{job="urbackupos-jobs",instance="reconciling",state="reconciling"}'
+        values: '0 0 0 1 1 1 0'
+      - series: 'up{job="urbackupos-jobs",instance="down"}'
+        values: '0+0x6'
+      - series: 'up{job="some-other-job",instance="irrelevant"}'
+        values: '1+0x6'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: UrBackupOSJobMetricsUnavailable
+        exp_alerts:
+          - exp_labels: {severity: critical, instance: down, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS job metrics cannot be scraped}
+      - eval_time: 5m
+        alertname: UrBackupOSJobObservationMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: absent-series, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS persistent job observation missing or invalid}
+          - exp_labels: {severity: warning, instance: absent-timestamp, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS persistent job observation missing or invalid}
+          - exp_labels: {severity: warning, instance: invalid, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS persistent job observation missing or invalid}
+      - eval_time: 6m
+        alertname: UrBackupOSJobObservationMissing
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: absent-series, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS persistent job observation missing or invalid}
+          - exp_labels: {severity: warning, instance: absent-timestamp, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS persistent job observation missing or invalid}
+      - eval_time: 5m
+        alertname: UrBackupOSJobObservationStale
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: stale, job: urbackupos-jobs}
+            exp_annotations: {summary: Ur-BackupOS persistent job observation is stale}
+      - eval_time: 6m
+        alertname: UrBackupOSJobObservationStale
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: UrBackupOSJobNeedsReconciliation
+        exp_alerts:
+          - exp_labels: {severity: warning, instance: reconciling, job: urbackupos-jobs, state: reconciling}
+            exp_annotations: {summary: Ur-BackupOS has jobs requiring reconciliation}
+      - eval_time: 6m
+        alertname: UrBackupOSJobNeedsReconciliation
+        exp_alerts: []

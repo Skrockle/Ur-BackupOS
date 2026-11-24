@@ -1,0 +1,35 @@
+groups:
+  - name: urbackupos-persisted-jobs
+    rules:
+      - alert: UrBackupOSJobMetricsUnavailable
+        expr: up{job="urbackupos-jobs"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: Ur-BackupOS job metrics cannot be scraped}
+      - alert: UrBackupOSJobObservationMissing
+        expr: >-
+          (up{job="urbackupos-jobs"} == 1) unless on(job,instance)
+          ((urbackupos_jobs_snapshot_valid{job="urbackupos-jobs"} == 1)
+            and on(job,instance) (urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs"} > 0))
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: Ur-BackupOS persistent job observation missing or invalid}
+      - alert: UrBackupOSJobObservationStale
+        expr: >-
+          (time() - urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs"} > 120)
+            and on(job,instance) (urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs"} > 0)
+            and on(job,instance) (urbackupos_jobs_snapshot_valid{job="urbackupos-jobs"} == 1)
+            and on(job,instance) (up{job="urbackupos-jobs"} == 1)
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: Ur-BackupOS persistent job observation is stale}
+      - alert: UrBackupOSJobNeedsReconciliation
+        expr: >-
+          (urbackupos_job_state_count{job="urbackupos-jobs",state="reconciling"} > 0)
+            and on(job,instance) (urbackupos_jobs_snapshot_valid{job="urbackupos-jobs"} == 1)
+            and on(job,instance) (urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs"} > 0)
+            and on(job,instance) (time() - urbackupos_jobs_snapshot_timestamp_seconds{job="urbackupos-jobs"} <= 120)
+            and on(job,instance) (up{job="urbackupos-jobs"} == 1)
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: Ur-BackupOS has jobs requiring reconciliation}
