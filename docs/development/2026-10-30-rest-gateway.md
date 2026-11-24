@@ -22,6 +22,8 @@ Gemeinsame lokale Tests ergänzen Traversal/Kodierung/Query-/Unterrepository-/Me
 
 ## Lieferkettenkorrektur
 
+Der nachstehende Abschnitt beschreibt den Stand vom 30. Oktober 2026. Der damalige Empfängerdigest wurde im Lieferprofil ersetzt. Zum Abgleich des Laufzeitpins und den VM-Nachweisen siehe [REST-Zielstörungen vom 24. November](2026-11-24-ap04-rest-target-failures.md).
+
 Herstellerarchive und Quellen wurden vor Ausführung anhand der signierten SHA256SUMS und des bereits geprüften Release-Schlüssels verifiziert. Die aktuelle Binärprüfung mit govulncheck 1.9.0 meldete beim ursprünglichen rest-server 82 und bei restic 37 Symbolbefunde in älteren Compiler-/Modulständen. Diese Zahl ist keine Behauptung, dass alle Befunde im verwendeten Profil von außen erreichbar wären. Die Builds wurden trotzdem vor weiterer Qualifikation erneuert.
 
 Neue Profile: restic `0196ad084c189da99b47cc6dfab3a738d5196949864034851faa86d0b233800e`, rest-server `a6f15013b142666ca3d046b8d862b00a9651c3683900a54654633a56ecca6aff`, jeweils Linux/amd64 mit Go 1.27.3 und fixierten alternativen Modul-/Sumdateien. Keine Änderungen an Enginequellen oder Repositoryformaten. Zweite Builds mit diesen getrennten Profilen ergeben dieselben Binärdigests. Aktueller Produktadapter und Opt-in-Labor akzeptieren jetzt ausschließlich den neuen restic-Digest; der Netztest den neuen rest-server-Digest. Ein bestehendes Journal mit altem Enginepin wird nicht still migriert.

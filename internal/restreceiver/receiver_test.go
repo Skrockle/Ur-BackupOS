@@ -2,10 +2,12 @@ package restreceiver
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"os"
 	"path/filepath"
 	"testing"
+
 	"ur-backupos/internal/privatefs"
 )
 
@@ -94,5 +96,36 @@ func TestStaleSocketCleanupNeverRemovesLiveOrUnexpectedObjects(t *testing.T) {
 	b, e = os.ReadFile(target)
 	if e != nil || string(b) != "preserve target" {
 		t.Fatal("symlink target modified")
+	}
+}
+
+func TestReceiverPinMatchesBuildProfile(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "deploy", "backends", "profiles.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profiles struct {
+		Backends []struct {
+			Name     string `json:"name"`
+			Platform string `json:"platform"`
+			Profile  string `json:"profile"`
+			Digest   string `json:"binary_sha256"`
+		} `json:"profiles"`
+	}
+	if err := json.Unmarshal(b, &profiles); err != nil {
+		t.Fatal(err)
+	}
+	matches := 0
+	for _, entry := range profiles.Backends {
+		if entry.Name != "rest-server" || entry.Platform != "linux/amd64" {
+			continue
+		}
+		matches++
+		if entry.Profile != "rest-server-"+Version || entry.Digest != LinuxAMD64Digest {
+			t.Errorf("receiver pin %s/%s differs from build profile %s/%s", Version, LinuxAMD64Digest, entry.Profile, entry.Digest)
+		}
+	}
+	if matches != 1 {
+		t.Fatalf("expected one Linux/amd64 receiver build profile, got %d", matches)
 	}
 }

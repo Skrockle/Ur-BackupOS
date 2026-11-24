@@ -13,6 +13,8 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
+	"fmt"
 	"io"
 	"log"
 	"math/big"
@@ -20,6 +22,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sync/atomic"
@@ -101,7 +104,12 @@ func startNativeREST(t *testing.T, l nativeLab, root string) (string, func()) {
 }
 func runNetworkRestic(t *testing.T, l nativeLab, caFile string, certificate networkCertificate, args ...string) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	return runNetworkResticExpect(t, l, caFile, certificate, 2*time.Minute, 0, "", args...)
+}
+
+func runNetworkResticExpect(t *testing.T, l nativeLab, caFile string, certificate networkCertificate, timeout time.Duration, wantExit int, wantError string, args ...string) []byte {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	options := []string{"--cacert", caFile, "--tls-client-cert", "/proc/self/fd/4"}
 	options = append(options, args...)
@@ -121,11 +129,25 @@ func runNetworkRestic(t *testing.T, l nativeLab, caFile string, certificate netw
 	}
 	writer.Close()
 	c.cmd.ExtraFiles = append(c.cmd.ExtraFiles, reader)
+	code := 0
 	if e = c.cmd.Run(); e != nil {
-		t.Fatal("native TLS operation failed (output withheld)")
+		var exit *exec.ExitError
+		if !errors.As(e, &exit) {
+			t.Fatalf("native TLS %s did not run (output withheld)", args[0])
+		}
+		code = exit.ExitCode()
+		if code < 0 && !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			t.Fatalf("native TLS %s was interrupted before the deadline", args[0])
+		}
+	}
+	if code != wantExit {
+		t.Fatalf("native TLS %s: exit %d, want %d (output withheld)", args[0], code, wantExit)
 	}
 	if bytes.Contains(c.out.Bytes(), bytes.TrimSpace(l.password)) || bytes.Contains(c.stderr.Bytes(), bytes.TrimSpace(l.password)) {
 		t.Fatal("secret in native transport output")
+	}
+	if wantError != "" && !bytes.Contains(c.stderr.Bytes(), []byte(wantError)) && !bytes.Contains(c.out.Bytes(), []byte(wantError)) {
+		t.Fatalf("native TLS %s did not report %q (output withheld)", args[0], wantError)
 	}
 	return append([]byte(nil), c.out.Bytes()...)
 }
@@ -203,6 +225,13 @@ func TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation(t *testing.T) {
 	if e != nil || !reflect.DeepEqual(original, got) {
 		t.Fatal("native network restore differs", e)
 	}
+	wrongKey := remote
+	wrongKey.password = []byte("synthetic-wrong-network-password\n")
+	wrongTarget := filepath.Join(l.root, "wrong-key-restore")
+	runNetworkResticExpect(t, wrongKey, caFile, clientCertificate, 2*time.Minute, 12, "wrong password", "restore", summary.SnapshotID, "--target", wrongTarget, "--verify", "--overwrite", "never")
+	if _, err := os.Lstat(wrongTarget); !os.IsNotExist(err) {
+		t.Fatal("wrong repository password created a restore target", err)
+	}
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{clientCertificate.certificate}, MinVersion: tls.VersionTLS13}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -249,6 +278,38 @@ func TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation(t *testing.T) {
 		t.Fatal("native quota did not report storage exhaustion", code)
 	}
 	clear(quotaBlob)
+
+	// Exercise an actual backup, not just an individual oversized HTTP POST.
+	// Incompressible synthetic input exceeds the receiver's 20 MiB quota
+	// even in an empty repository; no host filesystem needs to be filled.
+	quotaSource := filepath.Join(l.root, "quota-source")
+	if e = os.Mkdir(quotaSource, 0o700); e != nil {
+		t.Fatal(e)
+	}
+	quotaData := make([]byte, 24<<20)
+	if _, e = rand.Read(quotaData); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(filepath.Join(quotaSource, "new.bin"), quotaData, 0o600); e != nil {
+		t.Fatal(e)
+	}
+	clear(quotaData)
+	assertOriginalPoint := func() {
+		t.Helper()
+		points, err := os.ReadDir(filepath.Join(l.repo, "snapshots"))
+		if err != nil || len(points) != 1 || points[0].Name() != summary.SnapshotID {
+			t.Fatal("failed backup changed snapshot inventory", err)
+		}
+		actual, err := os.ReadFile(filepath.Join(l.repo, "snapshots", summary.SnapshotID))
+		if err != nil || !bytes.Equal(snapshotBytes, actual) {
+			t.Fatal("failed backup changed original snapshot bytes", err)
+		}
+	}
+	failed := runNetworkResticExpect(t, remote, caFile, clientCertificate, 2*time.Minute, 1, "507 Insufficient Storage", "backup", "--host", "source", "--", quotaSource)
+	if _, e := parseSummary(failed); e == nil {
+		t.Fatal("quota-exhausted backup reported a snapshot")
+	}
+	assertOriginalPoint()
 	locks, e := os.ReadDir(filepath.Join(l.repo, "locks"))
 	if e != nil || len(locks) != 0 {
 		t.Fatal("native lock lifecycle did not complete", e)
@@ -311,9 +372,25 @@ func TestNativeRESTGatewayUsesMTLSAndAppendOnlyIsolation(t *testing.T) {
 	wrongTrust.CloseIdleConnections()
 	revoked.Store(false)
 	stopNative()
-	if code := request("GET", restgateway.Prefix+"repo/config", nil, nil); code != 502 && code != 503 {
-		t.Fatal("dead native server produced success", code)
+	status := request("GET", restgateway.Prefix+"repo/config", nil, nil)
+	if status != http.StatusBadGateway && status != http.StatusServiceUnavailable {
+		t.Fatal("dead native server did not report backend unavailability", status)
 	}
+	// A stopped receiver yields a retryable gateway error. Bound the attempt
+	// with the existing process-group cancellation and require the HTTP error.
+	wantError := fmt.Sprintf("%d %s", status, http.StatusText(status))
+	failed = runNetworkResticExpect(t, remote, caFile, clientCertificate, 8*time.Second, -1, wantError, "backup", "--host", "source", "--", quotaSource)
+	if _, e := parseSummary(failed); e == nil {
+		t.Fatal("backup with unavailable receiver reported a snapshot")
+	}
+	assertOriginalPoint()
 	l.run(t, 0, "check", "--read-data")
+	postFailureRestore := filepath.Join(l.root, "post-failure-restore")
+	l.run(t, 0, "restore", summary.SnapshotID+":"+filepath.Join(l.root, "source"), "--target", postFailureRestore, "--verify", "--overwrite", "never")
+	got, e = manifest(postFailureRestore)
+	if e != nil || !reflect.DeepEqual(original, got) {
+		t.Fatal("original snapshot not restorable after both failures", e)
+	}
+	t.Logf("quota backup exited 1 (HTTP 507); unavailable receiver returned HTTP %d and retry was cancelled at the deadline; no new snapshot and all %d original entries restored", status, len(got))
 	t.Log("native mTLS backup/restore, scoped routing, header isolation, append-only overwrite rejection, quota, per-request revocation and missing/foreign certificate checks passed")
 }

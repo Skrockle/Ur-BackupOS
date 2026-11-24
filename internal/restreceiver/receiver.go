@@ -22,7 +22,7 @@ import (
 )
 
 const Version = "0.14.0-ubos.1"
-const LinuxAMD64Digest = "a6f15013b142666ca3d046b8d862b00a9651c3683900a54654633a56ecca6aff"
+const LinuxAMD64Digest = "438a9ce828039fe469bc2949f1f440b69674817aa8fcc78669c33e431afe4545"
 
 var ErrUnavailable = errors.New("qualified native receiver unavailable")
 var ErrUncertain = errors.New("native receiver shutdown unconfirmed")
