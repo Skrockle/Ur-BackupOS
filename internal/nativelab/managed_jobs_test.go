@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 	"ur-backupos/internal/access"
@@ -39,7 +40,13 @@ func TestNativeServerOwnsLocalSourceJobsAndRestore(t *testing.T) {
 	if err = f.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg, roots, admin := managedJobServerConfig(t, f)
+	cfg, roots, admin, ca := managedJobServerConfigWithCA(t, f)
+	scraper := issueNetworkCertificate(t, &ca, 9703, false)
+	cred, err := access.VerifyClientCertificate(scraper.parsed, roots, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Clients = append(cfg.Clients, server.Client{Role: "metrics", Fingerprint: cred.Fingerprint()})
 	// Reject trust material inside the source before any runner can start.
 	unsafe := filepath.Join(source, "synthetic-unsafe-server-key.pem")
 	keyBytes, err := os.ReadFile(cfg.KeyFile)
@@ -120,6 +127,34 @@ func TestNativeServerOwnsLocalSourceJobsAndRestore(t *testing.T) {
 	if !completed {
 		t.Fatal("managed source job did not complete")
 	}
+	scraperTransport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, Certificates: []tls.Certificate{scraper.certificate}, MinVersion: tls.VersionTLS13}, MaxConnsPerHost: 1}
+	defer scraperTransport.CloseIdleConnections()
+	scraperClient := &http.Client{Transport: scraperTransport, Timeout: 3 * time.Second}
+	sampled := false
+	for until := time.Now().Add(12 * time.Second); time.Now().Before(until); {
+		res, err := scraperClient.Get(origin + "/metrics")
+		if err != nil {
+			t.Fatal("metrics TLS request failed", err)
+		}
+		raw, err := io.ReadAll(io.LimitReader(res.Body, 16<<10))
+		res.Body.Close()
+		if res.StatusCode != 200 || err != nil {
+			t.Fatal("job metrics unavailable", res.StatusCode, err)
+		}
+		text := string(raw)
+		if strings.Contains(text, `urbackupos_job_state_count{state="succeeded"} 1`+"\n") && strings.Contains(text, "urbackupos_jobs_snapshot_valid 1\n") {
+			if strings.Contains(text, "managed-source") || strings.Contains(text, "backup_last_success_timestamp_seconds") {
+				t.Fatal("job metrics leaked identifiers or invented a completion time")
+			}
+			sampled = true
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if !sampled {
+		t.Fatal("persisted native commit was not observed in metrics")
+	}
+	t.Log("mTLS metrics observed the persisted native success without a job ID or invented timestamp")
 	response, err := client.Get(origin + "/readyz")
 	if err != nil {
 		t.Fatal(err)
