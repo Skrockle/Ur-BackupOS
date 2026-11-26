@@ -66,6 +66,7 @@ type Server struct {
 	jobs          *localJobService
 	completion    *agentCompletionService
 	browser       *browserUI
+	jobMetrics    *monitoring.Store
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -82,6 +83,11 @@ func NewWithReceiver(cfg Config, receiver *restreceiver.Receiver, bindings []res
 }
 
 func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgateway.Binding) (result *Server, err error) {
+	// The opt-in verifier only proves snapshot identity. Refuse before opening
+	// or taking over state until independent completion evidence is supported.
+	if cfg.AgentCompletion != nil {
+		return nil, errors.New("agent completion requires independently verified completion evidence")
+	}
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")
@@ -243,7 +249,8 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 		}()
 	}
-	metrics, err := monitoring.NewHandler(monitoring.NewStore())
+	metricState := monitoring.NewStore()
+	metrics, err := monitoring.NewHandler(metricState)
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +498,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	if browser != nil {
 		browser.jobs = jobService
 	}
-	return &Server{browser: browser, jobs: jobService, completion: completion, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin}, nil
+	return &Server{browser: browser, jobs: jobService, completion: completion, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -634,6 +641,10 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			_ = listener.Close()
 			return err
 		}
+	}
+	if s.state != nil && s.jobMetrics != nil && !s.recoveryAdmin {
+		stopMetrics := s.startJobMetrics(ctx)
+		defer stopMetrics()
 	}
 	var jobsDone <-chan struct{}
 	if s.jobs != nil {
