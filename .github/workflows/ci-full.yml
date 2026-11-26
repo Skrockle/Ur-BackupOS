@@ -47,10 +47,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows/macOS test legs are paused for the Linux-first development phase
-        # (owner decision, 2026-11-02). Re-enable with:
+        # Windows test leg re-enabled 2026-11-26 with the dedicated Windows
+        # runner (owner decision); macOS stays paused until a macOS runner
+        # exists. Restore macOS with:
         #   os: [ubuntu-latest, windows-latest, macos-latest]
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
