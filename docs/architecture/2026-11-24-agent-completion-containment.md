@@ -1,0 +1,18 @@
+# AP05: Unqualifizierten Agentenabschluss bis zum Belegvertrag sperren
+
+24. November 2026, Hermes; vorläufig entschieden. Gitea #8; REQ-CLIENT-001/002, REQ-DATA-001, REQ-JOB-001, SEC-006/008/011/012/017/018. Ergänzt, ersetzt aber nicht den [Agentenabschlussvertrag](2026-11-03-agent-job-completion.md). Der hier gesperrte Pfad ist die automatische serverseitige `agent_completion`-Profilaktivierung. Keine Aktivierung oder Änderung im laufenden Laborbetrieb.
+
+Eine Snapshotidentität und aktuell fehlende Repositorylocks belegen weder Exit 0 noch eine vollständige, quieszente Ausführung. Eine im Labor am 23. November zuvor dokumentierte partielle Ausführung speicherte ein natives Snapshotobjekt; der separate Servicepass konnte daraus Erfolg schreiben, bevor eine spätere Statusmeldung vorlag. Agentenreports oder tags allein schließen das nicht. Die naturgemäß noch nicht bewiesene Herkunft eines unabhängigen Vollständigkeitsbelegs darf nicht durch eine zweite ausgedachte Validationsregel ersetzt werden.
+
+Optionen: (a) weiter automatisch committen ist unzulässig; (b) nonnil-Profile still ignorieren würde eine fälschlich aktive Konfiguration vortäuschen; (c) explizite Absage der optionalen Startkonfiguration vor Stateöffnung (gewählt). Das übrige Serverprofil, der lokale native Owner und andere Read-only-Prüfungen bleiben unverändert. Ein fehlendes Profil ist erlaubt; bereitgestellte Profile werden weder geöffnet, migriert noch gestartet.
+
+1. Schutzgüter sind vollständige Daten, vorhandene Punkte, gehaltene Claims/Locks und die zuvor aktive Konfiguration. Kein vorhandenes Backup wird gelöscht oder als falsch umetikettiert.
+2. Vertrauensgrenze: vor TLS- und State-Einrichtung kann die private Serverkonfiguration keinen automatischen Agenten-Commitowner mehr registrieren. Native Snapshot-Identitätsprüfung bleibt ein interner Beobachtungsbaustein, keine neue Abschlussautorität.
+3. Abbruch und falscher Profilpfad: dieselbe explizite Ablehnung vor jeder Stateübernahme; weder alte Claims erneuern noch eine unterbrochene Ausführung in falschen Erfolg überführen. Kein alternativer Init- oder Serverstartpfad.
+4. Keine neuen Secrets, Logs, Netzwerkpfade, Helferrechte oder Sekretfreigaben. Bestehender Return meldet nur den festen, nichthostbezogenen Ablehnungsgrund.
+5. Weder Bestand noch vorhandenes Journal werden geändert. Insbesondere keine Reparatur historischer Punkte, kein Verlust von Locks durch diesen Startversuch. Keine automatisierte Deaktivierung eines laufenden Dienstes; Upgrade eines explizit betroffenen Profils muss bewusst berücksichtigt werden.
+6. Restore-/Reconciliationanforderungen bleiben bestehen. Inhalte bereits vorhandener Agentensnapshots ohne Herkunftsbeleg werden nicht nachträglich zu qualifizierten Restorepunkten aufgewertet.
+7. Ein bestimmter `awaiting_reconciliation`- oder fehlender Status allein ist keine Sicherheitslösung. Anstelle einer unbewiesenen neuen Freigabe verweigert die Quarantäne den automatischen Owner bis zum versionierten und durchgängig geprüften Belegvertrag.
+8. Restrisiken: alte ausgeführte Builds, bestehende Abgleichfälle, lokaler Agent ohne qualifizierten Abschluss, ausstehender Grant-/Recovery-/Produktrestorepfad. Keine Vollständigkeits- oder Betriebsfreigabe.
+
+Nachweis: zuvor gestarteten synthetischen Claim und SQLite-Bytes um einen verweigerten `New`-Aufruf unverändert zurücklesen; gewöhnlichen Serverstart ohne den Block und dessen reguläre Fencing-Regel bestätigen. Dieser Negativpfad ist nicht die früher abgelehnte Router-/Shutdownprobe. Keine Migration. Rückfall auf einen ungeprüften automatischen Owner ist keine sichere Ausnahme.

@@ -82,6 +82,11 @@ func NewWithReceiver(cfg Config, receiver *restreceiver.Receiver, bindings []res
 }
 
 func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgateway.Binding) (result *Server, err error) {
+	// The opt-in verifier only proves snapshot identity. Refuse before opening
+	// or taking over state until independent completion evidence is supported.
+	if cfg.AgentCompletion != nil {
+		return nil, errors.New("agent completion requires independently verified completion evidence")
+	}
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")

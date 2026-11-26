@@ -1,0 +1,9 @@
+# AP05: Automatischen Agentenabschluss vorläufig sperren
+
+24. November 2026, Gitea #8. [Vorläufige Entscheidung](../architecture/2026-11-24-agent-completion-containment.md). Nur die optionale automatische `agent_completion`-Konfiguration wird bei neuem Serverstart ausdrücklich abgewiesen, **bevor** der Store geöffnet oder übernommen wird. Die Snapshot-Identitätsprobe wird nicht nachträglich als Beleg einer vollständigen Sicherung behandelt. Standardstart und bestehende lokale Pfade bleiben unverändert; laufende Dienste werden nicht automatisch geändert.
+
+RED: Beim Startversuch mit unqualifiziertem Profil wurde der synthetische laufende Claim vor der späteren Konfigurationsablehnung bereits in den Abgleich überführt, SQLite-Bytes entsprechend verändert. GREEN: identischer Startversuch → konkrete Belegfehlermeldung, bytegleicher State und unveränderte Ausführungs-ID ohne Erfolgsreferenz bei lesender Wiederöffnung. Kontrollstart ohne den Block übernimmt den State wie zuvor und setzt dieselbe Ausführung in den Abgleich.
+
+Vor-/Nachweis mit echten privaten TLS-Eingaben und SQLite. Auf `ur-backupos-dev` als UID 1000 dreimal beide Fälle mit Hash-geprüfter Server-Testbinary bestanden. Ein nativer CLI-Build hat den blockierten Start separat mit Exit 1 und unveränderter Datenbank bestätigt; der standardmäßige mTLS-Status lieferte den erwarteten Abgleich, keine Backupbereitschaft. Vollständige Standard-Go-Suite, Build/Vet/Format und Doc-Audit grün. Kein Eingriff in den laufenden AP03-/Labordienst, keine Wiederholung der abgelehnten Routerprobe, kein neuer Restore- oder Jobcommit.
+
+Kein Workaround für bereits konfigurierte Betreiberprofile: den Block nicht entfernen, um Attachments ohne Beleg erfolgreich zu markieren. Vor Wiederzulassung unabhängige Ausführungs-/Vollständigkeits- und Claim-/Grantbindung, wiederlesbare Recoverybelege und den Produktrestore qualifizieren. Historische Punkte werden nicht geändert.
