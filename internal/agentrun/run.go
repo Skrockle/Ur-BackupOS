@@ -176,9 +176,10 @@ func (r *Runner) Loop(ctx context.Context, pollInterval time.Duration) error {
 	if pollInterval < time.Second || pollInterval > time.Hour {
 		return ErrConfig
 	}
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
 	for {
+		if e := ctx.Err(); e != nil {
+			return e
+		}
 		offers, e := r.poll(ctx)
 		if e == nil {
 			for _, offer := range offers {
@@ -193,10 +194,14 @@ func (r *Runner) Loop(ctx context.Context, pollInterval time.Duration) error {
 				}
 			}
 		}
+		// Wait from the end of each cycle, including a slow transport failure.
+		// A periodic tick can already be pending by then and trigger a burst.
+		timer := time.NewTimer(pollInterval)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
-		case <-ticker.C:
+		case <-timer.C:
 		}
 	}
 }
