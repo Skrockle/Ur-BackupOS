@@ -63,7 +63,8 @@ type agentConfig struct {
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+	// A signal-requested stop is not a process failure or a job outcome.
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil && !(errors.Is(err, context.Canceled) && ctx.Err() == context.Canceled) {
 		fmt.Fprintln(os.Stderr, "agent:", err)
 		os.Exit(1)
 	}

@@ -1,5 +1,7 @@
 # Unabhängiger nativer Jobabschluss für Agentenläufe
 
+**Stand 24. November 2026:** Der automatische Serveranschluss ist [bis zum unabhängigen Vollständigkeitsbeleg gesperrt](../architecture/2026-11-24-agent-completion-containment.md). `agent_completion` wird vor jeder Stateöffnung ausdrücklich abgewiesen. Der folgende Text und die direkten nativen Labortests beschreiben nicht die aktivierbare Produktionskonfiguration.
+
 AP03/#13 mit AP04/#14, AP05/#15 und AP08/#17; 3. November 2026. Interner Entwicklungsstand, keine Produktfreigabe. Grundlage: [Entscheidung](../architecture/2026-11-03-agent-job-completion.md).
 
 ## Implementierter Umfang
