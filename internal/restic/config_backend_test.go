@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,9 @@ type backendFixture struct {
 
 func newBackendFixture(t *testing.T) backendFixture {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("controller state storage is not qualified on Windows (fail-closed)")
+	}
 	ctx := context.Background()
 	root := testsupport.TempDir(t)
 	if e := os.Mkdir(filepath.Join(root, "source"), 0o700); e != nil {
