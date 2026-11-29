@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "status": "development-only",
+  "name": "rustfs",
+  "upstream_version": "1.0.7",
+  "profile": "rustfs-1.0.7-ubos.1",
+  "platform": "linux/amd64",
+  "distribution": "release-binary",
+  "asset_url": "https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-linux-x86_64-gnu-v1.0.7.zip",
+  "zip_sha256": "4cd2ee55b75f7cb7c935eeb20f8c22f17e1453009cf1af1ff8b42f7986cba201",
+  "zip_sha512": "8d326b8c401f00779ea902943bc258ae5a808aa0d0dbd1d72eb62413787e82da8a0028aede2af972819824406d962e75ba9e8249f8555e82771735e7ac1234f1",
+  "sha256_sums_url": "https://github.com/rustfs/rustfs/releases/download/1.0.7/SHA256SUMS",
+  "sha512_sums_url": "https://github.com/rustfs/rustfs/releases/download/1.0.7/SHA512SUMS",
+  "sums_signature": "keine signierten Summen; Herkunftsstufe niedriger als die GPG-Kette der Go-Engines, Restrisiko dokumentiert",
+  "provenance": {
+    "predicate_type": "https://slsa.dev/provenance/v1 (in-toto Statement v1, unsigniert)",
+    "file": "rustfs-1.0.7.provenance.json",
+    "git_commit": "03c8a1733d57a6ffc3095f63f765d396f5d04a3a",
+    "builder": "https://github.com/rustfs/rustfs/actions",
+    "subject_digest_match": true
+  },
+  "binary_sha256": "8b131651c6d348389b983dd9aa1d9cddce50480307ef2eb6835d88593e28a102",
+  "binary_bytes": 389439616,
+  "binary_note": "rustfs aus dem gegen die Summen geprueften Zip; SHA256 vor Ausfuehrung gegen dieses Feld pruefen",
+  "sbom_url": "https://github.com/rustfs/rustfs/releases/download/1.0.7/rustfs-1.0.7.sbom.cdx.json",
+  "notes": "Automatisch vom Engine-Pin-Watcher vorgeschlagen (Nachweis im Workflow-Lauf). Vor jeder Nutzung: Qualifikation der Speicherpfade (Ersatz/Heal, Pool-Erweiterung/Rebalance), Schwachstellenpruefung und Pin-Hebung durch Review. Der bisherige Pin bleibt bis zur Abnahme aktiv."
+}
