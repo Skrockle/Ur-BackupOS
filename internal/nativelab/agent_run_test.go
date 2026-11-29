@@ -102,6 +102,13 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer) (*agen
 func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	f := newSourceLauncher(t)
 	ctx := context.Background()
+	// Marker evidence for the agent completion chain: the detector must
+	// recognize this run's synthetic password first, then the whole flow
+	// (watch, grant, launcher backup, server completion, resolve) stays inside
+	// the journal capture window.
+	markerControls(t, f.l.password)
+	stopJournal := startJournalMarkerCheck(t, f.l.password)
+	hostStart := time.Now()
 	must := func(e error) {
 		t.Helper()
 		if e != nil {
@@ -259,6 +266,13 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(restored, "cache", "private.txt")); !os.IsNotExist(err) {
 		t.Fatalf("excluded file restored or stat failed: %v", err)
 	}
+	// The private fixture tree (server state, sealed grant, agent bundle,
+	// launcher profile, runtime journals and the native repository) and the
+	// whole host journal window of the run stay free of the plaintext marker.
+	stateFiles, stateBytes := scanTreeForMarker(t, f.l.root, f.l.password, 24)
+	stopJournal()
+	scanHostJournalWindow(t, hostStart, time.Now(), f.l.password, os.Getenv("URBACKUPOS_NATIVE_JOURNAL_UNIT"))
+	t.Logf("marker-free agent completion chain: %d state files (%d bytes)", stateFiles, stateBytes)
 	t.Log("synthetic CLI restore verified contents and excluded cache for agent-produced snapshot; not product restore path")
 	t.Log("actual agent run: encrypted-PKI mTLS watch, bound age grant, pinned launcher backup, fixed status binding and independent server-side completion resolve; the claim stayed protected and no fabricated commit occurred")
 }

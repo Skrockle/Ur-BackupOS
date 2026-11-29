@@ -3,20 +3,17 @@
 package nativelab
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -200,23 +197,9 @@ func TestS3MarkerfreierAdapterlauf(t *testing.T) {
 	f, _ := newS3JobFixture(t, env)
 	ctx := context.Background()
 	password := f.lab.password
-	marker := bytes.TrimSpace(password)
-	if len(marker) != 64 {
-		t.Fatal("missing random fixture marker")
-	}
-
 	// Detector control (RED component): a deliberately contaminated copy of
 	// this run's marker must be recognized in every relevant encoding.
-	contaminated := []byte("prefix " + string(marker) + " suffix")
-	if !containsJournalMarker(contaminated, password) {
-		t.Fatal("contaminated plaintext control was accepted")
-	}
-	if !containsJournalMarker([]byte("x "+hex.EncodeToString(marker)+" y"), password) {
-		t.Fatal("contaminated hex control was accepted")
-	}
-	if !containsJournalMarker([]byte("x "+base64.StdEncoding.EncodeToString(marker)+" y"), password) {
-		t.Fatal("contaminated base64 control was accepted")
-	}
+	markerControls(t, password)
 
 	// The journal capture covers the whole runner-driven backup; without the
 	// explicit unit opt-in it stays a no-op (sandbox run).
@@ -252,37 +235,6 @@ func TestS3MarkerfreierAdapterlauf(t *testing.T) {
 	// The private fixture state tree: controller SQLite, vault ciphertext,
 	// runtime journals and the engine working files must not carry the
 	// plaintext marker in any file.
-	var stateFiles, stateBytes int64
-	e = filepath.WalkDir(f.lab.root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return nil
-		}
-		info, e := d.Info()
-		if e != nil || !info.Mode().IsRegular() {
-			return nil
-		}
-		if info.Size() > 48<<20 {
-			return fmt.Errorf("state file %s exceeded its size budget", d.Name())
-		}
-		raw, e := os.ReadFile(path)
-		if e != nil {
-			return e
-		}
-		if bytes.Contains(raw, marker) {
-			return fmt.Errorf("plaintext marker in private state file %s", d.Name())
-		}
-		stateFiles++
-		stateBytes += int64(len(raw))
-		return nil
-	})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if stateFiles < 8 {
-		t.Fatalf("state scan too small: %d files", stateFiles)
-	}
+	stateFiles, stateBytes := scanTreeForMarker(t, f.lab.root, password, 8)
 	t.Logf("marker-free S3 adapterlauf: %d target objects (%d bytes), %d state files (%d bytes)", objects, bytesStored, stateFiles, stateBytes)
 }
