@@ -57,7 +57,7 @@ jobs:
             echo "Open proposal pull request already exists for $branch"
             exit 0
           fi
-          python3 - "$RUNNER_TEMP/pin-watch/$path" "$API_BASE" "$REPO" "$branch" "$path" "$version" <<'PY'
+          python3 - "$RUNNER_TEMP/pin-watch/rustfs-$version-ubos.1.json" "$API_BASE" "$REPO" "$branch" "$path" "$version" <<'PY'
           import base64
           import json
           import os
