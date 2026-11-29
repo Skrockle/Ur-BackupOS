@@ -6,3 +6,6 @@ self-hosted-runner:
     - ci-hw
     - ubuntu-24.04
     - ubuntu-latest
+    # Dedicated Windows runner (owner-provided); serves both labels.
+    - windows
+    - windows-x64
