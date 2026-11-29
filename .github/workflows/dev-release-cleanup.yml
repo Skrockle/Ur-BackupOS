@@ -1,0 +1,145 @@
+name: Development release cleanup
+
+on:
+  schedule:
+    # Weekly, Sunday 04:17 UTC — away from the daily Full CI (03:17 UTC)
+    # and the Monday hardware runner diagnose (04:43 UTC).
+    - cron: '17 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'List what would be deleted without deleting it'
+        default: 'true'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dev-release-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Prune old development channel releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prune development releases beyond the retention window
+        env:
+          TOKEN: ${{ github.token }}
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+          API_BASE: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          TAG_LIST: $RUNNER_TEMP/dev-cleanup-tags.txt
+        run: |
+          set -eu
+          python3 - "$API_BASE" "$REPO" "$TAG_LIST" <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          api_base, repo, tag_list_path = sys.argv[1:4]
+          dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
+          keep_days = 60
+          keep_count = 20
+          # The instance sits behind Cloudflare and rejects the default
+          # Python-urllib user agent (403/1010), so every request here
+          # carries an explicit user agent.
+          token = os.environ.get("AUTOMATION_TOKEN") or os.environ["TOKEN"]
+          headers = {"Authorization": "token " + token, "User-Agent": "urbackupos-dev-cleanup/1.0"}
+
+          def call(path, method="GET"):
+              request = urllib.request.Request(f"{api_base}{path}", headers=headers, method=method)
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  body = response.read()
+                  return json.loads(body) if body else None
+
+          # Only development channel releases are ever considered for
+          # deletion; the strict tag shape fails closed against every
+          # other (especially future production) release.
+          dev_tag = re.compile(r"^dev-(\d+)-([0-9a-f]{40})$")
+          dev_releases = []
+          page = 1
+          while True:
+              batch = call(f"/repos/{repo}/releases?per_page=50&page={page}")
+              if not batch:
+                  break
+              for release in batch:
+                  match = dev_tag.match(release.get("tag_name") or "")
+                  if match:
+                      dev_releases.append({
+                          "id": release["id"],
+                          "tag": release["tag_name"],
+                          "run": int(match.group(1)),
+                          "published": release.get("published_at") or release.get("created_at") or "",
+                      })
+              if len(batch) < 50:
+                  break
+              page += 1
+          dev_releases.sort(key=lambda item: item["run"], reverse=True)
+          print(f"development releases present: {len(dev_releases)}")
+
+          now = time.time()
+          deletable = []
+          for index, release in enumerate(dev_releases):
+              stamp = release["published"].replace("Z", "+00:00")
+              try:
+                  age_days = (now - time.mktime(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))) / 86400
+              except ValueError:
+                  age_days = None
+              keep = index < keep_count or (age_days is not None and age_days <= keep_days)
+              if not keep:
+                  deletable.append(release)
+          print(f"retention: newest {keep_count} and all releases within {keep_days} days")
+          print(f"releases beyond retention: {len(deletable)}")
+          if not deletable:
+              open(tag_list_path, "w").close()
+              print("nothing to delete")
+              raise SystemExit(0)
+          for release in deletable:
+              action = "would delete" if dry_run else "deleting"
+              print(f"{action}: {release['tag']} (id {release['id']})")
+          open(tag_list_path, "w").write("\n".join(item["tag"] for item in deletable) + "\n")
+          if dry_run:
+              print("dry run: no release was deleted")
+              raise SystemExit(0)
+          failures = 0
+          for release in deletable:
+              try:
+                  call(f"/repos/{repo}/releases/{release['id']}", method="DELETE")
+                  print(f"deleted release {release['tag']} (id {release['id']})")
+              except urllib.error.HTTPError as error:
+                  failures += 1
+                  print(f"release deletion failed for {release['tag']}: {error.code} {error.read().decode()[:200]}")
+          if failures:
+              print(f"{failures} release deletions failed")
+              raise SystemExit(1)
+          print(f"cleanup complete: {len(deletable)} releases removed, {len(dev_releases) - len(deletable)} kept")
+          PY
+      - name: Prune the tags of deleted development releases
+        if: ${{ inputs.dry_run != 'true' }}
+        env:
+          TOKEN: ${{ github.token }}
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG_LIST: $RUNNER_TEMP/dev-cleanup-tags.txt
+        run: |
+          set -eu
+          [ -f "$TAG_LIST" ] || { echo 'tag list missing'; exit 1; }
+          token=${AUTOMATION_TOKEN:-$TOKEN}
+          host=${GITHUB_SERVER_URL:-https://git.gozdzik.online}
+          count=0
+          while read -r tag; do
+            [ -n "$tag" ] || continue
+            git -c http.extraheader="Authorization: token $token" push "$host/$REPO.git" ":refs/tags/$tag"
+            count=$((count + 1))
+          done < "$TAG_LIST"
+          echo "pruned $count development release tags"
