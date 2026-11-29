@@ -74,9 +74,10 @@ jobs:
           # non-fast-forward check.
           git -c http.extraheader="Authorization: token $TOKEN" push --force \
             "$host/$REPO.git" HEAD:refs/heads/"$branch"
-          # The job token may not create pull requests on this instance.
-          # Try the pull request API, then an issue, then fail visibly with
-          # the direct proposal link so the scheduled run stays actionable.
+          # The instance sits behind Cloudflare and rejects the default
+          # Python-urllib user agent (403/1010), so every request here
+          # carries an explicit user agent. Pull request creation prefers
+          # the automation token; without it the job token is used.
           if python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
           import json
           import os
@@ -92,13 +93,11 @@ jobs:
               "base": "main",
               "body": body,
           }
-          # The job token may not create pull requests on this instance; the
-          # automation token from the repository secret owns that step.
           token = os.environ.get("AUTOMATION_TOKEN") or os.environ["TOKEN"]
           request = urllib.request.Request(
               f"{api_base}/repos/{repo}/pulls",
               data=json.dumps(pr_payload).encode(),
-              headers={"Authorization": "token " + token, "Content-Type": "application/json"},
+              headers={"Authorization": "token " + token, "Content-Type": "application/json", "User-Agent": "urbackupos-engine-pin-watch/1.0"},
               method="POST",
           )
           try:
@@ -128,7 +127,7 @@ jobs:
           request = urllib.request.Request(
               f"{api_base}/repos/{repo}/issues",
               data=json.dumps(issue_payload).encode(),
-              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
+              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json", "User-Agent": "urbackupos-engine-pin-watch/1.0"},
               method="POST",
           )
           try:
