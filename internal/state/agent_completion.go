@@ -16,6 +16,31 @@ type AgentCompletionCandidate struct {
 	Phase    string
 }
 
+// checkedAgentCompletionObservation re-reads the authenticated dispatch
+// observation inside the resolving transaction. The completion owner enumerated
+// its candidate earlier; a negative observation recorded in between must block
+// the commit instead of being overrun by a verified native snapshot. Missing,
+// foreign-epoch or unreadable dispatch evidence fails closed as well.
+func checkedAgentCompletionObservation(ctx context.Context, db schemaReader, c Claim, epoch string) error {
+	var identity string
+	var sequence int64
+	var hash, payload string
+	if db.QueryRowContext(ctx, "SELECT identity_id,last_sequence,observation_hash,observation_json FROM agent_dispatches WHERE execution_id=? AND job_id=? AND policy_id=? AND owner_epoch=?", c.ExecutionID, c.ID, c.PolicyID, epoch).Scan(&identity, &sequence, &hash, &payload) != nil {
+		return errDispatch
+	}
+	if !validID(identity) {
+		return errDispatch
+	}
+	report, err := checkedDispatchObservation(sequence, hash, payload, c.ID, c.ExecutionID)
+	if err != nil {
+		return errDispatch
+	}
+	if report.Phase == "failed" || report.Phase == "awaiting_reconciliation" {
+		return errDispatch
+	}
+	return nil
+}
+
 // AgentCompletionCandidates observes only existing agent dispatches whose
 // claims are currently held: running/reconciling state with a live lease, kind
 // backup, current owner epoch, dispatch row bound to the same job/policy, and a

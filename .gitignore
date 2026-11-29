@@ -13,3 +13,4 @@ identity.txt
 *.pem
 .env
 .env.*
+__pycache__/

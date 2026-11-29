@@ -26,7 +26,7 @@ DEF_LINE_RE = re.compile(r"^\|\s*((?:REQ|SEC)-[A-Z]+(?:-[0-9]+)?)\s*\|")
 
 def markdown_files():
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [d for d in dirnames if d not in (".git", "node_modules")]
+        dirnames[:] = [d for d in dirnames if d not in (".git", ".build", "node_modules")]
         for name in sorted(filenames):
             if name.endswith(".md"):
                 yield os.path.join(dirpath, name)
