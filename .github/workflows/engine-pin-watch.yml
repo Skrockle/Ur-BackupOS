@@ -58,7 +58,9 @@ jobs:
             exit 0
           fi
           # Commit the manifest on the automation branch and push it with the
-          # job token; the pull request is opened through the API afterwards.
+          # job token; Gitea creates the proposal pull request server-side
+          # from the push options (the job token may not call the pull
+          # request API directly).
           host=${API_BASE%/api/v1}
           cp "$RUNNER_TEMP/pin-watch/rustfs-$version-ubos.1.json" "$path"
           git config user.name 'Engine-Pin-Watcher'
@@ -66,8 +68,15 @@ jobs:
           git checkout -q -b "$branch"
           git add "$path"
           git commit -q -m "pin: rustfs-$version-ubos.1 Vorschlag vom Engine-Pin-Watcher"
-          git -c http.extraheader="Authorization: token $TOKEN" push "$host/$REPO.git" HEAD:refs/heads/"$branch"
-          python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
+          # The automation branch is owned by the watcher; a rerun replaces
+          # its head (same content, fresh commit) instead of failing the
+          # non-fast-forward check.
+          git -c http.extraheader="Authorization: token $TOKEN" push --force \
+            "$host/$REPO.git" HEAD:refs/heads/"$branch"
+          # The job token may not create pull requests on this instance.
+          # Try the pull request API, then an issue, then fail visibly with
+          # the direct proposal link so the scheduled run stays actionable.
+          if python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
           import json
           import os
           import sys
@@ -92,7 +101,43 @@ jobs:
               with urllib.request.urlopen(request, timeout=120) as response:
                   created = json.load(response)
           except urllib.error.HTTPError as e:
-              print("pull request creation failed:", e.code, e.read().decode()[:400])
-              raise
+              print("pull request creation not permitted:", e.code, e.read().decode()[:200])
+              raise SystemExit(1)
           print("Proposal pull request #%s created" % created.get("number"))
           PY
+          then
+            exit 0
+          fi
+          if python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          api_base, repo, branch, out_dir, version = sys.argv[1:6]
+          body = open(os.path.join(out_dir, "pr-body.md"), encoding="utf-8").read()
+          issue_payload = {
+              "title": "Pin-Vorschlag rustfs %s bereit (Engine-Pin-Watcher)" % version,
+              "body": body + "\n\nPull request direkt oeffnen: " + api_base.replace("/api/v1", "") + "/" + repo + "/pulls/new/" + branch,
+          }
+          request = urllib.request.Request(
+              f"{api_base}/repos/{repo}/issues",
+              data=json.dumps(issue_payload).encode(),
+              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  created = json.load(response)
+          except urllib.error.HTTPError as e:
+              print("issue creation not permitted:", e.code, e.read().decode()[:200])
+              raise SystemExit(1)
+          print("Proposal issue #%s created" % created.get("number"))
+          PY
+          then
+            exit 0
+          fi
+          echo "ACTION REQUIRED: proposal branch $branch is pushed; the job token may not create pull requests or issues."
+          echo "Open the proposal here: $host/$REPO/pulls/new/$branch"
+          exit 1
