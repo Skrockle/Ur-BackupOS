@@ -40,6 +40,7 @@ jobs:
         if: ${{ env.WATCH_STATE == 'update' && inputs.dry_run != 'true' && github.ref == 'refs/heads/main' }}
         env:
           TOKEN: ${{ github.token }}
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
           API_BASE: ${{ github.api_url }}
           REPO: ${{ github.repository }}
         run: |
@@ -91,10 +92,13 @@ jobs:
               "base": "main",
               "body": body,
           }
+          # The job token may not create pull requests on this instance; the
+          # automation token from the repository secret owns that step.
+          token = os.environ.get("AUTOMATION_TOKEN") or os.environ["TOKEN"]
           request = urllib.request.Request(
               f"{api_base}/repos/{repo}/pulls",
               data=json.dumps(pr_payload).encode(),
-              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
+              headers={"Authorization": "token " + token, "Content-Type": "application/json"},
               method="POST",
           )
           try:
