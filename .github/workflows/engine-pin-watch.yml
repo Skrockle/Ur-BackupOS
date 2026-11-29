@@ -57,30 +57,25 @@ jobs:
             echo "Open proposal pull request already exists for $branch"
             exit 0
           fi
-          python3 - "$RUNNER_TEMP/pin-watch/rustfs-$version-ubos.1.json" "$API_BASE" "$REPO" "$branch" "$path" "$version" <<'PY'
-          import base64
+          # Commit the manifest on the automation branch and push it with the
+          # job token; the pull request is opened through the API afterwards.
+          host=${API_BASE%/api/v1}
+          cp "$RUNNER_TEMP/pin-watch/rustfs-$version-ubos.1.json" "$path"
+          git config user.name 'Engine-Pin-Watcher'
+          git config user.email 'noreply@git.gozdzik.online'
+          git checkout -q -b "$branch"
+          git add "$path"
+          git commit -q -m "pin: rustfs-$version-ubos.1 Vorschlag vom Engine-Pin-Watcher"
+          git -c http.extraheader="Authorization: token $TOKEN" push "$host/$REPO.git" HEAD:refs/heads/"$branch"
+          python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
           import json
           import os
           import sys
+          import urllib.error
           import urllib.request
 
-          manifest_path, api_base, repo, branch, path, version = sys.argv[1:7]
-          content = open(manifest_path, "rb").read()
-          body = open(os.path.join(os.path.dirname(manifest_path), "pr-body.md"), encoding="utf-8").read()
-          payload = {
-              "branch": "main",
-              "new_branch": True,
-              "content": base64.b64encode(content).decode(),
-              "message": "pin: rustfs-%s-ubos.1 Vorschlag vom Engine-Pin-Watcher" % version,
-          }
-          request = urllib.request.Request(
-              f"{api_base}/repos/{repo}/contents/{path}",
-              data=json.dumps(payload).encode(),
-              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
-              method="PUT",
-          )
-          with urllib.request.urlopen(request, timeout=120) as response:
-              json.load(response)
+          api_base, repo, branch, out_dir, version = sys.argv[1:6]
+          body = open(os.path.join(out_dir, "pr-body.md"), encoding="utf-8").read()
           pr_payload = {
               "title": "Pin-Vorschlag: rustfs %s (Engine-Pin-Watcher)" % version,
               "head": branch,
@@ -93,7 +88,11 @@ jobs:
               headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
               method="POST",
           )
-          with urllib.request.urlopen(request, timeout=120) as response:
-              created = json.load(response)
+          try:
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  created = json.load(response)
+          except urllib.error.HTTPError as e:
+              print("pull request creation failed:", e.code, e.read().decode()[:400])
+              raise
           print("Proposal pull request #%s created" % created.get("number"))
           PY
