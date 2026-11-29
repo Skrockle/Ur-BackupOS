@@ -1,0 +1,99 @@
+name: Engine-Pin-Watcher
+
+on:
+  schedule:
+    # Daily, away from the daily Full CI run (03:17 UTC) and the weekly
+    # hardware runner diagnose (04:43 UTC Monday).
+    - cron: '43 5 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Detect and verify only; do not create the proposal branch or pull request'
+        default: 'false'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: engine-pin-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Detect upstream engine releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the pinned rustfs version with the latest upstream release
+        run: |
+          set -eu
+          python3 scripts/engine-pin-watch.py --backends deploy/backends --out "$RUNNER_TEMP/pin-watch"
+          echo "WATCH_STATE=$(cat "$RUNNER_TEMP/pin-watch/state")" >> "$GITHUB_ENV"
+      - name: Stop when the pinned version is current
+        if: ${{ env.WATCH_STATE != 'update' }}
+        run: echo 'No new rustfs release; nothing to propose.'
+      - name: Publish the proposal branch and pull request
+        if: ${{ env.WATCH_STATE == 'update' && inputs.dry_run != 'true' && github.ref == 'refs/heads/main' }}
+        env:
+          TOKEN: ${{ github.token }}
+          API_BASE: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          [ -n "$API_BASE" ] || { echo 'github.api_url is not set'; exit 1; }
+          version=$(cat "$RUNNER_TEMP/pin-watch/version")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'invalid version'; exit 1; }
+          branch="automation/rustfs-pin-$version"
+          path="deploy/backends/rustfs-$version-ubos.1.json"
+          auth="Authorization: token $TOKEN"
+          # Idempotency: an open proposal PR for this branch ends the run.
+          existing=$(curl -sfS "$API_BASE/repos/$REPO/pulls?state=open&limit=50" -H "$auth" \
+            | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("\n".join(r["head"]["ref"] for r in rows))')
+          if printf '%s\n' "$existing" | grep -qx "$branch"; then
+            echo "Open proposal pull request already exists for $branch"
+            exit 0
+          fi
+          python3 - "$RUNNER_TEMP/pin-watch/$path" "$API_BASE" "$REPO" "$branch" "$path" "$version" <<'PY'
+          import base64
+          import json
+          import os
+          import sys
+          import urllib.request
+
+          manifest_path, api_base, repo, branch, path, version = sys.argv[1:7]
+          content = open(manifest_path, "rb").read()
+          body = open(os.path.join(os.path.dirname(manifest_path), "pr-body.md"), encoding="utf-8").read()
+          payload = {
+              "branch": "main",
+              "new_branch": True,
+              "content": base64.b64encode(content).decode(),
+              "message": "pin: rustfs-%s-ubos.1 Vorschlag vom Engine-Pin-Watcher" % version,
+          }
+          request = urllib.request.Request(
+              f"{api_base}/repos/{repo}/contents/{path}",
+              data=json.dumps(payload).encode(),
+              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
+              method="PUT",
+          )
+          with urllib.request.urlopen(request, timeout=120) as response:
+              json.load(response)
+          pr_payload = {
+              "title": "Pin-Vorschlag: rustfs %s (Engine-Pin-Watcher)" % version,
+              "head": branch,
+              "base": "main",
+              "body": body,
+          }
+          request = urllib.request.Request(
+              f"{api_base}/repos/{repo}/pulls",
+              data=json.dumps(pr_payload).encode(),
+              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(request, timeout=120) as response:
+              created = json.load(response)
+          print("Proposal pull request #%s created" % created.get("number"))
+          PY
