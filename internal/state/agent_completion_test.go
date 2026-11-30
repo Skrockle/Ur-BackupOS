@@ -47,10 +47,11 @@ func recordAgentStatus(t *testing.T, s *Store, fingerprint string, claim Claim, 
 }
 
 func TestAgentCompletionCandidatesReturnHeldDispatches(t *testing.T) {
-	s, dir, claim, _ := agentCompletionFixture(t)
+	s, dir, claim, fingerprint := agentCompletionFixture(t)
 	defer s.Close()
 	ctx := context.Background()
 	now := time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, claim, "ended", "", 1, now)
 	before, e := s.InspectClaim(ctx, claim, now)
 	if e != nil {
 		t.Fatal(e)
@@ -97,10 +98,11 @@ func TestAgentCompletionCandidatesReturnHeldDispatches(t *testing.T) {
 }
 
 func TestAgentCompletionCandidatesRejectUnboundAndLostClaims(t *testing.T) {
-	s, _, claim, _ := agentCompletionFixture(t)
+	s, _, claim, fingerprint := agentCompletionFixture(t)
 	defer s.Close()
 	ctx := context.Background()
 	now := time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, claim, "ended", "", 1, now)
 	if e := s.Enqueue(ctx, Job{ID: "job-3", PolicyID: "daily"}); e != nil {
 		t.Fatal(e)
 	}
@@ -188,13 +190,14 @@ func TestAgentCompletionResolveRejectsNewerNegativeObservation(t *testing.T) {
 	s, _, claim, fingerprint := agentCompletionFixture(t)
 	defer s.Close()
 	ctx, now := context.Background(), time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, claim, "ended", "", 1, now)
 	candidates, e := s.AgentCompletionCandidates(ctx, now)
 	if e != nil || len(candidates) != 1 {
 		t.Fatal("held dispatch not enumerated", e, candidates)
 	}
 	// The failure report lands after enumeration and before the completion
 	// owner resolves: the stale candidate must never commit success.
-	recordAgentStatus(t, s, fingerprint, claim, "failed", "native_failure", 1, now)
+	recordAgentStatus(t, s, fingerprint, claim, "failed", "native_failure", 2, now)
 	outcome := Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: strings.Repeat("d", 64), Quiescent: true}
 	if e = s.ResolveAgentCompletion(ctx, claim, now, outcome); e == nil {
 		t.Fatal("newer negative observation did not block the agent commit")
@@ -208,18 +211,71 @@ func TestAgentCompletionResolveRejectsNewerNegativeObservation(t *testing.T) {
 	}
 }
 
-func TestAgentCompletionResolveCommitsWithNonNegativeObservation(t *testing.T) {
+func TestAgentCompletionResolveRequiresEndedTerminalObservation(t *testing.T) {
 	s, _, claim, fingerprint := agentCompletionFixture(t)
 	defer s.Close()
 	ctx, now := context.Background(), time.Now().UTC()
+	// A progress-only observation proves no process end: silence must fence.
 	recordAgentStatus(t, s, fingerprint, claim, "uploading", "", 1, now)
 	reference := strings.Repeat("d", 64)
-	if e := s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: reference, Quiescent: true}); e != nil {
-		t.Fatal("progress observation blocked a verified commit", e)
+	if e := s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: reference, Quiescent: true}); e == nil {
+		t.Fatal("progress observation without terminal end committed")
 	}
 	inventory, e := s.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || inventory[0].State != "running" || inventory[0].Reference != "" {
+		t.Fatal("fenced resolve changed job state or minted a reference", e, inventory)
+	}
+	// The terminal process-end observation is the only admitting last word.
+	recordAgentStatus(t, s, fingerprint, claim, "ended", "", 2, now)
+	if e := s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: reference, Quiescent: true}); e != nil {
+		t.Fatal("terminal ended observation blocked a verified commit", e)
+	}
+	inventory, e = s.Inventory(ctx)
 	if e != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != reference {
 		t.Fatal("verified commit was not recorded", e, inventory)
+	}
+}
+
+func TestAgentCompletionResolveFencesWithoutAnyObservation(t *testing.T) {
+	s, _, claim, _ := agentCompletionFixture(t)
+	defer s.Close()
+	ctx, now := context.Background(), time.Now().UTC()
+	candidates, e := s.AgentCompletionCandidates(ctx, now)
+	if e != nil || len(candidates) != 0 {
+		t.Fatal("silent dispatch enumerated as completable", e, candidates)
+	}
+	if e := s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: strings.Repeat("d", 64), Quiescent: true}); e == nil {
+		t.Fatal("silent agent failure committed")
+	}
+	inventory, e := s.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || inventory[0].State != "running" || inventory[0].Reference != "" {
+		t.Fatal("fenced resolve changed job state or minted a reference", e, inventory)
+	}
+}
+
+func TestAgentCompletionCandidatesRejectProgressObservations(t *testing.T) {
+	s, _, first, fingerprint := agentCompletionFixture(t)
+	defer s.Close()
+	now := time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, first, "scanning", "", 1, now)
+	candidates, e := s.AgentCompletionCandidates(context.Background(), now)
+	if e != nil || len(candidates) != 0 {
+		t.Fatal("progress observation enumerated as completable", e, candidates)
+	}
+}
+
+func TestAgentCompletionResolveRejectsLateFailedAfterEnded(t *testing.T) {
+	s, _, claim, fingerprint := agentCompletionFixture(t)
+	defer s.Close()
+	ctx, now := context.Background(), time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, claim, "ended", "", 1, now)
+	candidates, e := s.AgentCompletionCandidates(ctx, now)
+	if e != nil || len(candidates) != 1 {
+		t.Fatal("ended execution not enumerated", e, candidates)
+	}
+	recordAgentStatus(t, s, fingerprint, claim, "failed", "native_failure", 2, now)
+	if e := s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: strings.Repeat("d", 64), Quiescent: true}); e == nil {
+		t.Fatal("late failed correction after ended committed")
 	}
 }
 
@@ -248,10 +304,11 @@ func TestAgentCompletionResolveFailsClosedOnUnboundDispatch(t *testing.T) {
 }
 
 func TestAgentCompletionCandidatesIgnoreUnownedReconcilingClaims(t *testing.T) {
-	s, _, claim, _ := agentCompletionFixture(t)
+	s, _, claim, fingerprint := agentCompletionFixture(t)
 	defer s.Close()
 	ctx := context.Background()
 	now := time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, claim, "ended", "", 1, now)
 	candidates, e := s.AgentCompletionCandidates(ctx, now)
 	if e != nil || len(candidates) != 1 {
 		t.Fatal(e, candidates)

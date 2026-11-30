@@ -207,10 +207,23 @@ func agentCompletionSecondClaim(t *testing.T, store *state.Store) error {
 	return err
 }
 
+func recordTerminalEnded(t *testing.T, store *state.Store, fingerprint string, claim state.Claim, sequence uint64) {
+	t.Helper()
+	report := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: sequence, Phase: "ended"}
+	data, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordAgentStatus(context.Background(), fingerprint, data, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
-	store, claim, _ := agentCompletionFixture(t)
+	store, claim, fingerprint := agentCompletionFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	recordTerminalEnded(t, store, fingerprint, claim, 1)
 	snapshotID := strings.Repeat("d", 64)
 	verifier := &fakeCompletionVerifier{verified: map[string]native.VerifiedAgentSnapshot{claim.ExecutionID: {SnapshotID: snapshotID, SnapshotDigest: strings.Repeat("e", 64)}}}
 	service := &agentCompletionService{verifier: verifier, store: store, poll: 5 * time.Millisecond, operation: 2 * time.Second, lease: time.Second}
@@ -248,9 +261,10 @@ func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
 }
 
 func TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence(t *testing.T) {
-	store, claim, _ := agentCompletionFixture(t)
+	store, claim, fingerprint := agentCompletionFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	recordTerminalEnded(t, store, fingerprint, claim, 1)
 	verifier := &fakeCompletionVerifier{err: native.ErrUncertain}
 	service := &agentCompletionService{verifier: verifier, store: store, poll: 5 * time.Millisecond, operation: 2 * time.Second, lease: time.Second}
 	if err := service.start(ctx); err != nil {
@@ -320,7 +334,7 @@ type lateFailedCompletionVerifier struct {
 }
 
 func (v *lateFailedCompletionVerifier) Verify(ctx context.Context, c state.Claim) (native.VerifiedAgentSnapshot, error) {
-	report := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: c.ID, ExecutionID: c.ExecutionID, Sequence: 1, Phase: "failed", ErrorCode: "native_failure"}
+	report := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: c.ID, ExecutionID: c.ExecutionID, Sequence: 2, Phase: "failed", ErrorCode: "native_failure"}
 	data, err := json.Marshal(report)
 	if err != nil {
 		return native.VerifiedAgentSnapshot{}, native.ErrProtocol
@@ -339,6 +353,7 @@ func TestAgentCompletionServiceRefusesCommitAfterLateFailedReport(t *testing.T) 
 	snapshotID := strings.Repeat("d", 64)
 	verifier := &lateFailedCompletionVerifier{store: store, fingerprint: fingerprint, claim: claim, snapshot: snapshotID}
 	service := &agentCompletionService{verifier: verifier, store: store, poll: time.Hour, operation: 2 * time.Second, lease: time.Second}
+	recordTerminalEnded(t, store, fingerprint, claim, 1)
 	candidates, err := store.AgentCompletionCandidates(ctx, time.Now().UTC())
 	if err != nil || len(candidates) != 1 {
 		t.Fatal("held dispatch not enumerated", err, candidates)

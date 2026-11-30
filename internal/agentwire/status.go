@@ -27,6 +27,8 @@ type Status struct {
 }
 
 // DecodeStatus deliberately has no success/committed phase or raw error field.
+// "ended" is the terminal process-end observation: it admits nothing by itself
+// and never asserts a backend outcome.
 // Binding and sequence ordering must additionally be checked by the durable
 // authenticated job owner; syntactically valid agent data is not authorization.
 func DecodeStatus(data []byte) (Status, error) {
@@ -38,7 +40,7 @@ func DecodeStatus(data []byte) (Status, error) {
 		return Status{}, ErrMessage
 	}
 	switch s.Phase {
-	case "scanning", "uploading", "awaiting_reconciliation":
+	case "scanning", "uploading", "awaiting_reconciliation", "ended":
 		if s.ErrorCode != "" {
 			return Status{}, ErrMessage
 		}

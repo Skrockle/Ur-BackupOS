@@ -14,6 +14,7 @@ import (
 	"errors"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"ur-backupos/internal/agentgrant"
@@ -306,33 +307,59 @@ func (r *Runner) attempt(ctx context.Context, offer agentwire.Offer) error {
 	}
 	// The feed writes the plan and bounded heartbeats on the observation's
 	// stop gate: a dead watchdog closes the control end and ends the own
-	// launcher without producing an unlock proof.
+	// launcher without producing an unlock proof. The wrapper records a lost
+	// watchdog re-fetch separately: FeedHeartbeats reports the normal
+	// cancellation and a lost watchdog with the same error.
 	feedCtx, cancelFeed := context.WithCancel(watch.Context())
 	feedDone := make(chan error, 1)
-	go func() { feedDone <- sourceexec.Feed(feedCtx, writer, plan, watch.CurrentOffer) }()
+	var watchdogLost atomic.Bool
+	observed := watch.CurrentOffer
+	go func() {
+		feedDone <- sourceexec.Feed(feedCtx, writer, plan, func() (agentwire.Offer, error) {
+			offer, e := observed()
+			if e != nil {
+				watchdogLost.Store(true)
+			}
+			return offer, e
+		})
+	}()
 	// Status reports are unverifiable observations. The first profile
 	// invents no counters, no success phase and never state.Outcome; a lost
 	// response is retried once as the identical repeat, which stays a 204 on
 	// the controller.
-	r.report(ctx, expected, phaseScanning, 1)
-	_ = execution.Wait()
+	r.report(ctx, expected, phaseScanning, 1, "")
+	waitErr := execution.Wait()
 	cancelFeed()
 	<-feedDone
-	r.report(ctx, expected, phaseAwaiting, 2)
+	switch {
+	case watchdogLost.Load() || watch.Context().Err() != nil:
+		// The stop gate was cut: no trustworthy process-group observation
+		// remains, so the run reports reconciliation instead of an end.
+		r.report(ctx, expected, phaseAwaiting, 2, "")
+	case waitErr != nil:
+		// A nonzero launcher end is a blocking observation, never success
+		// authority; the independent completion owner stays the commit owner.
+		r.report(ctx, expected, phaseFailed, 2, errorCodeNativeFailure)
+	default:
+		r.report(ctx, expected, phaseEnded, 2, "")
+	}
 	return nil
 }
 
 const (
-	phaseScanning = "scanning"
-	phaseAwaiting = "awaiting_reconciliation"
+	phaseScanning          = "scanning"
+	phaseEnded             = "ended"
+	phaseFailed            = "failed"
+	phaseAwaiting          = "awaiting_reconciliation"
+	errorCodeNativeFailure = "native_failure"
 )
 
 // reportRetryDelay covers one lost controller response without inventing
 // progress: the identical repeat stays a 204 on the controller.
 const reportRetryDelay = time.Second
 
-func (r *Runner) report(ctx context.Context, offer agentwire.Offer, phase string, sequence uint64) {
-	status := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: offer.JobID, ExecutionID: offer.ExecutionID, Sequence: sequence, Phase: phase}
+func (r *Runner) report(ctx context.Context, offer agentwire.Offer, phase string, sequence uint64, errorCode string) {
+	status := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: offer.JobID, ExecutionID: offer.ExecutionID, Sequence: sequence, Phase: phase, ErrorCode: errorCode}
 	if r.reportFn(ctx, offer, status) == nil || ctx.Err() != nil {
 		return
 	}

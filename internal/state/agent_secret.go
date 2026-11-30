@@ -39,7 +39,7 @@ func (s *Store) SealAgentJobSecret(ctx context.Context, c Claim, fingerprint str
 			return errVault
 		}
 		previous, e := checkedDispatchObservation(sequence, digest, observation, current.ID, current.ExecutionID)
-		if e != nil || previous.Phase == "failed" || previous.Phase == "awaiting_reconciliation" {
+		if e != nil || previous.Phase == "failed" || previous.Phase == "awaiting_reconciliation" || previous.Phase == "ended" {
 			return errVault
 		}
 		var source, repository string

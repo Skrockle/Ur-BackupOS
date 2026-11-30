@@ -62,3 +62,17 @@ func TestFailureUsesClosedErrorCodes(t *testing.T) {
 		t.Fatal("unclassified failure accepted")
 	}
 }
+
+func TestEndedCarriesNoErrorCode(t *testing.T) {
+	s := validStatus()
+	s.Phase = "ended"
+	data, _ := json.Marshal(s)
+	if _, e := DecodeStatus(data); e != nil {
+		t.Fatal("terminal process-end observation rejected", e)
+	}
+	s.ErrorCode = "native_failure"
+	data, _ = json.Marshal(s)
+	if _, e := DecodeStatus(data); e == nil {
+		t.Fatal("ended with an error code accepted")
+	}
+}

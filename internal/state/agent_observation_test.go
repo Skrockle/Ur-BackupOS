@@ -159,3 +159,49 @@ func TestAgentProgressCannotOverwriteCorruptedPreviousReceipt(t *testing.T) {
 		t.Fatal("new status silently repaired corrupted prior receipt")
 	}
 }
+
+func TestEndedObservationAdmitsOnlyFailedCorrections(t *testing.T) {
+	s, _ := testStore(t)
+	defer s.Close()
+	seed(t, s)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	cert := testCredential(t, 401, now)
+	token, e := s.InviteIdentity(ctx, agentPrincipal(), cert, now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = s.EnrollIdentity(ctx, token, cert, now); e != nil {
+		t.Fatal(e)
+	}
+	c, e := s.ClaimNext(ctx, now, 1, time.Minute)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.BindAgentDispatch(ctx, c, "agent-1", now); e != nil {
+		t.Fatal(e)
+	}
+	record := func(sequence uint64, phase, errorCode string) error {
+		v := agentwire.Status{ProtocolVersion: 1, JobID: c.ID, ExecutionID: c.ExecutionID, Sequence: sequence, Phase: phase, ErrorCode: errorCode}
+		b, e := json.Marshal(v)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return s.RecordAgentStatus(ctx, cert.Fingerprint(), b, now)
+	}
+	if e = record(1, "uploading", ""); e != nil {
+		t.Fatal(e)
+	}
+	if e = record(2, "ended", ""); e != nil {
+		t.Fatal("terminal ended observation rejected", e)
+	}
+	if e = record(3, "uploading", ""); e == nil {
+		t.Fatal("progress after ended accepted")
+	}
+	if e = record(3, "ended", ""); e == nil {
+		t.Fatal("second ended accepted")
+	}
+	if e = record(3, "failed", "native_failure"); e != nil {
+		t.Fatal("late failed correction after ended rejected", e)
+	}
+}

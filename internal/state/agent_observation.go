@@ -51,7 +51,7 @@ func (s *Store) RecordAgentStatus(ctx context.Context, fingerprint string, data 
 			return errDispatch
 		}
 		if sequence > 0 {
-			if previous.Phase == "failed" || previous.Phase == "awaiting_reconciliation" || report.FilesObserved < previous.FilesObserved || report.BytesObserved < previous.BytesObserved || (previous.Phase == "uploading" && report.Phase == "scanning") {
+			if previous.Phase == "failed" || previous.Phase == "awaiting_reconciliation" || (previous.Phase == "ended" && report.Phase != "failed") || report.FilesObserved < previous.FilesObserved || report.BytesObserved < previous.BytesObserved || (previous.Phase == "uploading" && report.Phase == "scanning") {
 				return errDispatch
 			}
 		}

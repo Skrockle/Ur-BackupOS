@@ -17,10 +17,12 @@ type AgentCompletionCandidate struct {
 }
 
 // checkedAgentCompletionObservation re-reads the authenticated dispatch
-// observation inside the resolving transaction. The completion owner enumerated
-// its candidate earlier; a negative observation recorded in between must block
-// the commit instead of being overrun by a verified native snapshot. Missing,
-// foreign-epoch or unreadable dispatch evidence fails closed as well.
+// observation inside the resolving transaction. The evidence contract requires
+// the last durable observation to be exactly the terminal process-end report
+// ("ended"): a negative observation recorded in between must block the commit,
+// and so must silence — a progress-only or missing observation proves no
+// process end. Foreign-epoch or unreadable dispatch evidence fails closed as
+// well. The terminal observation admits; it never asserts the backend outcome.
 func checkedAgentCompletionObservation(ctx context.Context, db schemaReader, c Claim, epoch string) error {
 	var identity string
 	var sequence int64
@@ -35,7 +37,7 @@ func checkedAgentCompletionObservation(ctx context.Context, db schemaReader, c C
 	if err != nil {
 		return errDispatch
 	}
-	if report.Phase == "failed" || report.Phase == "awaiting_reconciliation" {
+	if report.Phase != "ended" {
 		return errDispatch
 	}
 	return nil
@@ -43,8 +45,8 @@ func checkedAgentCompletionObservation(ctx context.Context, db schemaReader, c C
 
 // AgentCompletionCandidates observes only existing agent dispatches whose
 // claims are currently held: running/reconciling state with a live lease, kind
-// backup, current owner epoch, dispatch row bound to the same job/policy, and a
-// last observation that is neither failed nor awaiting_reconciliation. Read
+// backup, current owner epoch, dispatch row bound to the same job/policy, and
+// the terminal process-end observation "ended" as the last report. Read
 // only: no outcome, lease or lock changes. Corrupted dispatch evidence fails
 // the whole observation instead of silently disappearing.
 func (s *Store) AgentCompletionCandidates(ctx context.Context, now time.Time) ([]AgentCompletionCandidate, error) {
@@ -77,7 +79,7 @@ func (s *Store) AgentCompletionCandidates(ctx context.Context, now time.Time) ([
 				rows.Close()
 				return errDispatch
 			}
-			if report.Phase == "failed" || report.Phase == "awaiting_reconciliation" {
+			if report.Phase != "ended" {
 				continue
 			}
 			candidates = append(candidates, candidate)

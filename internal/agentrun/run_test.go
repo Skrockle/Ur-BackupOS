@@ -417,7 +417,7 @@ func TestStatusBindsToRecheckedOfferAndIdenticalRepeatStaysAccepted(t *testing.T
 	want := []struct {
 		sequence uint64
 		phase    string
-	}{{1, "scanning"}, {2, "awaiting_reconciliation"}}
+	}{{1, "scanning"}, {2, "ended"}}
 	for index, expect := range want {
 		got := reports[index]
 		if got.status.Sequence != expect.sequence || got.status.Phase != expect.phase {
@@ -586,5 +586,29 @@ func TestNewRejectsIncompleteOrOutOfBoundsConfiguration(t *testing.T) {
 		if _, e := New(broken); e == nil {
 			t.Fatal("unsafe configuration accepted", name)
 		}
+	}
+}
+
+func TestExecuteReportsFailedTerminalOnWaitError(t *testing.T) {
+	f := newFixture(t, nil)
+	f.launcher.waitErr = errors.New("engine exited nonzero")
+	go func() { time.Sleep(50 * time.Millisecond); f.launcher.finish() }()
+	if e := f.runner.Execute(context.Background(), f.offer); e != nil {
+		t.Fatal("failed execution errored the run", e)
+	}
+	reports := f.transport.snapshotReports()
+	if len(reports) != 2 {
+		t.Fatal("unexpected report count", len(reports))
+	}
+	final := reports[1].status
+	if final.Sequence != 2 || final.Phase != "failed" || final.ErrorCode != "native_failure" {
+		t.Fatal("nonzero launcher exit did not report the failed terminal observation", final)
+	}
+	encoded, e := json.Marshal(final)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := agentwire.DecodeStatus(encoded); e != nil {
+		t.Fatal("reported status violates the wire contract", e)
 	}
 }
