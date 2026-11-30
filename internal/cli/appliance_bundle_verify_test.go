@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -141,6 +142,12 @@ func TestApplianceBundleVerifyRejectsMismatchingFileSets(t *testing.T) {
 			t.Fatal(err)
 		}
 		if err := os.Symlink("/etc/passwd", target); err != nil {
+			if runtime.GOOS == "windows" {
+				// Without SeCreateSymbolicLinkPrivilege (or developer mode) the
+				// fixture cannot be created; the rejection itself stays proven on
+				// POSIX runners and on privileged Windows runners.
+				t.Skipf("symlink fixture unavailable on this Windows runner: %v", err)
+			}
 			t.Fatal(err)
 		}
 		var out, errOut bytes.Buffer
