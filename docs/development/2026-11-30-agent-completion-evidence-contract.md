@@ -24,8 +24,17 @@
 - `internal/server`: `TestAgentCompletionServiceResolvesVerifiedAgentJob`, `TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence` und `TestAgentCompletionServiceRefusesCommitAfterLateFailedReport` laufen gegen die neue Vertragsschicht.
 - Volle Suite: 43 Pakete ohne Befund (`go test ./...`), `go vet ./...`, `make fmt-check`, `doc-audit.py` OK.
 
+## Nativer Laufzeitnachweis auf der Labor-VM (30.11., 22:07 MEZ)
+
+Auf `ur-backupos-dev` (UID 1000, transiente User-Unit `ubos-ap03-native-evd1.service`, Standardausgabe ueber private Pipe an `systemd-cat`) liefen beide erweiterten Labortests mit echten Binaries (restic-ubos.1, Digest gemaess Profil; `urbackupos-source-exec` aus dem Stand dieses Branches):
+
+- `TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob` (10,15 s): echte Engine-Verifikation der gebundenen Ausfuehrungsidentitaet; die Belegvertrags-Admission fencet den verifizierten Snapshot ohne terminale Beobachtung (Stiller Teillauf), die aufgezeichnete `ended`-Beobachtung loest ueber `ResolveAgentCompletion` auf; fremde Snapshots und stale Locks blocken.
+- `TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion` (8,78 s): vollstaendige Kette mit produktivem Agentclient — mTLS-Watch, gebundener age-Grant, gepinnter Launcher-Backup (echtes restic, Snapshot `609abb8f…`), der Runner meldet `ended` ueber den aufzeichnenden Transport, die Enumeration nimmt die Ausfuehrung auf, und `ResolveAgentCompletion` committet. Isolierter Journal-Marker-Check bestanden (7 Datensaetze bis Endmarke), Hostjournalfenster sauber (6 Datensaetze, 5 aus der ausfuehrenden Unit), 39 Fixture-Dateien (570.115 Bytes) ohne Klartextmarker, CLI-Restore inhaltsgeprueft.
+
+Uebertragene und SHA-256-abgeglichene Artefakte: Testbinary `b3440d10…`, `urbackupos-source-exec fe039969…`, `restic-ubos.1 0196ad08…` (Profil-Digest). Der Lauf ist Loopback-/Labor-, kein Betriebsnachweis.
+
 ## Grenzen und Offenes
 
-- Kein nativer VM-Laufzeitnachweis: Agent, Watchdog und Abschlussdienst liefen nur in den Portablen-Suiten bzw. Fakes.
 - Die Profilaktivierung (`server.New`-Quarantaene) bleibt gesperrt; alte Agenten ohne `ended`-Meldung bleiben dauerhaft gefencet.
+- Offen: eigenstaendige Entscheidung zur Reaktivierung der `agent_completion`-Profilaktivierung auf Basis des jetzt vollstaendig belegten Vertrags.
 - Keine Produktfreigabe, kein Rollout; `backup_ready` bleibt gesperrt.

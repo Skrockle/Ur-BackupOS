@@ -33,9 +33,10 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// agentRunController serves the real bound dispatch offer and accepts only
-// status reports that stayed on that offer.
-func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer) (*agentclient.Client, *int) {
+// agentRunController serves the real bound dispatch offer and records every
+// status report that stayed on that offer into the durable dispatch
+// observation, like the productive controller does.
+func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store *state.Store, fingerprint string) (*agentclient.Client, *int) {
 	t.Helper()
 	must := func(e error) {
 		t.Helper()
@@ -74,6 +75,11 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer) (*agen
 			if e != nil || status.JobID != offer.JobID || status.ExecutionID != offer.ExecutionID {
 				t.Error("agent run status left the re-checked offer")
 				w.WriteHeader(403)
+				return
+			}
+			if e := store.RecordAgentStatus(r.Context(), fingerprint, data, time.Now().UTC()); e != nil {
+				t.Error("agent run status report not durably recorded", e)
+				w.WriteHeader(400)
 				return
 			}
 			reports++
@@ -168,7 +174,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	must(e)
 	agentIdentity, e := secrets.ReadIdentity(filepath.Join(agentKeys, "identity.txt"))
 	must(e)
-	client, reports := agentRunController(t, f.l, offer)
+	client, reports := agentRunController(t, f.l, offer, s, credential.Fingerprint())
 	// The fixture guard must release the runtime before the pinned start owns it.
 	must(f.guard.Close())
 	audit, e := s.AuditStatus(ctx)
@@ -220,6 +226,13 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	if parsedInstance != audit.Instance || parsedPolicy != "daily" || parsedJob != "job" || parsedExecution != claim.ExecutionID {
 		t.Fatal("agent run snapshot identity differs")
 	}
+	// The evidence contract gates the resolve on the terminal process-end
+	// observation the real runner reported over the recording transport.
+	candidates, e := s.AgentCompletionCandidates(ctx, time.Now().UTC())
+	must(e)
+	if len(candidates) != 1 || candidates[0].Claim.ExecutionID != claim.ExecutionID || candidates[0].Identity != "agent" {
+		t.Fatal("terminal ended observation not enumerated for completion", candidates)
+	}
 	// The server-side completion owner verifies independently and is the sole
 	// success owner; the agent run never committed.
 	var repoConfig struct {
@@ -240,7 +253,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	if len(verified.SnapshotID) != 64 || verified.SnapshotID != points[0].ID {
 		t.Fatal("completion owner verified a different snapshot")
 	}
-	must(s.Resolve(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}))
+	must(s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}))
 	inventory, e := s.Inventory(ctx)
 	if e != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != verified.SnapshotID {
 		t.Fatal("server-side completion owner did not resolve the agent job", e, inventory)
