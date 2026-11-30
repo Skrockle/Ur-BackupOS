@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "status": "development-only",
+  "name": "rustfs",
+  "upstream_version": "1.0.7",
+  "profile": "rustfs-1.0.7-ubos.2",
+  "platform": "linux/amd64",
+  "distribution": "local-patched-build",
+  "upstream_source": "https://github.com/rustfs/rustfs.git",
+  "upstream_commit": "03c8a1733d57a6ffc3095f63f765d396f5d04a3a",
+  "source_tree": "06b9a32039a541f51a636d7a28bbba55a593795e",
+  "cargo_lock_sha256": "24fee456eb55d57906c7ad4ffc744657f0a840102cc6639af683803965bedaa6",
+  "patch_file": "rustfs-1.0.7-ubos.2.patch",
+  "patch_sha256": "64f02292eb3056b1b27a40533b49384c148398bed1f6227a538331ac75bd8feb",
+  "binary_name": "rustfs-1.0.7-ap36",
+  "binary_sha256": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+  "binary_bytes": 531248112,
+  "binary_version": "rustfs @03c8a17",
+  "build_profile": "debug",
+  "target_triple": "x86_64-unknown-linux-gnu",
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "scope": {
+    "pools": 1,
+    "erasure_sets": 1,
+    "qualified_width": 8,
+    "qualified_parity": 2
+  },
+  "fallback_profile": "rustfs-1.0.5-ubos.2",
+  "notes": "Isolated VM development candidate; a single verified synthetic replacement pair, not AP36 full matrix or release approval. The upstream release archive is a separate artifact."
+}

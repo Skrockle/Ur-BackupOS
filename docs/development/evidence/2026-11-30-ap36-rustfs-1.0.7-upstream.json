@@ -1,0 +1,55 @@
+{
+  "after": {
+    "buckets/pr79-heal/.metadata.bin": [
+      true,
+      true
+    ],
+    "config/iam/format.json": [
+      false,
+      false
+    ]
+  },
+  "artifact": "8b131651c6d348389b983dd9aa1d9cddce50480307ef2eb6835d88593e28a102",
+  "before": {
+    "buckets/pr79-heal/.metadata.bin": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "config/iam/format.json": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "checked_restore": true,
+  "complete": true,
+  "empty": {
+    "buckets/pr79-heal/.metadata.bin": [
+      false,
+      false
+    ],
+    "config/iam/format.json": [
+      false,
+      false
+    ]
+  },
+  "pair": [
+    0,
+    1
+  ],
+  "snapshot": "e7a754b84cd93129c7005f8d001d6953de6211ac3d044cec1dc2b82beb5f7db9",
+  "states": [
+    "completed"
+  ]
+}
