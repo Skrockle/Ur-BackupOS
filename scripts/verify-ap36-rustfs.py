@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from rustfs_pin import PROFILE, active_path, manifest
+from rustfs_pin import PROFILE, active_path, manifest, regular_file
 
 
 PINS = Path(__file__).resolve().parents[1] / "deploy/backends"
@@ -73,7 +73,7 @@ def main():
         if pin.get("distribution") == "local-patched-build":
             if pin["patch_file"] != f"{pin['profile']}.patch":
                 raise ValueError("manifest profile mismatch")
-            patch = path.with_suffix(".patch").read_bytes()
+            patch = regular_file(path.with_suffix(".patch")).read_bytes()
             if hashlib.sha256(patch).hexdigest() != pin["patch_sha256"]:
                 raise ValueError("patch SHA-256 mismatch")
         else:

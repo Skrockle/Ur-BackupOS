@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate AP36 replacement evidence; the isolated VM driver can produce it."""
 import argparse
+from collections import namedtuple
 import contextlib as c
 import hashlib
 import importlib.util
@@ -86,11 +87,139 @@ def out(*args):
     return run(*args, capture_output=True, text=True).stdout.strip()
 
 
+Mount = namedtuple('Mount', 'target root device private')
+
+
+def parse_mountinfo(text):
+    def unescape(field):
+        return re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), field)
+
+    rows = []
+    for line in text.splitlines():
+        before, sep, after = line.partition(' - ')
+        cols = before.split()
+        require(sep and len(cols) >= 6 and len(after.split()) == 3 and re.fullmatch(r'\d+:\d+', cols[2]),
+                'invalid mountinfo record')
+        target, root = P(unescape(cols[4])), P(unescape(cols[3]))
+        require(target.is_absolute() and root.is_absolute(), 'invalid mountinfo path')
+        private = not any(x.startswith(('shared:', 'master:', 'propagate_from:')) for x in cols[6:])
+        rows.append(Mount(target, root, cols[2], private))
+    require(any(x.target == P('/') for x in rows), 'mountinfo missing root')
+    return rows
+
+
+def mounts():
+    return parse_mountinfo(P('/proc/self/mountinfo').read_text())
+
+
+def require_private_lab(rows):
+    related = [x for x in rows if LAB.is_relative_to(x.target) or x.target.is_relative_to(LAB)]
+    require(related and all(x.private for x in related), 'lab mount tree is not private')
+
+
+def require_detached(rows, path, device, fsroot):
+    # Reject both nested foreign mountpoints and aliases of this fixture on its device.
+    require(not any(x.target.is_relative_to(path) or
+                    (x.device == device and x.root.is_relative_to(fsroot)) for x in rows),
+            f'fixture not fully detached: {path}')
+
+
+def mount_at(rows, target):
+    found = [x for x in rows if x.target == target]
+    require(len(found) <= 1, f'multiple mounts at {target}')
+    return found[0] if found else None
+
+
+def require_empty_mountpoint(target):
+    rows = mounts()
+    require_private_lab(rows)
+    require(not any(x.target.is_relative_to(target) for x in rows), f'mountpoint not empty: {target}')
+
+
+def unmount_owned(target, device, root):
+    for _ in range(4):
+        rows = mounts()
+        require_private_lab(rows)
+        existing = mount_at(rows, target)
+        require(not any(x.target != target and x.target.is_relative_to(target) for x in rows),
+                f'refusing unmount over nested mount: {target}')
+        if existing is None:
+            return
+        require(existing == Mount(target, root, device, True), f'wrong mount identity: {target}')
+        try:
+            s.run(['umount', '--', target], stderr=s.DEVNULL, timeout=5)
+        except s.TimeoutExpired:
+            pass
+        time.sleep(.25)
+    require(mount_at(mounts(), target) is None, f'mount still busy: {target}')
+
+
+def device_id(number):
+    return f'{os.major(number)}:{os.minor(number)}'
+
+
+def mapper_device(mapper, disk):
+    info = mapper.stat()
+    require(stat.S_ISBLK(info.st_mode), 'mapper is not a block device')
+    ident = device_id(info.st_rdev)
+    backing, = (P('/sys/dev/block')/ident/'slaves').iterdir()
+    require((backing/'dev').read_text().strip() == device_id(disk.stat().st_rdev), 'wrong mapper backing device')
+    return ident
+
+
+def close_mapper(mapper, disk):
+    if not os.path.lexists(mapper):
+        return
+    ident = mapper_device(mapper, disk)
+    require(not any(m.device == ident for m in mounts()), f'mapper still mounted: {mapper}')
+    s.run(['cryptsetup', 'close', mapper.name], check=True, timeout=8)
+    require(not os.path.lexists(mapper), f'mapper still present: {mapper}')
+
+
+def prepare_mount(st, target, device, root, *command):
+    require_empty_mountpoint(target)
+    st.callback(unmount_owned, target, device, root)
+    run(*command)
+    require(mount_at(mounts(), target) == Mount(target, root, device, True), f'wrong mount: {target}')
+
+
 def remove_fixture(path, root, device):
     require(path.parent == root and re.fullmatch(r'(orig|new)-pr79\.[a-z0-9_]+', path.name)
-            and path.resolve(strict=True) == path and path.stat().st_dev == device and root.stat().st_dev == device
-            and out('findmnt', '-rn', '-M', root, '-o', 'FSTYPE') == 'xfs', "refusing cleanup outside the owned fixture")
+            and path.resolve(strict=True) == path and device_id(path.stat().st_dev) == device
+            and device_id(root.stat().st_dev) == device, 'refusing cleanup outside the owned fixture')
+    rows = mounts()
+    require_private_lab(rows)
+    require(mount_at(rows, root) == Mount(root, P('/'), device, True), 'fixture filesystem changed')
+    require_detached(rows, path, device, P('/')/path.name)
     shutil.rmtree(path)
+
+
+@c.contextmanager
+def server_process(arguments, **kwargs):
+    proc = None
+    try:
+        proc = s.Popen(arguments, **kwargs)
+        yield proc
+    finally:
+        if proc is not None:
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(8)
+            except s.TimeoutExpired:
+                proc.kill()
+                proc.wait(4)
+
+
+def verify_upgrade_artifacts(candidate, baseline):
+    require(candidate != baseline, 'upgrade requires distinct artifacts')
+
+
+def verify_rebalance(pools):
+    require([p['id'] for p in pools] == [0, 1] and [p['status'] for p in pools] == ['Completed', 'None']
+            and all(not (p['stopping'] or p['lastError'] or p['cleanupWarnings']['count']) for p in pools)
+            and pools[0]['progress']['objects'] > 0 and pools[0]['progress']['bytes'] > 0
+            and pools[1]['progress'] is None, 'unexpected terminal rebalance result')
 
 
 def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
@@ -128,43 +257,49 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
     @c.contextmanager
     def engine(label, volumes=None, executable=rust):
         with (w / (label + '.log')).open('w') as log:
-            proc = s.Popen([executable, 'server', '--address', addr, *(volumes or slots)], cwd=w, env=env, stdout=log, stderr=log)
-            try:
+            command = [executable, 'server', '--address', addr, *(volumes or slots)]
+            with server_process(command, cwd=w, env=env, stdout=log, stderr=log) as proc:
                 for _ in range(90):
                     assert proc.poll() is None, (label, proc.returncode)
                     if s.run(['curl', '--noproxy', '*', '--cacert', cert, '-fsS', '--max-time', '1',
-                              f'https://{addr}/health/ready'], stdout=s.DEVNULL, stderr=s.DEVNULL).returncode == 0:
+                              f'https://{addr}/health/ready'], stdout=s.DEVNULL, stderr=s.DEVNULL,
+                             timeout=2).returncode == 0:
                         break
                     time.sleep(.2)
                 else:
                     raise RuntimeError('readiness timeout: ' + label)
                 assert P(f'/proc/{proc.pid}/exe').resolve() == executable
                 yield
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                try:
-                    proc.wait(8)
-                except s.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(4)
 
+    def original_device(path):
+        return device_id(path.parent.stat().st_dev)
 
-    def unmount(p):
-        if s.run(['findmnt', '-rn', '-M', p], stdout=s.DEVNULL).returncode == 0:
-            for _ in range(12):
-                if s.run(['umount', p], stderr=s.DEVNULL).returncode == 0:
-                    return
-                time.sleep(.25)
-            raise RuntimeError(f'mount still busy: {p}')
+    def bind_fixture(st, source, target):
+        prepare_mount(st, target, original_device(source), P('/')/source.name,
+                      'mount', '--bind', source, target)
 
+    def replace_fixture(st, i):
+        original = mount_at(mounts(), slots[i])
+        require(original and original.device == device_id(roots[i].stat().st_dev)
+                and original.root.parent == P('/') and original.root.name.startswith('orig-pr79.'),
+                'original slot mount identity unavailable')
+        unmount_owned(slots[i], original.device, original.root)
+        fresh = P(tempfile.mkdtemp(prefix='new-pr79.', dir=roots[i]))
+        st.callback(remove_fixture, fresh, roots[i], original.device)
+        bind_fixture(st, fresh, slots[i])
+        return original
 
     meta = METADATA
 
 
     def shards(indices):
         def populated(path):
-            return path.is_file() and path.stat().st_size > 0
+            # Evidence is nonempty per-slot file presence, not decoding one erasure shard.
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                return False
+            return stat.S_ISREG(info.st_mode) and info.st_size > 0
         return {obj: [populated(slots[i] / '.rustfs.sys' / obj / 'xl.meta') for i in indices] for obj in meta}
 
 
@@ -184,10 +319,7 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
             assert len(snapshots) == 1
             seen = {v['taskId'] for v in api(admin)['local']['records']}
         for i in pair:
-            unmount(slots[i])
-            fresh = P(tempfile.mkdtemp(prefix='new-pr79.', dir=roots[i]))
-            st.callback(remove_fixture, fresh, fresh.parent, fresh.stat().st_dev)
-            run('mount', '--bind', fresh, slots[i]); st.callback(unmount, slots[i])
+            replace_fixture(st, i)
         empty = shards(pair)
         assert not any(any(copies) for copies in empty.values())
         with engine('replacement'):
@@ -207,7 +339,8 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
             r('restore', snapshots[0]['id'], '--target', w / 'restore')
             assert (w / 'restore/payload').read_bytes() == payload
             evidence = dict(artifact=digest, states=states, complete=done, before=before, empty=empty,
-                            after=after, checked_restore=True, pair=list(pair), snapshot=snapshots[0]['id'])
+                            after=after, checked_restore=True, pair=list(pair), snapshot=snapshots[0]['id'],
+                            metadata_observation='nonempty-files-at-exact-object-paths')
             return evidence
 
     def copied_format(st):
@@ -223,17 +356,14 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
         original_dir = roots[1]/P(original_mount).name
         assert original_dir.parent == roots[1] and original_dir.name.startswith('orig-pr79.')
         assert (original_dir/fmt).read_bytes() == original
-        unmount(slots[1]); fresh = P(tempfile.mkdtemp(prefix='new-pr79.', dir=roots[1])); st.callback(remove_fixture, fresh, fresh.parent, fresh.stat().st_dev)
-        run('mount','--bind',fresh,slots[1]); st.callback(unmount,slots[1]); (slots[1]/fmt).parent.mkdir()
+        prior = replace_fixture(st, 1)
+        (slots[1]/fmt).parent.mkdir()
         (slots[1]/fmt).write_bytes(donor)
         log_path = w/'negative.log'
         with log_path.open('w') as log:
-            child=s.Popen([rust,'server','--address',addr,*slots],cwd=w,env=env,stdout=log,stderr=log)
-            try:
-                try: code=child.wait(timeout=20)
-                except s.TimeoutExpired: raise RuntimeError('copied-identity start did not fail closed within deadline')
-            finally:
-                if child.poll() is None: child.terminate(); child.wait(timeout=10)
+            command = [rust, 'server', '--address', addr, *slots]
+            with server_process(command, cwd=w, env=env, stdout=log, stderr=log) as child:
+                code = child.wait(timeout=20)
         assert code != 0, code
         raw = log_path.read_text().splitlines()
         diagnostics = [line for line in raw if line.startswith('{') and json.loads(line).get('stage') == 'local_disk_initialization' and json.loads(line).get('error') == 'InconsistentDisk']
@@ -241,7 +371,11 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
         with socket.socket() as check:
             assert check.connect_ex(('127.0.0.1', 19680)) != 0
         assert (slots[1]/fmt).read_bytes()==donor
-        unmount(slots[1]);run('mount','--bind',original_dir,slots[1]);st.callback(unmount,slots[1])
+        fresh = mount_at(mounts(), slots[1])
+        require(fresh and fresh.device == prior.device and fresh.root.name.startswith('new-pr79.'),
+                'unexpected replacement slot mount')
+        unmount_owned(slots[1], fresh.device, fresh.root)
+        bind_fixture(st, original_dir, slots[1])
         with engine('original-disks'):
             r('check','--read-data');r('restore',snaps[0]['id'],'--target',w/'restore')
             assert (w/'restore/payload').read_bytes()==data and (slots[1]/fmt).read_bytes()==original
@@ -273,8 +407,7 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
                 if not any(x['status'] in ('Started', 'Running', 'Active') or x['stopping'] for x in pools):
                     break
                 time.sleep(1)
-            assert pools[0]['status'] == 'Completed' and pools[0]['progress']['objects'] > 0 and pools[0]['progress']['bytes'] > 0
-            assert not any(p['stopping'] or p['lastError'] or p['cleanupWarnings']['count'] for p in pools)
+            verify_rebalance(pools)
             r('check', '--read-data')
             actual = json.loads(r('snapshots', '--json', stdout=s.PIPE).stdout)
             assert [x['id'] for x in actual] == [snaps[0]['id']]
@@ -342,20 +475,19 @@ def qualify(w, rust, digest, mode, pair, baseline, baseline_digest):
             d, = out('blkid', '-t', f'LABEL=ap36-lab-{i}', '-o', 'device').splitlines()
             assert out('lsblk', '-dnro', 'TYPE,SIZE,FSTYPE,SERIAL', d).split() == ['disk', '20G', 'crypto_LUKS', f'vdisk{i+2}']
             assert len(out('lsblk', '-nro', 'NAME', d).splitlines()) == 1
-            mapper = f'ap36-qual-{w.name.split(".")[1]}-{i}'
-            run('cryptsetup', 'open', '--key-file', '/opt/ubos-lab/ap36-clean-v1/luks.key', d, mapper)
-            st.callback(run, 'cryptsetup', 'close', mapper)
+            disk = P(d)
+            mapper = P('/dev/mapper')/f'ap36-qual-{w.name.split(".")[1]}-{i}'
+            require(not os.path.lexists(mapper), f'mapper already exists: {mapper}')
+            st.callback(close_mapper, mapper, disk)
+            run('cryptsetup', 'open', '--key-file', trusted(LAB/'ap36-clean-v1/luks.key'), disk, mapper.name)
+            device = mapper_device(mapper, disk)
             root, endpoint = w / f'disk{i}', w / f'slot{i}'
             root.mkdir(); endpoint.mkdir()
-            run('mount', '-t', 'xfs', '-o', 'nodev,nosuid', '/dev/mapper/' + mapper, root)
-            st.callback(unmount, root)
-            assert out('findmnt', '-rn', '-M', root, '-o', 'SOURCE,FSTYPE') == f'/dev/mapper/{mapper} xfs'
-            assert out('lsblk', '-snro', 'TYPE,MAJ:MIN', '/dev/mapper/'+mapper).splitlines()[-1].split() == ['disk', out('lsblk','-dnro','MAJ:MIN',d)]
+            prepare_mount(st, root, device, P('/'), 'mount', '-t', 'xfs', '-o', 'nodev,nosuid', mapper, root)
             roots.append(root)
             orig = P(tempfile.mkdtemp(prefix='orig-pr79.', dir=root))
-            st.callback(remove_fixture, orig, root, root.stat().st_dev)
-            run('mount', '--bind', orig, endpoint)
-            st.callback(unmount, endpoint)
+            st.callback(remove_fixture, orig, root, device)
+            bind_fixture(st, orig, endpoint)
             slots.append(endpoint)
         assert len({p.stat().st_dev for p in slots}) == 8
         evidence = run_case(st)
@@ -382,6 +514,7 @@ def main():
     require(args.mode != 'upgrade' or (args.baseline_binary and args.baseline_manifest), 'upgrade requires both baseline inputs')
     require(__debug__ and socket.gethostname() == 'ur-backupos-dev' and os.geteuid() == 0
             and os.readlink('/proc/self/ns/mnt') != os.readlink('/proc/1/ns/mnt'), 'wrong host, user, mount namespace or Python mode')
+    require_private_lab(mounts())
     os.umask(0o077)
     import fcntl
     with trusted(LAB/'ap36-operation.lock').open('r+') as lock:
@@ -390,6 +523,8 @@ def main():
         with trusted(RESTIC).open('rb') as restic:
             require(hashlib.file_digest(restic, 'sha256').hexdigest() == RESTIC_DIGEST, 'wrong restic binary')
         baseline_digest = verify_binary(args.baseline_binary, args.baseline_manifest) if args.mode == 'upgrade' else None
+        if args.mode == 'upgrade':
+            verify_upgrade_artifacts(digest, baseline_digest)
         root = P(tempfile.mkdtemp(prefix='ap36-qualification.', dir=LAB))
         print(f'artifacts: {root}', flush=True)
         pairs = list(itertools.combinations(range(8), 2)) if args.mode == 'matrix' else [tuple(args.pair)]
@@ -417,5 +552,5 @@ if __name__ == '__main__':
     signal.signal(signal.SIGTERM, stop)
     try:
         sys.exit(main())
-    except (OSError, ValueError, KeyError, s.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, RuntimeError, s.SubprocessError) as exc:
         sys.exit(f'qualification failed: {exc}')

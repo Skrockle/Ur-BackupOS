@@ -28,7 +28,8 @@ class ActivePinTest(unittest.TestCase):
     def manifest(self, profile, version):
         (self.directory / f"{profile}.json").write_text(json.dumps(dict(
             format=1, name="rustfs", status="development-only", platform="linux/amd64",
-            profile=profile, upstream_version=version, binary_sha256="b" * 64, binary_bytes=42)))
+            profile=profile, upstream_version=version, distribution="local-patched-build",
+            binary_sha256="b" * 64, binary_bytes=42)))
 
     def test_higher_proposal_does_not_hide_released_update(self):
         self.manifest("rustfs-1.0.8-ubos.1", "1.0.8")
@@ -44,6 +45,61 @@ class ActivePinTest(unittest.TestCase):
         (self.directory / "rustfs-active.conf").write_text("../rustfs-1.0.7-ubos.2\n")
         with self.assertRaisesRegex(SystemExit, "aktiver.*Pin"):
             self.watch.pinned_version(self.directory)
+
+
+    def test_unknown_distribution_is_rejected(self):
+        path = self.directory / "rustfs-1.0.7-ubos.2.json"
+        pin = json.loads(path.read_text())
+        pin["distribution"] = "unknown"
+        path.write_text(json.dumps(pin))
+        with self.assertRaisesRegex(SystemExit, "aktiver.*Pin"):
+            self.watch.pinned_version(self.directory)
+
+    def test_symlinked_selector_is_rejected(self):
+        path = self.directory / "rustfs-active.conf"
+        path.rename(self.directory / "other.conf")
+        path.symlink_to(self.directory / "other.conf")
+        with self.assertRaisesRegex(SystemExit, "aktiver.*Pin"):
+            self.watch.pinned_version(self.directory)
+
+    def test_symlinked_manifest_is_rejected(self):
+        path = self.directory / "rustfs-1.0.7-ubos.2.json"
+        path.rename(self.directory / "other.json")
+        path.symlink_to(self.directory / "other.json")
+        with self.assertRaisesRegex(SystemExit, "aktiver.*Pin"):
+            self.watch.pinned_version(self.directory)
+
+
+class LabGuardTest(unittest.TestCase):
+    def setUp(self):
+        self.qual = load("qualify-rustfs-ap36.py")
+        self.shared = "24 1 8:1 / / rw shared:1 - xfs /dev/vda1 rw\n"
+        self.private = "24 1 8:1 / / rw - xfs /dev/vda1 rw\n"
+
+    def test_shared_namespace_is_not_private(self):
+        with self.assertRaisesRegex(ValueError, "private"):
+            self.qual.require_private_lab(self.qual.parse_mountinfo(self.shared))
+
+    def test_invalid_mountinfo_cannot_imply_absence(self):
+        with self.assertRaisesRegex(ValueError, "mountinfo"):
+            self.qual.parse_mountinfo(self.private + "truncated")
+
+    def test_fixture_bind_blocks_deletion(self):
+        rows = self.qual.parse_mountinfo(self.private +
+            "25 24 8:9 /orig-pr79.abc /opt/ubos-lab/scratch/slot0 rw - xfs /dev/dm-2 rw\n")
+        with self.assertRaisesRegex(ValueError, "detached"):
+            self.qual.require_detached(rows, Path("/opt/ubos-lab/scratch/disk0/orig-pr79.abc"), "8:9", Path("/orig-pr79.abc"))
+
+    def test_same_digest_does_not_prove_upgrade(self):
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            self.qual.verify_upgrade_artifacts("a" * 64, "a" * 64)
+
+    def test_failed_target_pool_does_not_prove_rebalance(self):
+        row = dict(id=0, status="Completed", stopping=False, lastError=None,
+                   cleanupWarnings={"count": 0}, progress={"objects": 2, "bytes": 20})
+        self.qual.verify_rebalance([row, dict(row, id=1, status="None", progress=None)])
+        with self.assertRaisesRegex(ValueError, "rebalance"):
+            self.qual.verify_rebalance([row, dict(row, id=1, status="Failed", progress=None)])
 
 
 class EvidenceTest(unittest.TestCase):
