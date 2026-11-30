@@ -158,6 +158,23 @@ def device_id(number):
     return f'{os.major(number)}:{os.minor(number)}'
 
 
+def kernel_mapper(name, block_root=P('/sys/block')):
+    # A udev node under /dev/mapper can lag behind kernel device-mapper state:
+    # absence of the node is not proof that no mapping exists.
+    try:
+        entries = sorted(block_root.iterdir())
+    except OSError:
+        return None
+    for entry in entries:
+        naming = entry / 'dm' / 'name'
+        try:
+            if naming.is_file() and naming.read_text().strip() == name:
+                return entry
+        except OSError:
+            continue
+    return None
+
+
 def mapper_device(mapper, disk):
     info = mapper.stat()
     require(stat.S_ISBLK(info.st_mode), 'mapper is not a block device')
@@ -168,12 +185,16 @@ def mapper_device(mapper, disk):
 
 
 def close_mapper(mapper, disk):
-    if not os.path.lexists(mapper):
+    ident = None
+    if os.path.lexists(mapper):
+        ident = mapper_device(mapper, disk)
+    elif kernel_mapper(mapper.name) is None:
         return
-    ident = mapper_device(mapper, disk)
-    require(not any(m.device == ident for m in mounts()), f'mapper still mounted: {mapper}')
+    if ident is not None:
+        require(not any(m.device == ident for m in mounts()), f'mapper still mounted: {mapper}')
     s.run(['cryptsetup', 'close', mapper.name], check=True, timeout=8)
-    require(not os.path.lexists(mapper), f'mapper still present: {mapper}')
+    require(not os.path.lexists(mapper) and kernel_mapper(mapper.name) is None,
+            f'mapper still present: {mapper}')
 
 
 def prepare_mount(st, target, device, root, *command):
@@ -194,6 +215,20 @@ def remove_fixture(path, root, device):
     shutil.rmtree(path)
 
 
+class interrupts:
+    # SIGTERM/SIGINT waehrend des Server-Teardowns werden aufgeschoben:
+    # Escalation und Reaping laufen zuerst zu Ende, erst danach wird abgebrochen.
+    deferred = False
+    pending = False
+
+    @classmethod
+    def stop(cls, _number, _frame):
+        if cls.deferred:
+            cls.pending = True
+            return
+        raise SystemExit('qualification interrupted')
+
+
 @c.contextmanager
 def server_process(arguments, **kwargs):
     proc = None
@@ -202,13 +237,19 @@ def server_process(arguments, **kwargs):
         yield proc
     finally:
         if proc is not None:
-            if proc.poll() is None:
-                proc.terminate()
+            interrupts.deferred = True
             try:
-                proc.wait(8)
-            except s.TimeoutExpired:
-                proc.kill()
-                proc.wait(4)
+                if proc.poll() is None:
+                    proc.terminate()
+                try:
+                    proc.wait(8)
+                except s.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(4)
+            finally:
+                interrupts.deferred = False
+                if interrupts.pending:
+                    raise SystemExit('qualification interrupted')
 
 
 def verify_upgrade_artifacts(candidate, baseline):
@@ -547,9 +588,8 @@ def main():
 
 
 if __name__ == '__main__':
-    def stop(_number, _frame):
-        raise SystemExit('qualification interrupted')
-    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGTERM, interrupts.stop)
+    signal.signal(signal.SIGINT, interrupts.stop)
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError, RuntimeError, s.SubprocessError) as exc:

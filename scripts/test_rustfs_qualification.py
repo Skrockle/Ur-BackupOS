@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -29,7 +30,9 @@ class ActivePinTest(unittest.TestCase):
         (self.directory / f"{profile}.json").write_text(json.dumps(dict(
             format=1, name="rustfs", status="development-only", platform="linux/amd64",
             profile=profile, upstream_version=version, distribution="local-patched-build",
-            binary_sha256="b" * 64, binary_bytes=42)))
+            binary_sha256="b" * 64, binary_bytes=42, patch_file=f"{profile}.patch",
+            patch_sha256="c" * 64, cargo_lock_sha256="d" * 64,
+            upstream_commit="e" * 40, source_tree="f" * 40)))
 
     def test_higher_proposal_does_not_hide_released_update(self):
         self.manifest("rustfs-1.0.8-ubos.1", "1.0.8")
@@ -55,6 +58,14 @@ class ActivePinTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "aktiver.*Pin"):
             self.watch.pinned_version(self.directory)
 
+    def test_patched_manifest_cannot_be_relabelled_as_release(self):
+        path = self.directory / "rustfs-1.0.7-ubos.2.json"
+        pin = json.loads(path.read_text())
+        pin["distribution"] = "release-binary"
+        path.write_text(json.dumps(pin))
+        with self.assertRaisesRegex(SystemExit, "aktiver.*Pin"):
+            self.watch.pinned_version(self.directory)
+
     def test_symlinked_selector_is_rejected(self):
         path = self.directory / "rustfs-active.conf"
         path.rename(self.directory / "other.conf")
@@ -75,6 +86,43 @@ class LabGuardTest(unittest.TestCase):
         self.qual = load("qualify-rustfs-ap36.py")
         self.shared = "24 1 8:1 / / rw shared:1 - xfs /dev/vda1 rw\n"
         self.private = "24 1 8:1 / / rw - xfs /dev/vda1 rw\n"
+
+    def test_kernel_mapper_is_found_without_any_udev_node(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for ident, name in (("dm-1", "system"), ("dm-2", "fixture")):
+                base = root / ident
+                (base / "dm").mkdir(parents=True)
+                (base / "dm/name").write_text(name + "\n")
+                (base / "dev").write_text("253:" + ident[-1] + "\n")
+            self.assertEqual(self.qual.kernel_mapper("fixture", root), root / "dm-2")
+            self.assertIsNone(self.qual.kernel_mapper("not-there", root))
+
+    def test_stop_during_server_cleanup_still_kills_and_reaps(self):
+        qual = self.qual
+        calls = []
+
+        class Child:
+            def poll(self):
+                return None
+
+            def terminate(self):
+                calls.append("term")
+
+            def kill(self):
+                calls.append("kill")
+
+            def wait(self, timeout):
+                calls.append(timeout)
+                if timeout == 8:
+                    qual.interrupts.stop(None, None)
+                    raise qual.s.TimeoutExpired("fixture", timeout)
+
+        with patch.object(qual.s, "Popen", return_value=Child()):
+            with self.assertRaisesRegex(SystemExit, "interrupted"):
+                with qual.server_process(["fixture"]):
+                    pass
+        self.assertEqual(calls, ["term", 8, "kill", 4])
 
     def test_shared_namespace_is_not_private(self):
         with self.assertRaisesRegex(ValueError, "private"):
