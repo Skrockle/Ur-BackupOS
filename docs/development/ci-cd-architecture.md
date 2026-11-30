@@ -44,6 +44,8 @@ Der `targeted`-Job der Fast CI berechnet die geänderten Pfade (Push: `github.ev
 | `.github/workflows/**` | Workflow-Lint (läuft in beiden Workflows) |
 | alle übrigen Pfade | **Fail-closed:** volle Race-Suite `go test -race ./...` |
 
+Jede zielgerichtete Race-Prüfung setzt `-timeout=20m`. Gemessen am 30. November 2026 brauchte `go test -race ./internal/state` im targeted-Job einmal 8 min 36 s (Rerun eines identischen Commits) und traf im ersten Versuch das Go-Standardlimit von 10 Minuten pro Paket (Panic `test timed out after 10m0s`), weil der Unit-Job parallel denselben Runner belastet. Die frühere Einzelmessung von ca. 255 s gilt nur für einen unbelasteten Runner. Das höhere Paketlimit schwächt keine Prüfung: Race Detector, Testumfang und Fail-closed-Auswahl bleiben unverändert, ein echter Hänger bricht weiterhin nach 20 Minuten ab.
+
 Fail-closed-Regel: leerer Diff, unbekannter `before`-SHA (Force-Push, erster Push), Nicht-Push-Event (`workflow_dispatch`), Erkennungsfehler oder Änderungen an gemeinsam genutzten Komponenten (`identifiers`, `privatefs`, `strictjson`, `agentwire`, `buildinfo` und alle nicht zugeordneten Pfade) führen zur vollen Race-Suite. Ein Fehler in der Änderungserkennung kann kein grünes Ergebnis durch ausgelassene Tests erzeugen.
 
 Die Zuordnung beruht auf der Reverse-Dependency-Analyse des Baums: `internal/state` wird von `jobs`, `restic` und `server` importiert, `internal/restic` von `server`, `internal/jobs` von `restic` und `server`.
