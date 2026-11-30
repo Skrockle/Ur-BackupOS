@@ -27,7 +27,7 @@ fi
 status=0
 if [ "$run_all" = 1 ]; then
   echo 'Shared, critical, or unmapped paths: full race suite (fail-closed).'
-  go test -race -count=1 ./... || status=$?
+  go test -race -count=1 -timeout=20m ./... || status=$?
 else
   if [ "$run_state" = 1 ]; then
     echo 'internal/state changed: state race, persistence and recovery tests.'

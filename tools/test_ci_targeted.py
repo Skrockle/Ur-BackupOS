@@ -30,23 +30,23 @@ class SelectionTests(unittest.TestCase):
 
     def test_full_suite_does_not_repeat_specific_packages(self):
         rc, calls = self.run_selection("scripts/probe.py\ninternal/jobs/runner.go\ninternal/state/a.go\n")
-        self.assertEqual((rc, calls), (0, ["go test -race -count=1 ./..."]))
+        self.assertEqual((rc, calls), (0, ["go test -race -count=1 -timeout=20m ./..."]))
 
     def test_browser_still_runs_with_full_suite(self):
         rc, calls = self.run_selection("go.mod\ninternal/server/a.go\n")
-        self.assertEqual((rc, calls), (0, ["go test -race -count=1 ./...",
+        self.assertEqual((rc, calls), (0, ["go test -race -count=1 -timeout=20m ./...",
                          "go test -count=1 ./internal/server", "bash tools/browser-probe.sh"]))
 
     def test_individual_packages_and_documentation(self):
         rc, calls = self.run_selection("internal/jobs/a.go\ninternal/restic/a.go\ndocs/a.md\n")
-        self.assertEqual((rc, calls), (0, ["go test -race -count=1 ./internal/jobs",
-                                         "go test -race -count=1 ./internal/restic"]))
+        self.assertEqual((rc, calls), (0, ["go test -race -count=1 -timeout=20m ./internal/jobs",
+                                         "go test -race -count=1 -timeout=20m ./internal/restic"]))
         self.assertEqual(self.run_selection("docs/a.md\n"), (0, []))
 
     def test_empty_and_security_paths_are_fail_closed(self):
         for paths in ("", "internal/pki/a.go\n", "unknown.file\n"):
             with self.subTest(paths=paths):
-                self.assertEqual(self.run_selection(paths), (0, ["go test -race -count=1 ./..."]))
+                self.assertEqual(self.run_selection(paths), (0, ["go test -race -count=1 -timeout=20m ./..."]))
 
     def test_failure_survives_later_success(self):
         rc, calls = self.run_selection("go.mod\ninternal/server/a.go\n", "./...")
