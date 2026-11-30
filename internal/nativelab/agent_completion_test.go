@@ -5,6 +5,7 @@ package nativelab
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"ur-backupos/internal/access"
+	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/backuptags"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/secrets"
@@ -46,6 +49,19 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 	must(os.Mkdir(filepath.Join(runtimeDir, "tmp"), 0o700))
 	claim, e := s.ClaimNext(ctx, time.Now().UTC(), 1, time.Minute)
 	must(e)
+	// A bound agent identity with a recorded dispatch is the admission basis
+	// of the evidence contract.
+	ca := issueNetworkCertificate(t, nil, 910, false)
+	certificate := issueNetworkCertificate(t, &ca, 911, false)
+	certificateRoots := x509.NewCertPool()
+	certificateRoots.AddCert(ca.parsed)
+	credential, e := access.VerifyClientCertificate(certificate.parsed, certificateRoots, nil, time.Now().UTC())
+	must(e)
+	token, e := s.InviteIdentity(ctx, access.Principal{ID: "agent", Role: access.Agent, SourceIDs: []string{"source"}, RepositoryIDs: []string{"repo"}}, credential, time.Now().UTC())
+	must(e)
+	_, e = s.EnrollIdentity(ctx, token, credential, time.Now().UTC())
+	must(e)
+	must(s.BindAgentDispatch(ctx, claim, "agent", time.Now().UTC()))
 	source := filepath.Join(f.root, "source")
 	must(os.WriteFile(filepath.Join(source, "kept.txt"), []byte("synthetic-agent-completion"), 0o600))
 	audit, e := s.AuditStatus(ctx)
@@ -99,8 +115,21 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 		t.Fatal("native locks present did not block verification")
 	}
 	must(os.Remove(filepath.Join(f.repo, "locks", "stale")))
-	// Success resolves exclusively through the existing Store.Resolve owner.
-	if e = s.Resolve(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}); e != nil {
+	// The evidence contract fences a verified snapshot without the terminal
+	// process-end observation: a silent partial run never commits.
+	if e = s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}); e == nil {
+		t.Fatal("silent agent run committed without the terminal ended observation")
+	}
+	silent, e := s.Inventory(ctx)
+	if e != nil || len(silent) != 1 || silent[0].State != "running" || silent[0].Reference != "" {
+		t.Fatal("fenced silent run changed job state or minted a reference", e, silent)
+	}
+	// The terminal process-end observation admits the verified commit.
+	terminal := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "ended"}
+	encoded, e := json.Marshal(terminal)
+	must(e)
+	must(s.RecordAgentStatus(ctx, credential.Fingerprint(), encoded, time.Now().UTC()))
+	if e = s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}); e != nil {
 		t.Fatal(e)
 	}
 	inventory, e := s.Inventory(ctx)
@@ -111,7 +140,7 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 		t.Fatal("unexpected native locks after resolve", e, entries)
 	}
 	f.run(t, 0, "check", "--read-data")
-	t.Log("actual engine read-only verification of one bound execution identity with raw snapshot digest, absent native locks and atomic Store.Resolve; stale locks and foreign snapshots block instead of committing")
+	t.Log("actual engine read-only verification of one bound execution identity with raw snapshot digest, absent native locks and the evidence-contract admission: silence fences, the terminal ended observation resolves through ResolveAgentCompletion; stale locks and foreign snapshots block instead of committing")
 }
 
 func openNativeAgentCompletion(s *state.Store, f nativeLab, runtimeDir, serverKeys, repositoryID, configDigest, source string) (*native.AgentCompletion, error) {
