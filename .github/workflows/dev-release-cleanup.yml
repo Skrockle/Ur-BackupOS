@@ -34,7 +34,7 @@ jobs:
           API_BASE: ${{ github.api_url }}
           REPO: ${{ github.repository }}
           DRY_RUN: ${{ inputs.dry_run }}
-          TAG_LIST: $RUNNER_TEMP/dev-cleanup-tags.txt
+          TAG_LIST: ${{ runner.temp }}/dev-cleanup-tags.txt
         run: |
           set -eu
           python3 - "$API_BASE" "$REPO" "$TAG_LIST" <<'PY'
@@ -65,7 +65,7 @@ jobs:
           # Only development channel releases are ever considered for
           # deletion; the strict tag shape fails closed against every
           # other (especially future production) release.
-          dev_tag = re.compile(r"^dev-(\d+)-([0-9a-f]{40})$")
+          dev_tag = re.compile(r"^dev-(\d+)-([0-9a-f]{12,40})$")
           dev_releases = []
           page = 1
           while True:
@@ -130,7 +130,7 @@ jobs:
           TOKEN: ${{ github.token }}
           AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
           REPO: ${{ github.repository }}
-          TAG_LIST: $RUNNER_TEMP/dev-cleanup-tags.txt
+          TAG_LIST: ${{ runner.temp }}/dev-cleanup-tags.txt
         run: |
           set -eu
           [ -f "$TAG_LIST" ] || { echo 'tag list missing'; exit 1; }
