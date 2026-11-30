@@ -70,11 +70,22 @@ async function main() {
         continue;
       }
       const command = async (name, value) => {
-        const button = page.locator(`button[name="${name}"]`).filter({ hasNot: page.locator('[disabled]') });
-        // Literal values stay in locators/FormData, never URLs or result logs.
-        const index = await button.evaluateAll((els, v) => els.findIndex(el => el.value === v), value);
-        assert(index >= 0, 'expected navigation command exists');
-        await button.nth(index).focus(); await page.keyboard.press('Enter');
+        // Match the exact submitter, not an index into a previous document.
+        const button = page.locator(`button[name="${name}"][value=${JSON.stringify(value)}]`);
+        await expect(button).toBeEnabled();
+        await page.waitForLoadState('domcontentloaded');
+        // Catalog POSTs can replace the document without changing the URL or ID.
+        const [response] = await Promise.all([
+          page.waitForResponse(response => {
+            const request = response.request();
+            return response.url() === fixture.url + '/admin/restores/catalog/browse' &&
+              request.isNavigationRequest() && request.method() === 'POST' &&
+              new URLSearchParams(request.postData()).get(name) === value;
+          }),
+          page.waitForEvent('domcontentloaded'),
+          button.press('Enter'),
+        ]);
+        assert.equal(response.status(), 200, 'catalog command must succeed');
         await expect(page.locator('input[name=id]')).toHaveValue(id);
         assert.equal(new URL(page.url()).search, '');
       };
@@ -87,6 +98,7 @@ async function main() {
       await command('add', 'docs/report.txt'); // Ancestor remains the minimal selection.
       await expect(page.locator('.catalog-selection code')).toHaveText(['docs']);
       await command('remove', 'docs');
+      await expect(page.locator('.catalog-selection code')).toHaveCount(0);
       await expect(page.locator('button[name=use]')).toHaveCount(0);
       await command('add', 'docs/report.txt');
       await command('open', '.');
