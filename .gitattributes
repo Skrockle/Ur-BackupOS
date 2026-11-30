@@ -6,3 +6,4 @@ Makefile text eol=lf
 
 # Preserve Git patch context lines verbatim.
 deploy/backends/rustfs-1.0.5-ubos.2.patch -text -whitespace
+deploy/backends/rustfs-1.0.7-ubos.2.patch -text -whitespace

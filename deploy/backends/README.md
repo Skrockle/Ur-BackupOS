@@ -33,13 +33,14 @@ Die bekannte Schwachstellenprüfung ist zeitgebunden und muss vor jeder Lieferun
 
 Der Workflow `engine-pin-watch.yml` prueft taeglich (und per Dispatch) die gepinnte rustfs-Version gegen das neueste Upstream-Release. Bei einer neueren Version laedt er die veroeffentlichten Summen und Assets, verifiziert Zip-Digests gegen beide Summendateien und den SLSA-Provenanz-Subject, berechnet den Binary-Digest und oeffnet automatisch einen **Vorschlags-Pull-Request** mit einem fertigen Pin-Manifest (`rustfs-<version>-ubos.1.json`, Branch `automation/rustfs-pin-<version>`). Der Watcher fuehrt nichts zusammen: Jede Pin-Hebung bleibt an die Qualifikation gebunden (Speicherpfade, Schwachstellenpruefung, Patch-Entscheidung); der PR-Text nennt die noetigen Schritte. Die Pull-Request-Anlage nutzt bevorzugt das Repo-Secret AUTOMATION_TOKEN (PAT mit Schreibrecht) und sonst den Job-Token. Alle API-Aufrufe der Instanz tragen einen expliziten User-Agent, weil Cloudflare den Python-urllib-Standard-Agenten sperrt (403/1010). Bestehende Vorschlaege werden nicht doppelt angelegt (Idempotenz ueber offene PRs). `scripts/engine-pin-watch.py` ist separat lauffaehig (`--out`, state `up-to-date`/`update`).
 
-## RustFS 1.0.5 + AP36 (aktiver Entwicklungs-Pin)
+## RustFS 1.0.7 + AP36 (aktiver Entwicklungs-Pin)
 
-[`rustfs-1.0.5-ubos.2.json`](rustfs-1.0.5-ubos.2.json) ist der temporäre Pin für neue Tests des isolierten AP36-Sets. Der zugehörige [Patch](rustfs-1.0.5-ubos.2.patch) ist lokal versioniert. Das bereits qualifizierte Debug-Binary wird nicht im Git-Repository oder im Appliance-Updatekanal verteilt. Der bisherige Upstream-Pin `ubos.1` bleibt unverändert als Vergleich und Rückfall.
+[`rustfs-1.0.7-ubos.2.json`](rustfs-1.0.7-ubos.2.json) und der [AP36-Patch](rustfs-1.0.7-ubos.2.patch) binden den lokalen Build für das isolierte Acht-Platten-Entwicklungsprofil (ein Pool, ein Set, EC:2). Der [unveränderte Herstellerbuild](rustfs-1.0.7-ubos.1.json) ist eine Vergleichsreferenz und ersetzt den AP36-Patch nicht. [`rustfs-1.0.5-ubos.2.json`](rustfs-1.0.5-ubos.2.json) bleibt der explizite Rückfall. Die Debug-Binärdateien werden nicht im Repository oder im Appliance-Updatekanal verteilt. Diese Auswahl ist kein Bestandsrollout und keine Produktfreigabe.
 
 ```bash
 python3 scripts/verify-ap36-rustfs.py --source /pfad/zum/rustfs-checkout
 python3 scripts/verify-ap36-rustfs.py --binary /pfad/zum/lokalen/rustfs-binary
+python3 scripts/verify-ap36-rustfs.py --fallback --binary /pfad/zum/1.0.5-ap36-binary
 ```
 
-`--source` erwartet eine Git-Objektdatenbank mit dem Upstream-Basiscommit und prüft den Patch mit einem temporären Git-Index; Arbeitsbaum und regulärer Index werden nicht verändert. `--binary` prüft vor einer Ausführung die Größe und SHA-256 des vorhandenen Builds. Ein neu erzeugtes Binary darf nicht ohne neue Qualifikation oder Digestgleichheit verwendet werden. [Sicherheitsentscheidung, Rückfall und Ablösekriterien](../../docs/architecture/2026-11-19-rustfs-ap36-temporary-pin.md).
+`--source` erwartet eine Git-Objektdatenbank mit dem Upstream-Basiscommit und prüft den Patch mit einem temporären Git-Index; Arbeitsbaum und regulärer Index werden nicht verändert. `--binary` prüft vor einer Ausführung die Größe und SHA-256 des vorhandenen Builds. Ein neu erzeugtes Binary darf nicht ohne neue Qualifikation oder Digestgleichheit verwendet werden. [Portierung und Rückfallgrenzen](../../docs/architecture/2026-11-30-rustfs-ap36-1.0.7-port.md) · [VM- und Vergleichsnachweise](../../docs/development/2026-11-30-ap36-rustfs-1.0.7-port.md).

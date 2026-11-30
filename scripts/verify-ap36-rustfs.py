@@ -11,7 +11,9 @@ import sys
 import tempfile
 
 
-PIN = Path(__file__).resolve().parents[1] / "deploy/backends/rustfs-1.0.5-ubos.2.json"
+PINS = Path(__file__).resolve().parents[1] / "deploy/backends"
+ACTIVE = "rustfs-1.0.7-ubos.2"
+FALLBACK = "rustfs-1.0.5-ubos.2"
 
 
 def verify_binary(path, pin):
@@ -58,10 +60,15 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--source", type=Path)
     choice.add_argument("--binary", type=Path)
+    parser.add_argument("--fallback", action="store_true", help="verify the former 1.0.5 AP36 development pin")
     args = parser.parse_args()
     try:
-        pin = json.loads(PIN.read_text(encoding="utf-8"))
-        patch = PIN.with_name(pin["patch_file"]).read_bytes()
+        profile = FALLBACK if args.fallback else ACTIVE
+        path = PINS / f"{profile}.json"
+        pin = json.loads(path.read_text(encoding="utf-8"))
+        if pin["profile"] != profile or pin["patch_file"] != f"{profile}.patch":
+            raise ValueError("manifest profile mismatch")
+        patch = path.with_suffix(".patch").read_bytes()
         if hashlib.sha256(patch).hexdigest() != pin["patch_sha256"]:
             raise ValueError("patch SHA-256 mismatch")
         if args.source is not None:
