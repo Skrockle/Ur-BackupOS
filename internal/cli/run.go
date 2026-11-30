@@ -26,8 +26,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if len(args) != 2 || (args[0] != "storage-plan" && args[0] != "rustfs-inventory" && args[0] != "archive-closure" && args[0] != "client-check" && args[0] != "appliance-plan") {
-		fmt.Fprintln(stderr, "usage: urbackupos-check {storage-plan|rustfs-inventory|archive-closure|client-check|appliance-plan} <input.json>")
+	if len(args) != 2 || (args[0] != "storage-plan" && args[0] != "rustfs-inventory" && args[0] != "archive-closure" && args[0] != "client-check" && args[0] != "appliance-plan" && args[0] != "appliance-bundle") {
+		fmt.Fprintln(stderr, "usage: urbackupos-check {storage-plan|rustfs-inventory|archive-closure|client-check|appliance-plan|appliance-bundle} <input.json>")
 		return 2
 	}
 	result, err := evaluate(args[0], args[1])
@@ -52,6 +52,12 @@ func evaluate(command, path string) (any, error) {
 			return nil, err
 		}
 		return storage.PlanAppliance(request)
+	case "appliance-bundle":
+		var request storage.ApplianceBundleRequest
+		if err := readJSON(path, &request); err != nil {
+			return nil, err
+		}
+		return storage.BundleAppliance(request)
 	case "storage-plan":
 		var input struct {
 			Disks []storage.Disk `json:"disks"`
