@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/agentwire"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/testsupport"
@@ -131,7 +133,7 @@ func (f *fakeCompletionVerifier) count() int {
 	return f.calls
 }
 
-func agentCompletionFixture(t *testing.T) (*state.Store, state.Claim) {
+func agentCompletionFixture(t *testing.T) (*state.Store, state.Claim, string) {
 	store := modelJobStore(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -175,7 +177,7 @@ func agentCompletionFixture(t *testing.T) (*state.Store, state.Claim) {
 	if err = store.BindAgentDispatch(ctx, claim, "agent", now); err != nil {
 		t.Fatal(err)
 	}
-	return store, claim
+	return store, claim, credential.Fingerprint()
 }
 
 func agentCompletionJobState(t *testing.T, store *state.Store, id string) state.Job {
@@ -206,7 +208,7 @@ func agentCompletionSecondClaim(t *testing.T, store *state.Store) error {
 }
 
 func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
-	store, claim := agentCompletionFixture(t)
+	store, claim, _ := agentCompletionFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	snapshotID := strings.Repeat("d", 64)
@@ -246,7 +248,7 @@ func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
 }
 
 func TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence(t *testing.T) {
-	store, claim := agentCompletionFixture(t)
+	store, claim, _ := agentCompletionFixture(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	verifier := &fakeCompletionVerifier{err: native.ErrUncertain}
@@ -282,7 +284,7 @@ func TestAgentCompletionServiceLeavesClaimFencedOnUnclearEvidence(t *testing.T) 
 }
 
 func TestAgentCompletionServiceFencesOnStaleClaimWithoutResolve(t *testing.T) {
-	store, claim := agentCompletionFixture(t)
+	store, claim, _ := agentCompletionFixture(t)
 	ctx := context.Background()
 	// The claim lost its lease between enumeration and verification: the
 	// verified snapshot identity must never be committed against a stale claim.
@@ -301,6 +303,57 @@ func TestAgentCompletionServiceFencesOnStaleClaimWithoutResolve(t *testing.T) {
 	}
 	if err := agentCompletionSecondClaim(t, store); err == nil {
 		t.Fatal("stale claim released resource locks")
+	}
+	if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lateFailedCompletionVerifier records the agent's failure observation while the
+// completion owner is already verifying, exactly like the productive client
+// reporting exit 3 between candidate enumeration and resolve.
+type lateFailedCompletionVerifier struct {
+	store       *state.Store
+	fingerprint string
+	claim       state.Claim
+	snapshot    string
+}
+
+func (v *lateFailedCompletionVerifier) Verify(ctx context.Context, c state.Claim) (native.VerifiedAgentSnapshot, error) {
+	report := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: c.ID, ExecutionID: c.ExecutionID, Sequence: 1, Phase: "failed", ErrorCode: "native_failure"}
+	data, err := json.Marshal(report)
+	if err != nil {
+		return native.VerifiedAgentSnapshot{}, native.ErrProtocol
+	}
+	if err = v.store.RecordAgentStatus(ctx, v.fingerprint, data, time.Now().UTC()); err != nil {
+		return native.VerifiedAgentSnapshot{}, native.ErrUncertain
+	}
+	return native.VerifiedAgentSnapshot{SnapshotID: v.snapshot, SnapshotDigest: strings.Repeat("e", 64)}, nil
+}
+
+func (v *lateFailedCompletionVerifier) Close() error { return nil }
+
+func TestAgentCompletionServiceRefusesCommitAfterLateFailedReport(t *testing.T) {
+	store, claim, fingerprint := agentCompletionFixture(t)
+	ctx := context.Background()
+	snapshotID := strings.Repeat("d", 64)
+	verifier := &lateFailedCompletionVerifier{store: store, fingerprint: fingerprint, claim: claim, snapshot: snapshotID}
+	service := &agentCompletionService{verifier: verifier, store: store, poll: time.Hour, operation: 2 * time.Second, lease: time.Second}
+	candidates, err := store.AgentCompletionCandidates(ctx, time.Now().UTC())
+	if err != nil || len(candidates) != 1 {
+		t.Fatal("held dispatch not enumerated", err, candidates)
+	}
+	service.complete(ctx, candidates[0])
+	job := agentCompletionJobState(t, store, claim.ID)
+	if job.State != "running" {
+		t.Fatal("late failed observation still committed the agent job", job.State)
+	}
+	inventory, err := store.Inventory(ctx)
+	if err != nil || len(inventory) != 1 || inventory[0].Reference != "" {
+		t.Fatal("late failed observation minted a commit reference", err, inventory)
+	}
+	if err := agentCompletionSecondClaim(t, store); err == nil {
+		t.Fatal("late failed observation released resource locks")
 	}
 	if err := service.Close(); err != nil {
 		t.Fatal(err)

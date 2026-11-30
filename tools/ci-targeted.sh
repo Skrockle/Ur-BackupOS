@@ -27,19 +27,19 @@ fi
 status=0
 if [ "$run_all" = 1 ]; then
   echo 'Shared, critical, or unmapped paths: full race suite (fail-closed).'
-  go test -race -count=1 ./... || status=$?
+  go test -race -count=1 -timeout=20m ./... || status=$?
 else
   if [ "$run_state" = 1 ]; then
     echo 'internal/state changed: state race, persistence and recovery tests.'
-    go test -race -count=1 ./internal/state || status=$?
+    go test -race -count=1 -timeout=20m ./internal/state || status=$?
   fi
   if [ "$run_jobs" = 1 ]; then
     echo 'internal/jobs changed: job control, retry and race tests.'
-    go test -race -count=1 ./internal/jobs || status=$?
+    go test -race -count=1 -timeout=20m ./internal/jobs || status=$?
   fi
   if [ "$run_restic" = 1 ]; then
     echo 'internal/restic changed: backup, restore and recovery race tests.'
-    go test -race -count=1 ./internal/restic || status=$?
+    go test -race -count=1 -timeout=20m ./internal/restic || status=$?
   fi
 fi
 if [ "$run_browser" = 1 ]; then

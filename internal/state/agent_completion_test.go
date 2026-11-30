@@ -184,6 +184,69 @@ func TestAgentCompletionCandidatesFailClosedOnCorruptEvidence(t *testing.T) {
 	}
 }
 
+func TestAgentCompletionResolveRejectsNewerNegativeObservation(t *testing.T) {
+	s, _, claim, fingerprint := agentCompletionFixture(t)
+	defer s.Close()
+	ctx, now := context.Background(), time.Now().UTC()
+	candidates, e := s.AgentCompletionCandidates(ctx, now)
+	if e != nil || len(candidates) != 1 {
+		t.Fatal("held dispatch not enumerated", e, candidates)
+	}
+	// The failure report lands after enumeration and before the completion
+	// owner resolves: the stale candidate must never commit success.
+	recordAgentStatus(t, s, fingerprint, claim, "failed", "native_failure", 1, now)
+	outcome := Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: strings.Repeat("d", 64), Quiescent: true}
+	if e = s.ResolveAgentCompletion(ctx, claim, now, outcome); e == nil {
+		t.Fatal("newer negative observation did not block the agent commit")
+	}
+	inventory, e := s.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || inventory[0].State != "running" || inventory[0].Reference != "" {
+		t.Fatal("blocked commit changed job state or minted a reference", e, inventory)
+	}
+	if e = s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Unknown}); e == nil {
+		t.Fatal("negative observation did not block even an unknown outcome")
+	}
+}
+
+func TestAgentCompletionResolveCommitsWithNonNegativeObservation(t *testing.T) {
+	s, _, claim, fingerprint := agentCompletionFixture(t)
+	defer s.Close()
+	ctx, now := context.Background(), time.Now().UTC()
+	recordAgentStatus(t, s, fingerprint, claim, "uploading", "", 1, now)
+	reference := strings.Repeat("d", 64)
+	if e := s.ResolveAgentCompletion(ctx, claim, now, Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: reference, Quiescent: true}); e != nil {
+		t.Fatal("progress observation blocked a verified commit", e)
+	}
+	inventory, e := s.Inventory(ctx)
+	if e != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != reference {
+		t.Fatal("verified commit was not recorded", e, inventory)
+	}
+}
+
+func TestAgentCompletionResolveFailsClosedOnUnboundDispatch(t *testing.T) {
+	s, _, claim, _ := agentCompletionFixture(t)
+	defer s.Close()
+	ctx, now := context.Background(), time.Now().UTC()
+	outcome := Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: Committed, Reference: strings.Repeat("d", 64), Quiescent: true}
+	// A dispatch bound to another owner epoch is never adopted.
+	if _, e := s.db.Exec("UPDATE agent_dispatches SET owner_epoch=?", strings.Repeat("e", 32)); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.ResolveAgentCompletion(ctx, claim, now, outcome); e == nil {
+		t.Fatal("foreign epoch dispatch admitted an agent commit")
+	}
+	if _, e := s.db.Exec("UPDATE agent_dispatches SET owner_epoch=?", s.epoch); e != nil {
+		t.Fatal(e)
+	}
+	// Corrupt observation evidence blocks instead of silently committing.
+	if _, e := s.db.Exec("UPDATE agent_dispatches SET last_sequence=1,observation_hash=?,observation_json='{}'", strings.Repeat("0", 64)); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.ResolveAgentCompletion(ctx, claim, now, outcome); e == nil {
+		t.Fatal("corrupt dispatch evidence admitted an agent commit")
+	}
+}
+
 func TestAgentCompletionCandidatesIgnoreUnownedReconcilingClaims(t *testing.T) {
 	s, _, claim, _ := agentCompletionFixture(t)
 	defer s.Close()

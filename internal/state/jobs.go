@@ -370,6 +370,22 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 
 // Resolve cannot infer success from an exit code or unlock on a lost lease.
 func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) error {
+	return s.resolve(ctx, c, now, o, false)
+}
+
+// ResolveAgentCompletion is the guarded resolve of the independent agent
+// completion owner. It re-reads the authenticated dispatch observation inside
+// the resolving transaction and refuses the outcome when the latest durable
+// observation reports a failed or reconciling execution, when the dispatch is
+// bound to another owner epoch or when its evidence is unreadable. Progress
+// observations never grant authority; only negative or missing evidence blocks.
+// Store.Resolve stays the shared resolve owner, this variant only adds one
+// fail-closed admission before the same atomic job/lock update.
+func (s *Store) ResolveAgentCompletion(ctx context.Context, c Claim, now time.Time, o Outcome) error {
+	return s.resolve(ctx, c, now, o, true)
+}
+
+func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, agentBarrier bool) error {
 	if c.Kind == CatalogJob && o.Status == Committed && !validFingerprint(o.Reference) {
 		return errCatalogRequest
 	}
@@ -392,6 +408,11 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 		current, err := s.checkedClaim(ctx, tx, c, now)
 		if err != nil {
 			return err
+		}
+		if agentBarrier {
+			if err = checkedAgentCompletionObservation(ctx, tx, current, s.epoch); err != nil {
+				return err
+			}
 		}
 		if current.Reference != "" && (o.Status == Absent || o.Status == RejectedBeforeStart || (o.Status == Committed && o.Reference != current.Reference)) {
 			return errors.New("backend observation contradicts known commit; reconciliation blocked")
