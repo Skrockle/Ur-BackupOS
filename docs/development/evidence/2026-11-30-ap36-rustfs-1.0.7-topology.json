@@ -1,0 +1,99 @@
+{
+  "full_pool": {
+    "artifact": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+    "checked_restore": true,
+    "final_sets": [
+      1,
+      1
+    ],
+    "final_width": [
+      4,
+      4
+    ],
+    "original_sets": [
+      1
+    ],
+    "original_width": [
+      4
+    ],
+    "parity": 2,
+    "rebalance": {
+      "id": "7773fa3b-5fab-4b58-ac93-02c5f3c51693",
+      "pools": [
+        {
+          "cleanupWarnings": {
+            "count": 0,
+            "entries": [],
+            "lastAt": null,
+            "lastBucket": null,
+            "lastMsg": null,
+            "lastObject": null
+          },
+          "id": 0,
+          "lastError": null,
+          "progress": {
+            "bucket": "pr79-heal",
+            "bytes": 37511410,
+            "elapsed": 0,
+            "eta": 0,
+            "object": "restic/data/47/47f997c2d8ccbce1b2eac9edc4906ebdd3cfb65073826a739fdb5120b68e0c56",
+            "objects": 2,
+            "remainingBuckets": 0,
+            "versions": 2
+          },
+          "status": "Completed",
+          "stopping": false,
+          "used": 0.028657418045343136
+        },
+        {
+          "cleanupWarnings": {
+            "count": 0,
+            "entries": [],
+            "lastAt": null,
+            "lastBucket": null,
+            "lastMsg": null,
+            "lastObject": null
+          },
+          "id": 1,
+          "lastError": null,
+          "progress": null,
+          "status": "None",
+          "stopping": false,
+          "used": 0.02874234068627451
+        }
+      ],
+      "stopPropagation": {
+        "failedPeers": [],
+        "lastAttemptAt": null,
+        "pendingTerminalReload": false,
+        "terminalReloadAttemptAt": null,
+        "terminalReloadFailedPeers": []
+      },
+      "stoppedAt": null
+    },
+    "snapshot": "4eaa20ed9a4fd0f0fb2bf8071d84d89df743c3d7e73c238857ac602c3506d943"
+  },
+  "copied_format": {
+    "artifact": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+    "diagnostic": {
+      "timestamp": "2026-11-30T11:21:27.860026086+01:00",
+      "level": "ERROR",
+      "message": "Local disk initialization failed",
+      "event": "startup_storage_stage",
+      "component": "main",
+      "subsystem": "storage",
+      "stage": "local_disk_initialization",
+      "state": "failed",
+      "error": "InconsistentDisk",
+      "target": "rustfs::main::run",
+      "filename": "rustfs/src/startup_storage.rs",
+      "line_number": 107,
+      "threadName": "rustfs-main",
+      "threadId": "ThreadId(2)"
+    },
+    "exit_code": 1,
+    "original_restore": true,
+    "rejected": true,
+    "snapshot": "6cea4b66bb501d704e60e86dd1ca5d26066723c3c116327733e9557819166425"
+  }
+}

@@ -26,6 +26,8 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from rustfs_pin import active_path, manifest
+
 API = "https://api.github.com/repos/rustfs/rustfs"
 ASSETS = "https://github.com/rustfs/rustfs/releases/download"
 ZIP_NAME = "rustfs-linux-x86_64-gnu-v{version}.zip"
@@ -60,18 +62,10 @@ def version_key(version):
 
 
 def pinned_version(backends):
-    versions = []
-    for path in sorted(backends.glob("rustfs-*.json")):
-        try:
-            manifest = json.loads(path.read_text())
-        except (OSError, ValueError) as e:
-            fail(f"Pin-Manifest unlesbar: {path.name}: {e}")
-        version = manifest.get("upstream_version", "")
-        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-            versions.append(version)
-    if not versions:
-        fail("kein gueltiges rustfs-Pin-Manifest gefunden")
-    return max(versions, key=version_key)
+    try:
+        return manifest(active_path(backends))["upstream_version"]
+    except (OSError, TypeError, ValueError, AttributeError) as exc:
+        fail(f"aktiver RustFS-Pin ist ungueltig: {exc}")
 
 
 def latest_release():
@@ -201,10 +195,9 @@ Upstream {pinned} -> {latest}. Der Watcher hat geladen und geprueft: Zip-Digest 
 
 Dieser Pull Request ist ein Vorschlag, kein Freigabeakt. Vor einer Pin-Hebung noetig:
 
-- Qualifikation der Speicherpfade auf dem neuen Pin: Plattentausch am leeren Slot (automatic replacement, replacement-recovery-Abfrage, Systemobjekt-Abgleich), Pool-Erweiterung mit Rebalance, Negativfaelle (kopierte format.json, in-place Pool-Wachstum)
-- Schwachstellenpruefung wiederholen
-- Entscheidung zum AP36 auto-IAM-Patch des temporären Pins ubos.2 (portieren oder auf den Release-Pin zurueckfallen)
-- Bestehende Labornachweise sind an den alten Pin gebunden und muessen fuer den neuen Pin wiederholt werden
+- Herstellerbuild zuerst im isolierten AP36-Labor testen. Upgrade/Rueckwechsel und IAM-/Bucket-Readback auf beiden Ersatzpositionen pruefen; bei Regression AP36-Patch portieren.
+- Gewaehlten Kandidaten mit `scripts/qualify-rustfs-ap36.py` pruefen: 28 Ersatzpaare, kopierte Plattenidentitaet, Vollpool/Rebalance separat. In-place-Set-Verbreiterung erst nach v1.
+- Schwachstellenpruefung wiederholen. Pin-Selektor, README, Pruefbericht und Evidenz zusammen aktualisieren; keinen automatischen Pinwechsel.
 
 Keine produktive Nutzung ohne diese Schritte. Der bisherige Pin bleibt bis zur Abnahme aktiv.
 """

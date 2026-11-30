@@ -40,6 +40,8 @@ jobs:
         run: make fmt-check
       - name: Test CI selection
         run: python3 -m unittest discover -s tools -p test_ci_targeted.py
+      - name: Test RustFS qualification tooling
+        run: python3 -m unittest discover -s scripts -p test_rustfs_qualification.py
       - name: Unit tests
         # Full suite without -short: only one test honors testing.Short
         # (TestCatalogDisplayBoundsEncodedExpansion, 64 MiB encoded-budget

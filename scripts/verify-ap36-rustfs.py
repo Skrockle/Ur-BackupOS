@@ -2,7 +2,6 @@
 """Verify the isolated AP36 development pin without executing the binary."""
 import argparse
 import hashlib
-import json
 import os
 from pathlib import Path
 import stat
@@ -10,10 +9,10 @@ import subprocess
 import sys
 import tempfile
 
+from rustfs_pin import PROFILE, active_path, manifest
+
 
 PINS = Path(__file__).resolve().parents[1] / "deploy/backends"
-ACTIVE = "rustfs-1.0.7-ubos.2"
-FALLBACK = "rustfs-1.0.5-ubos.2"
 
 
 def verify_binary(path, pin):
@@ -60,22 +59,32 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--source", type=Path)
     choice.add_argument("--binary", type=Path)
-    parser.add_argument("--fallback", action="store_true", help="verify the former 1.0.5 AP36 development pin")
+    parser.add_argument("--fallback", action="store_true", help="verify the fallback declared by the active AP36 pin")
     args = parser.parse_args()
     try:
-        profile = FALLBACK if args.fallback else ACTIVE
-        path = PINS / f"{profile}.json"
-        pin = json.loads(path.read_text(encoding="utf-8"))
-        if pin["profile"] != profile or pin["patch_file"] != f"{profile}.patch":
-            raise ValueError("manifest profile mismatch")
-        patch = path.with_suffix(".patch").read_bytes()
-        if hashlib.sha256(patch).hexdigest() != pin["patch_sha256"]:
-            raise ValueError("patch SHA-256 mismatch")
+        path = active_path(PINS)
+        pin = manifest(path)
+        if args.fallback:
+            fallback = pin.get("fallback_profile", "")
+            if not PROFILE.fullmatch(fallback) or fallback == pin["profile"]:
+                raise ValueError("invalid fallback profile")
+            path = PINS / f"{fallback}.json"
+            pin = manifest(path)
+        if pin.get("distribution") == "local-patched-build":
+            if pin["patch_file"] != f"{pin['profile']}.patch":
+                raise ValueError("manifest profile mismatch")
+            patch = path.with_suffix(".patch").read_bytes()
+            if hashlib.sha256(patch).hexdigest() != pin["patch_sha256"]:
+                raise ValueError("patch SHA-256 mismatch")
+        else:
+            patch = None
         if args.source is not None:
+            if patch is None:
+                raise ValueError("source verification requires a locally patched build")
             verify_source(args.source.resolve(strict=True), patch, pin)
         else:
             verify_binary(args.binary, pin)
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, TypeError, AttributeError, KeyError, subprocess.SubprocessError) as exc:
         print(f"AP36 pin verification FAILED: {exc}", file=sys.stderr)
         return 1
     print(f"{pin['profile']}: {'patched source tree' if args.source else 'binary'} verified")
