@@ -1,0 +1,205 @@
+{
+  "copied-format": {
+    "artifact": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+    "diagnostic": "InconsistentDisk",
+    "exit_code": 1,
+    "original_restore": true,
+    "rejected": true,
+    "snapshot": "d068166cc319a5f40df3cd9bd25b186cb03068cc38f61cce20ed8c4cde561ffd"
+  },
+  "full-pool": {
+    "artifact": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+    "checked_restore": true,
+    "final_sets": [
+      1,
+      1
+    ],
+    "final_width": [
+      4,
+      4
+    ],
+    "original_sets": [
+      1
+    ],
+    "original_width": [
+      4
+    ],
+    "parity": 2,
+    "rebalance": {
+      "id": "2e80deb1-810b-477e-96dd-a7999fef00ba",
+      "pools": [
+        {
+          "cleanupWarnings": {
+            "count": 0,
+            "entries": [],
+            "lastAt": null,
+            "lastBucket": null,
+            "lastMsg": null,
+            "lastObject": null
+          },
+          "id": 0,
+          "lastError": null,
+          "progress": {
+            "bucket": "pr79-heal",
+            "bytes": 67118188,
+            "elapsed": 1,
+            "eta": 0,
+            "object": "restic/data/77/77be3ad2771a3069f2ea1fa5e88fe2a6207d9c6bb3a477f876df49f32a21c3ef",
+            "objects": 4,
+            "remainingBuckets": 0,
+            "versions": 4
+          },
+          "status": "Completed",
+          "stopping": false,
+          "used": 0.028311025582107845
+        },
+        {
+          "cleanupWarnings": {
+            "count": 0,
+            "entries": [],
+            "lastAt": null,
+            "lastBucket": null,
+            "lastMsg": null,
+            "lastObject": null
+          },
+          "id": 1,
+          "lastError": null,
+          "progress": null,
+          "status": "None",
+          "stopping": false,
+          "used": 0.029090073529411765
+        }
+      ],
+      "stopPropagation": {
+        "failedPeers": [],
+        "lastAttemptAt": null,
+        "pendingTerminalReload": false,
+        "terminalReloadAttemptAt": null,
+        "terminalReloadFailedPeers": []
+      },
+      "stoppedAt": null
+    },
+    "snapshot": "638f82f1a78db3024eea8fa384356c7c3a0f2e0fcfd81c7ac0cb62a1a6d6f9cb"
+  },
+  "pair": {
+    "after": {
+      "buckets/pr79-heal/.metadata.bin": [
+        true,
+        true
+      ],
+      "config/iam/format.json": [
+        true,
+        true
+      ]
+    },
+    "artifact": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+    "before": {
+      "buckets/pr79-heal/.metadata.bin": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "config/iam/format.json": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "checked_restore": true,
+    "complete": true,
+    "empty": {
+      "buckets/pr79-heal/.metadata.bin": [
+        false,
+        false
+      ],
+      "config/iam/format.json": [
+        false,
+        false
+      ]
+    },
+    "metadata_observation": "nonempty-files-at-exact-object-paths",
+    "pair": [
+      0,
+      1
+    ],
+    "snapshot": "2c5c931a8e32217f52e85236be5f1146ea8bafd12934df17e29d50fab2bcc6cc",
+    "states": [
+      "completed"
+    ]
+  },
+  "red": {
+    "after": {
+      "buckets/pr79-heal/.metadata.bin": [
+        true,
+        true
+      ],
+      "config/iam/format.json": [
+        false,
+        false
+      ]
+    },
+    "artifact": "8b131651c6d348389b983dd9aa1d9cddce50480307ef2eb6835d88593e28a102",
+    "before": {
+      "buckets/pr79-heal/.metadata.bin": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ],
+      "config/iam/format.json": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "checked_restore": true,
+    "complete": true,
+    "empty": {
+      "buckets/pr79-heal/.metadata.bin": [
+        false,
+        false
+      ],
+      "config/iam/format.json": [
+        false,
+        false
+      ]
+    },
+    "metadata_observation": "nonempty-files-at-exact-object-paths",
+    "pair": [
+      0,
+      1
+    ],
+    "snapshot": "8544c2c129efaa0d905e091b7623360812c7fa302cbc5371141ea52dea6bc2f6",
+    "states": [
+      "completed"
+    ]
+  },
+  "upgrade": {
+    "artifact": "3aa00552780db21d3165908e4a8a1909e7fd80a5c93531b219bb168dd026c6de",
+    "baseline": "b0d323df3ba6593cf25d03b5a232c0ab35ba6799384f044f7b343421da2e1eab",
+    "checked_restore": true,
+    "checked_rollback": true,
+    "new_snapshot": "d00a28d330d97d4c57aeeae913537d449732124bc92a338af7cdf894f3872fdd",
+    "old_snapshot": "542299d6164626260862d19dc512dd9398ee0a9ed597de7d72fea372b60f5118",
+    "same_repository": true
+  }
+}
