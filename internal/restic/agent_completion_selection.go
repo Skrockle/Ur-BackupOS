@@ -104,10 +104,13 @@ func (v *AgentCompletion) VerifySelection(ctx context.Context, c state.Claim, ex
 	if expected.Instance != v.instance || expected.JobID != c.ID || expected.ExecutionID != c.ExecutionID || expected.PolicyID != c.PolicyID {
 		return empty, ErrIdentity
 	}
+	// The binding map is immutable after Open. Reject foreign expectations
+	// and non-local backends before verify can open the Vault or engine.
+	binding, ok := v.bindings[c.PolicyID]
+	if !ok || binding.RepositoryKind != "" || expected.PolicyID != binding.PolicyID || expected.SourceID != binding.SourceID || expected.RepositoryID != binding.RepositoryID || expected.NativeRepositoryID != binding.NativeRepositoryID {
+		return empty, ErrIdentity
+	}
 	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, proof VerifiedAgentSnapshot) error {
-		if expected.SourceID != b.SourceID || expected.RepositoryID != b.RepositoryID || expected.NativeRepositoryID != b.NativeRepositoryID || restRepository(b) || s3Repository(b) {
-			return ErrIdentity
-		}
 		return v.compareSelection(operation, c, b, password, proof.SnapshotID, expected.Entries)
 	})
 	if err != nil {
