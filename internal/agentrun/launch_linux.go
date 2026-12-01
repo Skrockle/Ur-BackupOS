@@ -117,9 +117,12 @@ func (l NativeLauncher) Start(ctx context.Context, plan sourceexec.Plan, passwor
 	if e != nil {
 		return fail()
 	}
-	// The engine output stays with the operator; the run parses no engine
-	// output and never imports an engine result as an outcome.
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	// The native FD contract requires write-only pipes. Pass distinct
+	// non-file writers so os/exec creates and drains both pipes regardless
+	// of the agent's stdout/stderr (journal socket, file, or terminal).
+	// Never forward or interpret raw launcher or engine output.
+	cmd.Stdout = &struct{ io.Writer }{io.Discard}
+	cmd.Stderr = &struct{ io.Writer }{io.Discard}
 	if e = cmd.Start(); e != nil {
 		return fail()
 	}
