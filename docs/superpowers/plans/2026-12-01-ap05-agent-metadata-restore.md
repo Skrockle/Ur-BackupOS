@@ -8,7 +8,7 @@ Die bestehende native Agentenprobe mit gepinntem Launcher und restic prueft eine
 
 ## Umsetzung und Sicherheitspruefung
 
-- Nur `internal/nativelab`: Den vorhandenen Agentenlauf und seine mTLS-/Vault-/Store-Fixture wiederverwenden. Vor Backup ein Sollinventar ueber ausschliesslich synthetische Dateien aufnehmen. Symlinks bei Inventur nicht verfolgen. Die Quelle ausschliesslich innerhalb der privaten Fixture umbenennen.
+- Nur `internal/nativelab`: Den vorhandenen Agentenlauf und seine mTLS-/Vault-/Store-Fixture wiederverwenden. Vor Backup ein Sollinventar ueber ausschliesslich synthetische Dateien aufnehmen. Symlinks bei Inventur nicht verfolgen. Die synthetische Quelle anhand ihres festen Fixture-Namens unter der gehaltenen privaten Wurzel entfernen und ihre Abwesenheit vor und nach Restore bestaetigen.
 - Exakte Snapshot-ID und `--verify --overwrite never` fuer den CLI-Restore verwenden. Negativkontrolle: Eine im Restoreziel absichtlich entfernte ACL muss der Vergleich erkennen. Ausgeschlossene Dateien und ein synthetisches externes Linkziel duerfen nicht im Restoreinventar vorkommen.
 - Unveraenderte Rechte, Secrets, Profile, Betriebsdienste und Abschlusslogik. Ein Abbruch betrifft nur die neu angelegte Fixture. Unprivilegierte UID/GID pruefen keine Wiederherstellung fremder Eigentuemer. Kein Produkt-Restore, keine Aktivierung von `agent_completion` und keine Abnahmeaenderung.
 - Auf der Linux/amd64-Labor-VM mit verifizierten Test- und Launcher-Binaerdateien und gepinnter Engine ausfuehren. Lokal Build, Vet, Format, Dokuaudit und Go-Gesamtsuite; Gitea-CI am exakten Head getrennt pruefen.

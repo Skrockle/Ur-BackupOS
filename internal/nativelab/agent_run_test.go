@@ -271,14 +271,26 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	must(os.Mkdir(restoreParent, 0o700))
 	restoreDir := filepath.Join(restoreParent, "data")
 	must(os.Mkdir(restoreDir, 0o700))
-	if err := os.Rename(f.plan.Profile.Root, filepath.Join(f.l.root, "offline-source")); err != nil {
-		t.Fatal(err)
+	// Remove only the synthetic source of this invocation, via the held
+	// private fixture root. A renamed source would still be readable here.
+	sourceName := filepath.Base(f.plan.Profile.Root)
+	if sourceName != "source[one]" || filepath.Join(f.l.root, sourceName) != f.plan.Profile.Root {
+		t.Fatal("unexpected synthetic source location")
 	}
-	if _, err := os.Lstat(f.plan.Profile.Root); !os.IsNotExist(err) {
-		t.Fatal("original source is still available at its backed-up path", err)
+	fixtureRoot, e := os.OpenRoot(f.l.root)
+	must(e)
+	defer fixtureRoot.Close()
+	must(fixtureRoot.RemoveAll(sourceName))
+	assertSourceAbsent := func() {
+		t.Helper()
+		if _, err := fixtureRoot.Lstat(sourceName); !os.IsNotExist(err) {
+			t.Fatal("synthetic source must be absent", err)
+		}
 	}
+	assertSourceAbsent()
 	f.l.run(t, 0, "restore", points[0].ID+":"+f.plan.Profile.Root, "--target", restoreDir, "--verify", "--overwrite", "never")
 	metadata.check(t, restoreDir)
+	assertSourceAbsent()
 	// The private fixture tree (server state, sealed grant, agent bundle,
 	// launcher profile, runtime journals and the native repository) and the
 	// whole host journal window of the run stay free of the plaintext marker.
