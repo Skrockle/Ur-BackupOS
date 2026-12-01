@@ -47,6 +47,8 @@ func TestAgentSelectionRejectsUnboundedOrNoncanonicalEntries(t *testing.T) {
 			if result, err := checkedAgentSelection(AgentSelection{Format: 1, Entries: rows}); !errors.Is(err, ErrProtocol) || result.Entries != nil {
 				t.Fatal("invalid selection accepted", err)
 			}
+		})
+	}
 }
 
 // A closed verifier refuses all valid work. Scope rejection must happen
