@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,15 @@ import (
 )
 
 func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
+	testNativeAgentCompletion(t, false)
+}
+
+func TestNativeAgentCompletionRejectsIncompleteSelection(t *testing.T) {
+	testNativeAgentCompletion(t, true)
+}
+
+func testNativeAgentCompletion(t *testing.T, omit bool) {
+	t.Helper()
 	f := newLab(t)
 	ctx := context.Background()
 	must := func(e error) {
@@ -63,7 +73,9 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 	must(e)
 	must(s.BindAgentDispatch(ctx, claim, "agent", time.Now().UTC()))
 	source := filepath.Join(f.root, "source")
-	must(os.WriteFile(filepath.Join(source, "kept.txt"), []byte("synthetic-agent-completion"), 0o600))
+	const kept, required = "synthetic-agent-completion", "second independently expected file"
+	must(os.WriteFile(filepath.Join(source, "kept.txt"), []byte(kept), 0o600))
+	must(os.WriteFile(filepath.Join(source, "expected.txt"), []byte(required), 0o600))
 	audit, e := s.AuditStatus(ctx)
 	must(e)
 	// A real engine run of the bound execution identity: exactly the tags,
@@ -72,6 +84,9 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 	backupTags, e := backuptags.New(audit.Instance, "daily", claim.ID, claim.ExecutionID)
 	must(e)
 	args := []string{"backup", "--host", "source"}
+	if omit {
+		args = append(args, "--exclude", filepath.Join(source, "expected.txt"))
+	}
 	for _, tag := range backupTags {
 		args = append(args, "--tag", tag)
 	}
@@ -95,6 +110,55 @@ func TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob(t *testing.T) {
 	must(e)
 	if len(verified.SnapshotID) != 64 || verified.SnapshotDigest == "" {
 		t.Fatal("verified snapshot identity withheld")
+	}
+	// The native identity is valid in both cases. In the negative case
+	// prove that the real point omitted an independently expected file,
+	// and that a recorded ended status alone still enumerates it.
+	if omit {
+		tree := f.run(t, 0, "ls", verified.SnapshotID)
+		if strings.Contains(string(tree), "/expected.txt") || !strings.Contains(string(tree), "/kept.txt") {
+			t.Fatal("native point is not the expected partial fixture")
+		}
+		report, err := json.Marshal(agentwire.Status{ProtocolVersion: agentwire.Version, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "ended"})
+		must(err)
+		must(s.RecordAgentStatus(ctx, credential.Fingerprint(), report, time.Now().UTC()))
+		candidates, err := s.AgentCompletionCandidates(ctx, time.Now().UTC())
+		if err != nil || len(candidates) != 1 || candidates[0].Claim.ExecutionID != claim.ExecutionID {
+			t.Fatal("partial point was not eligible at the old observation boundary", err)
+		}
+	}
+	var independent interface {
+		VerifySelection(context.Context, state.Claim, native.AgentSelection) (native.AgentSelectionVerification, error)
+	}
+	independent, ok := any(verifier).(interface {
+		VerifySelection(context.Context, state.Claim, native.AgentSelection) (native.AgentSelectionVerification, error)
+	})
+	if !ok {
+		t.Fatal("matching native snapshot identity does not verify expected contents: selection verifier unavailable")
+	}
+	entry := func(path, contents string) native.AgentSelectionEntry {
+		hash := sha256.Sum256([]byte(contents))
+		return native.AgentSelectionEntry{Path: path, Kind: "file", Size: uint64(len(contents)), ContentSHA256: hex.EncodeToString(hash[:])}
+	}
+	selection := native.AgentSelection{Format: 1, Instance: audit.Instance, JobID: claim.ID, ExecutionID: claim.ExecutionID, PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: repoConfig.ID, Entries: []native.AgentSelectionEntry{entry("expected.txt", required), entry("kept.txt", kept)}}
+	proof, e := independent.VerifySelection(ctx, claim, selection)
+	if omit {
+		if !errors.Is(e, native.ErrIdentity) || proof != (native.AgentSelectionVerification{}) {
+			t.Fatal("native partial snapshot was not rejected by independent selection", e)
+		}
+		inventory, e := s.Inventory(ctx)
+		if e != nil || len(inventory) != 1 || inventory[0].State != "running" || inventory[0].Reference != "" {
+			t.Fatal("selection rejection changed the protected job", e)
+		}
+		t.Log("actual native partial snapshot with ended rejected against independent expected file inventory")
+		return
+	}
+	if e != nil || proof.Snapshot != verified || len(proof.SelectionDigest) != 64 {
+		t.Fatal("complete native contents were not verified", e)
+	}
+	selection.Entries[1] = entry("kept.txt", strings.Repeat("x", len(kept)))
+	if result, err := independent.VerifySelection(ctx, claim, selection); !errors.Is(err, native.ErrIdentity) || result != (native.AgentSelectionVerification{}) {
+		t.Fatal("different contents of identical size were not refused", err)
 	}
 	// A foreign execution identity in the same repository is never adopted.
 	foreignTags, e := backuptags.New(audit.Instance, "daily", claim.ID, strings.Repeat("9", 32))
