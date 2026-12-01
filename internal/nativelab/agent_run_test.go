@@ -267,7 +267,9 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 		t.Fatal("agent run status reports missing")
 	}
 	f.l.run(t, 0, "check", "--read-data")
-	restoreDir := filepath.Join(f.l.root, "agent-probe-restore")
+	restoreParent := filepath.Join(f.l.root, "agent-probe-restore")
+	must(os.Mkdir(restoreParent, 0o700))
+	restoreDir := filepath.Join(restoreParent, "data")
 	must(os.Mkdir(restoreDir, 0o700))
 	if err := os.Rename(f.plan.Profile.Root, filepath.Join(f.l.root, "offline-source")); err != nil {
 		t.Fatal(err)

@@ -102,6 +102,9 @@ func (m agentRestoreMetadata) check(t *testing.T, root string) {
 	if original.Uid != m.uid || original.Gid != m.gid || original.Dev != alias.Dev || original.Ino != alias.Ino || original.Nlink != 2 {
 		t.Fatal("restored ownership or hardlink identity differs")
 	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(root), filepath.Base(m.outside))); !os.IsNotExist(err) {
+		t.Fatal("external symlink target was materialized beside the restore root", err)
+	}
 	if data, err := os.ReadFile(m.outside); err != nil || string(data) != agentOutsideContent {
 		t.Fatal("restore modified file outside the isolated target", err)
 	}
