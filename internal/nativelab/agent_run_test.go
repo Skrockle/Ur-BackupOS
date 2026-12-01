@@ -107,6 +107,7 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store 
 
 func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	f := newSourceLauncher(t)
+	metadata := newAgentRestoreMetadata(t, f.plan.Profile.Root)
 	ctx := context.Background()
 	// Marker evidence for the agent completion chain: the detector must
 	// recognize this run's synthetic password first, then the whole flow
@@ -268,17 +269,14 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	f.l.run(t, 0, "check", "--read-data")
 	restoreDir := filepath.Join(f.l.root, "agent-probe-restore")
 	must(os.Mkdir(restoreDir, 0o700))
-	f.l.run(t, 0, "restore", points[0].ID, "--target", restoreDir)
-	restored := filepath.Join(restoreDir, f.plan.Profile.Root)
-	for path, expected := range map[string]string{"kept.txt": "synthetic-kept", "cache-copy/kept.txt": "synthetic-not-prefix-excluded"} {
-		data, err := os.ReadFile(filepath.Join(restored, path))
-		if err != nil || string(data) != expected {
-			t.Fatalf("restored content mismatch for %s: %v", path, err)
-		}
+	if err := os.Rename(f.plan.Profile.Root, filepath.Join(f.l.root, "offline-source")); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(restored, "cache", "private.txt")); !os.IsNotExist(err) {
-		t.Fatalf("excluded file restored or stat failed: %v", err)
+	if _, err := os.Lstat(f.plan.Profile.Root); !os.IsNotExist(err) {
+		t.Fatal("original source is still available at its backed-up path", err)
 	}
+	f.l.run(t, 0, "restore", points[0].ID+":"+f.plan.Profile.Root, "--target", restoreDir, "--verify", "--overwrite", "never")
+	metadata.check(t, restoreDir)
 	// The private fixture tree (server state, sealed grant, agent bundle,
 	// launcher profile, runtime journals and the native repository) and the
 	// whole host journal window of the run stay free of the plaintext marker.
@@ -286,6 +284,6 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	stopJournal()
 	scanHostJournalWindow(t, hostStart, time.Now(), f.l.password, os.Getenv("URBACKUPOS_NATIVE_JOURNAL_UNIT"))
 	t.Logf("marker-free agent completion chain: %d state files (%d bytes)", stateFiles, stateBytes)
-	t.Log("synthetic CLI restore verified contents and excluded cache for agent-produced snapshot; not product restore path")
+	t.Log("synthetic CLI restore verified agent-produced contents, Linux metadata, links and path boundaries without the original source; not the product restore path")
 	t.Log("actual agent run: encrypted-PKI mTLS watch, bound age grant, pinned launcher backup, fixed status binding and independent server-side completion resolve; the claim stayed protected and no fabricated commit occurred")
 }
