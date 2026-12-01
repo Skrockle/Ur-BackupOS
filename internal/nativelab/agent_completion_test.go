@@ -115,9 +115,14 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 	// prove that the real point omitted an independently expected file,
 	// and that a recorded ended status alone still enumerates it.
 	if omit {
-		tree := f.run(t, 0, "ls", verified.SnapshotID)
-		if strings.Contains(string(tree), "/expected.txt") || !strings.Contains(string(tree), "/kept.txt") {
-			t.Fatal("native point is not the expected partial fixture")
+		control := filepath.Join(f.root, "partial-control")
+		must(os.Mkdir(control, 0o700))
+		f.run(t, 0, "restore", verified.SnapshotID+":"+source, "--target", control, "--verify", "--overwrite", "never")
+		if data, err := os.ReadFile(filepath.Join(control, "kept.txt")); err != nil || string(data) != kept {
+			t.Fatal("native point did not restore the kept test file", err)
+		}
+		if _, err := os.Lstat(filepath.Join(control, "expected.txt")); !os.IsNotExist(err) {
+			t.Fatal("native point did not omit the required test file", err)
 		}
 		report, err := json.Marshal(agentwire.Status{ProtocolVersion: agentwire.Version, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "ended"})
 		must(err)
