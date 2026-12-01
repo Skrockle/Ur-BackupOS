@@ -25,17 +25,17 @@ const (
 // execution. A status message or the backup itself cannot supply this value.
 // This type describes input to an internal read-only verifier, not authority.
 type AgentSelection struct {
-	Format                                              int
-	Instance, JobID, ExecutionID                        string
+	Format                                               int
+	Instance, JobID, ExecutionID                         string
 	PolicyID, SourceID, RepositoryID, NativeRepositoryID string
-	Entries                                             []AgentSelectionEntry
+	Entries                                              []AgentSelectionEntry
 }
 
 // AgentSelectionEntry names a root-relative regular file, directory or link.
 // The entry paths must be unique and list all non-root nodes, including parents.
 type AgentSelectionEntry struct {
 	Path, Kind, LinkTarget, ContentSHA256 string
-	Size                                 uint64
+	Size                                  uint64
 }
 
 // AgentSelectionVerification is ephemeral native evidence, not a commit or
@@ -104,11 +104,11 @@ func (v *AgentCompletion) VerifySelection(ctx context.Context, c state.Claim, ex
 	if expected.Instance != v.instance || expected.JobID != c.ID || expected.ExecutionID != c.ExecutionID || expected.PolicyID != c.PolicyID {
 		return empty, ErrIdentity
 	}
-	verified, err := v.verify(ctx, c, func(b Binding, password []byte, proof VerifiedAgentSnapshot) error {
+	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, proof VerifiedAgentSnapshot) error {
 		if expected.SourceID != b.SourceID || expected.RepositoryID != b.RepositoryID || expected.NativeRepositoryID != b.NativeRepositoryID || restRepository(b) || s3Repository(b) {
 			return ErrIdentity
 		}
-		return v.compareSelection(ctx, c, b, password, proof.SnapshotID, expected.Entries)
+		return v.compareSelection(operation, c, b, password, proof.SnapshotID, expected.Entries)
 	})
 	if err != nil {
 		return empty, err

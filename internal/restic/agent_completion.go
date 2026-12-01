@@ -281,7 +281,7 @@ func (v *AgentCompletion) Verify(ctx context.Context, c state.Claim) (VerifiedAg
 	return v.verify(ctx, c, nil)
 }
 
-func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(Binding, []byte, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
+func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(context.Context, Binding, []byte, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
 	outcome := VerifiedAgentSnapshot{}
 	if c.Kind != "backup" || c.ArchiveTargetID != "" || !identifiers.Valid(c.ID) || !randomID(c.ExecutionID) {
 		return outcome, ErrProtocol
@@ -313,7 +313,7 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 			return ErrUncertain
 		}
 		if check != nil {
-			if e := check(b, password, verified); e != nil {
+			if e := check(ctx, b, password, verified); e != nil {
 				return e
 			}
 			current, e := rawSnapshots(b)

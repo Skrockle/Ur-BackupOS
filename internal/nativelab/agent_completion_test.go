@@ -152,6 +152,16 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 	if e != nil || proof.Snapshot != verified || len(proof.SelectionDigest) != 64 {
 		t.Fatal("complete native contents were not verified", e)
 	}
+	foreign := selection
+	foreign.ExecutionID = strings.Repeat("9", 32)
+	if result, err := verifier.VerifySelection(ctx, claim, foreign); !errors.Is(err, native.ErrIdentity) || result != (native.AgentSelectionVerification{}) {
+		t.Fatal("foreign execution expectation was not refused", err)
+	}
+	canceled, stop := context.WithCancel(ctx)
+	stop()
+	if result, err := verifier.VerifySelection(canceled, claim, selection); err == nil || result != (native.AgentSelectionVerification{}) {
+		t.Fatal("canceled operation returned a selection observation", err)
+	}
 	selection.Entries[1] = entry("kept.txt", strings.Repeat("x", len(kept)))
 	if result, err := verifier.VerifySelection(ctx, claim, selection); !errors.Is(err, native.ErrIdentity) || result != (native.AgentSelectionVerification{}) {
 		t.Fatal("different contents of identical size were not refused", err)
