@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -274,11 +275,13 @@ func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Bin
 	return ErrUnavailable
 }
 
-// Verify reads the server-owned repository and returns the verified snapshot
-// identity of one completed agent execution. The repository password flows
-// exclusively through the shared vault consumer under the held claim. A
-// missing, ambiguous or foreign snapshot blocks instead of committing.
+// Verify reads the server-owned repository and verifies snapshot identity only.
+// This does not verify expected contents or grant completion authority.
 func (v *AgentCompletion) Verify(ctx context.Context, c state.Claim) (VerifiedAgentSnapshot, error) {
+	return v.verify(ctx, c, nil)
+}
+
+func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(Binding, []byte, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
 	outcome := VerifiedAgentSnapshot{}
 	if c.Kind != "backup" || c.ArchiveTargetID != "" || !identifiers.Valid(c.ID) || !randomID(c.ExecutionID) {
 		return outcome, ErrProtocol
@@ -308,6 +311,18 @@ func (v *AgentCompletion) Verify(ctx context.Context, c state.Claim) (VerifiedAg
 		}
 		if !nativeLocksAbsent(b) {
 			return ErrUncertain
+		}
+		if check != nil {
+			if e := check(b, password, verified); e != nil {
+				return e
+			}
+			current, e := rawSnapshots(b)
+			if e != nil || !maps.Equal(current, raw) || !nativeLocksAbsent(b) {
+				return ErrUncertain
+			}
+			if _, e := v.store.InspectClaim(ctx, c, time.Now().UTC()); e != nil || ctx.Err() != nil {
+				return ErrUnavailable
+			}
 		}
 		outcome = verified
 		return nil

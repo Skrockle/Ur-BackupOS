@@ -132,21 +132,12 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 			t.Fatal("partial point was not eligible at the old observation boundary", err)
 		}
 	}
-	var independent interface {
-		VerifySelection(context.Context, state.Claim, native.AgentSelection) (native.AgentSelectionVerification, error)
-	}
-	independent, ok := any(verifier).(interface {
-		VerifySelection(context.Context, state.Claim, native.AgentSelection) (native.AgentSelectionVerification, error)
-	})
-	if !ok {
-		t.Fatal("matching native snapshot identity does not verify expected contents: selection verifier unavailable")
-	}
 	entry := func(path, contents string) native.AgentSelectionEntry {
 		hash := sha256.Sum256([]byte(contents))
 		return native.AgentSelectionEntry{Path: path, Kind: "file", Size: uint64(len(contents)), ContentSHA256: hex.EncodeToString(hash[:])}
 	}
 	selection := native.AgentSelection{Format: 1, Instance: audit.Instance, JobID: claim.ID, ExecutionID: claim.ExecutionID, PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: repoConfig.ID, Entries: []native.AgentSelectionEntry{entry("expected.txt", required), entry("kept.txt", kept)}}
-	proof, e := independent.VerifySelection(ctx, claim, selection)
+	proof, e := verifier.VerifySelection(ctx, claim, selection)
 	if omit {
 		if !errors.Is(e, native.ErrIdentity) || proof != (native.AgentSelectionVerification{}) {
 			t.Fatal("native partial snapshot was not rejected by independent selection", e)
@@ -162,7 +153,7 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 		t.Fatal("complete native contents were not verified", e)
 	}
 	selection.Entries[1] = entry("kept.txt", strings.Repeat("x", len(kept)))
-	if result, err := independent.VerifySelection(ctx, claim, selection); !errors.Is(err, native.ErrIdentity) || result != (native.AgentSelectionVerification{}) {
+	if result, err := verifier.VerifySelection(ctx, claim, selection); !errors.Is(err, native.ErrIdentity) || result != (native.AgentSelectionVerification{}) {
 		t.Fatal("different contents of identical size were not refused", err)
 	}
 	// A foreign execution identity in the same repository is never adopted.

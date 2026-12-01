@@ -27,7 +27,11 @@ func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b B
 		}
 		return native.Stdout, nil
 	}
-	raw, err := load("tree", point.SnapshotID()+":"+filepath.Dir(b.SourcePath))
+	return loadNativeRestoreCatalog(ctx, b.SourcePath, point.SnapshotID(), load)
+}
+
+func loadNativeRestoreCatalog(ctx context.Context, source, snapshotID string, load func(kind, selector string) ([]byte, error)) (*restoreCatalog, error) {
+	raw, err := load("tree", snapshotID+":"+filepath.Dir(source))
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +40,7 @@ func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b B
 		return nil, err
 	}
 	for _, root := range nodes {
-		if root.Name == filepath.Base(b.SourcePath) {
+		if root.Name == filepath.Base(source) {
 			return buildRestoreCatalog(ctx, root, func(id string) ([]byte, error) { return load("blob", id) })
 		}
 	}
