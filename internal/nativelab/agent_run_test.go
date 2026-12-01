@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -103,6 +104,42 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store 
 	must(e)
 	t.Cleanup(client.Close)
 	return client, &reports
+}
+
+func TestNativeAgentRunDoesNotInheritServiceLog(t *testing.T) {
+	lab := newLab(t)
+	log, err := os.OpenFile(filepath.Join(lab.root, "service.log"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion$", "-test.v", "-test.count=1")
+	cmd.Stdout, cmd.Stderr = log, log
+	runErr := cmd.Run()
+	if _, err := log.Seek(0, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	const logLimit = 64 << 10
+	output, err := io.ReadAll(io.LimitReader(log, logLimit+1))
+	if err != nil || len(output) > logLimit {
+		t.Fatal("agent service log unavailable or too large", err)
+	}
+	if bytes.Contains(output, []byte("source-launcher: supervisor-roles-fd-1")) {
+		t.Fatal("native launcher inherited the agent service file instead of a private pipe")
+	}
+	if runErr != nil || !bytes.Contains(output, []byte("--- PASS: TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion ")) {
+		t.Fatal("exact native agent backup/restore control did not pass; output withheld", runErr)
+	}
+	if bytes.Contains(output, []byte("\"message_type\"")) || bytes.Contains(output, []byte("source-launcher:")) {
+		t.Fatal("raw native output appeared in the agent service log")
+	}
+	t.Log("actual native agent launch and verified backup/restore succeeded with a regular private service log; raw engine output stayed out")
 }
 
 func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
