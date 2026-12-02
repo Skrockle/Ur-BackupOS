@@ -34,10 +34,12 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// agentRunController serves the real bound dispatch offer and records every
-// status report that stayed on that offer into the durable dispatch
-// observation, like the productive controller does.
-func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store *state.Store, fingerprint string) (*agentclient.Client, *int) {
+// agentRunController serves the live dispatch offers and records every
+// status report into the durable dispatch observation through the store
+// admission, like the productive controller does. The offer parameter
+// documents the dispatch the caller set up; the handler itself always
+// serves the current controller state.
+func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store *state.Store, fingerprint string, onStatus ...func()) (*agentclient.Client, string, *int) {
 	t.Helper()
 	must := func(e error) {
 		t.Helper()
@@ -72,10 +74,9 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store 
 				w.WriteHeader(400)
 				return
 			}
-			status, e := agentwire.DecodeStatus(data)
-			if e != nil || status.JobID != offer.JobID || status.ExecutionID != offer.ExecutionID {
-				t.Error("agent run status left the re-checked offer")
-				w.WriteHeader(403)
+			if _, e := agentwire.DecodeStatus(data); e != nil {
+				t.Error("agent run status did not decode")
+				w.WriteHeader(400)
 				return
 			}
 			if e := store.RecordAgentStatus(r.Context(), fingerprint, data, time.Now().UTC()); e != nil {
@@ -84,6 +85,9 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store 
 				return
 			}
 			reports++
+			for _, notify := range onStatus {
+				notify()
+			}
 			w.WriteHeader(204)
 			return
 		}
@@ -92,8 +96,14 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store 
 			w.WriteHeader(403)
 			return
 		}
+		live, e := store.AgentOffers(r.Context(), fingerprint, time.Now().UTC())
+		if e != nil {
+			t.Error("agent run offers unavailable", e)
+			w.WriteHeader(503)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode([]agentwire.Offer{offer})
+		json.NewEncoder(w).Encode(live)
 	}))
 	front.TLS = &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert}
 	front.StartTLS()
@@ -103,7 +113,7 @@ func agentRunController(t *testing.T, l nativeLab, offer agentwire.Offer, store 
 	client, e := agentclient.New(agentclient.Config{ControllerURL: front.URL, ServerCAFile: serverCA, ClientCAFile: caFile, RequestDirectory: request, IdentityFile: identity, CertificateFile: filepath.Join(issued, "certificate.pem"), Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}})
 	must(e)
 	t.Cleanup(client.Close)
-	return client, &reports
+	return client, front.URL, &reports
 }
 
 func TestNativeAgentRunDoesNotInheritServiceLog(t *testing.T) {
@@ -212,7 +222,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	must(e)
 	agentIdentity, e := secrets.ReadIdentity(filepath.Join(agentKeys, "identity.txt"))
 	must(e)
-	client, reports := agentRunController(t, f.l, offer, s, credential.Fingerprint())
+	client, _, reports := agentRunController(t, f.l, offer, s, credential.Fingerprint())
 	// The fixture guard must release the runtime before the pinned start owns it.
 	must(f.guard.Close())
 	audit, e := s.AuditStatus(ctx)
@@ -418,7 +428,7 @@ func TestNativeAgentRunMissingSourceRightsFencesCompletion(t *testing.T) {
 	must(e)
 	agentIdentity, e := secrets.ReadIdentity(filepath.Join(agentKeys, "identity.txt"))
 	must(e)
-	client, reports := agentRunController(t, f.l, offer, s, credential.Fingerprint())
+	client, _, reports := agentRunController(t, f.l, offer, s, credential.Fingerprint())
 	// The fixture guard must release the runtime before the pinned start owns it.
 	must(f.guard.Close())
 	audit, e := s.AuditStatus(ctx)
