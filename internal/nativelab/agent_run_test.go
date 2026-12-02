@@ -338,3 +338,154 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	t.Log("synthetic CLI restore verified agent-produced contents, Linux metadata, links and path boundaries without the original source; not the product restore path")
 	t.Log("actual agent run: encrypted-PKI mTLS watch, bound age grant, pinned launcher backup, fixed status binding and independent server-side completion resolve; the claim stayed protected and no fabricated commit occurred")
 }
+
+// TestNativeAgentRunMissingSourceRightsFencesCompletion proves the missing-
+// rights acceptance case with the real chain: one unreadable regular file in
+// the synthetic source root makes the pinned launcher run fail; the runner
+// records the durable terminal failed observation on the recording
+// transport, the completion enumeration and a manual resolve stay fenced,
+// the claim keeps running and no stale native lock survives the failed run.
+func TestNativeAgentRunMissingSourceRightsFencesCompletion(t *testing.T) {
+	f := newSourceLauncher(t)
+	ctx := context.Background()
+	must := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	// Missing-rights fixture: one unreadable regular file inside the
+	// synthetic source root. The pinned launcher runs under the same
+	// unprivileged profile, so the engine cannot read this file, while the
+	// readable fixture files stay valid and attribute the failure to the
+	// missing rights alone.
+	denied := filepath.Join(f.plan.Profile.Root, "denied.txt")
+	must(os.WriteFile(denied, []byte("synthetic denied payload"), 0o600))
+	must(os.Chmod(denied, 0o000))
+	if _, e := os.ReadFile(denied); !os.IsPermission(e) {
+		t.Fatal("synthetic denied source file stayed readable", e)
+	}
+	s, e := state.Initialize(ctx, filepath.Join(f.l.root, "run-controller"))
+	must(e)
+	defer s.Close()
+	for _, e := range []error{s.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}), s.CreateTarget(ctx, state.Target{ID: "repo", Kind: "local"}), s.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}), s.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"})} {
+		must(e)
+	}
+	serverKeys := filepath.Join(f.l.root, "run-vault-keys")
+	agentKeys := filepath.Join(f.l.root, "run-agent-keys")
+	must(secrets.InitializeIdentity(serverKeys))
+	must(secrets.InitializeIdentity(agentKeys))
+	must(s.InitializeVault(ctx, state.LocalVaultCaller(), filepath.Join(serverKeys, "recipient.txt")))
+	must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: "repository-password", SourceID: "source", RepositoryID: "repo", Purpose: "restic-password"}, 0, bytes.TrimSpace(f.l.password)))
+	ca := issueNetworkCertificate(t, nil, 900, false)
+	certificate := issueNetworkCertificate(t, &ca, 901, false)
+	certificateRoots := x509.NewCertPool()
+	certificateRoots.AddCert(ca.parsed)
+	credential, e := access.VerifyClientCertificate(certificate.parsed, certificateRoots, nil, time.Now())
+	must(e)
+	token, e := s.InviteIdentity(ctx, access.Principal{ID: "agent", Role: access.Agent, SourceIDs: []string{"source"}, RepositoryIDs: []string{"repo"}}, credential, time.Now().UTC())
+	must(e)
+	_, e = s.EnrollIdentity(ctx, token, credential, time.Now().UTC())
+	must(e)
+	poolAt := time.Now().UTC()
+	must(s.CreateJobPool(ctx, state.LocalVaultCaller(), state.JobPool{ID: "run-pool", Zone: "UTC", Hour: poolAt.Hour(), Minute: poolAt.Minute(), WindowMinutes: 5, MaxParallel: 1, CPU: 75, Memory: 85, IOPressure: 10, NetworkMbps: 800, StartGapSeconds: 5, PolicyIDs: []string{"daily"}}))
+	admissionAt := time.Now().UTC()
+	claim, e := s.ClaimNextObserved(ctx, admissionAt, 1, time.Minute, load.Sample{At: admissionAt, CPU: 20, Memory: 20, IOPressure: 1, NetworkBytesPerSecond: 1, Valid: true})
+	must(e)
+	must(s.BindAgentDispatch(ctx, claim, "agent", time.Now().UTC()))
+	var nativeConfig struct {
+		ID string `json:"id"`
+	}
+	must(json.Unmarshal(f.l.run(t, 0, "cat", "config"), &nativeConfig))
+	raw, e := os.ReadFile(filepath.Join(f.l.repo, "config"))
+	must(e)
+	digest := sha256.Sum256(raw)
+	bundle := filepath.Join(f.l.root, "run-binding")
+	must(agentbinding.Initialize(bundle, []agentbinding.Registration{{AgentID: "agent", PolicyID: "daily", SourceID: "source", RepositoryID: "repo", SecretID: "repository-password", SecretVersion: 1, RecipientFile: filepath.Join(agentKeys, "recipient.txt"), NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: hex.EncodeToString(digest[:])}}))
+	registry, e := agentbinding.Open(bundle)
+	must(e)
+	binding, e := registry.Lookup("agent", "daily")
+	must(e)
+	offers, e := s.AgentOffers(ctx, credential.Fingerprint(), time.Now().UTC())
+	must(e)
+	if len(offers) != 1 || claim.StartBefore.IsZero() || !claim.StartBeforeKnown || !offers[0].StartBefore.Equal(claim.StartBefore) {
+		t.Fatal("missing-rights agent run lost durable admission")
+	}
+	offer := offers[0]
+	claim, e = s.InspectClaim(ctx, claim, time.Now().UTC())
+	must(e)
+	sealed, e := s.SealAgentJobSecret(ctx, claim, credential.Fingerprint(), binding, filepath.Join(serverKeys, "identity.txt"))
+	must(e)
+	agentIdentity, e := secrets.ReadIdentity(filepath.Join(agentKeys, "identity.txt"))
+	must(e)
+	client, reports := agentRunController(t, f.l, offer, s, credential.Fingerprint())
+	// The fixture guard must release the runtime before the pinned start owns it.
+	must(f.guard.Close())
+	audit, e := s.AuditStatus(ctx)
+	must(e)
+	runner, e := agentrun.New(agentrun.Config{
+		Poll: client.Poll,
+		Watch: func(ctx context.Context, o agentwire.Offer, maximum time.Duration) (agentrun.Observation, error) {
+			return client.Watch(ctx, o, maximum)
+		},
+		Report: client.Report,
+		Grant:  func(o agentwire.Offer) ([]byte, error) { return append([]byte(nil), sealed...), nil },
+		Launcher: agentrun.NativeLauncher{
+			LauncherPath:   os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"),
+			LauncherSHA256: os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256"),
+			EnginePath:     f.l.bin,
+			ProfileDir:     f.profileDir,
+			Protected:      []string{f.l.repo, f.directory, os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), f.l.bin},
+			RepositoryPath: f.l.repo,
+			RuntimeDir:     f.directory,
+		},
+		AgentID:            "agent",
+		Identity:           agentIdentity,
+		Instance:           audit.Instance,
+		Binding:            agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}},
+		NativeRepositoryID: nativeConfig.ID,
+		NativeConfigSHA256: hex.EncodeToString(digest[:]),
+		MaximumMillis:      60000,
+		WatchMaximum:       30 * time.Second,
+	})
+	must(e)
+	must(runner.Execute(ctx, offer))
+	// The missing-rights failure is the durable terminal failed observation
+	// for this execution on the recording transport.
+	if *reports < 2 {
+		t.Fatal("missing-rights agent run status reports missing")
+	}
+	// The failed observation fences the completion enumeration and a manual
+	// resolve; the failed run never becomes a success.
+	candidates, e := s.AgentCompletionCandidates(ctx, time.Now().UTC())
+	must(e)
+	if len(candidates) != 0 {
+		t.Fatal("missing source rights admitted agent completion", candidates)
+	}
+	fabricated := hex.EncodeToString(make([]byte, 32))
+	if e := s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: fabricated, Quiescent: true}); e == nil {
+		t.Fatal("manual resolve accepted an agent run without terminal ended observation")
+	}
+	current, e := s.InspectClaim(ctx, claim, time.Now().UTC())
+	must(e)
+	if current.State != "running" || current.ExecutionID != claim.ExecutionID || !current.StartBeforeKnown || !current.StartBefore.Equal(offer.StartBefore) {
+		t.Fatal("missing-rights agent run changed the protected claim", current.State)
+	}
+	// The denied file stays unreadable and the repository carries no stale
+	// native lock from the failed run.
+	if _, e := os.ReadFile(denied); !os.IsPermission(e) {
+		t.Fatal("denied source file permissions changed during the run", e)
+	}
+	if entries, e := os.ReadDir(filepath.Join(f.l.repo, "locks")); e != nil || len(entries) != 0 {
+		t.Fatal("unexpected native locks after the failed agent run", e, entries)
+	}
+	var points []snapshot
+	if e := json.Unmarshal(f.l.run(t, 0, "snapshots"), &points); e != nil {
+		t.Fatal("missing-rights snapshot inventory rejected", e)
+	}
+	if len(points) > 1 {
+		t.Fatal("missing-rights agent run produced unexpected snapshots", len(points))
+	}
+	t.Logf("missing source rights: pinned launcher failed, %d native snapshot(s) present, none admitted", len(points))
+	t.Log("actual agent run: unreadable synthetic source file, durable terminal failed observation, fenced completion; the claim stayed protected without a stale native lock")
+}
