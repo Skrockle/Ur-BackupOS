@@ -18,7 +18,8 @@ var errAgentAbsence = errors.New("agent safe retry evidence rejected")
 //
 // The evidence is deliberately narrow: the execution is reconciling, its
 // authenticated dispatch row belongs to this execution/job/policy/owner epoch,
-// no observation was EVER recorded (no progress and no end) and the durable
+// no observation was EVER recorded (no progress and no end), no repository
+// secret was ever released for the job and the durable
 // start window is known, positive and closed for at least quiet. Anything else
 // keeps the claim fenced. quiet<=0 disables the transition.
 func (s *Store) ResolveAgentAbsence(ctx context.Context, c Claim, now time.Time, quiet time.Duration, o Outcome) error {
@@ -56,6 +57,13 @@ func checkedAgentAbsence(ctx context.Context, db schemaReader, c Claim, now time
 		return errAgentAbsence
 	}
 	if !c.StartBeforeKnown || c.StartBefore.IsZero() || now.Before(c.StartBefore.Add(quiet)) {
+		return errAgentAbsence
+	}
+	// Without the repository secret the agent cannot have opened or written
+	// the repository. Any accepted release for this job (vault events carry no
+	// execution identity, so earlier attempts count too) keeps it fenced.
+	var released int
+	if db.QueryRowContext(ctx, "SELECT count(*) FROM vault_events WHERE job_id=? AND action='secret.released' AND accepted=1", c.ID).Scan(&released) != nil || released != 0 {
 		return errAgentAbsence
 	}
 	return nil

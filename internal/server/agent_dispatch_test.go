@@ -331,6 +331,15 @@ func TestAgentDispatchConstructorGating(t *testing.T) {
 	if _, err := newAgentDispatch(overlap, store, false); err == nil {
 		t.Fatal("overlapping local and agent policy constructed a service")
 	}
+	// A restore-only local binding never claims the policy's backups and holds
+	// no local source, so it is no second backup owner of the agent policy.
+	restoreOnly := cfg
+	restoreOnly.LocalJobs = &LocalJobs{RuntimeDirectory: t.TempDir(), Bindings: []native.Binding{{PolicyID: "daily", SourcePath: "/client/only/path", RepositoryPath: t.TempDir(), RestoreOnly: true}}}
+	if service, err := newAgentDispatch(restoreOnly, store, false); err != nil || service == nil {
+		t.Fatal("restore-only local binding refused as a second backup owner", err)
+	} else if err := service.Close(); err != nil {
+		t.Fatal(err)
+	}
 	service, err := newAgentDispatch(cfg, store, false)
 	if err != nil || service == nil {
 		t.Fatal("bounded profile refused", err)

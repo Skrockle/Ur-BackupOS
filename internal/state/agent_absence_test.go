@@ -173,6 +173,24 @@ func TestAgentAbsenceResolveFencesWithoutDurableAbsenceEvidence(t *testing.T) {
 	}
 }
 
+// A released repository secret means the agent could have written to the
+// repository: silence after a release is no absence evidence.
+func TestAgentAbsenceResolveFencesAfterReleasedSecret(t *testing.T) {
+	ctx := context.Background()
+	f := newAgentAbsenceSetup(t, true)
+	if _, err := f.store.db.ExecContext(ctx, "INSERT INTO vault_events(occurred,actor,subject,job_id,action,accepted) VALUES(?,?,?,?,?,?)", f.start.Unix(), agentPrincipal().ID, "repository-password", f.held.ID, "secret.released", true); err != nil {
+		t.Fatal(err)
+	}
+	at := f.deadline.Add(2 * time.Hour)
+	c := f.expire(t, at)
+	if err := f.store.ResolveAgentAbsence(ctx, c, at, time.Hour, agentAbsenceOutcome(c)); err == nil {
+		t.Fatal("safe retry ignored a released repository secret")
+	}
+	if job := f.job(t, c.ID); job.State != "reconciling" {
+		t.Fatalf("execution with released secret was requeued: %s", job.State)
+	}
+}
+
 func TestAgentAbsenceResolveRejectsOutcomesOutsideTheAbsenceContract(t *testing.T) {
 	ctx := context.Background()
 	f := newAgentAbsenceSetup(t, true)

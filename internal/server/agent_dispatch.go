@@ -69,7 +69,12 @@ func localJobRoots(c *LocalJobs) []string {
 		roots = append(roots, c.SourceProcess.ScratchDirectory)
 	}
 	for _, b := range c.Bindings {
-		roots = append(roots, b.SourcePath, b.RepositoryPath, b.SourceProfileDirectory)
+		// A restore-only SourcePath names the client source inside the native
+		// restore prefix; it is no appliance path and no worker root.
+		if !b.RestoreOnly {
+			roots = append(roots, b.SourcePath)
+		}
+		roots = append(roots, b.RepositoryPath, b.SourceProfileDirectory)
 	}
 	if c.S3 != nil {
 		roots = append(roots, c.S3.RuntimeDirectory)
@@ -193,7 +198,7 @@ func newAgentDispatch(cfg Config, store *state.Store, recovery bool) (*agentDisp
 	return service, nil
 }
 
-// localJobPolicies lists the policies the local job owner may claim. A policy
+// localJobPolicies lists the policies whose backups the local job owner may claim. A policy
 // with two owners is refused instead of being executed twice.
 func localJobPolicies(c *LocalJobs) []string {
 	var ids []string
@@ -201,7 +206,11 @@ func localJobPolicies(c *LocalJobs) []string {
 		return ids
 	}
 	for _, b := range c.Bindings {
-		ids = append(ids, b.PolicyID)
+		// Restore-only bindings are excluded from the local backup claim scope
+		// (state.ClaimScope.RestoreOnly) and are therefore no second owner.
+		if !b.RestoreOnly {
+			ids = append(ids, b.PolicyID)
+		}
 	}
 	if c.S3 != nil {
 		for _, b := range c.S3.Bindings {
