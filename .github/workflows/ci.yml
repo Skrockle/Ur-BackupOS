@@ -11,14 +11,23 @@ on:
       - '**.md'
       - '**/*.md'
   pull_request:
+    # Draft pull requests run nothing until they are marked ready for review;
+    # workflow_dispatch stays available for an explicit early run.
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '**/*.md'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# The newest commit of a ref supersedes older runs, on main as on pull
+# requests. Full CI and publishing keep their own non-cancelling groups.
 concurrency:
   group: fast-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 env:
   GOTOOLCHAIN: local
@@ -26,6 +35,7 @@ env:
 jobs:
   fast:
     name: Unit tests, vet and formatting
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -35,7 +45,10 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          cache: false
+          # Module and build cache keyed by go.sum. Pull requests restore the
+          # cache written on main; an exact key hit saves nothing new.
+          cache: true
+          cache-dependency-path: go.sum
       - name: Formatting check
         run: make fmt-check
       - name: Test CI selection
@@ -60,6 +73,12 @@ jobs:
 
   targeted:
     name: Targeted race and browser tests
+    # Race and browser sets run before the merge, on the pull request. The
+    # merge push to main would only repeat them for the same tree; direct
+    # pushes to main are covered by the nightly Full CI race suite.
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+      || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

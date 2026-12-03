@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# Development sequence numbers must keep rising across the move from Gitea
+# (last Gitea feed: dev-523, run index up to ~530) to GitHub, whose run
+# numbers restart low. GitHub runs therefore publish run_number + 1000 (computed in
+# the shell, expressions have no arithmetic);
+# installed updaters reject a feed version lower than the one they trust.
 concurrency:
   group: native-development-publication
   cancel-in-progress: false
@@ -21,9 +26,8 @@ concurrency:
 jobs:
   publish:
     # The only caller is the guarded development-update job in ci-full.yml.
-    # The old `github.workflow == 'CI'` check did not evaluate as intended on
-    # this Gitea instance; the explicit input is observable in run logs and
-    # fails closed when the workflow is called without it.
+    # The explicit input is observable in run logs and fails closed when the
+    # workflow is called without it.
     if: inputs.publish_dev_channel == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -37,30 +41,24 @@ jobs:
         # release already carries this commit, there is nothing new to ship.
         id: existing
         env:
-          TOKEN: ${{ github.token }}
-          API_BASE: ${{ github.api_url }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           COMMIT: ${{ github.sha }}
         run: |
           set -eu
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          [ -n "$API_BASE" ] || { echo 'github.api_url is not set'; exit 1; }
           short=${COMMIT:0:12}
           found=""
           page=1
           while :; do
-            body=$(curl -sfS -H "Authorization: token $TOKEN" \
-              "$API_BASE/repos/$REPO/releases?per_page=50&page=$page") \
+            tags=$(gh api "repos/$REPO/releases?per_page=100&page=$page" --jq '.[].tag_name') \
               || { echo 'release listing failed'; exit 1; }
-            match=$(printf '%s' "$body" | grep -o "dev-[0-9][0-9]*-$short" | head -1 || true)
+            match=$(printf '%s\n' "$tags" | grep -E "^dev-[0-9]+-$short\$" | head -1 || true)
             if [ -n "$match" ]; then
               found="$match"
               break
             fi
-            count=$(printf '%s' "$body" | grep -o '"tag_name"' | wc -l)
-            if [ "$count" -lt 50 ]; then
-              break
-            fi
+            [ "$(printf '%s' "$tags" | grep -c . || true)" -lt 100 ] && break
             page=$((page + 1))
           done
           if [ -n "$found" ]; then
@@ -86,10 +84,12 @@ jobs:
         if: steps.existing.outputs.already != 'true'
         env:
           ONLINE_KEYS: ${{ secrets.DEVELOPMENT_TUF_KEYS }}
-          SEQUENCE: ${{ github.run_number }}
+          RUN_NUMBER: ${{ github.run_number }}
           COMMIT: ${{ github.sha }}
         run: |
           test -n "$ONLINE_KEYS"
+          [[ "$RUN_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
+          SEQUENCE=$((RUN_NUMBER + 1000))
           umask 077
           key_file="$RUNNER_TEMP/development-online.key"
           trap 'rm -f "$key_file"' EXIT
@@ -101,32 +101,23 @@ jobs:
       - name: Publish immutable version name after successful signing
         if: steps.existing.outputs.already != 'true'
         env:
-          TOKEN: ${{ github.token }}
-          API_BASE: ${{ github.api_url }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          SEQUENCE: ${{ github.run_number }}
+          RUN_NUMBER: ${{ github.run_number }}
           COMMIT: ${{ github.sha }}
         run: |
-          [[ "$SEQUENCE" =~ ^[1-9][0-9]{0,9}$ ]]
+          set -eu
+          [[ "$RUN_NUMBER" =~ ^[1-9][0-9]{0,8}$ ]]
+          SEQUENCE=$((RUN_NUMBER + 1000))
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
-          [ -n "$API_BASE" ] || { echo 'github.api_url is not set'; exit 1; }
           tag="dev-$SEQUENCE-${COMMIT:0:12}"
-          auth="Authorization: token $TOKEN"
           # Atomic creation fails if the tag already exists. Never reuse a tag
           # whose source may differ from the tested commit.
-          curl -sfS -X POST "$API_BASE/repos/$REPO/tags" \
-            -H "$auth" -H 'Content-Type: application/json' \
-            -d "{\"tag_name\":\"$tag\",\"target_commitish\":\"$COMMIT\",\"message\":\"native development programs at $COMMIT\"}" > /dev/null
-          release_id=$(curl -sfS -X POST "$API_BASE/repos/$REPO/releases" \
-            -H "$auth" -H 'Content-Type: application/json' \
-            -d "{\"tag_name\":\"$tag\",\"name\":\"$tag - native development programs\",\"draft\":true,\"prerelease\":true,\"body\":\"Signed TUF development feed. Only the explicitly enabled private user installation is eligible. No backup, database, host-package or production-service updates. Keep the offline root key outside the repository.\"}" \
-            | grep -o '"id":[0-9]*' | head -1 | cut -d: -f2)
-          [ -n "$release_id" ] || { echo 'release id not found'; exit 1; }
-          for asset in feed/*; do
-            curl -sfS -X POST "$API_BASE/repos/$REPO/releases/$release_id/assets?name=$(basename "$asset")" \
-              -H "$auth" -F "attachment=@$asset" > /dev/null
-          done
-          # Updaters ignore drafts. Publish only after every asset was uploaded.
-          curl -sfS -X PATCH "$API_BASE/repos/$REPO/releases/$release_id" \
-            -H "$auth" -H 'Content-Type: application/json' \
-            -d '{"draft":false,"prerelease":true}' > /dev/null
+          gh api --method POST "repos/$REPO/git/refs" \
+            -f "ref=refs/tags/$tag" -f "sha=$COMMIT" --silent
+          # Updaters ignore drafts. The release is created as a draft with
+          # every asset and published only after all uploads succeeded.
+          gh release create "$tag" feed/* --repo "$REPO" --verify-tag \
+            --draft --prerelease --title "$tag - native development programs" \
+            --notes 'Signed TUF development feed. Only the explicitly enabled private user installation is eligible. No backup, database, host-package or production-service updates. Keep the offline root key outside the repository.'
+          gh release edit "$tag" --repo "$REPO" --draft=false --prerelease

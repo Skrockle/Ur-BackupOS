@@ -2,7 +2,7 @@
 
 Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, Deduplizierung, Kompression und eigenständigen USB-/S3-Archiven. Der aktuelle Stand enthält das technische Konzept, Go-Sicherheitsmodelle, Entwicklungsupdates und einen ausführbaren mTLS-Entwicklungsserver; eine installierbare oder produktionsreife Backup-Appliance liegt noch nicht vor.
 
-[Repository (Gitea; historisch GitHub)](https://git.gozdzik.online/Justus/Ur-BackupOS) · [CI](https://git.gozdzik.online/Justus/Ur-BackupOS/actions) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
+[Repository](https://github.com/Skrockle/Ur-BackupOS) · [CI](https://github.com/Skrockle/Ur-BackupOS/actions) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 
 **[Grafische Programmübersicht: Was läuft wo, eigene Programme und externe Komponenten](docs/architecture/program-overview.md)**
 
