@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -355,6 +356,9 @@ func TestAgentDispatchConstructorGating(t *testing.T) {
 // The productive profile is an explicit private server section: it is started
 // with the server, claims one registered backup and shuts down cleanly.
 func TestAgentDispatchServerProfileStartsAndStops(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
 	cfg, _, _, _ := fixture(t)
 	cfg.StateDir = filepath.Join(testsupport.TempDir(t), "controller")
 	cfg.ManagedIdentities = true
@@ -428,6 +432,9 @@ func TestAgentDispatchServerProfileStartsAndStops(t *testing.T) {
 // A refused dispatch profile must not take over the controller state: the
 // running execution keeps its identity and the database bytes stay unchanged.
 func TestAgentDispatchProfileIsRefusedBeforeControllerStateTakeover(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
 	cfg, _, _, _ := fixture(t)
 	cfg.StateDir = filepath.Join(testsupport.TempDir(t), "controller")
 	ctx := context.Background()
