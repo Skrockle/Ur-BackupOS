@@ -2,9 +2,9 @@ name: Engine-Pin-Watcher
 
 on:
   schedule:
-    # Daily, away from the daily Full CI run (03:17 UTC) and the weekly
-    # hardware runner diagnose (04:43 UTC Monday).
-    - cron: '43 5 * * *'
+    # Weekly (Monday), away from the daily Full CI run (03:17 UTC). Upstream
+    # rustfs releases are rare; a manual run is available for urgent checks.
+    - cron: '43 5 * * 1'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -14,6 +14,7 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  issues: write
 
 concurrency:
   group: engine-pin-watch
@@ -41,108 +42,57 @@ jobs:
       - name: Publish the proposal branch and pull request
         if: ${{ env.WATCH_STATE == 'update' && inputs.dry_run != 'true' && github.ref == 'refs/heads/main' }}
         env:
-          TOKEN: ${{ github.token }}
-          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
-          API_BASE: ${{ github.api_url }}
+          # Pull requests opened with the job token start no workflows, so the
+          # proposal would get no CI. AUTOMATION_TOKEN (fine-grained, contents
+          # and pull requests write on this repository) is preferred; without
+          # it the job token opens the pull request and CI must be started by
+          # hand (workflow_dispatch or a new push).
+          GH_TOKEN: ${{ secrets.AUTOMATION_TOKEN || github.token }}
           REPO: ${{ github.repository }}
+          SERVER: ${{ github.server_url }}
         run: |
           set -eu
-          [ -n "$API_BASE" ] || { echo 'github.api_url is not set'; exit 1; }
           version=$(cat "$RUNNER_TEMP/pin-watch/version")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'invalid version'; exit 1; }
           branch="automation/rustfs-pin-$version"
           path="deploy/backends/rustfs-$version-ubos.1.json"
-          auth="Authorization: token $TOKEN"
+          owner=${REPO%%/*}
           # Idempotency: an open proposal PR for this branch ends the run.
-          existing=$(curl -sfS "$API_BASE/repos/$REPO/pulls?state=open&limit=50" -H "$auth" \
-            | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("\n".join(r["head"]["ref"] for r in rows))')
-          if printf '%s\n' "$existing" | grep -qx "$branch"; then
+          existing=$(gh api "repos/$REPO/pulls?state=open&head=$owner:$branch" --jq 'length')
+          if [ "$existing" != 0 ]; then
             echo "Open proposal pull request already exists for $branch"
             exit 0
           fi
-          # Commit the manifest on the automation branch and push it with the
-          # job token; Gitea creates the proposal pull request server-side
-          # from the push options (the job token may not call the pull
-          # request API directly).
-          host=${API_BASE%/api/v1}
           cp "$RUNNER_TEMP/pin-watch/rustfs-$version-ubos.1.json" "$path"
           git config user.name 'Engine-Pin-Watcher'
-          git config user.email 'noreply@git.gozdzik.online'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git checkout -q -b "$branch"
           git add "$path"
           git commit -q -m "pin: rustfs-$version-ubos.1 Vorschlag vom Engine-Pin-Watcher"
           # The automation branch is owned by the watcher; a rerun replaces
           # its head (same content, fresh commit) instead of failing the
           # non-fast-forward check.
-          git -c http.extraheader="Authorization: token $TOKEN" push --force \
-            "$host/$REPO.git" HEAD:refs/heads/"$branch"
-          # The instance sits behind Cloudflare and rejects the default
-          # Python-urllib user agent (403/1010), so every request here
-          # carries an explicit user agent. Pull request creation prefers
-          # the automation token; without it the job token is used.
-          if python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
-          import json
-          import os
-          import sys
-          import urllib.error
-          import urllib.request
-
-          api_base, repo, branch, out_dir, version = sys.argv[1:6]
-          body = open(os.path.join(out_dir, "pr-body.md"), encoding="utf-8").read()
-          pr_payload = {
-              "title": "Pin-Vorschlag: rustfs %s (Engine-Pin-Watcher)" % version,
-              "head": branch,
-              "base": "main",
-              "body": body,
-          }
-          token = os.environ.get("AUTOMATION_TOKEN") or os.environ["TOKEN"]
-          request = urllib.request.Request(
-              f"{api_base}/repos/{repo}/pulls",
-              data=json.dumps(pr_payload).encode(),
-              headers={"Authorization": "token " + token, "Content-Type": "application/json", "User-Agent": "urbackupos-engine-pin-watch/1.0"},
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(request, timeout=120) as response:
-                  created = json.load(response)
-          except urllib.error.HTTPError as e:
-              print("pull request creation not permitted:", e.code, e.read().decode()[:200])
-              raise SystemExit(1)
-          print("Proposal pull request #%s created" % created.get("number"))
-          PY
-          then
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" push --force \
+            "$SERVER/$REPO.git" HEAD:refs/heads/"$branch"
+          if gh api --method POST "repos/$REPO/pulls" \
+              -f title="Pin-Vorschlag: rustfs $version (Engine-Pin-Watcher)" \
+              -f head="$branch" -f base=main \
+              -F body=@"$RUNNER_TEMP/pin-watch/pr-body.md" --jq '"Proposal pull request #\(.number) created"'; then
             exit 0
           fi
-          if python3 - "$API_BASE" "$REPO" "$branch" "$RUNNER_TEMP/pin-watch" "$version" <<'PY'
-          import json
-          import os
-          import sys
-          import urllib.error
-          import urllib.request
-
-          api_base, repo, branch, out_dir, version = sys.argv[1:6]
-          body = open(os.path.join(out_dir, "pr-body.md"), encoding="utf-8").read()
-          issue_payload = {
-              "title": "Pin-Vorschlag rustfs %s bereit (Engine-Pin-Watcher)" % version,
-              "body": body + "\n\nPull request direkt oeffnen: " + api_base.replace("/api/v1", "") + "/" + repo + "/pulls/new/" + branch,
-          }
-          request = urllib.request.Request(
-              f"{api_base}/repos/{repo}/issues",
-              data=json.dumps(issue_payload).encode(),
-              headers={"Authorization": "token " + os.environ["TOKEN"], "Content-Type": "application/json", "User-Agent": "urbackupos-engine-pin-watch/1.0"},
-              method="POST",
-          )
-          try:
-              with urllib.request.urlopen(request, timeout=120) as response:
-                  created = json.load(response)
-          except urllib.error.HTTPError as e:
-              print("issue creation not permitted:", e.code, e.read().decode()[:200])
-              raise SystemExit(1)
-          print("Proposal issue #%s created" % created.get("number"))
-          PY
-          then
+          # Pull request creation needs "Allow GitHub Actions to create and
+          # approve pull requests" (Settings, Actions) or AUTOMATION_TOKEN.
+          # Fall back to an issue that links the pushed branch.
+          {
+            cat "$RUNNER_TEMP/pin-watch/pr-body.md"
+            printf '\n\nPull request direkt oeffnen: %s/%s/compare/main...%s\n' "$SERVER" "$REPO" "$branch"
+          } > "$RUNNER_TEMP/pin-watch/issue-body.md"
+          if gh api --method POST "repos/$REPO/issues" \
+              -f title="Pin-Vorschlag rustfs $version bereit (Engine-Pin-Watcher)" \
+              -F body=@"$RUNNER_TEMP/pin-watch/issue-body.md" --jq '"Proposal issue #\(.number) created"'; then
             exit 0
           fi
-          echo "ACTION REQUIRED: proposal branch $branch is pushed; the job token may not create pull requests or issues."
-          echo "Open the proposal here: $host/$REPO/pulls/new/$branch"
+          echo "ACTION REQUIRED: proposal branch $branch is pushed; neither a pull request nor an issue could be created."
+          echo "Open the proposal here: $SERVER/$REPO/compare/main...$branch"
           exit 1

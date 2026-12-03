@@ -1,9 +1,28 @@
 name: Assurance / Testwirksamkeit
 
 on:
+  # Only the paths these checks exercise: the Python audit harness and
+  # qualification tools, the pinned job regression and the evidence files.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'tools/**'
+      - 'scripts/**'
+      - 'internal/jobs/**'
+      - 'docs/development/evidence/**'
+      - '.go-version'
+      - 'go.sum'
+      - '.github/workflows/ci-assurance.yml'
   push:
     branches: [main]
+    paths:
+      - 'tools/**'
+      - 'scripts/**'
+      - 'internal/jobs/**'
+      - 'docs/development/evidence/**'
+      - '.go-version'
+      - 'go.sum'
+      - '.github/workflows/ci-assurance.yml'
   workflow_dispatch:
 
 permissions:
@@ -11,11 +30,12 @@ permissions:
 
 concurrency:
   group: assurance-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 jobs:
   test-effectiveness:
     name: Test effectiveness and fail-closed evidence
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -27,7 +47,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - name: Audit harness mutation / negative controls
         run: python3 tools/python_test_audit.py --start tools --pattern 'test_ci_assurance.py'
       - name: Audit JSON result parser negative controls
@@ -63,4 +84,4 @@ jobs:
           name: assurance-go-json
           path: .build/assurance/jobs.jsonl
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7

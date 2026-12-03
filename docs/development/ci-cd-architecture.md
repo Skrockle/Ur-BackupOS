@@ -6,11 +6,26 @@ Stand: 15. November 2026. Gilt zusammen mit [AGENTS.md](../../AGENTS.md), dem [A
 
 Die frühere Pipeline führte bei nahezu jedem relevanten Commit sämtliche Prüfungen aus (Voll-Testjob ca. 14–15 min, Race und Coverage ca. 7 min). Ziel der Aufteilung ist schnelle Rückmeldung bei jedem relevanten Commit, zielgerichtete Zusatzprüfungen nach Abhängigkeit und vollständige Validierung täglich, vor Releases und bei kritischen Änderungen. Sicherheitskritische Tests, Release-Prüfungen, Signierung und die bestehenden Schutzmechanismen sind unverändert erhalten.
 
+## Umzug auf GitHub (3. Dezember 2026)
+
+Seit dem 3. Dezember 2026 ist GitHub (`Skrockle/Ur-BackupOS`, öffentlich) das führende Repository; Gitea (`git.gozdzik.online`) ist abgelöst, sein Push-Spiegel ist abgeschaltet. Alle Workflows laufen auf GitHub-gehosteten Runnern (`ubuntu-latest`, `windows-latest`), die für öffentliche Repositories kostenlos sind. Die Abschnitte unten zu Gitea-Läufen, Hardware-Runnern und Gitea-Cache sind historischer Nachweis.
+
+Damit Laufzeit sparsam bleibt, auch falls das Repository je wieder privat wird:
+
+- Fast CI und Assurance laufen auf Pull Requests (nicht auf Entwürfen; Start mit „Ready for review“ oder per `workflow_dispatch`). Reine Doku-Änderungen (`docs/**`, `*.md`) lösen weder auf Push noch auf Pull Request einen Lauf aus.
+- Nach dem Merge läuft auf `main` nur der schnelle Job (fmt, Unit, Vet, Cross-Compile); der zielgerichtete Race-/Browser-Job lief bereits auf dem Pull Request. Direkte Pushes auf `main` deckt die nächtliche Full CI mit der vollen Race-Suite ab.
+- Assurance läuft nur bei Änderungen an `tools/**`, `scripts/**`, `internal/jobs/**`, `docs/development/evidence/**`, `.go-version`, `go.sum` oder dem eigenen Workflow.
+- `concurrency` bricht ältere Fast-CI- und Assurance-Läufe desselben Refs ab, auch auf `main`. Full CI, Publishing und Cleanup brechen nie ab.
+- Go-Modul- und Build-Cache (`setup-go`, Schlüssel `go.sum`) ist in allen Go-Jobs aktiv.
+- Engine-Pin-Watcher wöchentlich (Montag 05:43 UTC); Hardware-Runner-Diagnose nur manuell; Dependabot monatlich und je Ökosystem gruppiert; Artefakte 7 Tage.
+- Entwicklungskanal: veröffentlicht auf GitHub-Releases (Tag über `git/refs`, Release über `gh`). Die Sequenz ist `run_number + 1000`, damit sie über den letzten Gitea-Feed (`dev-523`) hinaus monoton steigt.
+- Benötigte Secrets: `DEVELOPMENT_TUF_KEYS` (Signierung), optional `AUTOMATION_TOKEN` (Pull Requests des Engine-Pin-Watchers lösen sonst keine CI aus).
+
 ## Workflows
 
 | Workflow | Datei | Trigger | Inhalt |
 | --- | --- | --- | --- |
-| Fast CI | `.github/workflows/ci.yml` | Push auf `main` (ohne `docs/**` und `**.md`), Pull Request, `workflow_dispatch` | Unit-Suite ohne `-short`, Vet, fmt-check, Cross-Compile-Smoke, zielgerichtete Race-/Browser-Tests |
+| Fast CI | `.github/workflows/ci.yml` | Push auf `main` und Pull Request (jeweils ohne `docs/**` und `**.md`; Race-/Browser-Job nur auf Pull Request), `workflow_dispatch` | Unit-Suite ohne `-short`, Vet, fmt-check, Cross-Compile-Smoke, zielgerichtete Race-/Browser-Tests |
 | Full CI | `.github/workflows/ci-full.yml` | täglich 03:17 UTC (wie bisher), `workflow_dispatch`, `workflow_call` (Release-Verify), Push auf `main` bei kritischen Pfaden | Bisherige Prüfungen vollständig: Unit, Race + Coverage, Fuzz, `govulncheck`, Browser-Integration, Cross-Builds, Workflow-Lint, Gate, Development-Publishing |
 | Development release | `.github/workflows/release.yml` | `workflow_dispatch` von `main` | Verify über Full CI (`workflow_call`), danach Draft-Prerelease wie bisher |
 | Publish native development updates | `.github/workflows/development-updates.yml` | `workflow_call` ausschließlich aus der Full CI | Signierter TUF-Feed, Tag und Release wie bisher |

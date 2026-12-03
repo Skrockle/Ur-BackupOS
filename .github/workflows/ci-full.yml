@@ -47,12 +47,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Windows test leg re-enabled 2026-11-26 with the dedicated Windows
-        # runner (owner decision); the runner provides the labels 'windows'
-        # and 'windows-x64'. macOS stays paused until a macOS runner exists.
-        # Restore macOS with:
-        #   os: [ubuntu-latest, windows-x64, macos-latest]
-        os: [ubuntu-latest, windows-x64]
+        # GitHub-hosted runners: free for the public repository. macOS stays
+        # paused; restore with os: [ubuntu-latest, windows-latest, macos-latest].
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     # Leave room for cold builds, browser checks and the bounded race suite.
     timeout-minutes: 40
@@ -63,7 +60,8 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
       - name: Unit tests
         run: go test -count=1 ./...
       - name: Namespace availability and fail-closed probe
@@ -81,7 +79,7 @@ jobs:
           name: browser-administration-proof
           path: .build/ui/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
       - name: Native development update and rollback
         if: runner.os != 'Windows'
         env:
@@ -97,7 +95,7 @@ jobs:
           name: coverage-${{ matrix.os }}
           path: coverage.out
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
   quality:
     name: Formatting and fuzz
@@ -176,14 +174,14 @@ jobs:
           name: development-binaries
           path: .build/dist/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: development-publisher
           path: .build/publisher/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
   gate:
     name: CI gate
@@ -203,10 +201,8 @@ jobs:
     # Publishes the signed development channel only for direct runs on main
     # (push, schedule, dispatch). When Full CI is invoked via workflow_call
     # (Development release verify), inputs.release_verify is 'true' and
-    # publishing stays skipped. The previous `github.workflow == 'CI'` guard
-    # did not evaluate as intended on this Gitea instance and silently skipped
-    # every publishing run since the migration; the explicit input guard is
-    # observable in run logs instead.
+    # publishing stays skipped. The explicit input guard is observable in run
+    # logs.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.release_verify != 'true'
     permissions:
       contents: write
