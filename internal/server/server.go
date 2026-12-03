@@ -54,6 +54,7 @@ type Config struct {
 	StorageObservationFile string               `json:"storage_observation_file,omitempty"`
 	LocalJobs              *LocalJobs           `json:"local_jobs,omitempty"`
 	AgentCompletion        *AgentCompletionJobs `json:"agent_completion,omitempty"`
+	AgentDispatch          *AgentDispatch       `json:"agent_dispatch,omitempty"`
 }
 
 type Server struct {
@@ -65,6 +66,7 @@ type Server struct {
 	recoveryAdmin bool
 	jobs          *localJobService
 	completion    *agentCompletionService
+	dispatch      *agentDispatchService
 	browser       *browserUI
 	jobMetrics    *monitoring.Store
 }
@@ -87,6 +89,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	// or taking over state until independent completion evidence is supported.
 	if cfg.AgentCompletion != nil {
 		return nil, errors.New("agent completion requires independently verified completion evidence")
+	}
+	if err := validateAgentDispatchProfile(cfg); err != nil {
+		return nil, err
 	}
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
@@ -495,10 +500,17 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 	}
+	var dispatch *agentDispatchService
+	if cfg.AgentDispatch != nil {
+		dispatch, err = newAgentDispatch(cfg, persistent, recoveryAdmin)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if browser != nil {
 		browser.jobs = jobService
 	}
-	return &Server{browser: browser, jobs: jobService, completion: completion, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	return &Server{browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -563,6 +575,9 @@ type auditProgress struct {
 
 func (s *Server) Close() error {
 	err := s.http.Close()
+	if s.dispatch != nil {
+		err = errors.Join(err, s.dispatch.Close())
+	}
 	if s.completion != nil {
 		err = errors.Join(err, s.completion.Close())
 	}
@@ -575,7 +590,7 @@ func (s *Server) Close() error {
 	if s.receiver != nil {
 		err = errors.Join(err, s.receiver.Close())
 	}
-	if s.state != nil && s.jobs.stopped() && s.completion.stopped() {
+	if s.state != nil && s.jobs.stopped() && s.completion.stopped() && s.dispatch.stopped() {
 		err = errors.Join(err, s.state.Close())
 	}
 	return err
@@ -642,6 +657,12 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			return err
 		}
 	}
+	if s.dispatch != nil {
+		if err := s.dispatch.start(jobCtx); err != nil {
+			_ = listener.Close()
+			return err
+		}
+	}
 	if s.state != nil && s.jobMetrics != nil && !s.recoveryAdmin {
 		stopMetrics := s.startJobMetrics(ctx)
 		defer stopMetrics()
@@ -653,6 +674,10 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	var completionDone <-chan struct{}
 	if s.completion != nil {
 		completionDone = s.completion.Done()
+	}
+	var dispatchDone <-chan struct{}
+	if s.dispatch != nil {
+		dispatchDone = s.dispatch.Done()
 	}
 	var receiverDone <-chan struct{}
 	if s.receiver != nil {
@@ -690,6 +715,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			}
 			if ctx.Err() == nil {
 				e = errors.Join(e, errors.New("native receiver stopped unexpectedly"))
+			}
+			shutdown <- e
+		case <-dispatchDone:
+			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e := s.http.Shutdown(limit)
+			if e != nil {
+				_ = s.http.Close()
+			}
+			if ctx.Err() == nil {
+				e = errors.Join(e, errors.New("agent dispatch owner stopped unexpectedly"))
 			}
 			shutdown <- e
 		case <-completionDone:
