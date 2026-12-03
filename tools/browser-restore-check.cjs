@@ -73,6 +73,11 @@ async function main() {
       await page.screenshot({ path: path.join(output, `restore-preview-${language}-narrow.png`), fullPage: true });
       await context.addCookies([{ name: '__Host-urbackupos-theme', value: 'dark', url: fixture.url, secure: true, sameSite: 'Strict' }]);
       await page.getByRole('button', { name: language === 'en' ? 'Change selection' : 'Auswahl ändern', exact: true }).click();
+      // The unsaved-input guard is registered by the deferred app.js. The
+      // field assertions below pass as soon as the new document is parsed, so
+      // without waiting for load the Cancel click can reach the link before
+      // the guard exists and navigate away instead of opening the dialog.
+      await page.waitForLoadState('load');
       await expect(page.locator('#field-paths')).toHaveValue('docs');
       await expect(page.locator('input[name=id]')).toHaveValue(currentID);
       await page.getByRole('link', { name: language === 'en' ? 'Cancel' : 'Abbrechen', exact: true }).click();
