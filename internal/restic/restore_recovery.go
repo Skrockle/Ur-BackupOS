@@ -96,15 +96,15 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 	if err != nil {
 		return proof, nil, err
 	}
-	operation, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, pointJob.ExecutionID)
-	if err != nil || operation == nil || operation.Result == nil || operation.Result.Status != "committed" || operation.Result.SnapshotID != request.PointReference || !sameRequest(operation.Request, makeRequest(a.manifest.Instance, b, pointJob)) {
+	digest, err := a.restorePointDigest(ctx, c, b, pointJob, request)
+	if err != nil {
 		return proof, nil, ErrUncertain
 	}
 	snapshots, err := rawSnapshots(b)
-	if err != nil || verifyConfig(b) != nil || !nativeLocksAbsent(b) || snapshots[request.PointReference] != operation.Result.SnapshotDigest {
+	if err != nil || verifyConfig(b) != nil || !nativeLocksAbsent(b) || snapshots[request.PointReference] != digest {
 		return proof, nil, ErrUncertain
 	}
-	plan := a.restorePlan(b, c, request, destination, start.TargetIdentity, request.PointReference, operation.Result.SnapshotDigest)
+	plan := a.restorePlan(b, c, request, destination, start.TargetIdentity, request.PointReference, digest)
 	if restorePlanDigest(plan) != start.PlanDigest {
 		return proof, nil, ErrUncertain
 	}
@@ -115,7 +115,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 			return proof, nil, ErrUncertain
 		}
 		done, err := decodeRestoreCompletion(raw, start, process, root, check, verification)
-		if err != nil || done.SnapshotID != request.PointReference || done.SnapshotDigest != operation.Result.SnapshotDigest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
+		if err != nil || done.SnapshotID != request.PointReference || done.SnapshotDigest != digest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
 			return proof, nil, ErrUncertain
 		}
 		proof.completion = &done

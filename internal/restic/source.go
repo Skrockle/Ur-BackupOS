@@ -97,6 +97,11 @@ func openSourceProcess(c Config, create bool) (owner *sourceProcess, result erro
 		return nil, ErrUnavailable
 	}
 	for _, b := range c.Bindings {
+		if b.RestoreOnly {
+			// A restore-only binding owns no source profile and no local source
+			// root; the restore launcher opens only repository and target.
+			continue
+		}
 		for _, protected := range []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, b.SourcePath, b.RepositoryPath, s.config.ScratchDirectory} {
 			if contained(b.SourceProfileDirectory, protected) || contained(protected, b.SourceProfileDirectory) {
 				return nil, ErrIdentity

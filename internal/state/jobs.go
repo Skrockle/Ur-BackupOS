@@ -370,7 +370,7 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 
 // Resolve cannot infer success from an exit code or unlock on a lost lease.
 func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) error {
-	return s.resolve(ctx, c, now, o, false)
+	return s.resolve(ctx, c, now, o, false, nil)
 }
 
 // ResolveAgentCompletion is the guarded resolve of the independent agent
@@ -382,10 +382,12 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 // Store.Resolve stays the shared resolve owner, this variant only adds one
 // fail-closed admission before the same atomic job/lock update.
 func (s *Store) ResolveAgentCompletion(ctx context.Context, c Claim, now time.Time, o Outcome) error {
-	return s.resolve(ctx, c, now, o, true)
+	return s.resolve(ctx, c, now, o, true, nil)
 }
 
-func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, agentBarrier bool) error {
+// evidence is an optional owner-specific admission that runs inside the same
+// resolving transaction after the claim check. It can only block the update.
+func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, agentBarrier bool, evidence func(context.Context, *sql.Tx, Claim) error) error {
 	if c.Kind == CatalogJob && o.Status == Committed && !validFingerprint(o.Reference) {
 		return errCatalogRequest
 	}
@@ -411,6 +413,11 @@ func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, 
 		}
 		if agentBarrier {
 			if err = checkedAgentCompletionObservation(ctx, tx, current, s.epoch); err != nil {
+				return err
+			}
+		}
+		if evidence != nil {
+			if err = evidence(ctx, tx, current); err != nil {
 				return err
 			}
 		}

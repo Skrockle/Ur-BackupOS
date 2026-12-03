@@ -120,6 +120,41 @@ func Open(directory string) (*Registry, error) {
 	}
 	return &Registry{bindings: d.Bindings}, nil
 }
+
+// Policies returns the registered policy IDs in bundle order. It is a private
+// configuration view, not an authorization or a wire list.
+func (r *Registry) Policies() []string {
+	if r == nil {
+		return nil
+	}
+	result := make([]string, 0, len(r.bindings))
+	for _, b := range r.bindings {
+		result = append(result, b.PolicyID)
+	}
+	return result
+}
+
+// LookupPolicy resolves the single registered agent for one policy. A missing
+// or ambiguous registration fails closed: the controller must never guess which
+// identity receives a policy's execution.
+func (r *Registry) LookupPolicy(policy string) (Binding, error) {
+	if r == nil {
+		return Binding{}, ErrBinding
+	}
+	var found record
+	count := 0
+	for _, b := range r.bindings {
+		if b.PolicyID == policy {
+			found = b
+			count++
+		}
+	}
+	if count != 1 {
+		return Binding{}, ErrBinding
+	}
+	return Binding{record: found, loaded: true}, nil
+}
+
 func (r *Registry) Lookup(agent, policy string) (Binding, error) {
 	if r == nil {
 		return Binding{}, ErrBinding

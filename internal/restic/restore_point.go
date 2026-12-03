@@ -100,12 +100,66 @@ func (a *Adapter) qualifyNativePoint(ctx context.Context, b Binding, reference s
 	}
 	for _, point := range points {
 		if point.ID == reference {
-			op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, job.ExecutionID)
-			if err != nil || !matchesRestorePoint(op, a.manifest.Instance, b, job, point) {
-				return QualifiedRestorePoint{}, ErrUncertain
+			digest, err := a.nativePointDigest(ctx, b, job, point, password, creds)
+			if err != nil {
+				return QualifiedRestorePoint{}, err
 			}
-			return QualifiedRestorePoint{snapshot: point, jobID: job.ID, digest: op.Result.SnapshotDigest}, nil
+			return QualifiedRestorePoint{snapshot: point, jobID: job.ID, digest: digest}, nil
 		}
 	}
 	return QualifiedRestorePoint{}, ErrUncertain
+}
+
+// nativePointDigest returns the committed native snapshot identity of one
+// point for its point job. An owner-executed local backup proves it through the
+// local operation journal (unchanged). A restore-only binding belongs to a
+// policy executed by the agent, so no local journal exists: the durable
+// evidence is the succeeded job row of exactly this job/execution (committed by
+// the independent completion owner) together with the native tags and the raw
+// snapshot digest. Both paths bind instance, policy, job, execution, hostname
+// and source path; a foreign or ambiguous point is never adopted.
+func (a *Adapter) nativePointDigest(ctx context.Context, b Binding, job state.Claim, point Snapshot, password []byte, creds *s3Credentials) (string, error) {
+	if job.Kind != "backup" || job.State != "succeeded" || job.PolicyID != b.PolicyID || job.Reference != point.ID {
+		return "", ErrUncertain
+	}
+	if !b.RestoreOnly {
+		op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, job.ExecutionID)
+		if err != nil || !matchesRestorePoint(op, a.manifest.Instance, b, job, point) {
+			return "", ErrUncertain
+		}
+		return op.Result.SnapshotDigest, nil
+	}
+	instance, policy, id, execution, err := executionFromTags(point.Tags)
+	if err != nil || instance != a.manifest.Instance || policy != b.PolicyID || id != job.ID || execution != job.ExecutionID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath {
+		return "", ErrUncertain
+	}
+	raw, err := a.rawDigestsFor(ctx, b, password, creds)
+	if err != nil || raw[point.ID] == "" {
+		return "", ErrUncertain
+	}
+	return raw[point.ID], nil
+}
+
+// restorePointDigest resolves the committed point digest for historical
+// re-verification (restart, rejection). The local journal path is unchanged; a
+// restore-only binding reads the point again under its own current claim, so a
+// missing or foreign point can never be reconstructed from journal alone.
+func (a *Adapter) restorePointDigest(ctx context.Context, c state.Claim, b Binding, job state.Claim, request state.RestoreRequest) (string, error) {
+	if !b.RestoreOnly {
+		op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, job.ExecutionID)
+		if err != nil || op == nil || op.Result == nil || op.Result.Status != "committed" || op.Result.SnapshotID != request.PointReference || !sameRequest(op.Request, makeRequest(a.manifest.Instance, b, job)) {
+			return "", ErrUncertain
+		}
+		return op.Result.SnapshotDigest, nil
+	}
+	var digest string
+	err := a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+		point, e := a.qualifyNativePoint(ctx, b, request.PointReference, job, password, creds)
+		if e != nil {
+			return e
+		}
+		digest = point.digest
+		return nil
+	})
+	return digest, err
 }

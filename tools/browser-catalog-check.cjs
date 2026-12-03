@@ -116,7 +116,17 @@ async function main() {
       await audit(page);
       await command('open', '.');
       await page.getByRole('link', { name: en ? 'Cancel' : 'Abbrechen', exact: true }).click();
-      await expect(page.locator('[data-unsaved-dialog]')).toBeVisible(); await page.keyboard.press('Escape');
+      await expect(page.locator('[data-unsaved-dialog]')).toBeVisible();
+      // Chrome restores focus synchronously on close, but the app's close
+      // handler focuses the trigger again in a later task. Without waiting for
+      // it, that second focus can land between the next submitter's focus and
+      // Enter, which then activates the Cancel link and reopens the dialog.
+      await page.evaluate(() => {
+        window.catalogDialogClosed = false;
+        document.querySelector('[data-unsaved-dialog]').addEventListener('close', () => setTimeout(() => { window.catalogDialogClosed = true; }, 0), { once: true });
+      });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => window.catalogDialogClosed === true);
       await expect(page.locator('[data-unsaved-dialog]')).not.toBeVisible();
       await command('use', '1');
       await expect(page.locator('#field-paths')).toHaveValue('<unsafe>.txt\ndocs/report.txt');
