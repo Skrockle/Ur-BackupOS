@@ -146,7 +146,13 @@ func validateRestoreDestinationRoots(c Config, destination restorebinding.Bindin
 	defer parent.Close()
 	paths := []string{c.Store.Directory(), c.RuntimeDirectory, c.VaultIdentity, c.Binary}
 	for _, binding := range c.Bindings {
-		paths = append(paths, binding.SourcePath, binding.RepositoryPath)
+		// A restore-only binding's SourcePath is the client source path recorded
+		// in the native restore prefix; it is not an appliance path and must not
+		// take part in the target-root isolation check.
+		if !binding.RestoreOnly {
+			paths = append(paths, binding.SourcePath)
+		}
+		paths = append(paths, binding.RepositoryPath)
 		if binding.SourceProfileDirectory != "" {
 			paths = append(paths, binding.SourceProfileDirectory)
 		}

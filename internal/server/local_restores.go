@@ -22,6 +22,18 @@ type LocalRestoreDestination struct {
 	PolicyID      string `json:"policy_id"`
 }
 
+// appendPresent adds only the paths a binding actually carries: a restore-only
+// binding has no source profile, and an empty entry would reject every
+// registry open.
+func appendPresent(paths []string, values ...string) []string {
+	for _, value := range values {
+		if value != "" {
+			paths = append(paths, value)
+		}
+	}
+	return paths
+}
+
 func configureLocalRestores(cfg Config, c LocalJobs, witness *auditnet.Client, receiver *restreceiver.Receiver, out *native.Config) error {
 	if c.Restores == nil {
 		return nil
@@ -42,7 +54,13 @@ func configureLocalRestores(cfg Config, c LocalJobs, witness *auditnet.Client, r
 		protected = append(protected, p.DataDirectory, p.RuntimeDirectory)
 	}
 	for _, b := range c.Bindings {
-		protected = append(protected, b.SourcePath, b.RepositoryPath, b.SourceProfileDirectory)
+		if b.RestoreOnly {
+			// The client source path is not an appliance path; protecting a
+			// foreign path would fail every registry open on this host.
+			protected = appendPresent(protected, b.RepositoryPath, b.SourceProfileDirectory)
+			continue
+		}
+		protected = appendPresent(protected, b.SourcePath, b.RepositoryPath, b.SourceProfileDirectory)
 	}
 	for _, d := range c.Restores.Destinations {
 		protected = append(protected, d.Registry)
@@ -72,6 +90,13 @@ func configureLocalRestores(cfg Config, c LocalJobs, witness *auditnet.Client, r
 		}
 		if !matches {
 			return reject
+		}
+		for _, source := range c.Bindings {
+			if source.PolicyID == b.PolicyID() && source.SourceID == b.SourceID() && source.RepositoryID == b.RepositoryID() && source.RestoreOnly && c.Restores.Catalogs {
+				// A catalog job would be a non-restore claim of an agent-executed
+				// policy: refuse the profile instead of publishing it.
+				return reject
+			}
 		}
 		bindings = append(bindings, b)
 	}
