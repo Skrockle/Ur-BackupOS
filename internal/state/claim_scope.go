@@ -10,8 +10,14 @@ import (
 // It does not grant wire callers permission to create or execute jobs.
 type ClaimScope struct {
 	PolicyIDs, Kinds []string
-	Restores         []RestoreClaimCapability
-	Catalogs         []CatalogClaimCapability
+	// RestoreOnly names policies whose bindings contribute restore capability
+	// only. They stay in PolicyIDs so the restore capability can name them, but
+	// every other kind (backup, archive, prune, catalog and unknown kinds) is
+	// refused for them: fail-closed, no local backup authority for a policy
+	// whose source is executed by another owner.
+	RestoreOnly []string
+	Restores    []RestoreClaimCapability
+	Catalogs    []CatalogClaimCapability
 }
 
 const RestoreWholeRoot = "whole-root"
@@ -22,7 +28,7 @@ type RestoreClaimCapability struct {
 }
 
 func (s ClaimScope) Clone() ClaimScope {
-	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), Restores: append([]RestoreClaimCapability(nil), s.Restores...), Catalogs: append([]CatalogClaimCapability(nil), s.Catalogs...)}
+	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), RestoreOnly: append([]string(nil), s.RestoreOnly...), Restores: append([]RestoreClaimCapability(nil), s.Restores...), Catalogs: append([]CatalogClaimCapability(nil), s.Catalogs...)}
 }
 
 func (s ClaimScope) Validate() error {
@@ -42,8 +48,20 @@ func (s ClaimScope) Validate() error {
 		}
 		kinds[kind] = true
 	}
+	restoreOnly := map[string]bool{}
+	for _, id := range s.RestoreOnly {
+		if !policies[id] || restoreOnly[id] {
+			return errors.New("invalid restore-only policy scope")
+		}
+		restoreOnly[id] = true
+	}
 	if err := s.validateCatalogs(policies, kinds); err != nil {
 		return err
+	}
+	for _, capability := range s.Catalogs {
+		if restoreOnly[capability.PolicyID] {
+			return errors.New("restore-only policy without catalog capability")
+		}
 	}
 	if len(s.Restores) > 256 {
 		return errors.New("too many restore capabilities")
@@ -94,7 +112,7 @@ func (s ClaimScope) allowsRestore(ctx context.Context, db schemaReader, c Claim)
 	return false, nil
 }
 func (s ClaimScope) allows(c Claim) bool {
-	policy, kind := false, false
+	policy, kind, restoreOnly := false, false, false
 	for _, id := range s.PolicyIDs {
 		if id == c.PolicyID {
 			policy = true
@@ -105,5 +123,10 @@ func (s ClaimScope) allows(c Claim) bool {
 			kind = true
 		}
 	}
-	return policy && kind
+	for _, id := range s.RestoreOnly {
+		if id == c.PolicyID {
+			restoreOnly = true
+		}
+	}
+	return policy && kind && !(restoreOnly && c.Kind != "restore")
 }

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 	"time"
+	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
@@ -227,7 +228,9 @@ func (a *Adapter) binding(ctx context.Context, c state.Claim) (Binding, error) {
 		return Binding{}, ErrUnavailable
 	}
 	b, ok := a.bindings[current.PolicyID]
-	if !ok || current.Kind != "backup" || current.ArchiveTargetID != "" {
+	if !ok || b.RestoreOnly || current.Kind != "backup" || current.ArchiveTargetID != "" {
+		// A restore-only binding never carries backup authority for its policy,
+		// independent of any claim scope: the source is executed elsewhere.
 		return Binding{}, ErrUnavailable
 	}
 	return b, nil
@@ -336,7 +339,14 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	}
 	for _, c := range inventory {
 		if c.State == "running" || c.State == "reconciling" {
-			if _, ok := a.bindings[c.PolicyID]; !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) && (c.Kind != state.CatalogJob || !a.catalogProfile()) && (c.Kind != "prune" || !a.pruneProfile()) {
+			b, ok := a.bindings[c.PolicyID]
+			if ok && b.RestoreOnly && c.Kind != "restore" {
+				// A restore-only policy's backup/archive/prune/catalog work is
+				// owned and executed by another owner; this runtime neither
+				// recovers it nor turns it into an inventory conflict.
+				continue
+			}
+			if !ok || c.Kind != "backup" && (c.Kind != "restore" || !a.config.RestoreTargets) && (c.Kind != state.CatalogJob || !a.catalogProfile()) && (c.Kind != "prune" || !a.pruneProfile()) {
 				return ErrUnavailable
 			}
 		}
@@ -354,6 +364,11 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 		if verifyConfig(b) != nil {
 			return ErrUncertain
 		}
+		if b.RestoreOnly {
+			// This owner writes no backup operations there; a concurrent agent
+			// execution's transport lock must not fence the local runtime.
+			continue
+		}
 		if !nativeLocksAbsent(b) {
 			return ErrUncertain
 		}
@@ -361,6 +376,9 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	}
 	digests := map[string]map[string]string{}
 	for _, b := range a.bindings {
+		if b.RestoreOnly {
+			continue
+		}
 		points, e := a.rawDigests(ctx, b)
 		if e != nil {
 			return e
@@ -379,6 +397,9 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 		var op *operation
 		var binding Binding
 		for _, b := range a.bindings {
+			if b.RestoreOnly {
+				continue
+			}
 			candidate, e := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, entry.Name())
 			if e == nil && candidate != nil {
 				op = candidate
@@ -410,6 +431,9 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 		}
 	}
 	for _, b := range a.bindings {
+		if b.RestoreOnly {
+			continue
+		}
 		points := digests[b.PolicyID]
 		if len(points) != len(accepted[b.PolicyID]) {
 			return ErrUncertain
@@ -468,8 +492,18 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 	}
 	for _, point := range points {
 		instance, policy, job, execution, e := executionFromTags(point.Tags)
-		if e != nil || instance != a.manifest.Instance || policy != b.PolicyID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath {
+		if e != nil || instance != a.manifest.Instance || policy != b.PolicyID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath || raw[point.ID] == "" {
 			return nil, ErrUncertain
+		}
+		if b.RestoreOnly {
+			// Agent-executed policy: there is no local operation journal. The
+			// durable evidence is the succeeded job row of exactly this job and
+			// execution, checked against the tags at qualification time; here the
+			// tags and the raw snapshot digest must hold for every point.
+			if !identifiers.Valid(job) || !randomID(execution) {
+				return nil, ErrUncertain
+			}
+			continue
 		}
 		op, e := readOperation(a.config.RuntimeDirectory, b, instance, execution)
 		if e != nil || op == nil || op.Request.JobID != job || op.Result == nil || op.Result.SnapshotID != point.ID || op.Result.SnapshotDigest != raw[point.ID] {
@@ -733,11 +767,22 @@ func (a *Adapter) Execute(ctx context.Context, c state.Claim) error {
 // ClaimScope leaves unsupported operations queued without consuming attempts.
 func (a *Adapter) ClaimScope() state.ClaimScope {
 	policies := make([]string, 0, len(a.bindings))
-	for id := range a.bindings {
+	backup := false
+	restoreOnly := []string{}
+	for id, b := range a.bindings {
 		policies = append(policies, id)
+		if b.RestoreOnly {
+			restoreOnly = append(restoreOnly, id)
+		} else {
+			backup = true
+		}
 	}
 	sort.Strings(policies)
-	scope := state.ClaimScope{PolicyIDs: policies, Kinds: []string{"backup"}}
+	sort.Strings(restoreOnly)
+	scope := state.ClaimScope{PolicyIDs: policies, RestoreOnly: restoreOnly, Kinds: []string{}}
+	if backup {
+		scope.Kinds = append(scope.Kinds, "backup")
+	}
 	if a.config.RestoreJobs && a.manifest.RestoreJobs {
 		scope.Kinds = append(scope.Kinds, "restore")
 		selection := state.RestoreWholeRoot

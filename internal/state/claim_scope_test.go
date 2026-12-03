@@ -58,3 +58,39 @@ func TestClaimScopeRejectsAmbiguousCapabilities(t *testing.T) {
 		t.Fatal("executor scope widened")
 	}
 }
+
+// A restore-only policy stays claimable for restore capability only. Every
+// other kind — backup, archive, prune, catalog and unknown kinds — is refused
+// for that policy, while an ordinary policy in the same scope keeps its kinds.
+func TestRestoreOnlyScopeRefusesEveryNonRestoreKind(t *testing.T) {
+	scope := ClaimScope{PolicyIDs: []string{"agent-daily", "local-daily"}, Kinds: []string{"backup", "restore", "archive", "prune"}, RestoreOnly: []string{"agent-daily"}, Restores: []RestoreClaimCapability{
+		{PolicyID: "agent-daily", DestinationID: "restore-volume", DestinationDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Selection: RestoreWholeRoot},
+		{PolicyID: "local-daily", DestinationID: "restore-volume", DestinationDigest: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Selection: RestoreWholeRoot},
+	}}
+	if err := scope.Validate(); err != nil {
+		t.Fatal("restore-only scope rejected:", err)
+	}
+	for _, kind := range []string{"backup", "archive", "prune", "unknown"} {
+		if scope.allows(Claim{PolicyID: "agent-daily", Kind: kind}) {
+			t.Fatalf("restore-only policy allowed kind %s", kind)
+		}
+		if scope.allows(Claim{PolicyID: "local-daily", Kind: kind}) != (kind != "unknown") {
+			t.Fatalf("ordinary policy kind %s differs from the declared scope", kind)
+		}
+	}
+	if !scope.allows(Claim{PolicyID: "agent-daily", Kind: "restore"}) {
+		t.Fatal("restore-only policy lost its restore capability")
+	}
+	// Fail-closed validation: unknown policy, duplicate entry and a catalog
+	// capability on a restore-only policy are rejected.
+	invalid := []ClaimScope{
+		{PolicyIDs: []string{"agent-daily"}, Kinds: []string{"restore"}, RestoreOnly: []string{"other"}},
+		{PolicyIDs: []string{"agent-daily"}, Kinds: []string{"restore"}, RestoreOnly: []string{"agent-daily", "agent-daily"}},
+		{PolicyIDs: []string{"agent-daily"}, Kinds: []string{"restore", CatalogJob}, RestoreOnly: []string{"agent-daily"}, Restores: []RestoreClaimCapability{{PolicyID: "agent-daily", DestinationID: "restore-volume", DestinationDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Selection: RestoreWholeRoot}}, Catalogs: []CatalogClaimCapability{{PolicyID: "agent-daily", DestinationID: "restore-volume", DestinationDigest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}},
+	}
+	for _, candidate := range invalid {
+		if err := candidate.Validate(); err == nil {
+			t.Fatal("invalid restore-only scope accepted")
+		}
+	}
+}

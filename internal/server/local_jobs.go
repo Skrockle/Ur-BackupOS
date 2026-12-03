@@ -143,6 +143,11 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 	}
 	roots := []workerRoot{{c.RuntimeDirectory, false}, {c.SourceProcess.ScratchDirectory, false}}
 	for _, b := range c.Bindings {
+		if b.RestoreOnly {
+			// The native restore prefix names the client source; it is not an
+			// appliance path and must neither be resolved nor required here.
+			continue
+		}
 		roots = append(roots, workerRoot{b.SourcePath, c.Restores != nil})
 		// Network bindings carry no local repository path and no source
 		// profile; only the local model contributes those roots.

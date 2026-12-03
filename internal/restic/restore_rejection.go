@@ -103,8 +103,8 @@ func (a *Adapter) rejectionEvidence(ctx context.Context, c state.Claim) (restore
 	if err != nil {
 		return proof, ErrUncertain
 	}
-	op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, pointJob.ExecutionID)
-	if err != nil || op == nil || op.Result == nil || op.Result.Status != "committed" || op.Result.SnapshotID != r.SnapshotID || op.Result.SnapshotDigest != r.SnapshotDigest || !sameRequest(op.Request, makeRequest(a.manifest.Instance, b, pointJob)) {
+	digest, err := a.restorePointDigest(ctx, c, b, pointJob, request)
+	if err != nil || digest != r.SnapshotDigest {
 		return proof, ErrUncertain
 	}
 	points, err := rawSnapshots(b)

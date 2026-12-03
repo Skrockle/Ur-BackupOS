@@ -29,6 +29,12 @@ type Binding struct {
 	Password               state.VaultReference `json:"password"`
 	SourceProfileDirectory string               `json:"source_profile_directory,omitempty"`
 	SourceProfileSHA256    string               `json:"source_profile_sha256,omitempty"`
+	// RestoreOnly marks a binding that contributes restore capability only: it
+	// never claims or executes backup/archive/prune/catalog work of its policy,
+	// requires no local source or source profile and reuses the existing restore
+	// owner and destinations. SourcePath is the native restore prefix
+	// (<snapshot>:<path>), not a local worker root.
+	RestoreOnly bool `json:"restore_only,omitempty"`
 	// S3 repository binding (RepositoryKind "s3"): the pinned TLS endpoint,
 	// the per-source append-only bucket and the repository prefix inside it.
 	// The repository format stays pinned by NativeRepositoryID and the
@@ -225,7 +231,7 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 		if s3Repository(b) && seen["bucket:"+b.Bucket] {
 			return runtimeManifest{}, ErrUnavailable
 		}
-		if c.SourceProcess == nil {
+		if c.SourceProcess == nil || b.RestoreOnly {
 			if b.SourceProfileDirectory != "" || b.SourceProfileSHA256 != "" {
 				return runtimeManifest{}, ErrUnavailable
 			}
@@ -261,11 +267,25 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 		if !filepath.IsAbs(b.SourcePath) || filepath.Clean(b.SourcePath) != b.SourcePath || b.SourcePath == string(filepath.Separator) {
 			return runtimeManifest{}, ErrUnavailable
 		}
-		if !deferredSource && privateDirectory(b.SourcePath) != nil || !networkRepository(b) && privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+		// A restore-only binding contributes restore capability only: it needs
+		// the existing restore profile, keeps the local repository model (the
+		// agent backend is not qualified for the network/S3 restore path) and
+		// must not carry a source profile. Its SourcePath is the native restore
+		// prefix of the client source, never a local worker root.
+		if b.RestoreOnly && (b.RepositoryKind != "" || !c.RestoreTargets || !c.RestoreJobs || c.SourceProcess == nil || b.SourceProfileDirectory != "" || b.SourceProfileSHA256 != "") {
 			return runtimeManifest{}, ErrUnavailable
 		}
-		if contained(b.SourcePath, c.VaultIdentity) || contained(b.SourcePath, c.Store.Directory()) || contained(c.Store.Directory(), b.SourcePath) {
-			return runtimeManifest{}, ErrIdentity
+		if b.RestoreOnly {
+			if !networkRepository(b) && privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+				return runtimeManifest{}, ErrUnavailable
+			}
+		} else {
+			if !deferredSource && privateDirectory(b.SourcePath) != nil || !networkRepository(b) && privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+				return runtimeManifest{}, ErrUnavailable
+			}
+			if contained(b.SourcePath, c.VaultIdentity) || contained(b.SourcePath, c.Store.Directory()) || contained(c.Store.Directory(), b.SourcePath) {
+				return runtimeManifest{}, ErrIdentity
+			}
 		}
 		if !networkRepository(b) && (contained(b.RepositoryPath, c.VaultIdentity) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath)) {
 			return runtimeManifest{}, ErrIdentity
@@ -282,7 +302,7 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 				}
 			}
 		}
-		if !networkRepository(b) && (contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath)) {
+		if !b.RestoreOnly && !networkRepository(b) && (contained(b.SourcePath, b.RepositoryPath) || contained(b.RepositoryPath, b.SourcePath)) {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		found := false
@@ -346,7 +366,13 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 // for the local model, the repository directory. Network repositories carry no
 // local path.
 func bindingPaths(b Binding) []string {
-	paths := []string{b.SourcePath}
+	// A restore-only binding's SourcePath is the client source path recorded in
+	// the native restore prefix; it is not an appliance path and takes part in
+	// no worker-root or overlap check.
+	paths := []string{}
+	if !b.RestoreOnly {
+		paths = append(paths, b.SourcePath)
+	}
 	if !networkRepository(b) {
 		paths = append(paths, b.RepositoryPath)
 	}
