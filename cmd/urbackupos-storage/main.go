@@ -6,6 +6,7 @@
 //	urbackupos-storage apply request.json   (writes; needs the plan digest)
 //	urbackupos-storage persist request.json (crypttab/fstab for provisioned slots)
 //	urbackupos-storage release request.json (unmount/close slots; service must be stopped)
+//	urbackupos-storage rotate request.json  (new key per slot; create a new bundle afterwards)
 //	urbackupos-storage bundle request.json  (encrypted LUKS header + key bundle for the slots)
 //	urbackupos-storage bundle-verify request.json
 //	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
@@ -73,8 +74,8 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|bundle|bundle-verify|bundle-extract} request.json")
+	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "rotate" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json")
 		return 2
 	}
 	info, err := os.Stat(args[1])
@@ -94,7 +95,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx := context.Background()
 	var result any
-	if args[0] == "bundle" {
+	if args[0] == "rotate" {
+		res, err := storageprov.Rotate(ctx, runner{}, req.Targets, req.KeyDir, req.MountRoot)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		result = map[string]any{"rotated": res, "bundle_required": true}
+	} else if args[0] == "bundle" {
 		m, err := storageprov.CreateBundle(ctx, runner{}, req.Targets, req.KeyDir, req.Recipient, req.Out)
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)

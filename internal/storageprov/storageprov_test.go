@@ -19,6 +19,8 @@ type fake struct {
 	last             string
 	plainUmountFails bool
 	headerSize       int
+	testFailsFor     string
+	failAdd          bool
 	mutate           func(call int)
 }
 
@@ -33,6 +35,15 @@ func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string)
 	}
 	if name == "cryptsetup" && len(args) > 0 && args[0] == "luksFormat" {
 		f.last = args[len(args)-1]
+	}
+	if name == "cryptsetup" && len(args) > 1 && args[0] == "open" && args[1] == "--test-passphrase" {
+		if f.testFailsFor != "" && strings.Contains(strings.Join(args, " "), f.testFailsFor) {
+			return nil, errors.New("no key available")
+		}
+		return []byte("Key slot 2 unlocked.\nCommand successful.\n"), nil
+	}
+	if name == "cryptsetup" && len(args) > 0 && args[0] == "luksAddKey" && f.failAdd {
+		return nil, errors.New("add failed")
 	}
 	if name == "cryptsetup" && len(args) == 1 && args[0] == "--version" {
 		return []byte("cryptsetup 2.8.1\n"), nil

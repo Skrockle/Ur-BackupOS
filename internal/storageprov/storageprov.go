@@ -250,7 +250,8 @@ func provision(ctx context.Context, r Runner, sp SlotPlan, dev string, c Confirm
 		return errors.New("key file exists or cannot be created")
 	}
 	_, werr := f.Write(keyHex)
-	if cerr := f.Close(); werr != nil || cerr != nil {
+	serr := f.Sync()
+	if cerr := f.Close(); werr != nil || serr != nil || cerr != nil || syncDir(c.KeyDir) != nil {
 		_ = os.Remove(keyPath)
 		return errors.New("key file could not be written")
 	}
