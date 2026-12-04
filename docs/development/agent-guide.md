@@ -4,7 +4,7 @@ Stand: 25. Oktober 2026. Gilt zusammen mit der zentralen [AGENTS.md](../../AGENT
 
 ## 1. Auftrag und Quellen klären
 
-- Das [Roadmap-Issue #30 (Gitea; historisch GitHub #37)](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30) und das aktuelle Arbeitspaket lesen. Abhängigkeiten, Meilenstein, Abnahme und `priority:next` gegen den Code prüfen. Fortschritt im Issue dokumentieren; Commitnachweise und CI verlinken. Erst bei belegter Paketabnahme schließen, sonst offenen Rest sichtbar lassen. Den nächsten freigegebenen Schritt ohne unnötige Rückfrage weiterführen.
+- Das [Roadmap-Issue #71](https://github.com/Skrockle/Ur-BackupOS/issues/71) (bis 3.12.2026 Gitea #30) und das aktuelle Arbeitspaket lesen. Abhängigkeiten, Meilenstein, Abnahme und `priority:next` gegen den Code prüfen. Fortschritt im Issue dokumentieren; Commitnachweise und CI verlinken. Erst bei belegter Paketabnahme schließen, sonst offenen Rest sichtbar lassen. Den nächsten freigegebenen Schritt ohne unnötige Rückfrage weiterführen.
 
 - Den aktuellen Nutzerauftrag und die bereits erteilte Autorisierung feststellen. Vorhandene Entscheidungen berücksichtigen: gemeinsames UI, Go, Verschlüsselung/Deduplizierung/Kompression, USB/S3, geringer Leerlaufverbrauch und spätere Mac-Clients.
 - Anforderungen und Freigabeumfang identifizieren. Erst mit `rg` nach betroffenen Dateien, Funktionen, Aufrufern und Tests suchen, dann relevante Bereiche lesen. Keine großflächige Änderung auf Basis eines unvollständigen Ausschnitts.

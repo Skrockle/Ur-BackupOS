@@ -71,7 +71,7 @@ Aktuelle ausdrückliche Nutzeranweisungen und übergeordnete Vorgaben haben Vorr
 
 ### Verbindlich über GitHub-Arbeitspakete arbeiten
 
-- Einstieg ist das [Roadmap-Issue #30 (Gitea; historisch GitHub #37)](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30). Vor Entwicklung das passende offene Arbeitspaket, seine Abnahme, Abhängigkeiten und den Meilenstein lesen. `priority:next` benennt den nächsten Entwicklungsschritt; Voraussetzungen zuerst prüfen. Keine erledigten Grundlagen erneut als offene Arbeit erfinden.
+- Einstieg ist das [Roadmap-Issue #71](https://github.com/Skrockle/Ur-BackupOS/issues/71) (bis 3.12.2026 Gitea #30). Vor Entwicklung das passende offene Arbeitspaket, seine Abnahme, Abhängigkeiten und den Meilenstein lesen. `priority:next` benennt den nächsten Entwicklungsschritt; Voraussetzungen zuerst prüfen. Keine erledigten Grundlagen erneut als offene Arbeit erfinden.
 - Ein Paket in einem nachvollziehbaren Teilplan konkretisieren und seinen laufenden Stand in GitHub sichtbar halten. Issue und Repositorydokumentation ergänzen einander; historische Texte ersetzen den aktuellen Nutzerauftrag nicht.
 - Commits und Prüfberichte referenzieren die Issue-ID. Bei bereits beauftragter Fortsetzung sichere reversible Arbeit selbstständig weiterführen; keine erneute Methodenfreigabe für normale Implementierung verlangen. Neue wesentliche externe oder destruktive Aktionen benötigen weiterhin passende Autorisierung.
 - Issue erst nach belegter Abnahme schließen. Teilfortschritt mit fehlenden Tests/Umgebungen ausdrücklich dokumentieren und offen lassen; CI-Erfolg ersetzt weder Restore-/Ausfallnachweis noch Produktfreigabe. GitHub-Abhängigkeiten und `priority:next` nach nachgewiesenem Abschluss aktualisieren.

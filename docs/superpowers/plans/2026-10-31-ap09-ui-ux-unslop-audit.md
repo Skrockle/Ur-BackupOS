@@ -2,7 +2,7 @@
 
 **Status:** Vorschlag / nur Planung, keine Produkt- oder UI-Implementierung  
 **Datum:** 2026-10-31  
-**Owner / Arbeitspaket:** [AP09 #19](https://github.com/Skrockle/Ur-BackupOS/issues/19)  
+**Owner / Arbeitspaket:** [AP09 #54](https://github.com/Skrockle/Ur-BackupOS/issues/54)  
 **Quellen:** [heydamir/unslop](https://github.com/heydamir/unslop/tree/main), vom Betreiber bereitgestellte Bildschirmaufnahme von @motion_ui_interface („UX laws in action“, sechs gezeigte Regeln).  
 **Verbindliche Projektregeln:** [DESIGN.md](../../../DESIGN.md), [UX-CONTRACT.md](../../../UX-CONTRACT.md), [AGENTS.md](../../../AGENTS.md), REQ-UI-001–005 und Sicherheitsanforderungen.
 
@@ -107,7 +107,7 @@ Die Review-Reihenfolge und die Denkfigur „Audit → Richtung → neun Pässe �
 
 ## Schnittstellen zu anderen Arbeiten
 
-- [#19 AP09](https://github.com/Skrockle/Ur-BackupOS/issues/19): UI-/Bedienabläufe — zentraler Umsetzungsanker.
-- [#27](https://github.com/Skrockle/Ur-BackupOS/issues/27): Observability/Telemetrie — UI darf externe Loki/Prometheus/Grafana-Infrastruktur nicht als lokal laufende Dienste darstellen; bei fehlenden Daten „unbekannt“.
+- [#54 AP09](https://github.com/Skrockle/Ur-BackupOS/issues/54): UI-/Bedienabläufe — zentraler Umsetzungsanker.
+- [#62](https://github.com/Skrockle/Ur-BackupOS/issues/62): Observability/Telemetrie — UI darf externe Loki/Prometheus/Grafana-Infrastruktur nicht als lokal laufende Dienste darstellen; bei fehlenden Daten „unbekannt“.
 - [Observability-Plan PR #38](https://github.com/Skrockle/Ur-BackupOS/pull/38): Keine Änderungen daran durch diesen UI-Plan.
 - `docs/development/2026-10-28-backup-workspace.md` und `docs/development/2026-10-29-job-pools.md`: vorhandene Browsernachweise als Ausgangspunkt.

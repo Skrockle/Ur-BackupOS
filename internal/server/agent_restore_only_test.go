@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	native "ur-backupos/internal/restic"
@@ -27,6 +28,9 @@ type agentRestoreOnlyFixture struct {
 
 func newAgentRestoreOnlyFixture(t *testing.T) agentRestoreOnlyFixture {
 	t.Helper()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("state platform unqualified")
+	}
 	base := testsupport.TempDir(t)
 	dir := func(name string) string {
 		p := filepath.Join(base, name)

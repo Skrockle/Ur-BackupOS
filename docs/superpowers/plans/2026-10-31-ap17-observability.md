@@ -1,9 +1,9 @@
 # AP17: Observability – Superpowers-Umsetzungsplan
 
-> **Für ausführende Agenten:** Vor jeder Umsetzung AGENTS.md, docs/development/agent-guide.md, den aktuellen Code, #27, den Architekturvorschlag und die relevanten REQ-/SEC-Verträge prüfen. Die passende Superpowers-Planungs-/Ausführungs-/Reviewmethode je Task verwenden. Die folgenden Checkboxen sind vollständig **offen**: Dies ist nur Planung, kein Implementierungs- oder Freigabenachweis.
+> **Für ausführende Agenten:** Vor jeder Umsetzung AGENTS.md, docs/development/agent-guide.md, den aktuellen Code, #62, den Architekturvorschlag und die relevanten REQ-/SEC-Verträge prüfen. Die passende Superpowers-Planungs-/Ausführungs-/Reviewmethode je Task verwenden. Die folgenden Checkboxen sind vollständig **offen**: Dies ist nur Planung, kein Implementierungs- oder Freigabenachweis.
 
 **Datum:** 31. Oktober 2026  
-**Anker:** [AP17/#27](https://github.com/Skrockle/Ur-BackupOS/issues/27), [Roadmap/#37](https://github.com/Skrockle/Ur-BackupOS/issues/37)  
+**Anker:** [AP17/#62](https://github.com/Skrockle/Ur-BackupOS/issues/62), [Roadmap/#71](https://github.com/Skrockle/Ur-BackupOS/issues/71)  
 **Architekturprüfung:** [Observability-Vorschlag](../../architecture/2026-10-31-observability-extension.md), [verbindliche Monitoringentscheidung](../../architecture/2026-10-25-prometheus-monitoring.md).  
 **Goal:** Bestätigte Backup-/Archiv-/Restorezustände, Hostzustände und diagnostische Ereignisketten zuverlässig sichtbar machen, Probleme rechtzeitig alarmieren und optional verteilte Ursachenanalyse ermöglichen – ohne die Wiederherstellbarkeit oder den stromsparenden Appliancebetrieb von externer Telemetrie abhängig zu machen.
 
@@ -40,7 +40,7 @@ Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isoli
 | Job-/Enginepfad | internal/jobs, state, native Runner/Agentadapter | Diagnostische Events an gesicherten Lebenszykluspunkten; Abschluss nur bei vorhandenen dauerhaften Belegen. |
 | Bereinigte Diagnostik | Bestehende Go-Ausgaben und Audit-/Witness-Verträge | Möglichst kleine gemeinsame Go-Ereigniskonvention; neues internal/observability nur nach Duplikatprüfung, keine Übernahme des Auditledgers. |
 | Externe Integration | deploy/monitoring/lab und bisherige lokale ignored Configs | Allgemeingültige versionierte Rule-/Dashboard-/OTLP-Beispiele; standortbezogene Adressen, Secrets und Schlüssel bleiben unversioniert. |
-| Abnahme | docs/development und Issue #27 | Tatsächliche, bereinigte RED→GREEN-, promtool-, echte Scrape-/Ausfall-/Restorebelege, Testumgebung und offene Gates. |
+| Abnahme | docs/development und Issue #62 | Tatsächliche, bereinigte RED→GREEN-, promtool-, echte Scrape-/Ausfall-/Restorebelege, Testumgebung und offene Gates. |
 
 ## Task 0 – Baseline, Architekturreview und Dateninventar
 
@@ -71,7 +71,7 @@ Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isoli
 
 ## Task 2 – Bereits bestehende reale Fachmetriken anbinden (AP17-v1-Kern)
 
-**Priorität:** M1 im bestehenden #27; echte Datenpfade aus #14/#17 nötig.  
+**Priorität:** M1 im bestehenden #62; echte Datenpfade aus #14/#17 nötig.  
 **Consumes:** persistente gemeinsame Job-/Archiv-/Restorezustände.  
 **Produces:** unverfälschter read-only Go-Snapshot für vorhandenen Handler.
 
@@ -97,7 +97,7 @@ Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isoli
 - [ ] Alertmanager-Meldefluss, Gruppierung, Eskalation und Wiederholung am isolierten Testempfänger nachweisen; keine ungefragte Benachrichtigung an reale Kontakte.
 - [ ] Echte Alarm-Auslösung und -Aufhebung am getrennten Labor-/Monitoringprofil mit Zeitstempeln und Zielidentität dokumentieren. Prometheus-Reload und reale Zertifikatsbereitstellung nicht einfach als erledigt annehmen.
 
-**Abnahme:** kein falsches Grün bei fehlender Messung; mindestens alle im Issue #27 verlangten Alarme mit echten/laborisierten Fällen ausgelöst und beendet; Monitoringausfall blockiert keinen Backendabschluss/Restore.
+**Abnahme:** kein falsches Grün bei fehlender Messung; mindestens alle im Issue #62 verlangten Alarme mit echten/laborisierten Fällen ausgelöst und beendet; Monitoringausfall blockiert keinen Backendabschluss/Restore.
 
 ## Task 4 – OpenTelemetry-Traces und Korrelation (optionale Folgephase)
 
@@ -137,12 +137,12 @@ Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isoli
 
 ## Task 7 – Nachweise, GitHub-Integration und Übergabe
 
-- [ ] Jeder Codeabschnitt referenziert #27 oder gesondertes Folgeissue, relevante REQ-/SEC-IDs und die aktuelle Architekturentscheidung.
+- [ ] Jeder Codeabschnitt referenziert #62 oder gesondertes Folgeissue, relevante REQ-/SEC-IDs und die aktuelle Architekturentscheidung.
 - [ ] Für Code: gofmt, go vet ./..., go test ./..., Race/Negativ-/Abbruchtests; externe Regeln: promtool check rules und promtool test rules. Nur tatsächlich ausgeführte Ergebnisse mit Version, Host und UTC-Zeit dokumentieren.
 - [ ] Für End-to-End-Nachweise die korrekte Rocky-Maschine und den realen externen Scraper benennen. Dokumentierte SSH-Zugangslücke zu 192.168.1.173 nicht als bestanden übergehen.
 - [ ] CI-Status getrennt erfassen; ein vor Ausführung abgewiesener GitHub-Workflow (Abrechnungs-/Limitproblem) ist **kein** bestandener CI-Gate. Keine Änderung an Billing oder Repoöffentlichkeit aus diesem Plan.
 - [ ] Betriebsdokumentation: Zertifikatsrotation/Widerruf, minimaler Zugriff auf Dashboards/Logs, Datenaufbewahrung, Backpressure, Recovery ohne Monitoring und Abschaltung der optionalen Integrationen.
-- [ ] Issue #27 und Roadmap #37 nach echten Teilnachweisen aktualisieren; #27 erst nach vollständiger **v1-Kernabnahme** schließen. Optionale Trace-/SLO-Arbeit bei Bedarf als eigenes Folgeissue offen führen.
+- [ ] Issue #62 und Roadmap #71 nach echten Teilnachweisen aktualisieren; #62 erst nach vollständiger **v1-Kernabnahme** schließen. Optionale Trace-/SLO-Arbeit bei Bedarf als eigenes Folgeissue offen führen.
 
 ## Prüfreihenfolge und Stopbedingungen
 
@@ -156,7 +156,7 @@ Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isoli
 ## Quellen und Anschluss
 
 - [REQ-MON-001–005](../../requirements/software-requirements.md), [Sicherheit](../../security/security-requirements.md), [Metrikvertrag](../../development/monitoring-contract.md), [aktuelle v1-Lücken](../../development/2026-10-29-release1-status.md)
-- [AP17/#27](https://github.com/Skrockle/Ur-BackupOS/issues/27), [Roadmap/#37](https://github.com/Skrockle/Ur-BackupOS/issues/37)
+- [AP17/#62](https://github.com/Skrockle/Ur-BackupOS/issues/62), [Roadmap/#71](https://github.com/Skrockle/Ur-BackupOS/issues/71)
 - [Prometheus Naming/Labels](https://prometheus.io/docs/practices/naming/), [Alertmanager](https://prometheus.io/docs/alerting/latest/overview/)
 - [OpenTelemetry Go](https://opentelemetry.io/docs/languages/go/), [Grafana Loki OTLP](https://grafana.com/docs/loki/latest/send-data/otel/), [Grafana Tempo](https://grafana.com/docs/tempo/latest/), [Jaeger](https://www.jaegertracing.io/docs/2.dev/)
 
