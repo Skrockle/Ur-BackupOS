@@ -1,15 +1,8 @@
 name: Fast CI
 
 on:
-  push:
-    branches: [main]
-    # Documentation-only pushes trigger neither Fast CI nor Full CI. The daily
-    # Full CI schedule (03:17 UTC) keeps the signed development channel
-    # publishing; workflow_call/workflow_dispatch runs are unaffected.
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '**/*.md'
+  # Minimal GitHub CI (2026-12-04): only the fast job on pull requests; no
+  # push-to-main run. Heavy checks: make ci-local / lab VM.
   pull_request:
     # Draft pull requests run nothing until they are marked ready for review;
     # workflow_dispatch stays available for an explicit early run.
@@ -77,8 +70,7 @@ jobs:
     # merge push to main would only repeat them for the same tree; direct
     # pushes to main are covered by the nightly Full CI race suite.
     if: >-
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft)
-      || github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

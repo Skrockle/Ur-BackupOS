@@ -4,9 +4,6 @@ on:
   # Manual only: built for the self-hosted Gitea hardware runners. On
   # GitHub-hosted runners it remains a resource and race-compiler smoke.
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/Hardware Runner Diagnose.yml'
 
 permissions:
   contents: read
