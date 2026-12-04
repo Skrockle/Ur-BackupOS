@@ -139,3 +139,58 @@ func TestCompareIsExact(t *testing.T) {
 		}
 	}
 }
+
+func buildSelection(t *testing.T, root string, paths, excludes []string) ([]Entry, error) {
+	t.Helper()
+	handle, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer handle.Close()
+	return BuildSelection(handle.FS(), paths, excludes)
+}
+
+// The manifest mirrors the profile's literal selection: selected subtrees,
+// their parent directories, minus excluded subtrees.
+func TestBuildSelectionMirrorsPathsAndExcludes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlink fixture needs a POSIX source")
+	}
+	root := fixtureTree(t)
+	entries, err := buildSelection(t, root, []string{"docs/nested", "top", "docs/nested/b.bin"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Entry{
+		{Path: "docs", Kind: "dir"},
+		{Path: "docs/nested", Kind: "dir"},
+		{Path: "docs/nested/b.bin", Kind: "file"},
+		{Path: "top", Kind: "file", Size: 9},
+	}
+	if Compare(want, entries) != nil {
+		t.Fatalf("selection manifest differs: %+v", entries)
+	}
+	entries, err = buildSelection(t, root, []string{"."}, []string{"docs/nested", "link"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []Entry{
+		{Path: "docs", Kind: "dir"},
+		{Path: "docs/a.txt", Kind: "file", Size: 5},
+		{Path: "top", Kind: "file", Size: 9},
+	}
+	if Compare(want, entries) != nil {
+		t.Fatalf("excluded subtree recorded: %+v", entries)
+	}
+	for name, selection := range map[string][2][]string{
+		"missing path":       {{"absent"}, nil},
+		"excluded selection": {{"docs/nested"}, {"docs"}},
+		"escaping path":      {{"../outside"}, nil},
+		"no path":            {nil, nil},
+		"invalid exclude":    {{"."}, {"/abs"}},
+	} {
+		if entries, err := buildSelection(t, root, selection[0], selection[1]); err == nil || entries != nil {
+			t.Fatalf("%s produced a manifest", name)
+		}
+	}
+}
