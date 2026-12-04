@@ -12,9 +12,11 @@ Eine **Slot-Wechsel-Zustandsmaschine** (`internal/slotswitch`) mit festen Schnit
 2. Journal `preparing`, Auftragsannahme sperren (`Gate.Close`), laufende Aufträge abwarten (`Drained`).
 3. Verwaltungszustand sichern und die Sicherung prüfen, **bevor** ein Schema geändert wird.
 4. Inaktiven Slot synchronisieren und gegen den signierten Digest lesen. Journal `synced`.
-5. Journal `trying` mit der Boot-ID **vor** `Boot.TryOnce(neu)`, damit ein Absturz dazwischen nicht als „synced“ gelesen wird. Schlägt TryOnce fehl: `ClearTry`, Abbruch, Abgleich, Öffnen. Neustart macht der Aufrufer.
+5. Journal `trying` mit der Boot-ID **vor** `Boot.TryOnce(neu)`, damit ein Absturz dazwischen nicht als „synced“ gelesen wird. Schlägt TryOnce fehl: `ClearTry` und Prüfung, dass nichts armiert ist; dann Abbruch, Abgleich, Öffnen. Bleibt der Zustand unklar (ClearTry oder Pending schlägt fehl), bleibt die Annahme zu und das Journal auf `trying`; Begin meldet den Fehler, das Update kann beim nächsten Neustart trotzdem bestätigt werden, wenn der neue Slot gesund ist. Neustart macht der Aufrufer.
 6. `Resume()` bei jedem Dienststart und nach dem Neustart: Bei unveränderter Boot-ID wird nichts entschieden (ist der Einmal-Start nicht armiert, Abbruch mit `ClearTry`). Bei geänderter Boot-ID: läuft der neue Slot und ist gesund (bis zu 3 Versuche im Abstand von 5 s; bei abgebrochenem Kontext wird nichts entschieden), `SetDefault(neu)`, bestätigt. Läuft der neue Slot krank: `ClearTry`, `SetDefault(alt)`, Zustand `rollback`, **Annahme bleibt zu**, bis der alte Slot tatsächlich läuft. Fiel der Start auf den alten Slot zurück: Rollback sofort abgeschlossen.
 7. In jedem Ende: native Punkte abgleichen, erst danach `Gate.Open`. Schlägt der Abgleich fehl, bleibt die Annahme gesperrt.
+
+Bekannte Grenzen: Vor dem Abgleich nach einem Absturz wird die Annahme geschlossen, aber nicht erneut auf laufende Aufträge gewartet. Ein kranker Slot braucht mit dem Standard mindestens 10 s bis zur Entscheidung; ein Aufrufer mit kürzerer Frist bekommt keinen Rollback, die Annahme bleibt dann sicher zu.
 
 ## Wiederaufnahme
 
