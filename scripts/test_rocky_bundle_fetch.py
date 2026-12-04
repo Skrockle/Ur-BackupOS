@@ -48,9 +48,27 @@ class ClosureTest(unittest.TestCase):
         with self.assertRaises(rbf.FetchError):
             rbf.resolve_closure([pkg("a")], {"x"})
 
-    def test_conditional_skipped_or_alternative_picked(self):
-        pkgs = [pkg("a", ["(extra if other)", "(core or full)"]), pkg("extra"), pkg("core"), pkg("full")]
+    def test_conditional_needs_trigger(self):
+        pkgs = [pkg("a", ["(extra if other)", "(core or full)"]), pkg("extra"), pkg("core"), pkg("full"), pkg("other")]
         self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "core"])
+
+    def test_conditional_added_when_trigger_present(self):
+        pkgs = [pkg("a", ["(extra if other)", "other"]), pkg("extra", ["more"]), pkg("more"), pkg("other")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "extra", "more", "other"])
+
+    def test_conditional_trigger_arrives_later(self):
+        pkgs = [pkg("a", ["(extra if late)", "b"]), pkg("b", ["late"]), pkg("late"), pkg("extra")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "b", "extra", "late"])
+
+    def test_conditional_with_arch_capability_and_parenthesised_version(self):
+        pkgs = [pkg("a", ["(lib(x86-64) = 1 if other)", "((m = 1) if other)", "other"]),
+                pkg("lib", provides=["lib(x86-64)"]), pkg("m"), pkg("other")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "lib", "m", "other"])
+
+    def test_unless_and_else_rejected(self):
+        for dep in ("(x unless y)", "(x if y else z)"):
+            with self.assertRaises(rbf.FetchError):
+                rbf.resolve_closure([pkg("a", [dep])], {"a"})
 
     def test_alternative_already_chosen(self):
         pkgs = [pkg("a", ["(core or full)", "full"]), pkg("core"), pkg("full")]

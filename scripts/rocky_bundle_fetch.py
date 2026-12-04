@@ -105,7 +105,9 @@ def parse_primary(path, wanted):
     return found
 
 
+SIMPLE = r"(?:[^()\s]|\([^()\s]*\))+(?: (?:<|>|=|<=|>=) [^()\s]+)?"
 CONDITIONAL = re.compile(r"\((?:[^()]|\([^()]*\))+ (?:if|unless) (?:[^()]|\([^()]*\))+\)")
+IF_DEP = re.compile(r"\(((?:" + SIMPLE + r")|\((?:" + SIMPLE + r")\)) if (" + SIMPLE + r")\)")
 OR_DEP = re.compile(r"\([^()]+(?: or [^()]+)+\)")
 RPM_NS = "{http://linux.duke.edu/metadata/rpm}"
 COMMON_NS = "{http://linux.duke.edu/metadata/common}"
@@ -168,33 +170,55 @@ def resolve_closure(packages, roots):
             chosen.add(pkg_name)
             queue.append(pkg_name)
 
-    while queue:
-        name = queue.pop(0)
+    def has(cap):
+        return any(o in chosen for o in providers.get(cap.split(" ")[0], []))
+
+    def need(cap, by):
+        options = sorted(providers.get(cap.split(" ")[0], []))
+        if not options:
+            raise FetchError(f"unresolved requirement {cap} (needed by {by})")
+        if not any(o in chosen for o in options):
+            add(cap if cap in options else options[0])
+
+    def settle(name):
         # Einfache Anforderungen zuerst, damit Alternativen schon Gewaehltes nutzen.
         for cap in sorted(latest[name]["requires"], key=lambda c: (c.startswith("("), c)):
             if cap.startswith("rpmlib("):
                 continue
-            if CONDITIONAL.fullmatch(cap):
-                continue  # "(A if B)": nur wenn B ohnehin im Satz ist; B wird nicht erzwungen
+            cond = CONDITIONAL.fullmatch(cap)
+            if cond:
+                continue  # in der Fixpunktschleife unten behandelt
             alt = OR_DEP.fullmatch(cap)
             if alt:
                 names = [x.strip().split(" ")[0] for x in cap[1:-1].split(" or ")]
-                if any(o in chosen for n in names for o in providers.get(n, [])):
+                if any(has(n) for n in names):
                     continue
                 avail = [n for n in names if providers.get(n)]
                 if not avail:
                     raise FetchError(f"unresolved requirement {cap} (needed by {name})")
-                options = sorted(providers[avail[0]])
-                add(avail[0] if avail[0] in options else options[0])
+                need(avail[0], name)
                 continue
             if cap.startswith("("):
                 raise FetchError(f"rich dependency not supported: {cap} (needed by {name})")
-            options = sorted(providers.get(cap, []))
-            if not options:
-                raise FetchError(f"unresolved requirement {cap} (needed by {name})")
-            if any(o in chosen for o in options):
-                continue
-            add(cap if cap in options else options[0])
+            need(cap, name)
+
+    # Fixpunkt: "(A if B)" verlangt A, sobald ein Anbieter von B im Satz ist.
+    while True:
+        while queue:
+            settle(queue.pop(0))
+        before = len(chosen)
+        for name in sorted(chosen):
+            for cap in sorted(latest[name]["requires"]):
+                cond = CONDITIONAL.fullmatch(cap)
+                if not cond:
+                    continue
+                m = IF_DEP.fullmatch(cap)
+                if not m:
+                    raise FetchError(f"conditional dependency not supported: {cap} (needed by {name})")
+                if has(m.group(2)):
+                    need(m.group(1).strip("()") if m.group(1).startswith("(") else m.group(1), name)
+        if len(chosen) == before and not queue:
+            break
     return {n: latest[n] for n in sorted(chosen)}
 
 

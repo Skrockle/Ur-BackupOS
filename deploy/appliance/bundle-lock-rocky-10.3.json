@@ -1150,6 +1150,13 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 18158,
+      "name": "rpm-plugin-syslog",
+      "sha256": "a1d3d46faf669c3da5c006c9e05a39b5fd36b3077c14f627c308f55dbd10b499",
+      "version": "4.19.1.1-29.el10_3"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 979082,
       "name": "rpm-sequoia",
       "sha256": "5be44a669d3f1f75c1bb6fa04a4c1d9c0f98cebbceeeb4ef658639510dd44e3c",
@@ -1234,9 +1241,23 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 804009,
+      "name": "tpm2-tools",
+      "sha256": "fee9affbc9938db177472cd7dbb7cd5faef671f62c653fa1abdd08a585d5339a",
+      "version": "5.7-6.el10"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 439140,
       "name": "tpm2-tss",
       "sha256": "999d3707a87606ba95580710082e86536ecd1356fe9dff435f8959265dc9060c",
+      "version": "4.1.3-6.el10"
+    },
+    {
+      "arch": "x86_64",
+      "bytes": 357901,
+      "name": "tpm2-tss-fapi",
+      "sha256": "de542809fbb0a303a9e4f7c3f353419ddaaa7710ed20e1bb33d349219c0562ab",
       "version": "4.1.3-6.el10"
     },
     {
