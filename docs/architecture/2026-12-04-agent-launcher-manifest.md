@@ -36,7 +36,9 @@
 ## Umsetzungsstand
 
 - **Schritt 1 (4. Dezember 2026):** Format 2 und Abgleich als Baustein. `internal/sourcemanifest`: `Build` über ein `fs.FS` ohne Linkverfolgung (z. B. `os.Root.FS()` der gehaltenen Wurzel), Sonderdateien abgelehnt; kanonisches Zeilenformat mit `Write`/`Read` (strikte Felder, sortierte eindeutige Pfade, deklarierte Anzahl, explizite Elternverzeichnisse); `Compare` exakt. `internal/restic`: `AgentCompletion.VerifyManifest` projiziert den authentifizierten nativen Katalog des verifizierten Datenpunkts und vergleicht; Bindungsfehler werden vor Vault-/Enginezugriff abgelehnt. Kein Aufrufer im Produkt, keine Änderung an der Quarantäne.
-- **Schritt 2 (offen):** Erzeugung im Launcher und Ablage als Manifestsnapshot über `--stdin`.
+- **Schritt 2a (4. Dezember 2026):** `sourcemanifest.BuildSelection` bildet die Profilauswahl exakt nach: gewählte Pfade samt Teilbaum und Elternverzeichnissen, abzüglich literal ausgeschlossener Teilbäume. Fehlender oder ausgeschlossener gewählter Pfad und Sonderdateien liefern kein Manifest.
+- **Befund für Schritt 2b:** Der Launcher verlangt `/dev/null` auf FD 0, `restic --stdin` scheidet damit aus. Geplant ist stattdessen ein eigener Launcher-Modus, dessen Worker das Manifest aus der gehaltenen Wurzel (FD 6) in eine private Datei im Laufzeitverzeichnis (FD 8) schreibt und danach den gepinnten restic-Aufruf `backup` nur für diese Datei mit Rollentag ausführt. Der Agent startet den Launcher dafür vor dem Datenlauf ein zweites Mal und schreibt dasselbe einmal zugestellte Passwort in eine zweite Secretpipe. Der Completion-Owner erkennt den Manifestsnapshot ausschließlich an den Execution-Tags plus Rollentag.
+- **Schritt 2b (offen):** Launcher-Modus, Agentenablauf, native Tests.
 - **Schritt 3 (offen):** Lesen des Manifestsnapshots im Completion-Owner, Admission in der Resolve-Transaktion, nativer VM-Lauf, separate Entscheidung zur Quarantäne.
 
 ## Nachweis und Freigabe (geplant)

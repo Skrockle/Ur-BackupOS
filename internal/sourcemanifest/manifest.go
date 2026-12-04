@@ -94,16 +94,57 @@ func (e Entry) valid() bool {
 	}
 }
 
-// Build walks a source tree without following links and returns its sorted
-// entries. Special files are refused: a source with nodes the comparison
-// cannot qualify yields no manifest instead of a weaker one.
+// Build walks a whole source tree without following links and returns its
+// sorted entries. It is BuildSelection with the root as the only path.
 func Build(fsys fs.FS) ([]Entry, error) {
+	return BuildSelection(fsys, []string{"."}, nil)
+}
+
+// excluded reports whether name is a literal exclude or lies below one.
+func excluded(name string, excludes map[string]bool) bool {
+	for current := name; current != "."; current = path.Dir(current) {
+		if excludes[current] {
+			return true
+		}
+	}
+	return false
+}
+
+// BuildSelection records exactly what the launcher's engine call is asked to
+// read: every selected path with its subtree, the parent directories that lead
+// to it, minus literal excluded subtrees. Links are never followed. Special
+// files, an excluded selection or a missing selected path yield no manifest
+// instead of a weaker one.
+func BuildSelection(fsys fs.FS, paths, excludes []string) ([]Entry, error) {
 	links, ok := fsys.(fs.ReadLinkFS)
-	if !ok {
+	if !ok || len(paths) < 1 {
 		return nil, ErrManifest
 	}
-	var entries []Entry
-	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
+	skip := make(map[string]bool, len(excludes))
+	for _, name := range excludes {
+		if !validPath(name) {
+			return nil, ErrManifest
+		}
+		skip[name] = true
+	}
+	found := map[string]Entry{}
+	add := func(e Entry) error {
+		if !e.valid() {
+			return ErrManifest
+		}
+		if previous, seen := found[e.Path]; seen {
+			if previous != e {
+				return ErrManifest
+			}
+			return nil
+		}
+		if len(found) >= MaxEntries {
+			return ErrManifest
+		}
+		found[e.Path] = e
+		return nil
+	}
+	visit := func(name string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return ErrManifest
 		}
@@ -113,8 +154,11 @@ func Build(fsys fs.FS) ([]Entry, error) {
 			}
 			return nil
 		}
-		if len(entries) >= MaxEntries {
-			return ErrManifest
+		if excluded(name, skip) {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		var e Entry
 		switch mode := d.Type(); {
@@ -135,14 +179,43 @@ func Build(fsys fs.FS) ([]Entry, error) {
 		default:
 			return ErrManifest
 		}
-		if !e.valid() {
-			return ErrManifest
+		return add(e)
+	}
+	for _, selected := range paths {
+		if selected != "." && (!validPath(selected) || excluded(selected, skip)) {
+			return nil, ErrManifest
 		}
+		// Parent directories of a selected path are part of the native tree.
+		if selected != "." {
+			for parent := path.Dir(selected); parent != "."; parent = path.Dir(parent) {
+				info, err := fs.Lstat(fsys, parent)
+				if err != nil || !info.IsDir() {
+					return nil, ErrManifest
+				}
+				if err := add(Entry{Path: parent, Kind: "dir"}); err != nil {
+					return nil, ErrManifest
+				}
+			}
+			info, err := fs.Lstat(fsys, selected)
+			if err != nil {
+				return nil, ErrManifest
+			}
+			if !info.IsDir() {
+				// A selected non-directory is one node; WalkDir would follow
+				// nothing here, but its entry must come from the same rules.
+				if err := visit(selected, fs.FileInfoToDirEntry(info), nil); err != nil {
+					return nil, ErrManifest
+				}
+				continue
+			}
+		}
+		if err := fs.WalkDir(fsys, selected, visit); err != nil {
+			return nil, ErrManifest
+		}
+	}
+	entries := make([]Entry, 0, len(found))
+	for _, e := range found {
 		entries = append(entries, e)
-		return nil
-	})
-	if err != nil {
-		return nil, ErrManifest
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Path < entries[j].Path })
 	return entries, nil
