@@ -220,3 +220,27 @@ func assertNoWrite(t *testing.T, f *fake) {
 		}
 	}
 }
+
+func TestApplyArchivesExistingKeyOfReplacedSlot(t *testing.T) {
+	f := &fake{devices: disks()}
+	plan, _ := BuildPlan(f.devices, targets)
+	c := conf(t, plan)
+	if err := os.MkdirAll(c.KeyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(c.KeyDir, "ubos-s1.key")
+	if err := os.WriteFile(old, []byte("old-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(context.Background(), f, targets, c); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile(old + ".old")
+	if err != nil || string(kept) != "old-secret" {
+		t.Fatalf("old key not archived: %v %q", err, kept)
+	}
+	fresh, _ := os.ReadFile(old)
+	if len(fresh) != 128 {
+		t.Fatal("new key missing")
+	}
+}

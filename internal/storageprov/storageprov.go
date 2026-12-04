@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Runner executes one fixed command. stdin may carry secrets (never argv).
@@ -232,6 +233,17 @@ func provision(ctx context.Context, r Runner, sp SlotPlan, dev string, c Confirm
 	}
 	keyHex := []byte(hex.EncodeToString(key))
 	keyPath := filepath.Join(c.KeyDir, "ubos-"+sp.Slot+".key")
+	if _, err := os.Lstat(keyPath); err == nil {
+		// A replaced slot keeps its previous key beside the new one so that
+		// the old container can still be opened for rollback.
+		archived := keyPath + ".old"
+		if _, err := os.Lstat(archived); err == nil {
+			archived = fmt.Sprintf("%s.old-%d", keyPath, time.Now().Unix())
+		}
+		if err := os.Rename(keyPath, archived); err != nil {
+			return errors.New("previous key file could not be archived")
+		}
+	}
 	f, err := os.OpenFile(keyPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return errors.New("key file exists or cannot be created")
