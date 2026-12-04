@@ -99,6 +99,13 @@ func TestBundleDetectsTampering(t *testing.T) {
 	if _, _, err := OpenBundle(out, id.String()); err == nil {
 		t.Fatal("tampered bundle accepted")
 	}
+	dest := filepath.Join(t.TempDir(), "rescue")
+	if _, err := ExtractBundle(out, id.String(), dest); err == nil {
+		t.Fatal("tampered bundle extracted")
+	}
+	if _, err := os.Stat(dest); err == nil {
+		t.Fatal("partial extraction left behind")
+	}
 }
 
 func TestBundleHoldsEightRealSizedHeaders(t *testing.T) {
@@ -127,5 +134,46 @@ func TestBundleHoldsEightRealSizedHeaders(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(keyDir); len(entries) != 8 {
 		t.Fatalf("temporary files left in key dir: %d entries", len(entries))
+	}
+}
+
+func TestBundleCreationFailureLeavesNoOutput(t *testing.T) {
+	f, keyDir, out, id := bundleFixture(t)
+	if err := os.Remove(filepath.Join(keyDir, "ubos-s1.key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateBundle(context.Background(), f, targets, keyDir, id.Recipient().String(), out); err == nil {
+		t.Fatal("missing key accepted")
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("partial bundle left behind")
+	}
+}
+
+func TestBundleRefusesDuplicateSerialAndOversize(t *testing.T) {
+	f, keyDir, out, id := bundleFixture(t)
+	dup := []Target{{Slot: "s0", Serial: "LAB0001"}, {Slot: "s1", Serial: "LAB0001"}}
+	if _, err := CreateBundle(context.Background(), f, dup, keyDir, id.Recipient().String(), out); err == nil {
+		t.Fatal("duplicate serial accepted")
+	}
+	// 17 slots of 16 MiB cannot be verified again, so they must not be written.
+	big := &fake{headerSize: 16 << 20}
+	var ts []Target
+	for i := 0; i < 17; i++ {
+		slot, serial := fmt.Sprintf("s%d", i), fmt.Sprintf("OVR%05d", i)
+		big.devices = append(big.devices, Device{Name: "vd" + slot, Type: "disk", Size: 20 << 30, Serial: serial, FSType: "crypto_LUKS", UUID: fmt.Sprintf("aaaaaaaa-1111-2222-3333-%012d", i)})
+		ts = append(ts, Target{Slot: slot, Serial: serial})
+		if err := os.WriteFile(filepath.Join(keyDir, "ubos-"+slot+".key"), []byte("k"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if testing.Short() {
+		return
+	}
+	if _, err := CreateBundle(context.Background(), big, ts, keyDir, id.Recipient().String(), out); err == nil || !strings.Contains(err.Error(), "exceed") {
+		t.Fatalf("oversize accepted: %v", err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("oversize bundle left behind")
 	}
 }
