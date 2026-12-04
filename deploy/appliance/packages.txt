@@ -1,0 +1,18 @@
+# Wurzelpakete des Appliance-Images (Rocky 10, BaseOS x86_64). Die
+# Abhaengigkeiten holt `scripts/rocky_bundle_fetch.py --closure`.
+# Eine Zeile je Paketname, Kommentare mit #.
+bash
+chrony
+coreutils
+cryptsetup
+dracut
+grub2-efi-x64
+kernel
+NetworkManager
+nftables
+openssh-server
+rpm
+shim-x64
+sudo
+systemd
+xfsprogs

@@ -105,11 +105,104 @@ def parse_primary(path, wanted):
     return found
 
 
+CONDITIONAL = re.compile(r"\((?:[^()]|\([^()]*\))+ (?:if|unless) (?:[^()]|\([^()]*\))+\)")
+OR_DEP = re.compile(r"\([^()]+(?: or [^()]+)+\)")
+RPM_NS = "{http://linux.duke.edu/metadata/rpm}"
+COMMON_NS = "{http://linux.duke.edu/metadata/common}"
+
+
+def parse_primary_graph(path):
+    """Liest alle x86_64/noarch-Pakete mit Provides, Requires und Dateien."""
+    packages = []
+    with gzip.open(path, "rb") as f:
+        for pkg in ET.parse(f).getroot().findall(COMMON_NS + "package"):
+            arch = pkg.find(COMMON_NS + "arch").text
+            if arch not in ("x86_64", "noarch"):
+                continue
+            ver = pkg.find(COMMON_NS + "version")
+            digest = pkg.find(COMMON_NS + "checksum")
+            if digest.get("type") != "sha256":
+                raise FetchError("package checksum type must be sha256")
+            fmt = pkg.find(COMMON_NS + "format")
+
+            def entries(tag):
+                node = fmt.find(RPM_NS + tag) if fmt is not None else None
+                return [e.get("name") for e in node] if node is not None else []
+
+            files = [e.text for e in fmt.findall(COMMON_NS + "file")] if fmt is not None else []
+            packages.append({
+                "name": pkg.find(COMMON_NS + "name").text, "arch": arch,
+                "version": f"{ver.get('ver')}-{ver.get('rel')}",
+                "sha256": digest.text.strip(),
+                "bytes": int(pkg.find(COMMON_NS + "size").get("package")),
+                "href": pkg.find(COMMON_NS + "location").get("href"),
+                "provides": set(entries("provides")) | set(files),
+                "requires": entries("requires"),
+            })
+    return packages
+
+
+def resolve_closure(packages, roots):
+    """Huellt die Abhaengigkeiten der Wurzelpakete deterministisch auf.
+
+    Nicht aufloesbare Anforderungen und Rich-Dependencies sind Fehler
+    (fail-closed); rpmlib()-Eintraege sind Rpm-Eigenschaften und entfallen.
+    Bei mehreren Anbietern gewinnt der gleichnamige, sonst der nach Name erste.
+    """
+    latest = {}
+    for pkg in packages:
+        old = latest.get(pkg["name"])
+        if old is None or _vkey(pkg["version"]) > _vkey(old["version"]):
+            latest[pkg["name"]] = pkg
+    providers = {}
+    for pkg in latest.values():
+        for cap in pkg["provides"] | {pkg["name"]}:
+            providers.setdefault(cap, []).append(pkg["name"])
+    missing = set(roots) - set(latest)
+    if missing:
+        raise FetchError("packages not found: " + ", ".join(sorted(missing)))
+    chosen, queue = set(roots), sorted(roots)
+
+    def add(pkg_name):
+        if pkg_name not in chosen:
+            chosen.add(pkg_name)
+            queue.append(pkg_name)
+
+    while queue:
+        name = queue.pop(0)
+        # Einfache Anforderungen zuerst, damit Alternativen schon Gewaehltes nutzen.
+        for cap in sorted(latest[name]["requires"], key=lambda c: (c.startswith("("), c)):
+            if cap.startswith("rpmlib("):
+                continue
+            if CONDITIONAL.fullmatch(cap):
+                continue  # "(A if B)": nur wenn B ohnehin im Satz ist; B wird nicht erzwungen
+            alt = OR_DEP.fullmatch(cap)
+            if alt:
+                names = [x.strip().split(" ")[0] for x in cap[1:-1].split(" or ")]
+                if any(o in chosen for n in names for o in providers.get(n, [])):
+                    continue
+                avail = [n for n in names if providers.get(n)]
+                if not avail:
+                    raise FetchError(f"unresolved requirement {cap} (needed by {name})")
+                options = sorted(providers[avail[0]])
+                add(avail[0] if avail[0] in options else options[0])
+                continue
+            if cap.startswith("("):
+                raise FetchError(f"rich dependency not supported: {cap} (needed by {name})")
+            options = sorted(providers.get(cap, []))
+            if not options:
+                raise FetchError(f"unresolved requirement {cap} (needed by {name})")
+            if any(o in chosen for o in options):
+                continue
+            add(cap if cap in options else options[0])
+    return {n: latest[n] for n in sorted(chosen)}
+
+
 def _vkey(version):
     return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", version) if p]
 
 
-def fetch(baseurl, key_file, key_sha256, names, outdir):
+def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
     for name in names:
         if not NAME.fullmatch(name):
             raise FetchError("invalid package name")
@@ -119,7 +212,7 @@ def fetch(baseurl, key_file, key_sha256, names, outdir):
     if os.listdir(outdir):
         raise FetchError("output directory must be empty")
     try:
-        return _fetch(baseurl, key_file, key_sha256, names, outdir)
+        return _fetch(baseurl, key_file, key_sha256, names, outdir, closure)
     except BaseException:
         # Nur entfernen, was dieser Lauf selbst angelegt hat: das Verzeichnis
         # war beim Start leer oder neu, der Inhalt stammt also von uns.
@@ -130,7 +223,7 @@ def fetch(baseurl, key_file, key_sha256, names, outdir):
         raise
 
 
-def _fetch(baseurl, key_file, key_sha256, names, outdir):
+def _fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
     with tempfile.TemporaryDirectory() as work:
         repomd = os.path.join(work, "repomd.xml")
         sig = repomd + ".asc"
@@ -142,7 +235,10 @@ def _fetch(baseurl, key_file, key_sha256, names, outdir):
         download(baseurl + "/" + href, primary, MAX_META)
         if sha256_file(primary) != digest:
             raise FetchError("primary metadata digest does not match repomd")
-        entries = parse_primary(primary, set(names))
+        if closure:
+            entries = resolve_closure(parse_primary_graph(primary), set(names))
+        else:
+            entries = parse_primary(primary, set(names))
         result = []
         for name in sorted(entries):
             e = entries[name]
@@ -163,10 +259,11 @@ def main(argv=None):
     p.add_argument("--key-file", required=True)
     p.add_argument("--key-sha256", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--closure", action="store_true", help="Abhaengigkeiten der Pakete mitbuendeln")
     p.add_argument("packages", nargs="+")
     args = p.parse_args(argv)
     try:
-        entries = fetch(args.baseurl, args.key_file, args.key_sha256, args.packages, args.out)
+        entries = fetch(args.baseurl, args.key_file, args.key_sha256, args.packages, args.out, args.closure)
     except (FetchError, subprocess.CalledProcessError, OSError, ET.ParseError) as err:
         print("error:", err, file=sys.stderr)
         return 1
