@@ -2,6 +2,7 @@ package storageprov
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -97,5 +98,34 @@ func TestBundleDetectsTampering(t *testing.T) {
 	}
 	if _, _, err := OpenBundle(out, id.String()); err == nil {
 		t.Fatal("tampered bundle accepted")
+	}
+}
+
+func TestBundleHoldsEightRealSizedHeaders(t *testing.T) {
+	if testing.Short() {
+		t.Skip("moves 128 MiB")
+	}
+	id, _ := age.GenerateX25519Identity()
+	keyDir := t.TempDir()
+	f := &fake{headerSize: 16 << 20}
+	var ts []Target
+	for i := 0; i < 8; i++ {
+		slot, serial := fmt.Sprintf("s%d", i), fmt.Sprintf("BIG%05d", i)
+		f.devices = append(f.devices, Device{Name: "vd" + slot, Type: "disk", Size: 20 << 30, Serial: serial, FSType: "crypto_LUKS", UUID: fmt.Sprintf("aaaaaaaa-1111-2222-3333-%012d", i)})
+		ts = append(ts, Target{Slot: slot, Serial: serial})
+		if err := os.WriteFile(filepath.Join(keyDir, "ubos-"+slot+".key"), []byte("k"+slot), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(t.TempDir(), "big.age")
+	if _, err := CreateBundle(context.Background(), f, ts, keyDir, id.Recipient().String(), out); err != nil {
+		t.Fatal(err)
+	}
+	m, _, err := OpenBundle(out, id.String())
+	if err != nil || len(m.Slots) != 8 {
+		t.Fatalf("%v", err)
+	}
+	if entries, _ := os.ReadDir(keyDir); len(entries) != 8 {
+		t.Fatalf("temporary files left in key dir: %d entries", len(entries))
 	}
 }

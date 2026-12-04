@@ -2,6 +2,7 @@ package storageprov
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -17,6 +18,7 @@ type fake struct {
 	failOn           string
 	last             string
 	plainUmountFails bool
+	headerSize       int
 	mutate           func(call int)
 }
 
@@ -36,7 +38,12 @@ func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string)
 		return []byte("cryptsetup 2.8.1\n"), nil
 	}
 	if name == "cryptsetup" && len(args) > 3 && args[0] == "luksHeaderBackup" {
-		if err := os.WriteFile(args[3], []byte("header-of-"+args[1]), 0o600); err != nil {
+		body := []byte("header-of-" + args[1])
+		if f.headerSize > 0 {
+			body = make([]byte, f.headerSize)
+			_, _ = rand.Read(body)
+		}
+		if err := os.WriteFile(args[3], body, 0o600); err != nil {
 			return nil, err
 		}
 		return nil, nil

@@ -56,7 +56,7 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 	if err != nil {
 		return BundleManifest{}, err
 	}
-	work, err := os.MkdirTemp("", "urbackupos-bundle-")
+	work, err := os.MkdirTemp(keyDir, ".bundle-")
 	if err != nil {
 		return BundleManifest{}, errors.New("temporary directory could not be created")
 	}
@@ -118,9 +118,9 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 	if tw.Close() != nil || gz.Close() != nil {
 		return BundleManifest{}, errors.New("bundle could not be assembled")
 	}
-	sealed, err := secrets.SealRecovery(tarball.Bytes(), recipient)
+	sealed, err := secrets.SealBundle(tarball.Bytes(), recipient)
 	if err != nil {
-		return BundleManifest{}, errors.New("bundle could not be encrypted (too large for the recovery format?)")
+		return BundleManifest{}, errors.New("bundle could not be encrypted (too large)")
 	}
 	f, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -141,7 +141,7 @@ func OpenBundle(path, identity string) (BundleManifest, map[string][]byte, error
 	if err != nil {
 		return BundleManifest{}, nil, errors.New("bundle unreadable")
 	}
-	plain, err := secrets.UnsealRecovery(sealed, identity)
+	plain, err := secrets.UnsealBundle(sealed, identity)
 	if err != nil {
 		return BundleManifest{}, nil, errors.New("bundle cannot be decrypted with this identity")
 	}
@@ -150,7 +150,7 @@ func OpenBundle(path, identity string) (BundleManifest, map[string][]byte, error
 		return BundleManifest{}, nil, errors.New("bundle payload invalid")
 	}
 	files := map[string][]byte{}
-	tr := tar.NewReader(io.LimitReader(gz, int64(secrets.MaxRecoveryPlaintext)*4))
+	tr := tar.NewReader(io.LimitReader(gz, int64(secrets.MaxBundlePlaintext)+1))
 	for {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
