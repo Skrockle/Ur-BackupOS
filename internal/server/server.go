@@ -85,10 +85,12 @@ func NewWithReceiver(cfg Config, receiver *restreceiver.Receiver, bindings []res
 }
 
 func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgateway.Binding) (result *Server, err error) {
-	// The opt-in verifier only proves snapshot identity. Refuse before opening
-	// or taking over state until independent completion evidence is supported.
-	if cfg.AgentCompletion != nil {
-		return nil, errors.New("agent completion requires independently verified completion evidence")
+	// The completion owner commits only with the launcher manifest evidence of
+	// VerifyCompletion (exact manifest match, one data point, one manifest
+	// point). An unbounded or unmanaged profile is still refused before state
+	// is opened or taken over.
+	if cfg.AgentCompletion != nil && (!cfg.ManagedIdentities || !validAgentCompletionLimits(*cfg.AgentCompletion)) {
+		return nil, errors.New("agent completion requires active managed state and bounded profile")
 	}
 	if err := validateAgentDispatchProfile(cfg); err != nil {
 		return nil, err

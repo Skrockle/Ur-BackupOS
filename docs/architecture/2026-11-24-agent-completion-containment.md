@@ -1,5 +1,7 @@
 # AP05: Unqualifizierten Agentenabschluss bis zum Belegvertrag sperren
 
+> **Aufgehoben am 4. Dezember 2026** (Justus, nach Erklärung und Empfehlung): Der automatische Agentenabschluss committet nur mit exakt passendem Launcher-Manifest (`VerifyCompletion` plus `AgentManifestEvidence`), siehe [Manifestentscheidung](2026-12-04-agent-launcher-manifest.md). `server.New` verweigert nur noch ungebundene oder unmanaged Profile vor der Stateübernahme. Der folgende Text bleibt als Begründung der früheren Sperre stehen.
+
 24. November 2026, Hermes; vorläufig entschieden. Gitea #8; REQ-CLIENT-001/002, REQ-DATA-001, REQ-JOB-001, SEC-006/008/011/012/017/018. Ergänzt, ersetzt aber nicht den [Agentenabschlussvertrag](2026-11-03-agent-job-completion.md). Der hier gesperrte Pfad ist die automatische serverseitige `agent_completion`-Profilaktivierung. Keine Aktivierung oder Änderung im laufenden Laborbetrieb.
 
 Eine Snapshotidentität und aktuell fehlende Repositorylocks belegen weder Exit 0 noch eine vollständige, quieszente Ausführung. Eine im Labor am 23. November zuvor dokumentierte partielle Ausführung speicherte ein natives Snapshotobjekt; der separate Servicepass konnte daraus Erfolg schreiben, bevor eine spätere Statusmeldung vorlag. Agentenreports oder tags allein schließen das nicht. Die naturgemäß noch nicht bewiesene Herkunft eines unabhängigen Vollständigkeitsbelegs darf nicht durch eine zweite ausgedachte Validationsregel ersetzt werden.

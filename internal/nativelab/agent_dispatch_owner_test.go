@@ -38,9 +38,8 @@ import (
 // mid-run that fences the execution without re-offering it, and the fixed run
 // ceiling that ends renewal so the execution is fenced as reconciling.
 //
-// Not covered, by design: the production server has no path that seals the
-// repository secret for the agent and the completion owner stays refused, so
-// no backup runs and no point is committed here.
+// Not covered, by design: this test configures no completion profile and no repository secret
+// delivery, so no backup runs and no point is committed here.
 func TestNativeAgentDispatchOwnerServerProcess(t *testing.T) {
 	if os.Getenv("URBACKUPOS_NATIVE_AGENT_DISPATCH") != "1" {
 		t.Skip("explicit native agent dispatch opt-in required")
