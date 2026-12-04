@@ -1,6 +1,7 @@
 package agentclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -71,6 +72,19 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 			w.WriteHeader(204)
 			return
 		}
+		if r.URL.Path == "/api/v1/agent/grant" {
+			data, e := io.ReadAll(io.LimitReader(r.Body, agentwire.MaxGrantRequestBytes+1))
+			if e != nil {
+				t.Error(e)
+			}
+			request, e := agentwire.DecodeGrantRequest(data)
+			if e != nil || request.JobID != offer.JobID || request.ExecutionID != offer.ExecutionID || bytes.Contains(data, []byte("recipient")) {
+				t.Error("invalid client grant request")
+			}
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(agentwire.GrantResponse{Format: 1, Envelope: []byte("sealed-envelope")})
+			return
+		}
 		if r.URL.Path != "/api/v1/agent/offers" {
 			t.Error("unexpected controller path")
 		}
@@ -112,6 +126,18 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	}
 	status := agentwire.Status{ProtocolVersion: 1, JobID: offer.JobID, ExecutionID: offer.ExecutionID, Sequence: 1, Phase: "uploading"}
 	must(client.Report(context.Background(), offer, status))
+	// The grant request names only the offered execution; the bounded envelope
+	// is returned unopened. A foreign offer never reaches the network.
+	envelope, e := client.Grant(context.Background(), offer)
+	if e != nil || string(envelope) != "sealed-envelope" {
+		t.Fatal("bound grant envelope not delivered", e)
+	}
+	foreignOffer := offer
+	foreignOffer.SourceID = "foreign"
+	beforeForeign := calls.Load()
+	if _, e = client.Grant(context.Background(), foreignOffer); e == nil || calls.Load() != beforeForeign {
+		t.Fatal("foreign offer requested a grant")
+	}
 	// The public API shares the actual encrypted-PKI mTLS transport, caps
 	// concurrent monitors, and releases slots after caller cancellation.
 	watchParent, cancelWatches := context.WithCancel(context.Background())

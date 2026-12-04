@@ -58,6 +58,12 @@ func TestAgentConfigAcceptsCompleteProtectedConfiguration(t *testing.T) {
 	if cfg.AgentID != "agent" || cfg.Instance != strings.Repeat("a", 32) || len(cfg.Binding.PolicyIDs) != 1 || cfg.PollMillis != 5000 {
 		t.Fatal("complete protected configuration not parsed", cfg)
 	}
+	// Without a pre-placed envelope the agent requests it from the controller.
+	controller := strings.Replace(configContent(root), `  "grant_file": "`+strings.ReplaceAll(filepath.Join(root, "grant.age"), "\\", "\\\\")+`",
+`, "", 1)
+	if cfg, e := readAgentConfig(writeConfig(t, controller)); e != nil || cfg.GrantFile != "" {
+		t.Fatal("controller grant delivery configuration rejected", e)
+	}
 	if _, e := readAgentConfig(filepath.Join("relative", "agent.json")); e == nil {
 		t.Fatal("relative configuration path accepted")
 	}

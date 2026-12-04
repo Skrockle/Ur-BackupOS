@@ -138,3 +138,31 @@ func (c *Client) Report(ctx context.Context, offer agentwire.Offer, status agent
 	_, e = c.exchange(ctx, "/api/v1/agent/status", data, http.StatusNoContent, 0)
 	return e
 }
+
+// Grant requests the recipient-encrypted repository secret for one offer that
+// matches the local binding. The response is only a bounded envelope; the
+// caller opens it with agentgrant.Open against the same offer and its local
+// repository identity. A transport or controller refusal yields ErrTransport.
+func (c *Client) Grant(ctx context.Context, offer agentwire.Offer) ([]byte, error) {
+	encoded, e := json.Marshal([]agentwire.Offer{offer})
+	if e != nil {
+		return nil, ErrTransport
+	}
+	if _, e = agentwire.DecodeOffers(encoded, c.binding, time.Now().UTC()); e != nil || offer.Operation != "backup" {
+		return nil, ErrTransport
+	}
+	request, e := json.Marshal(agentwire.GrantRequest{ProtocolVersion: agentwire.GrantVersion, JobID: offer.JobID, ExecutionID: offer.ExecutionID})
+	if e != nil {
+		return nil, ErrTransport
+	}
+	data, e := c.exchange(ctx, "/api/v1/agent/grant", request, http.StatusOK, agentwire.MaxGrantResponseBytes)
+	if e != nil {
+		return nil, e
+	}
+	defer clear(data)
+	envelope, e := agentwire.DecodeGrantResponse(data)
+	if e != nil {
+		return nil, ErrTransport
+	}
+	return envelope, nil
+}

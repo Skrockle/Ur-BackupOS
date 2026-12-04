@@ -6,7 +6,7 @@ Datum: 3. Dezember 2026. Gitea #8. Entscheidung: [Dispatch-Owner](../architectur
 
 Der Test belegt den produktiven Dispatch-Owner im echten privaten Serverprozess (`server.New` mit `agent_dispatch`-Profil). Der Agent sieht seine Arbeit ausschliesslich ueber den Produktendpunkt `/api/v1/agent/offers` per mTLS und den strikten Wire-Decoder; der Test claimt, bindet, erneuert und loest keinen Job von Hand. Zustand wird nur zwischen den Serverlaeufen ueber `state.OpenInspection` gelesen, waehrend des Laufs nur ueber `/api/v1/jobs/<id>`.
 
-Bewusst nicht abgedeckt: Der Produktionsserver stellt dem Agenten kein Repositorysecret zu (`SealAgentJobSecret` hat keinen Produktionsaufrufer, der Server bedient nur `offers` und `status`), und der Completion-Owner bleibt per Quarantaene abgelehnt. Ein Commit setzt ausserdem eine gehaltene Lease derselben Controllerepoche voraus, waehrend der Server den State exklusiv sperrt. Unter dem echten Dispatch-Owner kann deshalb kein Backup laufen und kein Punkt committet werden. Das ist eine offene Produktluecke, keine Folge dieses Tests.
+Bewusst nicht abgedeckt: Der Produktionsserver stellte dem Agenten zum Testzeitpunkt kein Repositorysecret zu (inzwischen [Grant-Endpunkt](../architecture/2026-12-04-agent-dispatch-grant.md)), und der Completion-Owner bleibt per Quarantaene abgelehnt. Ein Commit setzt ausserdem eine gehaltene Lease derselben Controllerepoche voraus, waehrend der Server den State exklusiv sperrt. Unter dem echten Dispatch-Owner kann deshalb kein Backup laufen und kein Punkt committet werden. Das ist eine offene Produktluecke, keine Folge dieses Tests.
 
 ## Ablauf und Erwartung
 
@@ -35,5 +35,5 @@ URBACKUPOS_NATIVE_LAB_PARENT=/ABS/private-lab-runs \
 ## Offen
 
 - Lauf auf der Labor-VM 192.168.1.173 als UID 1000 mit Dauer, Logpfad und Binary-SHA-256.
-- Secret-Zustellung an den Agenten unter dem Produktions-Owner (Architekturentscheidung noetig), danach Ende-zu-Ende-Lauf mit Agententod, Commit und Produkt-Restore.
+- Secret-Zustellung an den Agenten unter dem Produktions-Owner: seit 4. Dezember 2026 per [Grant-Endpunkt](../architecture/2026-12-04-agent-dispatch-grant.md) umgesetzt (Unit-/mTLS-Tests, kein VM-Nachweis). Offen bleibt der Ende-zu-Ende-Lauf mit Agententod, Commit und Produkt-Restore.
 - Safe-Retry mit `reconcile_quiet_millis` (mindestens 1 h), Liveness-Beleg, Aktivierung im Labor, Produktfreigabe.

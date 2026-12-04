@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"ur-backupos/internal/agentbinding"
+	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/load"
+	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
 )
 
@@ -24,9 +26,28 @@ type AgentDispatch struct {
 	LeaseMillis          int64  `json:"lease_millis"`
 	MaxRunMillis         int64  `json:"max_run_millis"`
 	ReconcileQuietMillis int64  `json:"reconcile_quiet_millis"`
+	// VaultIdentity enables the authenticated grant endpoint. Empty keeps
+	// secret delivery off: offers are served, no repository secret leaves.
+	VaultIdentity string `json:"vault_identity,omitempty"`
 }
 
-type agentDispatchRenewal struct{ cancel context.CancelFunc }
+// Grant states of one held execution. A delivered grant is never repeated; a
+// refused vault transaction leaves the execution grantable for its own agent.
+const (
+	grantOpen = iota
+	grantInFlight
+	grantDelivered
+)
+
+// agentDispatchRenewal is the in-memory record of one execution this owner
+// claimed, bound and still holds. Only such a record can release a secret.
+type agentDispatchRenewal struct {
+	cancel context.CancelFunc
+	claim  state.Claim
+	grant  int
+}
+
+var errAgentGrant = errors.New("agent grant unavailable")
 
 type agentDispatchService struct {
 	mu       sync.Mutex
@@ -47,6 +68,8 @@ type agentDispatchService struct {
 	closed   bool
 	renew    map[string]*agentDispatchRenewal
 	renewing sync.WaitGroup
+	// vaultIdentity is the controller vault key file; empty disables grants.
+	vaultIdentity string
 }
 
 func validAgentDispatchLimits(c AgentDispatch) bool {
@@ -57,7 +80,8 @@ func validAgentDispatchLimits(c AgentDispatch) bool {
 		c.PollMillis >= 100 && c.PollMillis <= int64(time.Hour/time.Millisecond) &&
 		c.LeaseMillis >= 1000 && c.LeaseMillis <= 600000 &&
 		c.MaxRunMillis >= 60000 && c.MaxRunMillis <= int64(7*24*time.Hour/time.Millisecond) &&
-		(c.ReconcileQuietMillis == 0 || (c.ReconcileQuietMillis >= int64(time.Hour/time.Millisecond) && c.ReconcileQuietMillis <= int64(7*24*time.Hour/time.Millisecond)))
+		(c.ReconcileQuietMillis == 0 || (c.ReconcileQuietMillis >= int64(time.Hour/time.Millisecond) && c.ReconcileQuietMillis <= int64(7*24*time.Hour/time.Millisecond))) &&
+		(c.VaultIdentity == "" || (filepath.IsAbs(c.VaultIdentity) && filepath.Clean(c.VaultIdentity) == c.VaultIdentity))
 }
 
 func localJobRoots(c *LocalJobs) []string {
@@ -111,6 +135,24 @@ func protectAgentDispatchPaths(cfg Config, c AgentDispatch, stateDirectory strin
 			return reject
 		}
 	}
+	if c.VaultIdentity == "" {
+		return nil
+	}
+	// The vault key is read by the controller only: it must not lie inside the
+	// registry, the state directory, a trust file or any local worker root.
+	key, err := filepath.EvalSymlinks(c.VaultIdentity)
+	if err != nil || key != c.VaultIdentity {
+		return reject
+	}
+	for _, p := range append(protected, c.RegistryDirectory) {
+		if p == "" {
+			continue
+		}
+		canonical, err := filepath.EvalSymlinks(p)
+		if err != nil || pathContains(canonical, key) || pathContains(key, canonical) {
+			return reject
+		}
+	}
 	return nil
 }
 
@@ -150,6 +192,11 @@ func validateAgentDispatchProfile(cfg Config) error {
 	}
 	if _, err := agentbinding.Open(c.RegistryDirectory); err != nil {
 		return errors.New("provisioned agent dispatch registry unavailable")
+	}
+	if c.VaultIdentity != "" {
+		if _, err := secrets.ReadIdentity(c.VaultIdentity); err != nil {
+			return errors.New("agent dispatch vault identity unavailable")
+		}
 	}
 	return nil
 }
@@ -195,6 +242,7 @@ func newAgentDispatch(cfg Config, store *state.Store, recovery bool) (*agentDisp
 	if err != nil {
 		return nil, err
 	}
+	service.vaultIdentity = c.VaultIdentity
 	return service, nil
 }
 
@@ -318,7 +366,7 @@ func (s *agentDispatchService) startRenewal(c state.Claim) {
 		return
 	}
 	ctx, cancel := context.WithCancel(base)
-	renewal := &agentDispatchRenewal{cancel: cancel}
+	renewal := &agentDispatchRenewal{cancel: cancel, claim: c}
 	s.renew[c.ExecutionID] = renewal
 	s.renewing.Add(1)
 	s.mu.Unlock()
@@ -350,6 +398,47 @@ func (s *agentDispatchService) startRenewal(c state.Claim) {
 			}
 		}
 	}()
+}
+
+// grant releases the repository secret of one execution this owner holds to the
+// authenticated agent. The request names only job and execution; claim, policy,
+// recipient and vault reference come from the held record and the private
+// registration. The shared vault transaction re-checks identity, rights, claim,
+// dispatch row and observation phase and commits the audit before delivery.
+// At most one envelope is delivered per execution.
+func (s *agentDispatchService) grant(ctx context.Context, fingerprint string, request agentwire.GrantRequest) ([]byte, error) {
+	if s == nil || s.vaultIdentity == "" {
+		return nil, errAgentGrant
+	}
+	s.mu.Lock()
+	renewal := s.renew[request.ExecutionID]
+	if s.closed || renewal == nil || renewal.claim.ID != request.JobID || renewal.claim.ExecutionID != request.ExecutionID || renewal.grant != grantOpen {
+		s.mu.Unlock()
+		return nil, errAgentGrant
+	}
+	binding, ok := s.policies[renewal.claim.PolicyID]
+	if !ok || !binding.Valid() {
+		s.mu.Unlock()
+		return nil, errAgentGrant
+	}
+	renewal.grant = grantInFlight
+	claim := renewal.claim
+	s.mu.Unlock()
+	operation, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	sealed, err := s.store.SealAgentJobSecret(operation, claim, fingerprint, binding, s.vaultIdentity)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		if renewal.grant == grantInFlight {
+			renewal.grant = grantOpen
+		}
+		return nil, errAgentGrant
+	}
+	// The audit is committed: the release counts as delivered even if the
+	// response is lost, so a retry never produces a second release.
+	renewal.grant = grantDelivered
+	return sealed, nil
 }
 
 func (s *agentDispatchService) start(ctx context.Context) error {
