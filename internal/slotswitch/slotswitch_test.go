@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 const dig = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
@@ -23,6 +24,9 @@ type fake struct {
 	reconcileErrs int
 	syncs         []Slot
 	events        []string
+	clearFails    bool
+	onArm         bool
+	onCheck       func()
 }
 
 func (f *fake) hit(n string) error {
@@ -57,13 +61,22 @@ func (f *fake) BootID(context.Context) (string, error) {
 }
 func (f *fake) Pending(context.Context) (Slot, error) { return f.pending, nil }
 func (f *fake) TryOnce(_ context.Context, s Slot) error {
+	if f.onArm {
+		f.pending = s // armed although it reports an error
+	}
 	if err := f.hit("tryonce"); err != nil {
 		return err
 	}
 	f.pending = s
 	return nil
 }
-func (f *fake) ClearTry(context.Context) error { f.pending = ""; return nil }
+func (f *fake) ClearTry(context.Context) error {
+	if f.clearFails {
+		return errors.New("clear failed")
+	}
+	f.pending = ""
+	return nil
+}
 func (f *fake) SetDefault(_ context.Context, s Slot) error {
 	if err := f.hit("setdefault"); err != nil {
 		return err
@@ -73,6 +86,9 @@ func (f *fake) SetDefault(_ context.Context, s Slot) error {
 }
 func (f *fake) Check(context.Context) error {
 	f.healthCalls++
+	if f.onCheck != nil {
+		f.onCheck()
+	}
 	if f.healthFails > 0 {
 		f.healthFails--
 		return errors.New("sick")
@@ -108,7 +124,7 @@ func newM(t *testing.T, f *fake) *Machine {
 
 func newMIn(t *testing.T, dir string, f *fake) *Machine {
 	t.Helper()
-	m, err := New(dir, Deps{Gate: f, Backup: backupAdapter{f}, Slots: slotsAdapter{f}, Boot: f, Health: f, Reconciler: f})
+	m, err := New(dir, Deps{Gate: f, Backup: backupAdapter{f}, Slots: slotsAdapter{f}, Boot: f, Health: f, Reconciler: f, HealthWait: time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,5 +416,78 @@ func appendTo(t *testing.T, p, s string) {
 	}
 	if err = os.WriteFile(p, append(b, s...), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTryOnceAndClearBothFailKeepsIntakeClosed(t *testing.T) {
+	f := newF()
+	f.clearFails = true
+	f.failAt = "tryonce"
+	f.pending = ""
+	m := newM(t, f)
+	// TryOnce errors after arming: simulate by arming in the failing hook.
+	f.onArm = true
+	err := m.Begin(context.Background(), "1.0", dig)
+	if err == nil || f.open {
+		t.Fatal("must stay closed", err, f.open)
+	}
+	if j, _ := m.Journal(); j.Step != StepTrying {
+		t.Fatal(j)
+	}
+	f.reboot(false)
+	f.failAt, f.clearFails = "", false
+	if j, err := m.Resume(context.Background()); err != nil || j.Outcome != OutcomeConfirmed {
+		t.Fatal(j, err)
+	}
+}
+
+func TestCancelledHealthCheckDecidesNothing(t *testing.T) {
+	f := newF()
+	m := newM(t, f)
+	if err := m.Begin(context.Background(), "1.0", dig); err != nil {
+		t.Fatal(err)
+	}
+	f.reboot(false)
+	ctx, cancel := context.WithCancel(context.Background())
+	f.healthFails = 99
+	f.onCheck = cancel
+	if _, err := m.Resume(ctx); err == nil || f.def != SlotA {
+		t.Fatal(err, f.def)
+	}
+	if j, _ := m.Journal(); j.Step != StepTrying {
+		t.Fatal(j)
+	}
+	f.onCheck, f.healthFails = nil, 0
+	if j, err := m.Resume(context.Background()); err != nil || j.Outcome != OutcomeConfirmed {
+		t.Fatal(j, err)
+	}
+}
+
+func TestReconcileRunsWithIntakeClosed(t *testing.T) {
+	f := newF()
+	m := newM(t, f)
+	if err := m.save(Journal{Step: StepReconcile, Outcome: OutcomeAborted, Version: "1", Digest: dig, Old: SlotA, New: SlotB}); err != nil {
+		t.Fatal(err)
+	}
+	f.open = true // crashed after Open, before done
+	if _, err := m.Resume(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ev := strings.Join(f.events, ",")
+	if strings.Index(ev, "close") > strings.Index(ev, "reconcile") || strings.Index(ev, "close") < 0 {
+		t.Fatal(ev)
+	}
+}
+
+func TestJournalRejectsClosingBracketGarbage(t *testing.T) {
+	m := newM(t, newF())
+	for _, g := range []string{"}garbage", "]{}"} {
+		if err := m.save(Journal{Step: StepIdle}); err != nil {
+			t.Fatal(err)
+		}
+		appendTo(t, m.path(), g)
+		if _, err := m.Journal(); err == nil {
+			t.Fatal("accepted", g)
+		}
 	}
 }

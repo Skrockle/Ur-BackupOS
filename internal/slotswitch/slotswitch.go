@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -147,7 +148,8 @@ func (m *Machine) Journal() (Journal, error) {
 	var j Journal
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err = dec.Decode(&j); err != nil || dec.More() || !j.valid() {
+	var extra json.RawMessage
+	if err = dec.Decode(&j); err != nil || dec.Decode(&extra) != io.EOF || !j.valid() {
 		return Journal{}, errors.New("slotswitch: invalid journal")
 	}
 	return j, nil
@@ -282,7 +284,13 @@ func (m *Machine) Begin(ctx context.Context, version, digest string) error {
 		return err
 	}
 	if err = m.deps.Boot.TryOnce(ctx, j.New); err != nil {
-		return m.abort(ctx, j, fmt.Errorf("bootloader: %w", errors.Join(err, m.deps.Boot.ClearTry(ctx))))
+		clearErr := m.deps.Boot.ClearTry(ctx)
+		pend, perr := m.deps.Boot.Pending(ctx)
+		if clearErr != nil || perr != nil || pend != "" {
+			// The one-shot boot may be armed: stay closed, journal stays trying.
+			return fmt.Errorf("bootloader: one-shot boot state unclear, intake stays closed: %w", errors.Join(err, clearErr, perr))
+		}
+		return m.abort(ctx, j, fmt.Errorf("bootloader: %w", err))
 	}
 	return nil
 }
@@ -297,19 +305,22 @@ func (m *Machine) abort(ctx context.Context, j Journal, cause error) error {
 }
 
 func (m *Machine) healthy(ctx context.Context) bool {
-	n := m.deps.HealthAttempts
+	n, wait := m.deps.HealthAttempts, m.deps.HealthWait
 	if n < 1 {
 		n = 3
+	}
+	if wait <= 0 {
+		wait = 5 * time.Second
 	}
 	for k := 0; k < n; k++ {
 		if m.deps.Health.Check(ctx) == nil {
 			return true
 		}
-		if k < n-1 && m.deps.HealthWait > 0 {
+		if k < n-1 {
 			select {
 			case <-ctx.Done():
 				return false
-			case <-time.After(m.deps.HealthWait):
+			case <-time.After(wait):
 			}
 		}
 	}
@@ -375,8 +386,12 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 			}
 			break
 		}
+		ok := running == j.New && m.healthy(ctx)
+		if running == j.New && !ok && ctx.Err() != nil {
+			return j, ctx.Err() // cancelled mid-check: decide nothing
+		}
 		switch {
-		case running == j.New && m.healthy(ctx):
+		case ok:
 			if err = m.deps.Boot.SetDefault(ctx, j.New); err != nil {
 				return j, fmt.Errorf("confirm default slot: %w", err)
 			}
@@ -421,6 +436,10 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 
 // finish reconciles native points, then reopens intake and records done.
 func (m *Machine) finish(ctx context.Context, j Journal) error {
+	// A crash after Open and before "done" must not reconcile with intake open.
+	if err := m.deps.Gate.Close(ctx); err != nil {
+		return fmt.Errorf("close intake before reconcile: %w", err)
+	}
 	if err := m.deps.Reconciler.Reconcile(ctx); err != nil {
 		return fmt.Errorf("reconcile (intake stays closed): %w", err)
 	}
