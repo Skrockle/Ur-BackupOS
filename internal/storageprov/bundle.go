@@ -69,12 +69,12 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 		disk Device
 	}
 	var items []item
-	seen := map[string]bool{}
+	seen, seenSerial := map[string]bool{}, map[string]bool{}
 	for _, t := range targets {
-		if !slotName.MatchString(t.Slot) || !serialName.MatchString(t.Serial) || seen[t.Slot] {
+		if !slotName.MatchString(t.Slot) || !serialName.MatchString(t.Serial) || seen[t.Slot] || seenSerial[t.Serial] {
 			return BundleManifest{}, errors.New("slot or serial is invalid or duplicated")
 		}
-		seen[t.Slot] = true
+		seen[t.Slot], seenSerial[t.Serial] = true, true
 		var disk *Device
 		for i := range devices {
 			if devices[i].Serial == t.Serial {
@@ -112,20 +112,28 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 	}
 	tw := tar.NewWriter(enc)
 	manifest := BundleManifest{Format: 1, Cryptsetup: strings.TrimSpace(string(ver))}
+	var total int64
 	for _, it := range items {
 		slot := it.t.Slot
 		headerPath := filepath.Join(work, "hdr-"+slot)
 		if _, err := r.Run(ctx, nil, "cryptsetup", "luksHeaderBackup", "/dev/"+it.disk.Name, "--header-backup-file", headerPath); err != nil {
 			return BundleManifest{}, fmt.Errorf("slot %s: header backup failed", slot)
 		}
-		headerSum, err := addFile(tw, "headers/"+slot+".luksheader", headerPath)
+		headerSum, hsize, err := addFile(tw, "headers/"+slot+".luksheader", headerPath)
 		_ = os.Remove(headerPath)
+		total += hsize
 		if err != nil {
 			return BundleManifest{}, fmt.Errorf("slot %s: header backup unreadable", slot)
 		}
-		keySum, err := addFile(tw, "keys/"+slot+".key", filepath.Join(keyDir, "ubos-"+slot+".key"))
+		keySum, ksize, err := addFile(tw, "keys/"+slot+".key", filepath.Join(keyDir, "ubos-"+slot+".key"))
 		if err != nil {
 			return BundleManifest{}, fmt.Errorf("slot %s: key file unreadable", slot)
+		}
+		total += ksize
+		// Stay below what the reader accepts, so a bundle that was written can
+		// always be verified again (tar framing needs a little room).
+		if total > int64(secrets.MaxBundlePlaintext)-(1<<20) {
+			return BundleManifest{}, errors.New("bundle would exceed the supported size; create several bundles")
 		}
 		manifest.Slots = append(manifest.Slots, BundleSlot{Slot: slot, Serial: it.t.Serial, LUKSUUID: it.disk.UUID, HeaderSHA256: headerSum, KeySHA256: keySum})
 	}
@@ -142,25 +150,25 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 
 // addFile appends a regular file of up to maxBundleFile bytes to the tar and
 // returns its SHA-256, reading the file only once.
-func addFile(tw *tar.Writer, name, path string) (string, error) {
+func addFile(tw *tar.Writer, name, path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxBundleFile {
-		return "", errors.New("file unusable")
+		return "", 0, errors.New("file unusable")
 	}
 	if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: info.Size(), Typeflag: tar.TypeReg}); err != nil {
-		return "", err
+		return "", 0, err
 	}
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(tw, h), io.LimitReader(f, info.Size()))
 	if err != nil || n != info.Size() {
-		return "", errors.New("file changed while reading")
+		return "", 0, errors.New("file changed while reading")
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), info.Size(), nil
 }
 
 // scanBundle decrypts and walks a bundle once. Each entry is hashed; entries
@@ -264,7 +272,10 @@ func ExtractBundle(path, identity, dest string) (BundleManifest, error) {
 		if err != nil {
 			return errors.New("bundle content could not be written")
 		}
-		if _, err := io.Copy(out, r); err != nil || out.Close() != nil {
+		if _, err := io.Copy(out, r); err != nil {
+			return errors.New("bundle payload invalid (damaged or truncated)")
+		}
+		if out.Close() != nil {
 			return errors.New("bundle content could not be written")
 		}
 		return nil
