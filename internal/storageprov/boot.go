@@ -64,7 +64,7 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 		if m.Type != "crypt" || m.Name != mapper || m.FSType != "xfs" || len(m.Mounts) != 1 || m.Mounts[0] != mount {
 			return fmt.Errorf("slot %s is not mounted as expected", t.Slot)
 		}
-		crypt = append(crypt, fmt.Sprintf("%s UUID=%s %s luks", mapper, disk.UUID, filepath.Join(c.KeyDir, mapper+".key")))
+		crypt = append(crypt, fmt.Sprintf("%s UUID=%s %s luks,nofail,x-systemd.device-timeout=30s", mapper, disk.UUID, filepath.Join(c.KeyDir, mapper+".key")))
 		fstab = append(fstab, fmt.Sprintf("/dev/mapper/%s %s xfs defaults,nofail,x-systemd.device-timeout=30s 0 0", mapper, mount))
 	}
 	if err := replaceBlock(c.Crypttab, crypt); err != nil {

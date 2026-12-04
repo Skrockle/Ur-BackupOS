@@ -35,10 +35,13 @@ func TestPersistBootWritesManagedBlockAndKeepsRest(t *testing.T) {
 	}
 	fs, _ := os.ReadFile(c.Fstab)
 	ct, _ := os.ReadFile(c.Crypttab)
+	if !strings.Contains(string(ct), "luks,nofail,x-systemd.device-timeout=30s") {
+		t.Fatalf("crypttab lacks nofail: %q", ct)
+	}
 	if !strings.HasPrefix(string(fs), "/dev/vg/root / xfs defaults 0 0\n") || strings.Count(string(fs), bootBegin) != 1 {
 		t.Fatalf("fstab: %q", fs)
 	}
-	if !strings.Contains(string(fs), "/dev/mapper/ubos-s1 /mnt/pool/s1 xfs") || !strings.Contains(string(ct), "ubos-s0 UUID=aaaaaaaa-1111-2222-3333-444444444444 /var/lib/keys/ubos-s0.key luks") {
+	if !strings.Contains(string(fs), "/dev/mapper/ubos-s1 /mnt/pool/s1 xfs") || !strings.Contains(string(ct), "ubos-s0 UUID=aaaaaaaa-1111-2222-3333-444444444444 /var/lib/keys/ubos-s0.key luks,nofail,x-systemd.device-timeout=30s") {
 		t.Fatalf("content: %q %q", fs, ct)
 	}
 	if info, _ := os.Stat(c.Fstab); info.Mode().Perm() != 0o600 {
