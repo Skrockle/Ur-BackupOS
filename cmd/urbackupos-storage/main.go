@@ -5,6 +5,7 @@
 //	urbackupos-storage plan  request.json   (read-only)
 //	urbackupos-storage apply request.json   (writes; needs the plan digest)
 //	urbackupos-storage persist request.json (crypttab/fstab for provisioned slots)
+//	urbackupos-storage release request.json (unmount/close slots; service must be stopped)
 package main
 
 import (
@@ -34,6 +35,8 @@ var allowed = map[string]string{
 	"mkfs.xfs":   "/usr/sbin/mkfs.xfs",
 	"mkdir":      "/usr/bin/mkdir",
 	"mount":      "/usr/bin/mount",
+	"umount":     "/usr/bin/umount",
+	"systemctl":  "/usr/bin/systemctl",
 }
 
 type runner struct{}
@@ -61,8 +64,8 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist} request.json")
+	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release") {
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release} request.json")
 		return 2
 	}
 	info, err := os.Stat(args[1])
@@ -82,7 +85,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx := context.Background()
 	var result any
-	if args[0] == "persist" {
+	if args[0] == "release" {
+		if err := storageprov.Release(ctx, runner{}, req.Targets, req.MountRoot); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		result = map[string]any{"released": len(req.Targets)}
+	} else if args[0] == "persist" {
 		cfg := storageprov.BootConfig{Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", MountRoot: req.MountRoot, KeyDir: req.KeyDir}
 		if err := storageprov.PersistBoot(ctx, runner{}, req.Targets, cfg); err != nil {
 			fmt.Fprintln(stderr, "error:", err)

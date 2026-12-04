@@ -77,3 +77,48 @@ func TestPersistBootRefusesWithoutTouchingFiles(t *testing.T) {
 		t.Fatal("relative path accepted")
 	}
 }
+
+func TestReleaseUnmountsAndClosesOnlyNamedSlots(t *testing.T) {
+	f := &fake{devices: mounted()}
+	if err := Release(context.Background(), f, targets[:1], "/mnt/pool"); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range f.calls {
+		if !strings.HasPrefix(c, "lsblk") {
+			got = append(got, c)
+		}
+	}
+	want := []string{"umount /mnt/pool/s0", "systemctl stop systemd-cryptsetup@ubos-s0.service", "cryptsetup close ubos-s0"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestReleaseRefusals(t *testing.T) {
+	cases := map[string]func([]Device){
+		"not mounted": func(d []Device) { d[1].Children[0].Mounts = nil },
+		"wrong mount": func(d []Device) { d[1].Children[0].Mounts = []string{"/mnt/other"} },
+		"system disk": func(d []Device) { d[1].Serial = "SYSTEM01" },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			d := mounted()
+			mutate(d)
+			f := &fake{devices: d}
+			if err := Release(context.Background(), f, targets[:1], "/mnt/pool"); err == nil {
+				t.Fatal("accepted")
+			}
+			assertNoWrite(t, f)
+		})
+	}
+	f := &fake{devices: mounted(), failOn: "umount"}
+	if err := Release(context.Background(), f, targets[:1], "/mnt/pool"); err == nil {
+		t.Fatal("busy mount accepted")
+	}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "cryptsetup close") {
+			t.Fatal("closed mapper after failed umount")
+		}
+	}
+}
