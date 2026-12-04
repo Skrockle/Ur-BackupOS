@@ -49,3 +49,18 @@ func Parse(tags []string) (instance, policy, job, execution string, err error) {
 	}
 	return
 }
+
+// ManifestRole marks the separate native snapshot that carries the source
+// launcher's structural manifest for one execution. It is never a data point:
+// the attribution of a manifest snapshot is the four execution tags plus
+// exactly this role tag.
+const ManifestRole = "ubos-role:manifest"
+
+// NewManifest returns the attribution of one execution's manifest snapshot.
+func NewManifest(instance, policy, job, execution string) ([]string, error) {
+	tags, err := New(instance, policy, job, execution)
+	if err != nil {
+		return nil, err
+	}
+	return append(tags, ManifestRole), nil
+}

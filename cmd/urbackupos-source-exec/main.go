@@ -26,13 +26,19 @@ func main() {
 	if os.Args[1] == "--worker" {
 		os.Exit(sourceexec.Worker())
 	}
-	if os.Args[1] != "run" && os.Args[1] != "run-owned" && os.Args[1] != "restore-owned" {
+	if os.Args[1] == "--manifest-worker" {
+		os.Exit(sourceexec.ManifestWorker())
+	}
+	if os.Args[1] != "run" && os.Args[1] != "run-owned" && os.Args[1] != "restore-owned" && os.Args[1] != "manifest" {
 		os.Exit(126)
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if os.Args[1] == "restore-owned" {
 		os.Exit(sourceexec.RestoreRunOwned(ctx))
+	}
+	if os.Args[1] == "manifest" {
+		os.Exit(sourceexec.RunManifest(ctx))
 	}
 	if os.Args[1] == "run-owned" {
 		os.Exit(sourceexec.RunOwned(ctx))

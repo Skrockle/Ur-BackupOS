@@ -24,3 +24,9 @@ func RestoreWorker() int                  { return 126 }
 func CommandRestoreOwned(context.Context, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, string) (*exec.Cmd, error) {
 	return nil, ErrPlan
 }
+
+func CommandManifest(context.Context, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, string) (*exec.Cmd, error) {
+	return nil, ErrPlan
+}
+func RunManifest(context.Context) int { return 126 }
+func ManifestWorker() int             { return 126 }

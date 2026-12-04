@@ -3,6 +3,7 @@
 package sourceexec
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/literalpaths"
 	"ur-backupos/internal/processwatch"
+	"ur-backupos/internal/sourcemanifest"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/strictjson"
 )
@@ -29,12 +31,19 @@ type Plan struct {
 	Offer         agentwire.Offer       `json:"offer"`
 	MaximumMillis int64                 `json:"maximum_millis"`
 	StartBefore   time.Time             `json:"start_before,omitempty"`
+	// NativeRepositoryID binds a manifest run to the protected local native
+	// repository identity. It attributes the manifest only; the launcher never
+	// learns or checks it against the repository.
+	NativeRepositoryID string `json:"native_repository_id,omitempty"`
 }
 type Heartbeat = processwatch.Heartbeat
 
 func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	var p Plan
 	if len(data) == 0 || len(data) > MaxPlanBytes || strictjson.Decode(data, &p) != nil || p.Format != 1 || p.MaximumMillis < 1 || p.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || p.Profile.Validate(p.Binding) != nil || p.Offer.PolicyID != p.Profile.PolicyID || !p.StartBefore.Equal(p.Offer.StartBefore) || (!p.StartBefore.IsZero() && (p.StartBefore.Year() < 2000 || p.StartBefore.Year() >= 2200 || !now.Before(p.StartBefore))) {
+		return Plan{}, ErrPlan
+	}
+	if p.NativeRepositoryID != "" && !nativeRepositoryID(p.NativeRepositoryID) {
 		return Plan{}, ErrPlan
 	}
 	if p.Instance != "" {
@@ -51,6 +60,38 @@ func DecodePlan(data []byte, now time.Time) (Plan, error) {
 	}
 	return p, nil
 }
+func nativeRepositoryID(value string) bool {
+	raw, e := hex.DecodeString(value)
+	return e == nil && len(raw) == 32 && hex.EncodeToString(raw) == value
+}
+
+// ManifestName is the fixed private runtime file of one execution's manifest.
+// The execution ID is validated hex, so the name never contains a separator.
+func ManifestName(p Plan) string { return "source-manifest-" + p.Offer.ExecutionID }
+
+// manifestReady reports whether a decoded plan can attribute a manifest
+// snapshot: an instance and the native repository identity are mandatory.
+func manifestReady(p Plan) bool {
+	_, e := backuptags.NewManifest(p.Instance, p.Offer.PolicyID, p.Offer.JobID, p.Offer.ExecutionID)
+	return e == nil && nativeRepositoryID(p.NativeRepositoryID)
+}
+
+// manifestBinding derives the manifest header exclusively from the plan.
+func manifestBinding(p Plan) sourcemanifest.Binding {
+	return sourcemanifest.Binding{Format: sourcemanifest.Format, Instance: p.Instance, JobID: p.Offer.JobID, ExecutionID: p.Offer.ExecutionID, PolicyID: p.Offer.PolicyID, SourceID: p.Profile.SourceID, RepositoryID: p.Profile.RepositoryID, NativeRepositoryID: p.NativeRepositoryID}
+}
+
+// manifestArguments backs up only the private manifest file, relative to the
+// runtime working directory, with the execution tags plus the manifest role.
+func manifestArguments(p Plan) []string {
+	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}
+	tags, _ := backuptags.NewManifest(p.Instance, p.Offer.PolicyID, p.Offer.JobID, p.Offer.ExecutionID)
+	for _, tag := range tags {
+		args = append(args, "--tag", tag)
+	}
+	return append(args, "--", ManifestName(p))
+}
+
 func decodeHeartbeat(data []byte, plan Plan, sequence uint64, lease, now time.Time) (Heartbeat, error) {
 	h, err := processwatch.DecodeHeartbeat(data, plan.Offer.ExecutionID, sequence, lease, now)
 	if err != nil {

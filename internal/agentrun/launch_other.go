@@ -24,3 +24,8 @@ func (l NativeLauncher) Start(_ context.Context, _ sourceexec.Plan, password, co
 	control.Close()
 	return nil, ErrRefused
 }
+
+// StartManifest refuses like Start outside the qualified profile.
+func (l NativeLauncher) StartManifest(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error) {
+	return l.Start(ctx, plan, password, control)
+}
