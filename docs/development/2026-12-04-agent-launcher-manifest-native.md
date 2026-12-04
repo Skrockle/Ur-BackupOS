@@ -40,3 +40,12 @@ Befund: restic liefert `dump --archive tar` für eine einzelne ausgewählte Date
 - Ergebnis: **13 von 13 PASS**, 0 FAIL, 0 SKIP, 172 s: `TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob`, `TestNativeAgentCompletionRejectsIncompleteSelection`, `TestNativeAgentRunWritesManifestBeforeData`, `TestNativeAgentPointProductRestore`, `TestNativeAgentRunRestartsAfterAgentDeathMidRun`, `TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion`, `TestNativeAgentRunMissingSourceRightsFencesCompletion` und die sechs `TestNativeSourceLauncherManifest*`.
 - SHA-256 auf der VM zurückgelesen: `restic-ubos.1` `0196ad08…` (gleich Pin), `urbackupos-source-exec` `bb21098a…`, `nativelab.test` `a6cb4316…`.
 - Grenzen: Der optionale Host-Journal-Scan (`URBACKUPOS_NATIVE_HOST_JOURNAL=1`) war nicht aktiv; der Marker-Scan der State-Dateien lief. Nur synthetische Daten; die Testverzeichnisse liegen privat (0700) unter `/home/admin` und auf hermes. Kein Produktbetrieb, keine Aufhebung der Quarantäne.
+
+## Nach Aufhebung der Quarantäne: Produktserver mit Completion-Profil (4. Dezember 2026)
+
+`agent_completion_server_test.go` betreibt einen Serverprozess mit Managed Identities, Agent-Dispatch (inklusive Grant-Auslieferung) und `agent_completion`-Profil als einzigen Besitzer der Controllerseite. Der Agent nutzt den Produktions-mTLS-Client (PKI-Identität) und den gepinnten Launcher mit Manifest-Opt-in. Der Test claimt, bindet, vergibt Grants, verifiziert und resolvet nichts von Hand und liest nur das Ergebnis über die Admin-API und nach dem Stopp aus dem State.
+
+- `TestNativeAgentCompletionServerProcessCommitsManifestRun`: Der Server dispatcht von selbst, liefert das Passwort, verifiziert Daten- und Manifestpunkt und committet. Die Referenz ist der einzige Datenpunkt, das Repository enthält genau einen Daten- und einen Manifestpunkt, keine Locks, `check --read-data` ok, Marker-Scan der State-Dateien sauber.
+- `TestNativeAgentCompletionServerProcessRefusesRunWithoutManifest`: Ohne Opt-in entsteht ein gültiger Datenpunkt, der Server committet nicht; der Claim bleibt `running` ohne Referenz.
+
+Nativer Lauf im Cloud-Container (nicht Labor-VM): beide PASS. Der VM-Nachweis folgt.
