@@ -73,3 +73,34 @@ func TestParseSnapshotsAdmitsOnlyDataAndManifestAttribution(t *testing.T) {
 		t.Fatal("foreign role accepted as manifest")
 	}
 }
+
+func TestManifestCompanionsFollowOnlyForgottenExecutions(t *testing.T) {
+	instance := strings.Repeat("9", 32)
+	dataFor := func(id, execution string) Snapshot {
+		tags, err := backuptags.New(instance, "daily", "job", execution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Snapshot{ID: id, Tags: tags}
+	}
+	manifestFor := func(id, execution string) Snapshot {
+		tags, err := backuptags.NewManifest(instance, "daily", "job", execution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Snapshot{ID: id, Tags: tags}
+	}
+	e1, e2, e3 := strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32)
+	points := []Snapshot{dataFor("d1", e1), dataFor("d2", e2)}
+	manifests := []Snapshot{manifestFor("m1", e1), manifestFor("m2", e2), manifestFor("orphan", e3)}
+	got := manifestCompanions([]string{"d1"}, points, manifests)
+	if len(got) != 1 || got[0] != "m1" {
+		t.Fatal("forgotten point did not take exactly its manifest", got)
+	}
+	if got := manifestCompanions(nil, points, manifests); len(got) != 0 {
+		t.Fatal("manifests selected without a forgotten point", got)
+	}
+	if got := manifestCompanions([]string{"d1", "d2"}, points, manifests); len(got) != 2 || got[0] != "m1" || got[1] != "m2" {
+		t.Fatal("two forgotten points did not take both manifests", got)
+	}
+}

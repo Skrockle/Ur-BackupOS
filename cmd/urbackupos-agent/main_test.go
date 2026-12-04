@@ -69,6 +69,24 @@ func TestAgentConfigAcceptsCompleteProtectedConfiguration(t *testing.T) {
 	}
 }
 
+func TestAgentConfigManifestOptInIsExplicit(t *testing.T) {
+	root := testsupport.TempDir(t)
+	cfg, e := readAgentConfig(writeConfig(t, configContent(root)))
+	if e != nil || cfg.Manifest {
+		t.Fatal("manifest mode on without explicit opt-in", e)
+	}
+	enabled := strings.Replace(configContent(root), `"poll_millis": 5000,`, `"poll_millis": 5000,
+  "manifest": true,`, 1)
+	if cfg, e := readAgentConfig(writeConfig(t, enabled)); e != nil || !cfg.Manifest {
+		t.Fatal("explicit manifest opt-in not parsed", e)
+	}
+	invalid := strings.Replace(configContent(root), `"poll_millis": 5000,`, `"poll_millis": 5000,
+  "manifest": "yes",`, 1)
+	if _, e := readAgentConfig(writeConfig(t, invalid)); e == nil {
+		t.Fatal("non-boolean manifest opt-in accepted")
+	}
+}
+
 func TestAgentConfigRejectsUnsafeValues(t *testing.T) {
 	root := testsupport.TempDir(t)
 	base := configContent(root)
