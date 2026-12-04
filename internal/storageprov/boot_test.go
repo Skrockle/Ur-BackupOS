@@ -92,7 +92,7 @@ func TestReleaseUnmountsAndClosesOnlyNamedSlots(t *testing.T) {
 			got = append(got, c)
 		}
 	}
-	want := []string{"umount /mnt/pool/s0", "systemctl stop systemd-cryptsetup@ubos-s0.service", "cryptsetup close ubos-s0"}
+	want := []string{"umount /mnt/pool/s0", `systemctl stop systemd-cryptsetup@ubos\x2ds0.service`, "cryptsetup close ubos-s0"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("got %v", got)
 	}

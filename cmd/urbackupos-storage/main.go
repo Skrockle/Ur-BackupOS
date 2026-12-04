@@ -6,6 +6,9 @@
 //	urbackupos-storage apply request.json   (writes; needs the plan digest)
 //	urbackupos-storage persist request.json (crypttab/fstab for provisioned slots)
 //	urbackupos-storage release request.json (unmount/close slots; service must be stopped)
+//	urbackupos-storage bundle request.json  (encrypted LUKS header + key bundle for the slots)
+//	urbackupos-storage bundle-verify request.json
+//	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
 package main
 
 import (
@@ -19,12 +22,18 @@ import (
 	"os/exec"
 	"time"
 
+	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/storageprov"
 	"ur-backupos/internal/strictjson"
 )
 
 type request struct {
-	Targets []storageprov.Target `json:"targets"`
+	Recipient    string               `json:"recipient"`
+	Out          string               `json:"out"`
+	Bundle       string               `json:"bundle"`
+	IdentityFile string               `json:"identity_file"`
+	Dest         string               `json:"dest"`
+	Targets      []storageprov.Target `json:"targets"`
 	storageprov.Confirmation
 }
 
@@ -64,8 +73,8 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release} request.json")
+	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|bundle|bundle-verify|bundle-extract} request.json")
 		return 2
 	}
 	info, err := os.Stat(args[1])
@@ -85,7 +94,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	ctx := context.Background()
 	var result any
-	if args[0] == "release" {
+	if args[0] == "bundle" {
+		m, err := storageprov.CreateBundle(ctx, runner{}, req.Targets, req.KeyDir, req.Recipient, req.Out)
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		result = m
+	} else if args[0] == "bundle-verify" || args[0] == "bundle-extract" {
+		identity, err := secrets.ReadIdentity(req.IdentityFile)
+		if err != nil {
+			fmt.Fprintln(stderr, "error: identity file rejected")
+			return 1
+		}
+		var m storageprov.BundleManifest
+		if args[0] == "bundle-verify" {
+			m, _, err = storageprov.OpenBundle(req.Bundle, identity)
+		} else {
+			m, err = storageprov.ExtractBundle(req.Bundle, identity, req.Dest)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		result = m
+	} else if args[0] == "release" {
 		if err := storageprov.Release(ctx, runner{}, req.Targets, req.MountRoot); err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1

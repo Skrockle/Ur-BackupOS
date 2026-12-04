@@ -34,6 +34,19 @@ func UnsealRecovery(ciphertext []byte, identity string) ([]byte, error) {
 	return unseal(ciphertext, identity, MaxRecoveryPlaintext, MaxRecoveryCiphertext)
 }
 
+// Large bundles (LUKS header backups of a whole disk pool: 16 MiB of
+// effectively random data per disk) use their own bound. It is deliberately
+// finite, to keep the in-memory handling predictable.
+const MaxBundlePlaintext = 256 << 20
+const MaxBundleCiphertext = 257 << 20
+
+func SealBundle(plaintext []byte, recipient string) ([]byte, error) {
+	return seal(plaintext, recipient, MaxBundlePlaintext, MaxBundleCiphertext)
+}
+func UnsealBundle(ciphertext []byte, identity string) ([]byte, error) {
+	return unseal(ciphertext, identity, MaxBundlePlaintext, MaxBundleCiphertext)
+}
+
 func seal(plaintext []byte, recipient string, maxPlain, maxCipher int) ([]byte, error) {
 	reject := errors.New("secret encryption rejected")
 	if len(plaintext) == 0 || len(plaintext) > maxPlain || len(recipient) > 128 {

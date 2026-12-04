@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 )
 
 // Release unmounts and closes the named slots so that a failed or replaced
@@ -67,7 +68,7 @@ func Release(ctx context.Context, r Runner, targets []Target, mountRoot string) 
 			}
 		}
 		// The boot unit closes the mapper it opened; ignore its absence.
-		_, _ = r.Run(ctx, nil, "systemctl", "stop", "systemd-cryptsetup@"+mapper+".service")
+		_, _ = r.Run(ctx, nil, "systemctl", "stop", cryptsetupUnit(mapper))
 		current, err := Observe(ctx, r)
 		if err != nil {
 			return err
@@ -97,4 +98,10 @@ func findMapper(devices []Device, name string) (*Device, string) {
 		return nil, ""
 	}
 	return walk(devices, "")
+}
+
+// cryptsetupUnit returns the systemd unit name for a mapper as
+// systemd-escape would: every "-" in the instance becomes "\x2d".
+func cryptsetupUnit(mapper string) string {
+	return "systemd-cryptsetup@" + strings.ReplaceAll(mapper, "-", `\x2d`) + ".service"
 }
