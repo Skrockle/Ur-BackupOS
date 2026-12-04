@@ -33,6 +33,7 @@ type Device struct {
 	Serial    string   `json:"serial"`
 	WWN       string   `json:"wwn"`
 	FSType    string   `json:"fstype"`
+	PTType    string   `json:"pttype"`
 	UUID      string   `json:"uuid"`
 	Mounts    []string `json:"mountpoints"`
 	Children  []Device `json:"children"`
@@ -42,7 +43,7 @@ type Device struct {
 
 // Observe reads the block device tree.
 func Observe(ctx context.Context, r Runner) ([]Device, error) {
-	out, err := r.Run(ctx, nil, "lsblk", "--json", "--bytes", "--tree", "-o", "NAME,TYPE,SIZE,SERIAL,WWN,FSTYPE,UUID,MOUNTPOINTS,RO,RM")
+	out, err := r.Run(ctx, nil, "lsblk", "--json", "--bytes", "--tree", "-o", "NAME,TYPE,SIZE,SERIAL,WWN,FSTYPE,PTTYPE,UUID,MOUNTPOINTS,RO,RM")
 	if err != nil {
 		return nil, errors.New("block device observation failed")
 	}
@@ -120,7 +121,7 @@ func BuildPlan(devices []Device, targets []Target) (Plan, error) {
 		}
 		sp := SlotPlan{Slot: t.Slot, Serial: t.Serial, Size: d.Size}
 		switch {
-		case len(d.Children) == 0 && d.FSType == "":
+		case len(d.Children) == 0 && d.FSType == "" && d.PTType == "":
 			sp.Disposition = Blank
 		case d.FSType == "crypto_LUKS" && uuidName.MatchString(d.UUID):
 			sp.Disposition, sp.OldUUID = OldLUKS, d.UUID

@@ -84,6 +84,11 @@ func TestPlanRefusals(t *testing.T) {
 		t.Error("foreign filesystem accepted")
 	}
 	d = disks()
+	d[1].PTType = "gpt"
+	if _, err := BuildPlan(d, targets[:1]); err == nil {
+		t.Error("disk with partition table accepted")
+	}
+	d = disks()
 	d[2].Children = []Device{{Name: "ubos-s9", Type: "crypt"}}
 	if _, err := BuildPlan(d, targets[1:]); err == nil {
 		t.Error("open mapper accepted")
