@@ -27,3 +27,9 @@ Regression im selben Lauf: alle bestehenden `TestNativeSourceLauncher*`, `TestNa
 - Der Projektionsvergleich in den Tests liest die Engine-Bäume über `cat blob`; der Completion-Owner nutzt seinen authentifizierten Katalog (`VerifyManifest`) erst in Schritt 3.
 - Kein Serveranschluss, keine Admission, kein Produkt-Restore, keine Retentionkopplung, keine Änderung an der Quarantäne. Das Agenten-Opt-in bleibt bis Schritt 3 ohne Produktkonfiguration.
 - VM-Lauf auf 192.168.1.173 steht aus und gehört zu Schritt 3.
+
+## Schritt 3a: Serverabgleich (nativ, gleicher Container)
+
+Zusätzlich PASS mit demselben Aufbau: `TestNativeAgentCompletionVerifiesSnapshotAndResolvesJob` (Manifest und Datenpunkt vollständig: Evidenz, Resolve; zweiter Manifestsnapshot derselben Execution: `VerifyCompletion` verweigert; stille Läufe und alte Locks fencen weiter), `TestNativeAgentCompletionRejectsIncompleteSelection` (Teilpunkt ohne `expected.txt`: `VerifyCompletion` liefert `ErrIdentity`, kein Beleg zum Resolve), `TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion`, `TestNativeAgentPointProductRestore` (Produkt-Restore bei vorhandenem Manifestsnapshot im Repository), `TestNativeAgentRunRestartsAfterAgentDeathMidRun` jeweils mit Manifest-Opt-in. Unit: `internal/state` (Resolve ohne oder mit fehlerhafter Evidenz bleibt gefencet), `internal/restic` (Manifestpunkt-Zuordnung), `internal/backuptags`.
+
+Befund: restic liefert `dump --archive tar` für eine einzelne ausgewählte Datei den rohen Inhalt, kein Tar; der Leser nimmt deshalb den Rohstrom (streng, begrenzt auf 1 GiB). Weiterhin kein VM-Nachweis, keine Aufhebung der Quarantäne.

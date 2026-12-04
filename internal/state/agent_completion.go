@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -110,4 +111,22 @@ func (s *Store) AgentCompletionCandidates(ctx context.Context, now time.Time) ([
 		return nil, errDispatch
 	}
 	return result, nil
+}
+
+var errAgentManifest = errors.New("agent completion requires verified manifest evidence")
+
+// AgentManifestEvidence is the completion owner's read-only native proof that
+// the committed data point matched the source launcher's manifest snapshot of
+// the same execution exactly. It is checked again inside the resolving
+// transaction; it carries no authority of its own.
+type AgentManifestEvidence struct {
+	ManifestSnapshotID string
+	ManifestDigest     string
+	DataSnapshotID     string
+	DataDigest         string
+	Entries            uint64
+}
+
+func (e AgentManifestEvidence) valid(reference string) bool {
+	return validFingerprint(e.ManifestSnapshotID) && validFingerprint(e.ManifestDigest) && validFingerprint(e.DataSnapshotID) && validFingerprint(e.DataDigest) && e.DataSnapshotID == reference && e.ManifestSnapshotID != e.DataSnapshotID && e.Entries <= 1<<20
 }

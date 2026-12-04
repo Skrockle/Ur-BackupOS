@@ -137,6 +137,7 @@ func TestNativeAgentPointProductRestore(t *testing.T) {
 		NativeConfigSHA256: configDigest,
 		MaximumMillis:      60000,
 		WatchMaximum:       30 * time.Second,
+		Manifest:           true,
 	})
 	must(e)
 	must(runner.Execute(ctx, offer))
@@ -144,6 +145,7 @@ func TestNativeAgentPointProductRestore(t *testing.T) {
 	if e := json.Unmarshal(f.l.run(t, 0, "snapshots"), &points); e != nil {
 		t.Fatal("agent point inventory rejected", e)
 	}
+	points = dataPoints(points)
 	if len(points) != 1 {
 		t.Fatalf("agent point count: %d", len(points))
 	}
@@ -154,12 +156,13 @@ func TestNativeAgentPointProductRestore(t *testing.T) {
 	must(os.Mkdir(filepath.Join(verifierRuntime, "tmp"), 0o700))
 	verifier, e := native.OpenAgentCompletion(ctx, native.Config{Store: s, Binary: f.l.bin, RuntimeDirectory: verifierRuntime, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest, SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
 	must(e)
-	verified, e := verifier.Verify(ctx, claim)
+	manifested, e := verifier.VerifyCompletion(ctx, claim)
 	must(e)
+	verified := manifested.Data
 	if verified.SnapshotID != points[0].ID {
 		t.Fatal("completion owner verified a different snapshot")
 	}
-	must(s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}))
+	must(s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}, manifested.Evidence()))
 	must(verifier.Close())
 	inventory, e := s.Inventory(ctx)
 	must(e)

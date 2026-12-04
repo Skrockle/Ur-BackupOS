@@ -109,6 +109,15 @@ type Snapshot struct {
 	ProgramVersion string    `json:"program_version"`
 }
 
+// isManifest reports whether the point carries the exact attribution of a
+// source launcher manifest snapshot (four execution tags plus the role tag).
+// Such a point is expectation evidence only: it is never a data or restore
+// point.
+func (s Snapshot) isManifest() bool {
+	_, _, _, _, err := backuptags.ParseManifest(s.Tags)
+	return err == nil
+}
+
 func parseSnapshots(data []byte) ([]Snapshot, error) {
 	if len(data) > maxOutput || strictjson.ValidateFields(data) != nil {
 		return nil, ErrProtocol
@@ -119,7 +128,7 @@ func parseSnapshots(data []byte) ([]Snapshot, error) {
 	}
 	seen := map[string]bool{}
 	for _, s := range out {
-		if !digestID(s.ID) || !digestID(s.Tree) || seen[s.ID] || len(s.Paths) != 1 || len(s.Tags) != 4 || len(s.Hostname) > 64 || len(s.Paths[0]) > 4096 || s.ProgramVersion != "restic "+Version {
+		if !digestID(s.ID) || !digestID(s.Tree) || seen[s.ID] || len(s.Paths) != 1 || (len(s.Tags) != 4 && !s.isManifest()) || len(s.Hostname) > 64 || len(s.Paths[0]) > 4096 || s.ProgramVersion != "restic "+Version {
 			return nil, ErrProtocol
 		}
 		seen[s.ID] = true

@@ -30,7 +30,7 @@ type AgentCompletionJobs struct {
 // agentCompletionVerifier is the read-only native verification entry point.
 // It never imports an agent status report as an outcome.
 type agentCompletionVerifier interface {
-	Verify(ctx context.Context, c state.Claim) (native.VerifiedAgentSnapshot, error)
+	VerifyCompletion(ctx context.Context, c state.Claim) (native.VerifiedAgentManifest, error)
 	Close() error
 }
 
@@ -139,14 +139,14 @@ func (s *agentCompletionService) complete(ctx context.Context, candidate state.A
 	operation, cancel := context.WithTimeout(ctx, s.operation)
 	defer cancel()
 	joinRenewal := s.renewWhile(operation, c, cancel)
-	verified, err := s.verifier.Verify(operation, c)
+	verified, err := s.verifier.VerifyCompletion(operation, c)
 	joinRenewal()
 	if err != nil {
 		return
 	}
 	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelPersist()
-	_ = s.store.ResolveAgentCompletion(persist, c, time.Now().UTC(), state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true})
+	_ = s.store.ResolveAgentCompletion(persist, c, time.Now().UTC(), state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Committed, Reference: verified.Data.SnapshotID, Quiescent: true}, verified.Evidence())
 }
 
 // renewWhile shares the runner heartbeat pattern. A lost claim cancels the

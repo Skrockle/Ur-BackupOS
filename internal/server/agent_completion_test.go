@@ -112,17 +112,22 @@ type fakeCompletionVerifier struct {
 	err      error
 }
 
-func (f *fakeCompletionVerifier) Verify(ctx context.Context, c state.Claim) (native.VerifiedAgentSnapshot, error) {
+// withManifest wraps a data point observation with a synthetic manifest point.
+func withManifest(data native.VerifiedAgentSnapshot) native.VerifiedAgentManifest {
+	return native.VerifiedAgentManifest{Data: data, Manifest: native.VerifiedAgentSnapshot{SnapshotID: strings.Repeat("c", 64), SnapshotDigest: strings.Repeat("b", 64)}, Entries: 3}
+}
+
+func (f *fakeCompletionVerifier) VerifyCompletion(ctx context.Context, c state.Claim) (native.VerifiedAgentManifest, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	if f.err != nil {
-		return native.VerifiedAgentSnapshot{}, f.err
+		return native.VerifiedAgentManifest{}, f.err
 	}
 	if verified, ok := f.verified[c.ExecutionID]; ok {
-		return verified, nil
+		return withManifest(verified), nil
 	}
-	return native.VerifiedAgentSnapshot{}, native.ErrUncertain
+	return native.VerifiedAgentManifest{}, native.ErrUncertain
 }
 
 func (f *fakeCompletionVerifier) Close() error { return nil }
@@ -333,16 +338,16 @@ type lateFailedCompletionVerifier struct {
 	snapshot    string
 }
 
-func (v *lateFailedCompletionVerifier) Verify(ctx context.Context, c state.Claim) (native.VerifiedAgentSnapshot, error) {
+func (v *lateFailedCompletionVerifier) VerifyCompletion(ctx context.Context, c state.Claim) (native.VerifiedAgentManifest, error) {
 	report := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: c.ID, ExecutionID: c.ExecutionID, Sequence: 2, Phase: "failed", ErrorCode: "native_failure"}
 	data, err := json.Marshal(report)
 	if err != nil {
-		return native.VerifiedAgentSnapshot{}, native.ErrProtocol
+		return native.VerifiedAgentManifest{}, native.ErrProtocol
 	}
 	if err = v.store.RecordAgentStatus(ctx, v.fingerprint, data, time.Now().UTC()); err != nil {
-		return native.VerifiedAgentSnapshot{}, native.ErrUncertain
+		return native.VerifiedAgentManifest{}, native.ErrUncertain
 	}
-	return native.VerifiedAgentSnapshot{SnapshotID: v.snapshot, SnapshotDigest: strings.Repeat("e", 64)}, nil
+	return withManifest(native.VerifiedAgentSnapshot{SnapshotID: v.snapshot, SnapshotDigest: strings.Repeat("e", 64)}), nil
 }
 
 func (v *lateFailedCompletionVerifier) Close() error { return nil }
