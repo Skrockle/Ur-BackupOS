@@ -125,3 +125,43 @@ func TestReleaseRefusals(t *testing.T) {
 		}
 	}
 }
+
+func orphaned() []Device {
+	d := mounted()
+	m := d[1].Children[0]
+	d[1].Children = nil
+	return append(d, m)
+}
+
+func TestReleaseFailedMapperDetachesLazily(t *testing.T) {
+	f := &fake{devices: orphaned(), plainUmountFails: true}
+	if err := Release(context.Background(), f, targets[:1], "/mnt/pool"); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(f.calls, "|")
+	if !strings.Contains(joined, "umount -l /mnt/pool/s0") {
+		t.Fatalf("no lazy umount: %v", f.calls)
+	}
+}
+
+func TestReleaseHealthyBusyMountIsNeverDetachedLazily(t *testing.T) {
+	f := &fake{devices: mounted(), plainUmountFails: true}
+	if err := Release(context.Background(), f, targets[:1], "/mnt/pool"); err == nil {
+		t.Fatal("busy healthy mount accepted")
+	}
+	for _, c := range f.calls {
+		if strings.Contains(c, "umount -l") || strings.HasPrefix(c, "cryptsetup close") {
+			t.Fatalf("unexpected %s", c)
+		}
+	}
+}
+
+func TestReleaseOrphanRefusedWhenNamedDiskIsInUseOtherwise(t *testing.T) {
+	d := orphaned()
+	d[1].FSType = "ext4" // named serial now carries something else
+	f := &fake{devices: d}
+	if err := Release(context.Background(), f, targets[:1], "/mnt/pool"); err == nil {
+		t.Fatal("accepted")
+	}
+	assertNoWrite(t, f)
+}

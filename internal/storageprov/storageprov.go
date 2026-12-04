@@ -234,8 +234,9 @@ func provision(ctx context.Context, r Runner, sp SlotPlan, dev string, c Confirm
 	keyHex := []byte(hex.EncodeToString(key))
 	keyPath := filepath.Join(c.KeyDir, "ubos-"+sp.Slot+".key")
 	if _, err := os.Lstat(keyPath); err == nil {
-		// A replaced slot keeps its previous key beside the new one so that
-		// the old container can still be opened for rollback.
+		// A replaced slot keeps its previous key beside the new one. It only
+		// opens the old container if the old disk is kept unchanged; the
+		// reformatted disk itself no longer has the old header.
 		archived := keyPath + ".old"
 		if _, err := os.Lstat(archived); err == nil {
 			archived = fmt.Sprintf("%s.old-%d", keyPath, time.Now().Unix())
