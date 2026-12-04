@@ -99,6 +99,13 @@ func TestBundleDetectsTampering(t *testing.T) {
 	if _, _, err := OpenBundle(out, id.String()); err == nil {
 		t.Fatal("tampered bundle accepted")
 	}
+	dest := filepath.Join(t.TempDir(), "rescue")
+	if _, err := ExtractBundle(out, id.String(), dest); err == nil {
+		t.Fatal("tampered bundle extracted")
+	}
+	if _, err := os.Stat(dest); err == nil {
+		t.Fatal("partial extraction left behind")
+	}
 }
 
 func TestBundleHoldsEightRealSizedHeaders(t *testing.T) {
@@ -127,5 +134,18 @@ func TestBundleHoldsEightRealSizedHeaders(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(keyDir); len(entries) != 8 {
 		t.Fatalf("temporary files left in key dir: %d entries", len(entries))
+	}
+}
+
+func TestBundleCreationFailureLeavesNoOutput(t *testing.T) {
+	f, keyDir, out, id := bundleFixture(t)
+	if err := os.Remove(filepath.Join(keyDir, "ubos-s1.key")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateBundle(context.Background(), f, targets, keyDir, id.Recipient().String(), out); err == nil {
+		t.Fatal("missing key accepted")
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("partial bundle left behind")
 	}
 }
