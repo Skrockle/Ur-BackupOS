@@ -20,7 +20,7 @@ func fakeRpmkeys(t *testing.T, checksigLine string, importFails bool) {
 	if importFails {
 		script += "case \"$*\" in *--import*) exit 1;; esac\n"
 	}
-	script += "case \"$*\" in *--checksig*) echo '" + checksigLine + "';; esac\nexit 0\n"
+	script += "for last; do :; done\ncase \"$*\" in *--checksig*) echo \"$last: " + checksigLine + "\";; esac\nexit 0\n"
 	path := filepath.Join(t.TempDir(), "rpmkeys")
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func signedRequest(t *testing.T) ApplianceBundleSignedRequest {
 }
 
 func TestSignaturesAcceptedOnPositiveVerdict(t *testing.T) {
-	fakeRpmkeys(t, "x.rpm: digests signatures OK", false)
+	fakeRpmkeys(t, "digests signatures OK", false)
 	got, err := VerifyApplianceBundleSignatures(signedRequest(t))
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func TestSignaturesRefusedFailClosed(t *testing.T) {
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
-			fakeRpmkeys(t, "x.rpm: digests signatures OK", false)
+			fakeRpmkeys(t, "digests signatures OK", false)
 			r := signedRequest(t)
 			mutate(t, &r)
 			if _, err := VerifyApplianceBundleSignatures(r); err == nil {
@@ -95,10 +95,10 @@ func TestSignaturesRefusedFailClosed(t *testing.T) {
 		})
 	}
 	for name, line := range map[string]string{
-		"nokey":    "x.rpm: digests SIGNATURES NOT OK",
-		"unsigned": "x.rpm: digests OK",
-		"bad":      "x.rpm: BAD",
-		"no key":   "x.rpm: digests signatures NOKEY",
+		"nokey":    "digests SIGNATURES NOT OK",
+		"unsigned": "digests OK",
+		"bad":      "BAD",
+		"no key":   "digests signatures NOKEY",
 	} {
 		t.Run(name, func(t *testing.T) {
 			fakeRpmkeys(t, line, false)
@@ -108,13 +108,13 @@ func TestSignaturesRefusedFailClosed(t *testing.T) {
 		})
 	}
 	t.Run("import fails", func(t *testing.T) {
-		fakeRpmkeys(t, "x.rpm: digests signatures OK", true)
+		fakeRpmkeys(t, "digests signatures OK", true)
 		if _, err := VerifyApplianceBundleSignatures(signedRequest(t)); err == nil {
 			t.Fatal("expected refusal")
 		}
 	})
 	t.Run("file tampered", func(t *testing.T) {
-		fakeRpmkeys(t, "x.rpm: digests signatures OK", false)
+		fakeRpmkeys(t, "digests signatures OK", false)
 		r := signedRequest(t)
 		if err := os.WriteFile(filepath.Join(r.FilesRoot, "rocky-release-10.1.noarch.rpm"), []byte("evil"), 0o600); err != nil {
 			t.Fatal(err)
@@ -123,4 +123,18 @@ func TestSignaturesRefusedFailClosed(t *testing.T) {
 			t.Fatal("expected refusal")
 		}
 	})
+}
+
+func TestSignatureOutputIgnoresPathText(t *testing.T) {
+	file := "/tmp/signatures OK/a.rpm"
+	if signatureOutputOK(file+": digests OK", file) {
+		t.Fatal("unsigned package with deceptive path accepted")
+	}
+	bad := "/tmp/BAD/a.rpm"
+	if !signatureOutputOK(bad+": digests signatures OK", bad) {
+		t.Fatal("signed package with BAD in path refused")
+	}
+	if signatureOutputOK("other.rpm: digests signatures OK", file) {
+		t.Fatal("verdict for another file accepted")
+	}
 }

@@ -74,7 +74,7 @@ func VerifyApplianceBundleSignatures(request ApplianceBundleSignedRequest) (Appl
 	for _, pkg := range base.Packages {
 		file := filepath.Join(request.FilesRoot, pkg.Name+"-"+pkg.Version+"."+pkg.Arch+".rpm")
 		out, err := runRpmkeys(ctx, "--dbpath", dbPath, "--checksig", file)
-		if err != nil || !signatureOutputOK(out) {
+		if err != nil || !signatureOutputOK(out, file) {
 			return ApplianceBundleSignedVerification{}, errors.New("appliance bundle package signature is not valid for the pinned key")
 		}
 		verified++
@@ -103,14 +103,11 @@ func verifyPinnedKey(path, want string) error {
 	return nil
 }
 
-// signatureOutputOK accepts only rpmkeys' positive verdict. rpmkeys also
-// exits zero for unsigned packages in some versions, so the text is checked.
-func signatureOutputOK(out string) bool {
-	line := strings.TrimSpace(out)
-	if strings.Contains(line, "NOT OK") || strings.Contains(line, "NOKEY") || strings.Contains(line, "BAD") {
-		return false
-	}
-	return strings.Contains(line, "digests signatures OK") || strings.Contains(line, "signatures OK")
+// signatureOutputOK accepts only rpmkeys' exact positive verdict for this
+// very file: "<file>: digests signatures OK". Substring checks would be
+// fooled by the file path, which is part of the output line.
+func signatureOutputOK(out, file string) bool {
+	return strings.TrimSpace(out) == file+": digests signatures OK"
 }
 
 func runRpmkeys(ctx context.Context, args ...string) (string, error) {
