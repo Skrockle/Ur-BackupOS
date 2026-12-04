@@ -100,7 +100,8 @@ func rotateOne(ctx context.Context, r Runner, slot, dev, keyDir string) (RotateR
 		return RotateResult{}, errors.New("a pending new key file exists; resolve it first")
 	}
 	_, werr := f.Write([]byte(hex.EncodeToString(raw)))
-	if cerr := f.Close(); werr != nil || cerr != nil {
+	serr := f.Sync()
+	if cerr := f.Close(); werr != nil || serr != nil || cerr != nil || syncDir(keyDir) != nil {
 		_ = os.Remove(newPath)
 		return RotateResult{}, errors.New("new key file could not be written")
 	}
@@ -122,8 +123,24 @@ func rotateOne(ctx context.Context, r Runner, slot, dev, keyDir string) (RotateR
 	if err := os.Rename(newPath, keyPath); err != nil {
 		return RotateResult{}, errors.New("key file could not be switched; both keys are kept")
 	}
+	// The old keyslot may only disappear once the new key file and the archive
+	// are durably on disk; otherwise a crash could leave a disk that no key file
+	// on the system opens.
+	if err := syncDir(keyDir); err != nil {
+		return RotateResult{}, errors.New("key directory could not be synced; both keys are kept")
+	}
 	if _, err := r.Run(ctx, nil, "cryptsetup", "luksKillSlot", "--key-file", keyPath, dev, strconv.Itoa(oldSlot)); err != nil {
 		return RotateResult{}, errors.New("old keyslot could not be removed; the new key is active and the old one still unlocks")
 	}
 	return RotateResult{Slot: slot, OldKeyslot: oldSlot, ArchivedKey: filepath.Base(archived)}, nil
+}
+
+// syncDir flushes directory entries (new, linked and renamed files) to disk.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
