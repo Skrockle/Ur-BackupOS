@@ -505,9 +505,13 @@ func (a *heldAdapter) Execute(ctx context.Context, c state.Claim) error {
 	}
 }
 func TestRunnerRenewsShortClaimsDuringLongOperation(t *testing.T) {
+	// A lease of several seconds keeps the proof independent of scheduler
+	// delays: renewal runs every third of the lease and must carry the claim
+	// past the original expiry even when a tick arrives late.
+	const lease = 4 * time.Second
 	s, _ := store(t)
 	a := &heldAdapter{synthetic: &synthetic{committed: map[string]string{}}, started: make(chan struct{}), release: make(chan struct{}), cancelled: make(chan struct{})}
-	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: 24 * time.Hour, LeaseDuration: time.Second}
+	r := Runner{Store: s, Adapter: a, Workers: 1, OperationTimeout: 24 * time.Hour, LeaseDuration: lease}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
@@ -521,12 +525,12 @@ func TestRunnerRenewsShortClaimsDuringLongOperation(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	time.Sleep(1250 * time.Millisecond)
+	time.Sleep(lease + 250*time.Millisecond)
 	current, e := s.Inventory(ctx)
 	if e != nil || current[0].State != "running" || !current[0].LeaseUntil.After(initial[0].LeaseUntil) {
 		t.Fatal("long operation lost its lease", e)
 	}
-	if _, e = s.ClaimNext(ctx, time.Now(), 2, time.Second); e != state.ErrNoJob {
+	if _, e = s.ClaimNext(ctx, time.Now(), 2, lease); e != state.ErrNoJob {
 		t.Fatal("second worker reclaimed running operation", e)
 	}
 	close(a.release)
