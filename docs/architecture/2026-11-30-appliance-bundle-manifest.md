@@ -32,3 +32,11 @@ Der Befehl `appliance-bundle-signatures` führt zuerst die vollständige Dateive
 - Komponenten (Ur-BackupOS-Binärdateien) sind keine RPMs und tragen hier keine Signatur; ihre Herkunft bleibt Aufgabe der Release-Signaturkette (#64).
 - Die Ausgabe ergänzt `key_sha256`, `signatures_verified`, `signed_verified`.
 - Grenzen: Der Pin der Schlüsseldatei ersetzt nicht die Beschaffung des Rocky-Release-Schlüssels über einen vertrauenswürdigen Weg; `repomd.xml.asc` und die Repository-Metadaten werden nicht geprüft. Der Go-Test verwendet eine Attrappe für rpmkeys; der Nachweis mit echtem `rpmkeys` und einem echt signierten Paket läuft getrennt auf dem Laborhost. Keine Installations- oder Updatefreigabe; Kriterium 2 von #72 bleibt offen, bis echte Rocky-Pakete so geprüft gebündelt sind.
+
+## Zusatzstufe Repository-Beschaffung (4. Dezember 2026, vorläufig entschieden)
+
+`scripts/rocky_bundle_fetch.py` beschafft Rocky-Pakete über eine geprüfte Kette: gepinnter OpenPGP-Schlüssel (SHA-256 der Schlüsseldatei) → `repomd.xml.asc` (gpg in frischem Wegwerf-Schlüsselbund; `GOODSIG` und `VALIDSIG` nötig) → `primary.xml.gz` (SHA-256 aus dem signierten repomd) → Pakete (SHA-256 und Größe aus primary). Ausgabe sind `<name>-<version>.<arch>.rpm` in ein leeres Verzeichnis sowie die Bundle-Einträge als JSON, die direkt in die Bündel-Eingabe passen. Erst danach prüft `appliance-bundle-signatures` die RPM-Signaturen selbst.
+
+- Nur https (Loopback-http nur für Tests), Größenlimits, Ausgabe bei jedem Fehler entfernt. Es wird nichts installiert oder ausgeführt.
+- Test: lokales Repository mit eigenem Schlüssel (Erfolg, falscher Pin, manipuliertes repomd, fremder Schlüssel, manipuliertes RPM, fehlendes Paket); zusätzlich Lauf gegen das echte Rocky-10-BaseOS-Repository.
+- Grenze: Der Pin schützt nur, wenn der Rocky-Schlüssel selbst über einen vertrauenswürdigen Weg bestätigt wurde (Fingerabdruck von rockylinux.org abgleichen). Der Schlüssel `RPM-GPG-KEY-Rocky-10` hatte beim Test den Fingerabdruck FC22 6859 C086 0BF0 DDB9 5B08 5B10 6C73 6FED FC85; die Bestätigung durch Justus steht aus. Die Paketliste und die Rocky-Minor-Version (Repository „10“ liefert aktuell 10.3) legt der Image-Bau fest; Kriterium 2 von #72 bleibt bis zum ersten echten gebündelten Satz offen.
