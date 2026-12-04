@@ -1,16 +1,8 @@
 name: Fast CI
 
 on:
-  # Minimal GitHub CI (2026-12-04): only the fast job on pull requests; no
-  # push-to-main run. Heavy checks: make ci-local / lab VM.
-  pull_request:
-    # Draft pull requests run nothing until they are marked ready for review;
-    # workflow_dispatch stays available for an explicit early run.
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '**/*.md'
+  # GitHub CI paused entirely (2026-12-04, Justus): everything is validated
+  # with `make ci-local` on the hermes build VM. Manual run only.
   workflow_dispatch:
 
 permissions:
@@ -28,7 +20,6 @@ env:
 jobs:
   fast:
     name: Unit tests, vet and formatting
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
