@@ -15,6 +15,7 @@ type fake struct {
 	calls   []string
 	stdins  []string
 	failOn  string
+	last    string
 	mutate  func(call int)
 }
 
@@ -26,6 +27,16 @@ func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string)
 			f.mutate(len(f.calls))
 		}
 		return json.Marshal(map[string]any{"blockdevices": f.devices})
+	}
+	if name == "cryptsetup" && len(args) > 0 && args[0] == "luksFormat" {
+		f.last = args[len(args)-1]
+	}
+	if name == "mount" {
+		for i := range f.devices {
+			if "/dev/"+f.devices[i].Name == f.last {
+				f.devices[i].Mounts = []string{args[len(args)-1]}
+			}
+		}
 	}
 	if name == f.failOn {
 		return nil, errors.New("boom")
