@@ -104,3 +104,23 @@ func TestManifestCompanionsFollowOnlyForgottenExecutions(t *testing.T) {
 		t.Fatal("two forgotten points did not take both manifests", got)
 	}
 }
+
+// An orphan manifest of an earlier failed execution stays inert: it neither
+// blocks nor replaces the manifest of the execution that is being verified.
+func TestFindManifestPointIgnoresOrphanOfEarlierExecution(t *testing.T) {
+	b := Binding{PolicyID: "daily", SourceID: "source"}
+	instance, execution := strings.Repeat("9", 32), strings.Repeat("a", 32)
+	first, orphan := strings.Repeat("2", 64), strings.Repeat("3", 64)
+	raw := map[string]string{first: strings.Repeat("e", 64), orphan: strings.Repeat("f", 64)}
+	old := manifestSnapshot(t, orphan, func(s *Snapshot) {
+		s.Tags, _ = backuptags.NewManifest(instance, "daily", "job", strings.Repeat("b", 32))
+		s.Paths = []string{"/runtime/source-manifest-" + strings.Repeat("b", 32)}
+	})
+	got, _, err := findManifestPoint(instance, b, "job", execution, []Snapshot{old, manifestSnapshot(t, first, nil)}, raw)
+	if err != nil || got.SnapshotID != first {
+		t.Fatal("orphan manifest of an earlier execution disturbed the verification", err)
+	}
+	if ids := manifestCompanions(nil, nil, []Snapshot{old}); len(ids) != 0 {
+		t.Fatal("orphan manifest selected for forget without a forgotten data point", ids)
+	}
+}

@@ -51,3 +51,9 @@
 - Negativfälle: fehlender, doppelter oder fremder Manifestsnapshot, geänderte Quelle zwischen Manifest und Backup, unlesbare Datei, Abbruch nach dem Manifest.
 - Nativer Lauf auf der Labor-VM mit Agent unter dem Dispatch-Owner: Grant, Manifest, Backup, Commit, Produkt-Restore.
 - Erst danach separate Entscheidung zur Aufhebung der Quarantäne.
+
+## Verwaiste Manifeste (Entscheidung, 4. Dezember 2026)
+
+Ein Manifestsnapshot ohne Datenpunkt entsteht, wenn der Datenlauf nach dem Manifest scheitert. Er ist inert: `findManifestPoint` und `VerifyCompletion` arbeiten je Execution, ein Manifest einer früheren Execution wird weder adoptiert noch stört es die Verifikation (Test `TestFindManifestPointIgnoresOrphanOfEarlierExecution`). Er wird nie als Daten- oder Restore-Punkt geführt. Kosten: eine kleine Manifestdatei je gescheitertem Versuch.
+
+Bewusst nicht umgesetzt: automatisches Vergessen. Ein Manifest ohne Datenpunkt ist von einem laufenden Lauf nicht unterscheidbar (das Manifest entsteht vor den Daten); eine sichere Löschung bräuchte den Nachweis aus dem Controller-Zustand, dass die Execution terminal und nicht erfolgreich ist. Das gehört zusammen mit dem Prune für Agenten-Repositories (Restore-only-Bindungen nehmen heute keine Prune-Aufträge an) und ist dort als Voraussetzung vermerkt. Bis dahin entfernt `manifestCompanions` Manifeste nur zusammen mit dem Datenpunkt ihrer Execution.
