@@ -1,0 +1,116 @@
+import gzip
+import hashlib
+import http.server
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+
+import rocky_bundle_fetch as rbf
+
+REPOMD = """<?xml version="1.0"?>
+<repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="primary">
+<checksum type="sha256">{digest}</checksum><location href="repodata/primary.xml.gz"/></data></repomd>"""
+PRIMARY = """<?xml version="1.0"?>
+<metadata xmlns="http://linux.duke.edu/metadata/common"><package type="rpm">
+<name>demo</name><arch>noarch</arch><version epoch="0" ver="1.0" rel="1.el10"/>
+<checksum type="sha256" pkgid="YES">{digest}</checksum><size package="{size}"/>
+<location href="Packages/d/demo-1.0-1.el10.noarch.rpm"/></package></metadata>"""
+
+
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+class FetchTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.gpg = os.path.join(self.tmp, "g")
+        os.mkdir(self.gpg, 0o700)
+        self.keyfile = os.path.join(self.tmp, "key.asc")
+        self.rpm = b"synthetic-rpm"
+        self.repo = os.path.join(self.tmp, "repo")
+        os.makedirs(os.path.join(self.repo, "repodata"))
+        os.makedirs(os.path.join(self.repo, "Packages", "d"))
+        with open(os.path.join(self.repo, "Packages/d/demo-1.0-1.el10.noarch.rpm"), "wb") as f:
+            f.write(self.rpm)
+        primary = gzip.compress(PRIMARY.format(digest=sha(self.rpm), size=len(self.rpm)).encode())
+        with open(os.path.join(self.repo, "repodata/primary.xml.gz"), "wb") as f:
+            f.write(primary)
+        self.primary_digest = sha(primary)
+        self.write_repomd(self.primary_digest)
+        self.sign(self.gpg, self.keyfile)
+        handler = lambda *a, **k: Handler(*a, directory=self.repo, **k)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def write_repomd(self, digest):
+        with open(os.path.join(self.repo, "repodata/repomd.xml"), "w") as f:
+            f.write(REPOMD.format(digest=digest))
+
+    def sign(self, home, keyfile):
+        base = ["gpg", "--batch", "--homedir", home]
+        subprocess.run(base + ["--passphrase", "", "--quick-gen-key", "t <t@example.invalid>", "rsa2048", "sign", "never"],
+                       check=True, capture_output=True)
+        with open(keyfile, "wb") as f:
+            f.write(subprocess.run(base + ["--export"], check=True, capture_output=True).stdout)
+        self.resign(home)
+
+    def resign(self, home):
+        asc = os.path.join(self.repo, "repodata/repomd.xml.asc")
+        if os.path.exists(asc):
+            os.remove(asc)
+        subprocess.run(["gpg", "--batch", "--homedir", home, "--armor", "--detach-sign", "-o", asc,
+                        os.path.join(self.repo, "repodata/repomd.xml")], check=True, capture_output=True)
+
+    def run_fetch(self, key_sha=None):
+        out = os.path.join(self.tmp, "out")
+        shutil.rmtree(out, ignore_errors=True)
+        return rbf.fetch(self.url, self.keyfile, key_sha or sha(open(self.keyfile, "rb").read()), ["demo"], out), out
+
+    def test_happy_path(self):
+        entries, out = self.run_fetch()
+        self.assertEqual(entries[0]["version"], "1.0-1.el10")
+        self.assertEqual(entries[0]["sha256"], sha(self.rpm))
+        self.assertTrue(os.path.exists(os.path.join(out, "demo-1.0-1.el10.noarch.rpm")))
+
+    def test_wrong_key_pin(self):
+        with self.assertRaises(rbf.FetchError):
+            self.run_fetch("a" * 64)
+
+    def test_tampered_repomd(self):
+        self.write_repomd("b" * 64)
+        with self.assertRaises(rbf.FetchError):
+            self.run_fetch()
+
+    def test_signed_by_other_key(self):
+        other = os.path.join(self.tmp, "g2")
+        os.mkdir(other, 0o700)
+        self.sign(other, os.path.join(self.tmp, "other.asc"))
+        with self.assertRaises(rbf.FetchError):
+            self.run_fetch()
+
+    def test_rpm_tampered(self):
+        with open(os.path.join(self.repo, "Packages/d/demo-1.0-1.el10.noarch.rpm"), "wb") as f:
+            f.write(b"evil-rpm-xxx")
+        with self.assertRaises(rbf.FetchError):
+            self.run_fetch()
+        self.assertFalse(any(n.endswith(".rpm") for n in os.listdir(os.path.join(self.tmp, "out"))))
+
+    def test_missing_package(self):
+        with self.assertRaises(rbf.FetchError):
+            rbf.fetch(self.url, self.keyfile, sha(open(self.keyfile, "rb").read()), ["nope"], os.path.join(self.tmp, "o2"))
+
+
+if __name__ == "__main__":
+    unittest.main()
