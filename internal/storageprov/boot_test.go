@@ -33,6 +33,9 @@ func TestPersistBootWritesManagedBlockAndKeepsRest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if n := strings.Count(strings.Join(f.calls, "\n"), "systemctl daemon-reload"); n != 2 {
+		t.Fatalf("daemon-reload ran %d times", n)
+	}
 	fs, _ := os.ReadFile(c.Fstab)
 	ct, _ := os.ReadFile(c.Crypttab)
 	if !strings.Contains(string(ct), "luks,nofail,x-systemd.device-timeout=30s") {

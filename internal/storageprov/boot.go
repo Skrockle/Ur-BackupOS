@@ -70,7 +70,14 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 	if err := replaceBlock(c.Crypttab, crypt); err != nil {
 		return err
 	}
-	return replaceBlock(c.Fstab, fstab)
+	if err := replaceBlock(c.Fstab, fstab); err != nil {
+		return err
+	}
+	// Regenerate the cryptsetup and mount units from the new files.
+	if _, err := r.Run(ctx, nil, "systemctl", "daemon-reload"); err != nil {
+		return errors.New("boot files written but systemctl daemon-reload failed")
+	}
+	return nil
 }
 
 // replaceBlock rewrites path atomically with lines inside the managed block,
