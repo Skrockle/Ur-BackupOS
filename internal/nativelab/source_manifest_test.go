@@ -379,3 +379,15 @@ func TestNativeSourceLauncherManifestRefusesExistingFile(t *testing.T) {
 		t.Fatal("refused manifest run changed or removed a file it did not create", e)
 	}
 }
+
+// dataPoints keeps the four-tag data snapshots of a native inventory and
+// drops launcher manifest snapshots.
+func dataPoints(points []snapshot) []snapshot {
+	var data []snapshot
+	for _, point := range points {
+		if len(point.Tags) == 4 {
+			data = append(data, point)
+		}
+	}
+	return data
+}

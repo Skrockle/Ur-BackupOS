@@ -352,6 +352,7 @@ func TestNativeAgentRunRestartsAfterAgentDeathMidRun(t *testing.T) {
 		NativeConfigSHA256: hex.EncodeToString(digest[:]),
 		MaximumMillis:      60000,
 		WatchMaximum:       30 * time.Second,
+		Manifest:           true,
 	})
 	must(e)
 	must(restart.Execute(ctx, offer3))
@@ -360,6 +361,7 @@ func TestNativeAgentRunRestartsAfterAgentDeathMidRun(t *testing.T) {
 	if e := json.Unmarshal(f.l.run(t, 0, "snapshots"), &points); e != nil {
 		t.Fatal("restart snapshot inventory rejected", e)
 	}
+	points = dataPoints(points)
 	if len(points) != 1 {
 		t.Fatal("restart produced unexpected snapshot count", len(points))
 	}
@@ -381,12 +383,13 @@ func TestNativeAgentRunRestartsAfterAgentDeathMidRun(t *testing.T) {
 	must(os.Mkdir(filepath.Join(completionRuntime, "tmp"), 0o700))
 	verifier, e := native.OpenAgentCompletion(ctx, native.Config{Store: s, Binary: f.l.bin, RuntimeDirectory: completionRuntime, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: hex.EncodeToString(digest[:]), SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
 	must(e)
-	verified, e := verifier.Verify(ctx, claim3)
+	completed, e := verifier.VerifyCompletion(ctx, claim3)
 	must(e)
+	verified := completed.Data
 	if len(verified.SnapshotID) != 64 || verified.SnapshotID != points[0].ID {
 		t.Fatal("completion owner verified a different snapshot")
 	}
-	must(s.ResolveAgentCompletion(ctx, claim3, time.Now().UTC(), state.Outcome{JobID: claim3.ID, ExecutionID: claim3.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}))
+	must(s.ResolveAgentCompletion(ctx, claim3, time.Now().UTC(), state.Outcome{JobID: claim3.ID, ExecutionID: claim3.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}, completed.Evidence()))
 	must(verifier.Close())
 	inventory, e := s.Inventory(ctx)
 	if e != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != verified.SnapshotID {

@@ -251,6 +251,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 		NativeConfigSHA256: hex.EncodeToString(digest[:]),
 		MaximumMillis:      60000,
 		WatchMaximum:       30 * time.Second,
+		Manifest:           true,
 	})
 	must(e)
 	must(runner.Execute(ctx, offer))
@@ -263,6 +264,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	if e := json.Unmarshal(f.l.run(t, 0, "snapshots"), &points); e != nil {
 		t.Fatal("agent run inventory rejected")
 	}
+	points = dataPoints(points)
 	if len(points) != 1 || !nativeID(points[0].ID) || !nativeID(points[0].Tree) || points[0].Hostname != f.plan.Profile.SourceID || !reflect.DeepEqual(points[0].Paths, []string{f.plan.Profile.Root}) {
 		t.Fatal("agent run independent snapshot binding missing")
 	}
@@ -296,12 +298,13 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	must(os.Mkdir(filepath.Join(runtimeDir, "tmp"), 0o700))
 	verifier, e := native.OpenAgentCompletion(ctx, native.Config{Store: s, Binary: f.l.bin, RuntimeDirectory: runtimeDir, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: repoConfig.ID, NativeConfigSHA256: hex.EncodeToString(configSum[:]), SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
 	must(e)
-	verified, e := verifier.Verify(ctx, claim)
+	completed, e := verifier.VerifyCompletion(ctx, claim)
 	must(e)
+	verified := completed.Data
 	if len(verified.SnapshotID) != 64 || verified.SnapshotID != points[0].ID {
 		t.Fatal("completion owner verified a different snapshot")
 	}
-	must(s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}))
+	must(s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}, completed.Evidence()))
 	inventory, e := s.Inventory(ctx)
 	if e != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != verified.SnapshotID {
 		t.Fatal("server-side completion owner did not resolve the agent job", e, inventory)
@@ -473,7 +476,7 @@ func TestNativeAgentRunMissingSourceRightsFencesCompletion(t *testing.T) {
 		t.Fatal("missing source rights admitted agent completion", candidates)
 	}
 	fabricated := hex.EncodeToString(make([]byte, 32))
-	if e := s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: fabricated, Quiescent: true}); e == nil {
+	if e := s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: fabricated, Quiescent: true}, state.AgentManifestEvidence{}); e == nil {
 		t.Fatal("manual resolve accepted an agent run without terminal ended observation")
 	}
 	current, e := s.InspectClaim(ctx, claim, time.Now().UTC())

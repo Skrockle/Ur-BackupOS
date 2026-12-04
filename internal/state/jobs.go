@@ -381,8 +381,23 @@ func (s *Store) Resolve(ctx context.Context, c Claim, now time.Time, o Outcome) 
 // observations never grant authority; only negative or missing evidence blocks.
 // Store.Resolve stays the shared resolve owner, this variant only adds one
 // fail-closed admission before the same atomic job/lock update.
-func (s *Store) ResolveAgentCompletion(ctx context.Context, c Claim, now time.Time, o Outcome) error {
-	return s.resolve(ctx, c, now, o, true, nil)
+func (s *Store) ResolveAgentCompletion(ctx context.Context, c Claim, now time.Time, o Outcome, evidence AgentManifestEvidence) error {
+	if o.Status == Committed && !evidence.valid(o.Reference) {
+		return errAgentManifest
+	}
+	return s.resolve(ctx, c, now, o, true, func(ctx context.Context, tx *sql.Tx, current Claim) error {
+		if o.Status != Committed {
+			return nil
+		}
+		// Neither snapshot may already be another job's point: a manifest
+		// snapshot is never a restore point, and one data point never
+		// completes two executions.
+		var used int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM job_runs WHERE job_id<>? AND backend_ref IN (?,?)", current.ID, evidence.ManifestSnapshotID, evidence.DataSnapshotID).Scan(&used); err != nil || used != 0 {
+			return errAgentManifest
+		}
+		return nil
+	})
 }
 
 // evidence is an optional owner-specific admission that runs inside the same

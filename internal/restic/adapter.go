@@ -490,7 +490,19 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 	if err != nil || len(raw) != len(points) {
 		return nil, ErrUncertain
 	}
+	data := make([]Snapshot, 0, len(points))
 	for _, point := range points {
+		if b.RestoreOnly && point.isManifest() {
+			// A launcher manifest snapshot is expectation evidence of an
+			// agent execution, never a point: it must still be attributed to
+			// this instance, policy and source, but it is not adopted.
+			instance, policy, _, execution, e := manifestAttribution(point)
+			if e != nil || instance != a.manifest.Instance || policy != b.PolicyID || point.Hostname != b.SourceID || raw[point.ID] == "" || !manifestPath(point, execution) {
+				return nil, ErrUncertain
+			}
+			continue
+		}
+		data = append(data, point)
 		instance, policy, job, execution, e := executionFromTags(point.Tags)
 		if e != nil || instance != a.manifest.Instance || policy != b.PolicyID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath || raw[point.ID] == "" {
 			return nil, ErrUncertain
@@ -513,7 +525,7 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 	if !nativeLocksAbsent(b) {
 		return nil, ErrUncertain
 	}
-	return points, nil
+	return data, nil
 }
 func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, error) {
 	if c.Kind == state.CatalogJob {

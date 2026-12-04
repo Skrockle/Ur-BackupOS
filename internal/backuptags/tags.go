@@ -64,3 +64,25 @@ func NewManifest(instance, policy, job, execution string) ([]string, error) {
 	}
 	return append(tags, ManifestRole), nil
 }
+
+// ParseManifest parses the attribution of a manifest snapshot: exactly the
+// four execution tags plus the manifest role tag, each once. A data point
+// (four tags) is not a manifest snapshot and the reverse.
+func ParseManifest(tags []string) (instance, policy, job, execution string, err error) {
+	if len(tags) != 5 {
+		return "", "", "", "", ErrTags
+	}
+	rest := make([]string, 0, 4)
+	roles := 0
+	for _, tag := range tags {
+		if tag == ManifestRole {
+			roles++
+			continue
+		}
+		rest = append(rest, tag)
+	}
+	if roles != 1 {
+		return "", "", "", "", ErrTags
+	}
+	return Parse(rest)
+}

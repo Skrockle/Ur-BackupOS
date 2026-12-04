@@ -49,33 +49,39 @@ func (v *AgentCompletion) VerifyManifest(ctx context.Context, c state.Claim, man
 		return empty, ErrIdentity
 	}
 	return v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, proof VerifiedAgentSnapshot) error {
-		current := func() bool {
-			_, err := v.store.InspectClaim(operation, c, time.Now().UTC())
-			return err == nil && operation.Err() == nil
-		}
-		catalog, err := loadNativeRestoreCatalog(operation, b.SourcePath, proof.SnapshotID, func(kind, id string) ([]byte, error) {
-			if !current() {
-				return nil, ErrUnavailable
-			}
-			r, err := v.engine.invoke(operation, b, password, nil, time.Time{}, "cat", kind, id)
-			if !r.Quiet {
-				return nil, ErrUncertain
-			}
-			return r.Stdout, err
-		})
-		if err != nil {
-			return err
-		}
-		actual, err := manifestEntries(catalog)
-		if err != nil {
-			return err
-		}
-		if sourcemanifest.Compare(expected, actual) != nil {
-			return ErrIdentity
-		}
-		if !current() {
-			return ErrUnavailable
-		}
-		return nil
+		return v.compareManifest(operation, c, b, password, proof, expected)
 	})
+}
+
+// compareManifest reads the authenticated native catalog of the verified data
+// point and compares it exactly against the expected manifest entries.
+func (v *AgentCompletion) compareManifest(operation context.Context, c state.Claim, b Binding, password []byte, proof VerifiedAgentSnapshot, expected []sourcemanifest.Entry) error {
+	current := func() bool {
+		_, err := v.store.InspectClaim(operation, c, time.Now().UTC())
+		return err == nil && operation.Err() == nil
+	}
+	catalog, err := loadNativeRestoreCatalog(operation, b.SourcePath, proof.SnapshotID, func(kind, id string) ([]byte, error) {
+		if !current() {
+			return nil, ErrUnavailable
+		}
+		r, err := v.engine.invoke(operation, b, password, nil, time.Time{}, "cat", kind, id)
+		if !r.Quiet {
+			return nil, ErrUncertain
+		}
+		return r.Stdout, err
+	})
+	if err != nil {
+		return err
+	}
+	actual, err := manifestEntries(catalog)
+	if err != nil {
+		return err
+	}
+	if sourcemanifest.Compare(expected, actual) != nil {
+		return ErrIdentity
+	}
+	if !current() {
+		return ErrUnavailable
+	}
+	return nil
 }

@@ -19,6 +19,7 @@ import (
 	"ur-backupos/internal/backuptags"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/sourcemanifest"
 	"ur-backupos/internal/state"
 )
 
@@ -96,6 +97,9 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 		Version int    `json:"version"`
 	}
 	must(json.Unmarshal(f.run(t, 0, "cat", "config"), &repoConfig))
+	// The independent expectation: the launcher manifest of the full source,
+	// recorded before the engine ran.
+	manifestID := backupLauncherManifest(t, f, audit.Instance, claim, source, repoConfig.ID)
 	rawConfig, e := os.ReadFile(filepath.Join(f.repo, "config"))
 	must(e)
 	configSum := sha256.Sum256(rawConfig)
@@ -131,6 +135,11 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 		if err != nil || len(candidates) != 1 || candidates[0].Claim.ExecutionID != claim.ExecutionID {
 			t.Fatal("partial point was not eligible at the old observation boundary", err)
 		}
+		// The launcher manifest names the omitted file: the exact comparison
+		// refuses the partial point and no evidence exists to resolve it.
+		if result, err := verifier.VerifyCompletion(ctx, claim); !errors.Is(err, native.ErrIdentity) || result != (native.VerifiedAgentManifest{}) {
+			t.Fatal("partial point matched its launcher manifest", err)
+		}
 	}
 	entry := func(path, contents string) native.AgentSelectionEntry {
 		hash := sha256.Sum256([]byte(contents))
@@ -152,6 +161,17 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 	if e != nil || proof.Snapshot != verified || len(proof.SelectionDigest) != 64 {
 		t.Fatal("complete native contents were not verified", e)
 	}
+	completed, e := verifier.VerifyCompletion(ctx, claim)
+	must(e)
+	if completed.Data != verified || completed.Manifest.SnapshotID != manifestID || completed.Entries < 2 {
+		t.Fatal("launcher manifest evidence differs", completed)
+	}
+	// A second manifest snapshot of the same execution is ambiguous: fenced.
+	second := backupLauncherManifest(t, f, audit.Instance, claim, source, repoConfig.ID)
+	if result, err := verifier.VerifyCompletion(ctx, claim); err == nil || result != (native.VerifiedAgentManifest{}) {
+		t.Fatal("duplicate manifest snapshots were accepted", err)
+	}
+	f.run(t, 0, "forget", second)
 	foreign := selection
 	foreign.ExecutionID = strings.Repeat("9", 32)
 	if result, err := verifier.VerifySelection(ctx, claim, foreign); !errors.Is(err, native.ErrIdentity) || result != (native.AgentSelectionVerification{}) {
@@ -187,7 +207,7 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 	must(os.Remove(filepath.Join(f.repo, "locks", "stale")))
 	// The evidence contract fences a verified snapshot without the terminal
 	// process-end observation: a silent partial run never commits.
-	if e = s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}); e == nil {
+	if e = s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}, completed.Evidence()); e == nil {
 		t.Fatal("silent agent run committed without the terminal ended observation")
 	}
 	silent, e := s.Inventory(ctx)
@@ -199,7 +219,7 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 	encoded, e := json.Marshal(terminal)
 	must(e)
 	must(s.RecordAgentStatus(ctx, credential.Fingerprint(), encoded, time.Now().UTC()))
-	if e = s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}); e != nil {
+	if e = s.ResolveAgentCompletion(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: verified.SnapshotID, Quiescent: true}, completed.Evidence()); e != nil {
 		t.Fatal(e)
 	}
 	inventory, e := s.Inventory(ctx)
@@ -215,4 +235,45 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 
 func openNativeAgentCompletion(s *state.Store, f nativeLab, runtimeDir, serverKeys, repositoryID, configDigest, source string) (*native.AgentCompletion, error) {
 	return native.OpenAgentCompletion(context.Background(), native.Config{Store: s, Binary: f.bin, RuntimeDirectory: runtimeDir, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: repositoryID, NativeConfigSHA256: configDigest, SourcePath: source, RepositoryPath: f.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
+}
+
+// backupLauncherManifest writes the launcher manifest of the whole source for
+// the claim's execution and backs it up with the manifest attribution, exactly
+// like the launcher's manifest mode does. It returns the native snapshot ID.
+func backupLauncherManifest(t *testing.T, f nativeLab, instance string, claim state.Claim, source, nativeID string) string {
+	t.Helper()
+	root, e := os.OpenRoot(source)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer root.Close()
+	entries, e := sourcemanifest.BuildSelection(root.FS(), []string{"."}, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Like the launcher, back up the file by its name relative to the working
+	// directory, so the point holds it as the only root node.
+	name := "source-manifest-" + claim.ExecutionID
+	_ = os.Remove(filepath.Join(f.root, name))
+	file, e := os.OpenFile(filepath.Join(f.root, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if e != nil {
+		t.Fatal(e)
+	}
+	header := sourcemanifest.Binding{Instance: instance, JobID: claim.ID, ExecutionID: claim.ExecutionID, PolicyID: claim.PolicyID, SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeID}
+	if e = sourcemanifest.Write(file, header, entries); e != nil || file.Close() != nil {
+		t.Fatal("manifest write failed", e)
+	}
+	tags, e := backuptags.NewManifest(instance, claim.PolicyID, claim.ID, claim.ExecutionID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	args := []string{"backup", "--host", "source"}
+	for _, tag := range tags {
+		args = append(args, "--tag", tag)
+	}
+	summary, e := parseSummary(f.run(t, 0, append(args, "--", name)...))
+	if e != nil {
+		t.Fatal(e)
+	}
+	return summary.SnapshotID
 }
