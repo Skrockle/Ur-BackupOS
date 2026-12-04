@@ -12,7 +12,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -115,9 +114,23 @@ def fetch(baseurl, key_file, key_sha256, names, outdir):
         if not NAME.fullmatch(name):
             raise FetchError("invalid package name")
     baseurl = baseurl.rstrip("/")
+    created_dir = not os.path.exists(outdir)
     os.makedirs(outdir, exist_ok=True)
     if os.listdir(outdir):
         raise FetchError("output directory must be empty")
+    try:
+        return _fetch(baseurl, key_file, key_sha256, names, outdir)
+    except BaseException:
+        # Nur entfernen, was dieser Lauf selbst angelegt hat: das Verzeichnis
+        # war beim Start leer oder neu, der Inhalt stammt also von uns.
+        for entry in os.listdir(outdir):
+            os.remove(os.path.join(outdir, entry))
+        if created_dir:
+            os.rmdir(outdir)
+        raise
+
+
+def _fetch(baseurl, key_file, key_sha256, names, outdir):
     with tempfile.TemporaryDirectory() as work:
         repomd = os.path.join(work, "repomd.xml")
         sig = repomd + ".asc"
@@ -155,7 +168,6 @@ def main(argv=None):
     try:
         entries = fetch(args.baseurl, args.key_file, args.key_sha256, args.packages, args.out)
     except (FetchError, subprocess.CalledProcessError, OSError, ET.ParseError) as err:
-        shutil.rmtree(args.out, ignore_errors=True)
         print("error:", err, file=sys.stderr)
         return 1
     json.dump({"packages": entries}, sys.stdout, indent=2, sort_keys=True)

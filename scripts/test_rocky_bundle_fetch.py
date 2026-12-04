@@ -105,7 +105,22 @@ class FetchTest(unittest.TestCase):
             f.write(b"evil-rpm-xxx")
         with self.assertRaises(rbf.FetchError):
             self.run_fetch()
-        self.assertFalse(any(n.endswith(".rpm") for n in os.listdir(os.path.join(self.tmp, "out"))))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "out")))
+
+    def test_nonempty_output_untouched(self):
+        out = os.path.join(self.tmp, "keep")
+        os.mkdir(out)
+        with open(os.path.join(out, "keep.txt"), "w") as f:
+            f.write("x")
+        with self.assertRaises(rbf.FetchError):
+            rbf.fetch(self.url, self.keyfile, sha(open(self.keyfile, "rb").read()), ["demo"], out)
+        self.assertEqual(os.listdir(out), ["keep.txt"])
+
+    def test_failure_removes_own_output(self):
+        out = os.path.join(self.tmp, "fresh")
+        with self.assertRaises(rbf.FetchError):
+            rbf.fetch(self.url, self.keyfile, "a" * 64, ["demo"], out)
+        self.assertFalse(os.path.exists(out))
 
     def test_missing_package(self):
         with self.assertRaises(rbf.FetchError):
