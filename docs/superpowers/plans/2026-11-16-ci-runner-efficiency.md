@@ -1,4 +1,4 @@
-# CI-Laufzeit und Runnerprüfung (Gitea #2)
+# CI-Laufzeit und Runnerprüfung (Gitea #2, jetzt [#51](https://github.com/Skrockle/Ur-BackupOS/issues/51))
 
 ## Ziel, Grenzen und Anforderungen
 

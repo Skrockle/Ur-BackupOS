@@ -30,3 +30,37 @@ Am 3. Dezember 2026 wurde GitHub (`Skrockle/Ur-BackupOS`) das führende Reposito
 | [#33](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/33) | [#72](https://github.com/Skrockle/Ur-BackupOS/issues/72) | [AP19] Rocky-Appliance-Image für USB und SSD |
 | [#34](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/34) | [#73](https://github.com/Skrockle/Ur-BackupOS/issues/73) | [AP19/AP20] A/B-Update und Rollback mit Verwaltungszustand |
 | [#36](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/36) | [#74](https://github.com/Skrockle/Ur-BackupOS/issues/74) | [AP14/AP21] Restore nach Stromausfall und zwei HDD-Ausfällen |
+
+## Alte GitHub-Issues #13–#37
+
+Dokumente bis etwa Anfang November 2026 verwenden die Nummern des alten GitHub-Archivs. Ihre Pakete im heutigen Stand:
+
+| Alt (GitHub) | Paket | Heute |
+| --- | --- | --- |
+| #13 | AP03 Identitäten und Secrets | abgenommen (Gitea [#6](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/6)) |
+| #14 | AP04 Native restic-Integration | abgenommen (Gitea [#7](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/7)) |
+| #15 | AP05 Go-Agent und Linux-Dateiclient | [#52](https://github.com/Skrockle/Ur-BackupOS/issues/52) |
+| #16 | AP06 Windows-Dateiclient | [#53](https://github.com/Skrockle/Ur-BackupOS/issues/53) |
+| #17 | AP08 Restoresteuerung | abgenommen (Gitea [#10](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/10)) |
+| #18 | AP07 Retention | abgenommen (Gitea [#11](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/11)) |
+| #19 | AP09 Weboberfläche | [#54](https://github.com/Skrockle/Ur-BackupOS/issues/54) |
+| #20 | AP10 QNAP | [#55](https://github.com/Skrockle/Ur-BackupOS/issues/55) |
+| #21 | AP11 Unraid | [#56](https://github.com/Skrockle/Ur-BackupOS/issues/56) |
+| #22 | AP12 Docker | [#57](https://github.com/Skrockle/Ur-BackupOS/issues/57) |
+| #23 | AP13 Datenbanken/PITR | [#58](https://github.com/Skrockle/Ur-BackupOS/issues/58) |
+| #24 | AP14 Speicherpool | [#59](https://github.com/Skrockle/Ur-BackupOS/issues/59) |
+| #25 | AP15 USB-Archive | [#60](https://github.com/Skrockle/Ur-BackupOS/issues/60) |
+| #26 | AP16 S3-Archiv | [#61](https://github.com/Skrockle/Ur-BackupOS/issues/61) |
+| #27 | AP17 Observability | [#62](https://github.com/Skrockle/Ur-BackupOS/issues/62) |
+| #28 | AP18 Netzwerk/Energie | [#63](https://github.com/Skrockle/Ur-BackupOS/issues/63) |
+| #29 | AP19 Installation/Updates | [#64](https://github.com/Skrockle/Ur-BackupOS/issues/64) |
+| #30 | AP20 Schlüsselrettung | [#65](https://github.com/Skrockle/Ur-BackupOS/issues/65) |
+| #31 | AP22 Roadmapbereinigung | abgeschlossen (Gitea [#24](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/24)) |
+| #32 | AP21 v1-Abnahme | [#66](https://github.com/Skrockle/Ur-BackupOS/issues/66) |
+| #33 | AP23 macOS-Client | [#67](https://github.com/Skrockle/Ur-BackupOS/issues/67) |
+| #34 | AP24 Proxmox | [#68](https://github.com/Skrockle/Ur-BackupOS/issues/68) |
+| #35 | AP25 Windows-Komplettrestore | [#69](https://github.com/Skrockle/Ur-BackupOS/issues/69) |
+| #36 | AP26 WORM-Archiv | [#70](https://github.com/Skrockle/Ur-BackupOS/issues/70) |
+| #37 | Roadmap | [#71](https://github.com/Skrockle/Ur-BackupOS/issues/71) |
+
+Vorsicht bei Nummern ohne Link: In Dokumenten ab Mitte November meint `#35`/`#36` meist Gitea (RustFS-Primärspeicher bzw. Stromausfall → [#74](https://github.com/Skrockle/Ur-BackupOS/issues/74)), nicht die Archivnummern oben.

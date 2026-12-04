@@ -18,7 +18,7 @@
 - **Optionale Ausbaustufe nach stabiler vernetzter Agent-/Serverkette:** OpenTelemetry-Traces, externer Trace-Storage, Grafana-Trace-Links und SLO-/Error-Budget-Reporting. Kein stilles Aufblähen des offenen AP17-v1-Pakets. Falls separate Entwicklung nötig ist, im bestehenden GitHub-Issuemodell ein neues Folgepaket mit Meilenstein/Abhängigkeiten anlegen.
 - **Querschnitt ab dem ersten Task:** Datenschutz/Redaction, Label-/Serienbudget, kleine Queues, Authentisierung, geplante Schlaf-/Offlinezeiten, fail-open nur beim **Telemetry-Export**, nie beim Backup-Commit oder bei Sicherheitsprüfungen.
 
-Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isolierte Restores) bleiben offen. Vorzeitige Teilpläne werden dadurch nicht zur Produktfreigabe und ändern nicht das Label priority:next.
+Die Abhängigkeiten AP03 (Identität), AP04 (echte native Backends) und AP08 (isolierte Restores) sind seit Ende November 2026 auf Entwicklungs-/VM-Stufe abgenommen; der Agentpfad AP05/#52 und der Speicherbezug AP14/#59 bleiben offen. Vorzeitige Teilpläne werden dadurch nicht zur Produktfreigabe und ändern nicht das Label priority:next.
 
 ## Global Constraints
 
@@ -71,7 +71,7 @@ Abhängigkeiten wie #13 (Identität), #14 (echte native Backends) und #17 (isoli
 
 ## Task 2 – Bereits bestehende reale Fachmetriken anbinden (AP17-v1-Kern)
 
-**Priorität:** M1 im bestehenden #62; echte Datenpfade aus #14/#17 nötig.  
+**Priorität:** M1 im bestehenden #62; echte Datenpfade aus AP04/AP08 (abgenommen) und AP05/#52 nötig.  
 **Consumes:** persistente gemeinsame Job-/Archiv-/Restorezustände.  
 **Produces:** unverfälschter read-only Go-Snapshot für vorhandenen Handler.
 

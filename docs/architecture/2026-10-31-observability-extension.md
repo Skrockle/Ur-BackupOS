@@ -1,6 +1,6 @@
 # Architekturvorschlag: strukturierte Logs, Traces und SLI/SLO für Ur-BackupOS
 
-Stand: 31. Oktober 2026 · Status: **vorgeschlagen, nicht angenommen und nicht implementiert** · Bezug: [AP17/#27](https://github.com/Skrockle/Ur-BackupOS/issues/27)
+Stand: 31. Oktober 2026 · Status: **vorgeschlagen, nicht angenommen und nicht implementiert** · Bezug: [AP17/#62](https://github.com/Skrockle/Ur-BackupOS/issues/62)
 
 ## Kontext und bisherige Entscheidung
 

@@ -2,7 +2,9 @@
 
 Stand: 25. Oktober 2026. Grundlage ist das freigegebene [technische Gesamtkonzept](../specs/2026-10-25-ur-backupos-technical-concept.md), ergänzt um die verbindliche spätere macOS-Unterstützung. Diese Roadmap trennt eigenständig prüfbare Teilpläne; sie ist keine Behauptung, dass die gesamte Appliance bereits implementiert ist.
 
-## Aktueller Abgleich vom 22. November 2026
+> **Hinweis (4. Dezember 2026):** Seit dem 3. Dezember 2026 ist GitHub das führende Repository; der aktuelle Stand steht in der [Roadmap #71](https://github.com/Skrockle/Ur-BackupOS/issues/71). Die Gitea-Nummern unten sind historisch und bleiben als Links gültig; offene Pakete haben neue Nummern (Gitea #8 → #52 usw., siehe [Issue-Zuordnung](../../development/2026-12-03-github-issue-mapping.md)).
+
+## Abgleich vom 22. November 2026
 
 Basis: `main` 78faf48 und [Roadmap-Abgleich in Gitea #30, Kommentar 789](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30#issuecomment-789). Die ursprünglichen M-Stufen und ihre Teilnachweise unten bleiben als Planungshistorie erhalten; sie sind keine pauschale aktuelle Abnahme. Die Arbeitspaketnummern unten verwenden aktuelle Gitea-Issues, nicht die abweichenden Nummern des GitHub-Archivs.
 
@@ -39,7 +41,7 @@ Jeder weitere Teilplan referenziert die betroffenen [REQ-Anforderungen](../../re
 
 M0a, der interne M0mon-a-Fachmetrikvertrag, der Entwicklungskanal und die [mTLS-Servergrundlage](2026-10-26-server-foundation.md) sind implementiert. AP01/#4 ergänzt die SQLite-Zustandsbasis, AP02/#5 die abgenommene interne Jobsteuerung. Nächste Serverarbeit ist [AP03/#6: Identitäten, Registrierung, Rollen und geschützte Secrets](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/6), gefolgt vom durchgängigen restic-Backup-/Restorepfad M0c/M1. [Gitea-Roadmap #30](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30) führt Arbeitspakete, Abhängigkeiten und tatsächliche Nachweise. PBS-Machbarkeit ist kein v1-Blocker. Rocky-Labor- und Updateprotokolle bleiben begrenzte Nachweise. QNAP bleibt verbindlicher Quellumfang. Weitere Teilpläne werden vor Implementierung konkretisiert; Plattformunterstützung und echte Freigabe bleiben getrennt.
 
-Entwicklungsinfrastruktur: Der vorhandene Go-Projektstand wird im privaten Gitea-Repository `Justus/Ur-BackupOS` versioniert; `Skrockle/Ur-BackupOS` bezeichnet das historische GitHub-Repository. Der [CI-/Releaseplan](2026-10-25-github-ci.md) richtet automatisierte Prüfungen und einen Draft-Prereleasepfad ein; [tatsächliche Ergebnisse](../../development/2026-10-25-ci-status.md) bleiben von der Produktfreigabe getrennt. Zu Beginn von M0a existierte noch kein Git-Repository; diese historische Ausgangslage gilt nicht für den aktuellen Infrastrukturstand.
+Entwicklungsinfrastruktur: Der Go-Projektstand wird seit dem 3. Dezember 2026 im GitHub-Repository `Skrockle/Ur-BackupOS` geführt (vorher Gitea `Justus/Ur-BackupOS`); CI läuft auf GitHub Actions, siehe [CI/CD-Architektur](../../development/ci-cd-architecture.md). Der [CI-/Releaseplan](2026-10-25-github-ci.md) richtet automatisierte Prüfungen und einen Draft-Prereleasepfad ein; [tatsächliche Ergebnisse](../../development/2026-10-25-ci-status.md) bleiben von der Produktfreigabe getrennt. Zu Beginn von M0a existierte noch kein Git-Repository; diese historische Ausgangslage gilt nicht für den aktuellen Infrastrukturstand.
 
 Die konkrete Anbindung an den vorhandenen externen Prometheus ist auf Nutzeranweisung ein zusätzliches Betriebsangebot, kein Arbeitsschwerpunkt oder Freigabevoraussetzung für den GitHub-Projektaufbau. Die Datei wurde laut Nutzer im aktiven Config-Verzeichnis abgelegt und umbenannt; Reload, Schlüsselbereitstellung und echter Scrape sind dadurch nicht belegt.
 

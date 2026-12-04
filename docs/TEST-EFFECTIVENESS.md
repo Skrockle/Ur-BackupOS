@@ -1,6 +1,8 @@
 # UrBackupOS: Testwirksamkeit / Reviewpaket
 
-**Führend:** `https://git.gozdzik.online/Justus/Ur-BackupOS`. GitHub ist nur ein Mirror. Dieses Paket wurde auf einem *Spiegelstand* mit `main=6fd2840` entworfen. Es wurde **nicht** in Gitea installiert, nicht dort ausgeführt und nicht als Beta-Freigabe qualifiziert.
+> **Hinweis (4. Dezember 2026):** Seit dem 3. Dezember 2026 ist GitHub (`Skrockle/Ur-BackupOS`) führend; Gitea ist abgelöst. Der Workflow `ci-assurance.yml` läuft inzwischen auf GitHub Actions (Trigger siehe [CI/CD-Architektur](development/ci-cd-architecture.md)). Der Rollout-Abschnitt unten beschreibt den damaligen Gitea-Plan und ist historisch.
+
+**Damals führend:** `https://git.gozdzik.online/Justus/Ur-BackupOS`, GitHub war nur ein Mirror. Dieses Paket wurde auf einem *Spiegelstand* mit `main=6fd2840` entworfen. Es wurde **nicht** in Gitea installiert, nicht dort ausgeführt und nicht als Beta-Freigabe qualifiziert.
 
 ## Enthalten
 
