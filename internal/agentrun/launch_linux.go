@@ -57,6 +57,19 @@ func (e *nativeExecution) Wait() error {
 // FD9 control reader and FD10 private runtime guard. It takes ownership of
 // both readers and closes them after the launcher started or failed.
 func (l NativeLauncher) Start(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error) {
+	return l.start(ctx, plan, password, control, sourceexec.Command)
+}
+
+// StartManifest launches the launcher's manifest mode with the same pins,
+// roles and fresh profile check as Start. The plan must carry the instance
+// and native repository identity; the launcher refuses it otherwise.
+func (l NativeLauncher) StartManifest(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error) {
+	return l.start(ctx, plan, password, control, sourceexec.CommandManifest)
+}
+
+type launcherCommand func(context.Context, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, *os.File, string) (*exec.Cmd, error)
+
+func (l NativeLauncher) start(ctx context.Context, plan sourceexec.Plan, password, control *os.File, command launcherCommand) (Execution, error) {
 	defer password.Close()
 	defer control.Close()
 	if password == nil || control == nil || !plan.Binding.Valid() {
@@ -113,7 +126,7 @@ func (l NativeLauncher) Start(ctx context.Context, plan sourceexec.Plan, passwor
 		return fail()
 	}
 	execution.files = append(execution.files, guard)
-	cmd, e := sourceexec.Command(ctx, launcherFile, engine, password, root, repository, scratch, control, guard, l.RuntimeDir)
+	cmd, e := command(ctx, launcherFile, engine, password, root, repository, scratch, control, guard, l.RuntimeDir)
 	if e != nil {
 		return fail()
 	}

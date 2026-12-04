@@ -66,6 +66,10 @@ type Execution interface {
 type Launcher interface {
 	Prepare(binding agentwire.Binding) (sourceexec.Plan, error)
 	Start(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error)
+	// StartManifest launches the launcher's separate manifest mode with the
+	// same roles. It records the held source selection and backs up only that
+	// manifest with the role tag; its exit is never a manifest receipt.
+	StartManifest(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error)
 }
 
 // NativeLauncher is the pinned local start configuration: the qualified
@@ -110,6 +114,10 @@ type Config struct {
 	NativeConfigSHA256 string
 	MaximumMillis      int64
 	WatchMaximum       time.Duration
+	// Manifest runs the launcher's manifest mode before the data backup. It
+	// stays an explicit opt-in until the server-side completion owner reads
+	// manifest snapshots: today's inventory refuses their role tag.
+	Manifest bool
 }
 
 // Runner performs bounded agent executions for one protected local binding.
@@ -127,6 +135,7 @@ type Runner struct {
 	configDigest  string
 	maximumMillis int64
 	watchMaximum  time.Duration
+	manifest      bool
 	mu            sync.Mutex
 	seen          map[string]bool
 	order         []string
@@ -160,6 +169,7 @@ func New(cfg Config) (*Runner, error) {
 		configDigest:  cfg.NativeConfigSHA256,
 		maximumMillis: cfg.MaximumMillis,
 		watchMaximum:  cfg.WatchMaximum,
+		manifest:      cfg.Manifest,
 		seen:          map[string]bool{},
 	}, nil
 }
@@ -290,20 +300,63 @@ func (r *Runner) attempt(ctx context.Context, offer agentwire.Offer) error {
 		return ErrRefused
 	}
 	defer clear(password)
-	reader, e := handoff(password)
+	// Status reports are unverifiable observations. The first profile
+	// invents no counters, no success phase and never state.Outcome; a lost
+	// response is retried once as the identical repeat, which stays a 204 on
+	// the controller. Scanning is reported once, after the first start.
+	scanning := func() { r.report(ctx, expected, phaseScanning, 1, "") }
+	if r.manifest {
+		// The manifest run uses its own pipe with a copy of the one delivered
+		// password; no second grant is fetched for the same execution.
+		manifestPlan := plan
+		manifestPlan.NativeRepositoryID = r.repositoryID
+		copied := append([]byte(nil), password...)
+		lost, waitErr, e := r.launch(ctx, watch, manifestPlan, copied, r.launcher.StartManifest, scanning)
+		if e != nil {
+			return ErrRefused
+		}
+		if lost || waitErr != nil {
+			// Without a confirmed manifest run the data backup never starts:
+			// a data point without its expectation could not be completed.
+			r.finish(ctx, expected, lost, waitErr)
+			return nil
+		}
+		lost, waitErr, e = r.launch(ctx, watch, plan, password, r.launcher.Start, nil)
+		if e != nil {
+			// The manifest point exists; the server-side owner reconciles.
+			r.report(ctx, expected, phaseFailed, 2, errorCodeNativeFailure)
+			return nil
+		}
+		r.finish(ctx, expected, lost, waitErr)
+		return nil
+	}
+	lost, waitErr, e := r.launch(ctx, watch, plan, password, r.launcher.Start, scanning)
 	if e != nil {
 		return ErrRefused
+	}
+	r.finish(ctx, expected, lost, waitErr)
+	return nil
+}
+
+// launch hands the password into a fresh pipe, starts one pinned launcher
+// mode and feeds the plan and bounded heartbeats on the observation's stop
+// gate until the own process group ended. lost reports a cut stop gate; the
+// launcher exit is returned as an observation only.
+func (r *Runner) launch(ctx context.Context, watch Observation, plan sourceexec.Plan, password []byte, start func(context.Context, sourceexec.Plan, *os.File, *os.File) (Execution, error), started func()) (bool, error, error) {
+	reader, e := handoff(password)
+	if e != nil {
+		return false, nil, ErrRefused
 	}
 	control, writer, e := os.Pipe()
 	if e != nil {
 		reader.Close()
-		return ErrRefused
+		return false, nil, ErrRefused
 	}
-	execution, e := r.launcher.Start(ctx, plan, reader, control)
+	execution, e := start(ctx, plan, reader, control)
 	if e != nil {
 		control.Close()
 		writer.Close()
-		return ErrRefused
+		return false, nil, ErrRefused
 	}
 	// The feed writes the plan and bounded heartbeats on the observation's
 	// stop gate: a dead watchdog closes the control end and ends the own
@@ -323,27 +376,29 @@ func (r *Runner) attempt(ctx context.Context, offer agentwire.Offer) error {
 			return offer, e
 		})
 	}()
-	// Status reports are unverifiable observations. The first profile
-	// invents no counters, no success phase and never state.Outcome; a lost
-	// response is retried once as the identical repeat, which stays a 204 on
-	// the controller.
-	r.report(ctx, expected, phaseScanning, 1, "")
+	if started != nil {
+		started()
+	}
 	waitErr := execution.Wait()
 	cancelFeed()
 	<-feedDone
+	return watchdogLost.Load() || watch.Context().Err() != nil, waitErr, nil
+}
+
+// finish reports the terminal observation of the last launcher run.
+func (r *Runner) finish(ctx context.Context, offer agentwire.Offer, lost bool, waitErr error) {
 	switch {
-	case watchdogLost.Load() || watch.Context().Err() != nil:
+	case lost:
 		// The stop gate was cut: no trustworthy process-group observation
 		// remains, so the run reports reconciliation instead of an end.
-		r.report(ctx, expected, phaseAwaiting, 2, "")
+		r.report(ctx, offer, phaseAwaiting, 2, "")
 	case waitErr != nil:
 		// A nonzero launcher end is a blocking observation, never success
 		// authority; the independent completion owner stays the commit owner.
-		r.report(ctx, expected, phaseFailed, 2, errorCodeNativeFailure)
+		r.report(ctx, offer, phaseFailed, 2, errorCodeNativeFailure)
 	default:
-		r.report(ctx, expected, phaseEnded, 2, "")
+		r.report(ctx, offer, phaseEnded, 2, "")
 	}
-	return nil
 }
 
 const (

@@ -18,6 +18,7 @@ import (
 	"ur-backupos/internal/processwatch"
 	"ur-backupos/internal/restoreview"
 	"ur-backupos/internal/sourceguard"
+	"ur-backupos/internal/sourcemanifest"
 	"ur-backupos/internal/strictjson"
 
 	"golang.org/x/sys/unix"
@@ -43,9 +44,35 @@ func CommandOwned(ctx context.Context, launcher, engine, password, source, repos
 	cmd.SysProcAttr.Pdeathsig = unix.SIGKILL
 	return cmd, nil
 }
-func RunOwned(ctx context.Context) int        { return runOwnedMode(ctx, false) }
-func RestoreRunOwned(ctx context.Context) int { return runOwnedMode(ctx, true) }
-func runOwnedMode(ctx context.Context, restore bool) int {
+
+// CommandManifest starts the separate manifest mode over the same fixed roles.
+// Its worker records the held source selection into a private runtime file
+// and backs up only that file with the manifest role tag. The exit is never a
+// manifest receipt; the completion owner reads the native snapshot itself.
+func CommandManifest(ctx context.Context, launcher, engine, password, source, repository, scratch, control, guard *os.File, directory string) (*exec.Cmd, error) {
+	cmd, e := nativeexec.Command(ctx, launcher, []*os.File{engine, password, source, repository, scratch, control, guard}, directory, []string{"manifest"})
+	if e != nil {
+		return nil, e
+	}
+	cmd.SysProcAttr.Pdeathsig = unix.SIGKILL
+	return cmd, nil
+}
+
+// mode selects one fixed supervisor/worker pair; no mode is derived from data.
+type mode int
+
+const (
+	modeBackup mode = iota
+	modeRestore
+	modeManifest
+)
+
+func RunOwned(ctx context.Context) int        { return runOwnedMode(ctx, modeBackup) }
+func RestoreRunOwned(ctx context.Context) int { return runOwnedMode(ctx, modeRestore) }
+
+// RunManifest supervises one manifest run of an existing live-file dispatch.
+func RunManifest(ctx context.Context) int { return runMode(ctx, nil, modeManifest) }
+func runOwnedMode(ctx context.Context, restore mode) int {
 	var held unix.Stat_t
 	flags, e := unix.FcntlInt(11, unix.F_GETFL, 0)
 	if e != nil || flags&unix.O_ACCMODE != unix.O_WRONLY || unix.Fstat(11, &held) != nil || held.Mode&unix.S_IFMT != unix.S_IFIFO {
@@ -199,8 +226,9 @@ func events(ctx context.Context, file *os.File) <-chan event {
 // Run supervises a single existing live-file dispatch. Its exit is NOT a
 // backend receipt or authority to unlock/retry a shared job.
 func Run(ctx context.Context) int                   { return run(ctx, nil) }
-func run(ctx context.Context, receipt *Receipt) int { return runMode(ctx, receipt, false) }
-func runMode(ctx context.Context, receipt *Receipt, restore bool) int {
+func run(ctx context.Context, receipt *Receipt) int { return runMode(ctx, receipt, modeBackup) }
+func runMode(ctx context.Context, receipt *Receipt, kind mode) int {
+	restore := kind == modeRestore
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	f, e := inheritedFiles()
@@ -248,12 +276,20 @@ func runMode(ctx context.Context, receipt *Receipt, restore bool) int {
 		p = Plan{Offer: rp.Offer, MaximumMillis: rp.MaximumMillis, StartBefore: rp.Offer.StartBefore}
 	} else {
 		p, e = DecodePlan(initial.Data, observed)
-		if e != nil || !sourceMatches(p, f) {
+		if e != nil || !sourceMatches(p, f) || (kind == modeManifest && !manifestReady(p)) {
 			return reject("supervisor-plan")
 		}
 	}
 	if receipt != nil {
 		receipt.ExecutionID = p.Offer.ExecutionID
+	}
+	if kind == modeManifest {
+		// Only a file this run creates is ever removed: an existing entry
+		// under the fixed name is not understood and refuses the run.
+		var existing unix.Stat_t
+		if e := unix.Fstatat(8, ManifestName(p), &existing, unix.AT_SYMLINK_NOFOLLOW); e != unix.ENOENT {
+			return reject("supervisor-manifest-exists")
+		}
 	}
 	cutoff := startCutoff(p, observed)
 	tick, e := captureStartTick(cutoff)
@@ -277,11 +313,14 @@ func runMode(ctx context.Context, receipt *Receipt, restore bool) int {
 	defer writer.Close()
 	operation, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	mode := "--worker"
-	if restore {
-		mode = "--restore-worker"
+	workerMode := "--worker"
+	switch kind {
+	case modeRestore:
+		workerMode = "--restore-worker"
+	case modeManifest:
+		workerMode = "--manifest-worker"
 	}
-	worker, e := nativeexec.Command(operation, f.at(3), []*os.File{f.at(4), f.at(5), f.at(6), f.at(7), f.at(8), request, f.at(10)}, "/proc/self/fd/8", []string{mode})
+	worker, e := nativeexec.Command(operation, f.at(3), []*os.File{f.at(4), f.at(5), f.at(6), f.at(7), f.at(8), request, f.at(10)}, "/proc/self/fd/8", []string{workerMode})
 	if e != nil {
 		return 126
 	}
@@ -303,6 +342,13 @@ func runMode(ctx context.Context, receipt *Receipt, restore bool) int {
 	if receipt != nil {
 		*receipt = result
 	}
+	if kind == modeManifest {
+		// The own worker group has ended: remove this execution's private
+		// manifest file. The native snapshot is the only retained copy.
+		if e := unix.Unlinkat(8, ManifestName(p), 0); e != nil && e != unix.ENOENT {
+			return reject("supervisor-manifest-cleanup")
+		}
+	}
 	return result.Exit
 }
 
@@ -322,7 +368,13 @@ func closeForExec() error {
 }
 
 // Worker is only the supervisor's private exec stage. Success never returns.
-func Worker() int {
+func Worker() int { return workerMode(false) }
+
+// ManifestWorker is the manifest mode's private exec stage. It records the
+// held source selection before the engine runs and never reads file contents.
+func ManifestWorker() int { return workerMode(true) }
+
+func workerMode(manifest bool) int {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	f, e := inheritedFiles()
@@ -344,11 +396,20 @@ func Worker() int {
 	}
 	observed := time.Now()
 	p, e := DecodePlan(frame.Plan, observed)
-	if e != nil || !sourceMatches(p, f) {
+	if e != nil || !sourceMatches(p, f) || (manifest && !manifestReady(p)) {
 		return reject("worker-plan")
 	}
 	cutoff := startCutoff(p, observed)
 	args := arguments(p)
+	if manifest {
+		if !startPermitted(p, cutoff, time.Now()) || !startTickPermitted(p, frame.StartTick) {
+			return reject("worker-start-window")
+		}
+		if writeManifest(p, f) != nil {
+			return reject("worker-manifest")
+		}
+		args = manifestArguments(p)
+	}
 	env := []string{"PATH=/usr/bin:/bin", "HOME=/proc/self/fd/8", "TMPDIR=/proc/self/fd/8/tmp", "GOMAXPROCS=2", "TZ=UTC"}
 	if closeForExec() != nil {
 		return reject("worker-descriptors")
@@ -411,4 +472,38 @@ func startTickPermitted(p Plan, deadline int64) bool {
 	}
 	tick, err := monotonicTick()
 	return err == nil && deadline > 0 && tick < deadline
+}
+
+// writeManifest walks the held source root (FD6) without following links and
+// writes the canonical manifest exclusively into a new private file below the
+// held runtime (FD8). An existing file, a changed root or any walk error
+// yields no manifest and no engine start.
+func writeManifest(p Plan, f inherited) error {
+	root, e := os.OpenRoot("/proc/self/fd/6")
+	if e != nil {
+		return ErrPlan
+	}
+	defer root.Close()
+	opened, oe := root.Stat(".")
+	held, he := f.at(6).Stat()
+	if oe != nil || he != nil || !os.SameFile(opened, held) {
+		return ErrPlan
+	}
+	entries, e := sourcemanifest.BuildSelection(root.FS(), p.Profile.Paths, p.Profile.ExcludePaths)
+	if e != nil {
+		return ErrPlan
+	}
+	fd, e := unix.Openat(8, ManifestName(p), unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
+	if e != nil {
+		return ErrPlan
+	}
+	out := os.NewFile(uintptr(fd), "source-manifest")
+	if sourcemanifest.Write(out, manifestBinding(p), entries) != nil || out.Sync() != nil {
+		out.Close()
+		return ErrPlan
+	}
+	if out.Close() != nil || unix.Fsync(8) != nil {
+		return ErrPlan
+	}
+	return nil
 }

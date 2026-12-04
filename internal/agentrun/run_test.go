@@ -157,6 +157,43 @@ type fakeLauncher struct {
 	waitErr    error
 	eof        chan struct{}
 	eofClosed  bool
+	// Manifest mode: recorded starts and configurable start/exit results.
+	manifestStarts    int
+	manifestPlan      sourceexec.Plan
+	manifestPassword  []byte
+	manifestStartErr  error
+	manifestWaitErr   error
+	manifestBeforeRun bool
+}
+
+type manifestExecution struct {
+	control *os.File
+	err     error
+}
+
+func (e *manifestExecution) Wait() error {
+	e.control.Close()
+	return e.err
+}
+
+func (f *fakeLauncher) StartManifest(ctx context.Context, plan sourceexec.Plan, password, control *os.File) (Execution, error) {
+	defer password.Close()
+	data, e := io.ReadAll(io.LimitReader(password, maxPipeBytes))
+	if e != nil || len(data) < 1 || len(data) > agentwire.MaxRepositorySecretBytes {
+		control.Close()
+		return nil, errors.New("fake manifest password pipe failed")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.manifestStarts++
+	f.manifestPlan = plan
+	f.manifestPassword = append([]byte(nil), data...)
+	f.manifestBeforeRun = f.starts == 0
+	if f.manifestStartErr != nil {
+		control.Close()
+		return nil, f.manifestStartErr
+	}
+	return &manifestExecution{control: control, err: f.manifestWaitErr}, nil
 }
 
 func (f *fakeLauncher) Prepare(binding agentwire.Binding) (sourceexec.Plan, error) {
@@ -237,6 +274,7 @@ type fixture struct {
 	identity  string
 	runner    *Runner
 	offer     agentwire.Offer
+	manifest  bool
 }
 
 type grantStub struct {
@@ -295,7 +333,7 @@ func newFixture(t *testing.T, change func(*fixture)) fixture {
 	}
 	if change != nil {
 		change(&f)
-		cfg.AgentID, cfg.Identity = f.identity, f.identity
+		cfg.Manifest = f.manifest
 	}
 	runner, e := New(cfg)
 	if e != nil {
@@ -610,5 +648,77 @@ func TestExecuteReportsFailedTerminalOnWaitError(t *testing.T) {
 	}
 	if _, e := agentwire.DecodeStatus(encoded); e != nil {
 		t.Fatal("reported status violates the wire contract", e)
+	}
+}
+
+func manifestFixture(t *testing.T) fixture {
+	return newFixture(t, func(f *fixture) { f.manifest = true })
+}
+
+func TestManifestRunsFirstWithSamePasswordAndNativeIdentity(t *testing.T) {
+	f := manifestFixture(t)
+	go func() { time.Sleep(50 * time.Millisecond); f.launcher.finish() }()
+	if e := f.runner.Execute(context.Background(), f.offer); e != nil {
+		t.Fatal("manifest run errored", e)
+	}
+	l := f.launcher
+	if l.manifestStarts != 1 || l.started() != 1 || !l.manifestBeforeRun {
+		t.Fatal("manifest did not run once before the data backup", l.manifestStarts, l.started(), l.manifestBeforeRun)
+	}
+	if string(l.manifestPassword) != "synthetic-repository-password" || string(l.password) != string(l.manifestPassword) {
+		t.Fatal("manifest and data run did not receive the one delivered password")
+	}
+	if f.grant.granted() != 1 {
+		t.Fatal("second launcher start fetched a second grant", f.grant.granted())
+	}
+	if l.manifestPlan.NativeRepositoryID != strings.Repeat("7", 64) || l.manifestPlan.Instance != strings.Repeat("9", 32) || !agentwire.SameExecution(l.manifestPlan.Offer, f.offer) {
+		t.Fatal("manifest plan lost its attribution", l.manifestPlan)
+	}
+	if l.plan.NativeRepositoryID != "" || !agentwire.SameExecution(l.plan.Offer, f.offer) {
+		t.Fatal("data plan changed", l.plan)
+	}
+	reports := f.transport.snapshotReports()
+	if len(reports) != 2 || reports[0].status.Phase != "scanning" || reports[0].status.Sequence != 1 || reports[1].status.Phase != "ended" || reports[1].status.Sequence != 2 {
+		t.Fatal("manifest run changed the status sequence", reports)
+	}
+}
+
+func TestManifestFailureNeverStartsDataBackup(t *testing.T) {
+	f := manifestFixture(t)
+	f.launcher.manifestWaitErr = errors.New("manifest run exited nonzero")
+	if e := f.runner.Execute(context.Background(), f.offer); e != nil {
+		t.Fatal("failed manifest errored the run", e)
+	}
+	if f.launcher.manifestStarts != 1 || f.launcher.started() != 0 {
+		t.Fatal("data backup started without a confirmed manifest run", f.launcher.started())
+	}
+	reports := f.transport.snapshotReports()
+	if len(reports) != 2 || reports[1].status.Phase != "failed" || reports[1].status.ErrorCode != "native_failure" || reports[1].status.Sequence != 2 {
+		t.Fatal("manifest failure did not report the failed terminal observation", reports)
+	}
+	if e := f.runner.Execute(context.Background(), f.offer); !errors.Is(e, ErrRefused) || f.launcher.manifestStarts != 1 {
+		t.Fatal("failed manifest execution repeated", e)
+	}
+}
+
+func TestManifestStartRefusalStartsNothingAndReportsNothing(t *testing.T) {
+	f := manifestFixture(t)
+	f.launcher.manifestStartErr = errors.New("manifest launcher refused")
+	if e := f.runner.Execute(context.Background(), f.offer); !errors.Is(e, ErrRefused) {
+		t.Fatal("manifest start refusal accepted", e)
+	}
+	if f.launcher.started() != 0 || len(f.transport.snapshotReports()) != 0 {
+		t.Fatal("refused manifest start reached the data backup or a report")
+	}
+}
+
+func TestManifestStaysOffWithoutOptIn(t *testing.T) {
+	f := newFixture(t, nil)
+	go func() { time.Sleep(50 * time.Millisecond); f.launcher.finish() }()
+	if e := f.runner.Execute(context.Background(), f.offer); e != nil {
+		t.Fatal(e)
+	}
+	if f.launcher.manifestStarts != 0 || f.launcher.started() != 1 {
+		t.Fatal("manifest mode ran without explicit opt-in")
 	}
 }

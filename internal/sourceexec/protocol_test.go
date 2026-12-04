@@ -144,3 +144,54 @@ func TestControllerSnapshotAttributionIsTyped(t *testing.T) {
 		t.Fatal("free instance accepted")
 	}
 }
+
+func TestManifestPlanRequiresAttributionAndBacksUpOnlyTheManifest(t *testing.T) {
+	p := testPlan(t)
+	if manifestReady(p) {
+		t.Fatal("manifest plan without instance and native identity accepted")
+	}
+	p.Instance = strings.Repeat("9", 32)
+	if manifestReady(p) {
+		t.Fatal("manifest plan without native repository identity accepted")
+	}
+	p.NativeRepositoryID = strings.Repeat("7", 64)
+	if !manifestReady(p) {
+		t.Fatal("complete manifest plan refused")
+	}
+	data, _ := json.Marshal(p)
+	if _, e := DecodePlan(data, time.Now()); e != nil {
+		t.Fatal(e)
+	}
+	for _, value := range []string{"7", strings.Repeat("G", 64), strings.Repeat("A", 64), strings.Repeat("7", 66)} {
+		bad := p
+		bad.NativeRepositoryID = value
+		raw, _ := json.Marshal(bad)
+		if _, e := DecodePlan(raw, time.Now()); e == nil {
+			t.Fatal("non-canonical native repository identity accepted", value)
+		}
+	}
+	if ManifestName(p) != "source-manifest-"+p.Offer.ExecutionID {
+		t.Fatal("unexpected manifest name")
+	}
+	args := manifestArguments(p)
+	if args[len(args)-2] != "--" || args[len(args)-1] != ManifestName(p) {
+		t.Fatal("manifest run backs up more than its manifest", args)
+	}
+	var tags []string
+	for i, arg := range args {
+		if arg == "--tag" {
+			tags = append(tags, args[i+1])
+		}
+		if arg == "--exclude" || strings.Contains(arg, p.Profile.Root) {
+			t.Fatal("manifest run names the source", args)
+		}
+	}
+	want := []string{"ubos-instance:" + p.Instance, "ubos-policy:daily", "ubos-job:job", "ubos-execution:" + p.Offer.ExecutionID, "ubos-role:manifest"}
+	if strings.Join(tags, ",") != strings.Join(want, ",") {
+		t.Fatal("manifest attribution differs", tags)
+	}
+	b := manifestBinding(p)
+	if b.Instance != p.Instance || b.NativeRepositoryID != p.NativeRepositoryID || b.SourceID != "source" || b.RepositoryID != "repo" || b.ExecutionID != p.Offer.ExecutionID || b.JobID != "job" || b.PolicyID != "daily" {
+		t.Fatal("manifest header not derived from the plan", b)
+	}
+}
