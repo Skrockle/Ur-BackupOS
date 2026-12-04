@@ -1,10 +1,9 @@
 name: Full CI
 
 on:
-  # Full validation for every check: scheduled daily, manual, for releases
-  # (workflow_call from Development release) and for critical-path changes.
-  schedule:
-    - cron: '17 3 * * *'
+  # PAUSED automatic runs (2026-12-04): Full CI runs only manually, from
+  # Development release (workflow_call), or on demand. Heavy validation runs
+  # locally / on the lab VM (make ci-local, make check).
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -12,24 +11,6 @@ on:
         description: 'Set by Development release; disables development channel publishing for this run'
         type: string
         default: ''
-  push:
-    branches: [main]
-    # Critical paths run the complete validation immediately in addition to
-    # Fast CI: TUF/trust chain, security components, release infrastructure
-    # and the CI definition itself. All other paths validate through Fast CI
-    # plus the daily schedule.
-    paths:
-      - '.github/workflows/**'
-      - '.go-version'
-      - 'go.mod'
-      - 'go.sum'
-      - 'Makefile'
-      - 'deploy/**'
-      - 'internal/pki/**'
-      - 'internal/secrets/**'
-      - 'internal/updates/**'
-      - 'internal/witness/**'
-      - 'internal/agentgrant/**'
 
 permissions:
   contents: read

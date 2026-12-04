@@ -1,10 +1,7 @@
 name: Engine-Pin-Watcher
 
 on:
-  schedule:
-    # Weekly (Monday), away from the daily Full CI run (03:17 UTC). Upstream
-    # rustfs releases are rare; a manual run is available for urgent checks.
-    - cron: '43 5 * * 1'
+  # Schedule paused 2026-12-04 (minimal GitHub CI); manual run only.
   workflow_dispatch:
     inputs:
       dry_run:

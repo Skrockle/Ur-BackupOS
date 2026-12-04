@@ -1,9 +1,19 @@
 GO ?= go
 DIST := .build/dist
 
-.PHONY: check fmt-check vet test race fuzz dist server source-exec clean
+.PHONY: ci-local check fmt-check vet test race fuzz dist server source-exec clean
 
 check: fmt-check vet race
+
+# Everything GitHub CI used to run, for local machines / the lab VM.
+ci-local: fmt-check
+	python3 -m unittest discover -s tools -p test_ci_targeted.py
+	python3 -m unittest discover -s scripts -p test_rustfs_qualification.py
+	$(GO) test -count=1 ./...
+	$(GO) vet ./...
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build ./...
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build ./...
+	$(GO) test -race -count=1 ./...
 
 fmt-check:
 	@test -z "$$(gofmt -l cmd internal)" || { echo 'Run gofmt on the Go sources.'; exit 1; }

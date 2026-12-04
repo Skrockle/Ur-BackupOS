@@ -1,23 +1,8 @@
 name: Fast CI
 
 on:
-  push:
-    branches: [main]
-    # Documentation-only pushes trigger neither Fast CI nor Full CI. The daily
-    # Full CI schedule (03:17 UTC) keeps the signed development channel
-    # publishing; workflow_call/workflow_dispatch runs are unaffected.
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '**/*.md'
-  pull_request:
-    # Draft pull requests run nothing until they are marked ready for review;
-    # workflow_dispatch stays available for an explicit early run.
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '**/*.md'
+  # GitHub CI paused entirely (2026-12-04, Justus): everything is validated
+  # with `make ci-local` on the hermes build VM. Manual run only.
   workflow_dispatch:
 
 permissions:
@@ -35,7 +20,6 @@ env:
 jobs:
   fast:
     name: Unit tests, vet and formatting
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -77,8 +61,7 @@ jobs:
     # merge push to main would only repeat them for the same tree; direct
     # pushes to main are covered by the nightly Full CI race suite.
     if: >-
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft)
-      || github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
