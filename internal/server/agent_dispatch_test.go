@@ -135,8 +135,13 @@ func TestAgentDispatchOwnerBindsRegisteredPolicyBackupAndRenewsLease(t *testing.
 		t.Fatal(err)
 	}
 	registry, _ := agentDispatchRegistry(t, agentDispatchDailyRegistration("agent"))
-	service := agentDispatchTestService(t, store, registry, 0)
-	if err := service.start(ctx); err != nil {
+	// A lease of several seconds keeps the proof independent of scheduler delays.
+	const lease = 4 * time.Second
+	service, err := newAgentDispatchService(store, registry, 1, 100*time.Millisecond, lease, time.Hour, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = service.start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	defer service.Close()
@@ -164,7 +169,7 @@ func TestAgentDispatchOwnerBindsRegisteredPolicyBackupAndRenewsLease(t *testing.
 		t.Fatalf("unregistered policy was claimed: %+v", local)
 	}
 	// The owner keeps the lease alive while the agent runs.
-	time.Sleep(1300 * time.Millisecond)
+	time.Sleep(lease + 300*time.Millisecond)
 	offers, err = store.AgentOffers(ctx, fingerprint, time.Now().UTC())
 	if err != nil || len(offers) != 1 || offers[0].ExecutionID != dispatched.ExecutionID {
 		t.Fatalf("dispatch lease was not renewed: %v %+v", err, offers)
