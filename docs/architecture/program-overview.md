@@ -85,8 +85,8 @@ flowchart LR
   CHECK[urbackupos-check<br/>implementiert: lokale Modellprüfung]
   MODEL[Eigene Modelle: implementiert<br/>Clientqualifikation, Speicherplanung,<br/>Archivabhängigkeiten, striktes JSON]
   RELEASE[urbackupos-release<br/>implementiert: Entwicklungskanal signieren]
-  CI[Gitea Actions: extern<br/>unsere Workflows implementiert]
-  GH[Gitea (historisch GitHub): extern<br/>privates signiertes Entwicklungsrelease]
+  CI[GitHub Actions: extern<br/>unsere Workflows implementiert]
+  GH[GitHub Releases: extern<br/>signiertes Entwicklungsrelease]
   UPDATE[urbackupos-update<br/>implementiert: verifizieren,<br/>aktivieren und lokal zurückfallen]
   TUF[go-tuf / Sigstore: externe Bibliotheken<br/>kryptografische Updateprüfung]
   INST[Installierter Entwicklungssatz<br/>check und update]
@@ -130,7 +130,7 @@ Der Entwicklungs-Updater verteilt derzeit nur `urbackupos-check` und `urbackupos
 | Speicher | Planung, sichere Operationsvorschau und später Helper | Rocky, RustFS EC:2, LUKS2, XFS | RAID6-Kapazitätsmodell implementiert (historisch); EC:2-Set mit Kaltstart-/Heal-/Stromausfallnachweisen am 14.11.2026 belegt; produktiver Adapter folgt. |
 | Datenbank-/VM-Konsistenz | Gemeinsame Adapter und Ablaufsteuerung | PostgreSQL-/MariaDB-/MySQL-Werkzeuge, libvirt, Betriebssystemfunktionen | PITR-Labornachweis (PostgreSQL, Schema 17) belegt; produktive Job-Integration und MariaDB/MySQL offen. |
 | Monitoring | Go-Snapshotvertrag, Validierung, Metrikhandler, Laborkonfiguration | Prometheus-Go-Client, Node Exporter, Prometheus, optional Grafana | Interner Handler implementiert; Exporterbootstrap dokumentiert; Produktintegration offen. |
-| Entwicklungsupdates | Checker, Publisher, Updater, gemeinsame Verifikation/Aktivierung und CI-Konfiguration | Gitea/Actions (historisch GitHub), go-tuf, Sigstore | Implementiert und begrenzt nachgewiesen; kein produktives Applianceupdate. |
+| Entwicklungsupdates | Checker, Publisher, Updater, gemeinsame Verifikation/Aktivierung und CI-Konfiguration | GitHub Actions/Releases (bis 3.12.2026 Gitea), go-tuf, Sigstore | Implementiert und begrenzt nachgewiesen; kein produktives Applianceupdate. |
 
 **Lesereihenfolge:** [README](../../README.md) → [Roadmap](../superpowers/plans/2026-10-25-implementation-roadmap.md) → [Anforderungen](../requirements/software-requirements.md). Der [QNAP-Teilplan](../superpowers/plans/2026-10-26-qnap-source-qualification.md) beschreibt die neue App; die [Updateanleitung](../development/2026-10-25-development-updates.md) dokumentiert den bestehenden Kanal.
 

@@ -241,6 +241,11 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		t.Fatal("invalid or secret-bearing offer")
 	}
 	call(adminClient, "GET", "/api/v1/agent/offers", nil, 403)
+	// Without the dispatch owner the grant route releases nothing, and only the
+	// agent role reaches it at all.
+	grant := agentwire.GrantRequest{ProtocolVersion: agentwire.GrantVersion, JobID: claim.ID, ExecutionID: claim.ExecutionID}
+	call(oldClient, "POST", "/api/v1/agent/grant", grant, 404)
+	call(adminClient, "POST", "/api/v1/agent/grant", grant, 403)
 	observation := agentwire.Status{ProtocolVersion: 1, JobID: claim.ID, ExecutionID: claim.ExecutionID, Sequence: 1, Phase: "uploading"}
 	var productFirst, productSecond *agentclient.Client
 	var firstWatch, secondWatch *agentclient.Watch
@@ -282,6 +287,10 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 	}{
 		{"GET", "/api/v1/agent/offers?source=foreign", "", "", 400},
 		{"POST", "/api/v1/agent/offers", "{}", "", 405},
+		{"GET", "/api/v1/agent/grant", "", "", 405},
+		{"POST", "/api/v1/agent/grant", `{"protocol_version":1,"job_id":"job","execution_id":"abc"}`, "", 400},
+		{"POST", "/api/v1/agent/grant", `{"protocol_version":1,"job_id":"job","execution_id":"` + strings.Repeat("a", 32) + `","recipient":"age1x"}`, "", 400},
+		{"POST", "/api/v1/agent/grant", "{}", "https://untrusted.invalid", 400},
 		{"GET", "/api/v1/agent/offers", "", "https://untrusted.invalid", 400},
 		{"POST", "/api/v1/agent/status", strings.Repeat(" ", agentwire.MaxStatusBytes) + "{}", "", 400},
 		{"POST", "/api/v1/agent/status", `{"command":"untrusted"}`, "", 400},

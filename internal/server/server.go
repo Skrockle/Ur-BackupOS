@@ -272,6 +272,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	}
 	var jobService *localJobService
 	inflight := make(chan struct{}, 8)
+	// dispatch is assigned below once the profile qualified; the handler reads
+	// it only for the grant route, which stays unavailable while it is nil.
+	var dispatch *agentDispatchService
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -343,7 +346,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			serveRotation(w, r, persistent, roots, principals)
 			return
 		}
-		if cfg.ManagedIdentities && (r.URL.Path == "/api/v1/agent/offers" || r.URL.Path == "/api/v1/agent/status") {
+		if cfg.ManagedIdentities && (r.URL.Path == "/api/v1/agent/offers" || r.URL.Path == "/api/v1/agent/status" || r.URL.Path == "/api/v1/agent/grant") {
 			if principal.Role != access.Agent {
 				http.Error(w, "access denied", http.StatusForbidden)
 				return
@@ -355,6 +358,8 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			if r.URL.Path == "/api/v1/agent/offers" {
 				serveAgentOffers(w, r, persistent, fp)
+			} else if r.URL.Path == "/api/v1/agent/grant" {
+				serveAgentGrant(w, r, persistent, dispatch, fp)
 			} else {
 				serveAgentStatus(w, r, persistent, fp)
 			}
@@ -500,7 +505,6 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 	}
-	var dispatch *agentDispatchService
 	if cfg.AgentDispatch != nil {
 		dispatch, err = newAgentDispatch(cfg, persistent, recoveryAdmin)
 		if err != nil {

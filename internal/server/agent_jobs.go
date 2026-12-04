@@ -39,3 +39,41 @@ func serveAgentStatus(w http.ResponseWriter, r *http.Request, store *state.Store
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// serveAgentGrant delivers one recipient-encrypted repository secret for an
+// execution the dispatch owner holds. Without the dispatch owner or a configured
+// vault identity the route is unavailable. Every refusal looks the same, so the
+// response reveals neither job state nor registration.
+func serveAgentGrant(w http.ResponseWriter, r *http.Request, store *state.Store, dispatch *agentDispatchService, fingerprint string) {
+	var request agentwire.GrantRequest
+	if !readAgentJSON(w, r, store, &request) {
+		return
+	}
+	data, e := json.Marshal(request)
+	if e != nil {
+		denyIdentity(w, r, store, http.StatusBadRequest)
+		return
+	}
+	if request, e = agentwire.DecodeGrantRequest(data); e != nil {
+		denyIdentity(w, r, store, http.StatusBadRequest)
+		return
+	}
+	if dispatch == nil || dispatch.vaultIdentity == "" {
+		denyIdentity(w, r, store, http.StatusNotFound)
+		return
+	}
+	sealed, e := dispatch.grant(r.Context(), fingerprint, request)
+	if e != nil {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	defer clear(sealed)
+	body, e := json.Marshal(agentwire.GrantResponse{Format: 1, Envelope: sealed})
+	if e != nil || len(body) > agentwire.MaxGrantResponseBytes {
+		denyIdentity(w, r, store, http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(body)
+}

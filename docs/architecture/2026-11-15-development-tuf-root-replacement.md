@@ -1,5 +1,7 @@
 # Ersatz des TUF-Trust-Roots des nativen Entwicklungskanals
 
+> **Hinweis (4. Dezember 2026):** Seit dem Umzug am 3. Dezember 2026 liegen Updatequelle und Secret `DEVELOPMENT_TUF_KEYS` auf GitHub (Repository-Secret, Releases `dev-N`); die Gitea-Angaben unten beschreiben den damaligen Stand. Siehe [CI/CD-Architektur](../development/ci-cd-architecture.md).
+
 Stand: 15. November 2026. Verantwortlich: Hermes Agent (Auftrag Justus); Review durch die Full-CI-Signierung und die erste erfolgreiche Publikation. Status: **angenommen** — nachgewiesen mit Run 120 auf Gitea (15. November 2026): Gate grün, Signierung mit dem neuen Root erfolgreich, Tag `dev-113-2c5faa5412a7` zeigt exakt auf den geprüften Commit, Prerelease mit zehn Assets veröffentlicht. Betroffen: nativer Entwicklungskanal (`urbackupos-check`/`urbackupos-update`, TUF-Vertrauenskette, `deploy/updates/development-root.json`, Repository-Secret `DEVELOPMENT_TUF_KEYS`). Anforderungen: REQ-OPS-001/002/004; SEC-001/003/006/008/011/018/020/021. Vorherige Entscheidung: [Nativer Entwicklungskanal](../development/2026-10-25-development-updates.md).
 
 ## Kontext und Auslöser

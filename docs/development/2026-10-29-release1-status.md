@@ -1,6 +1,8 @@
 # Release 1: tatsächlicher Stand und Laborlücke
 
-Stand 31. Oktober 2026. Einstieg: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
+> **Hinweis (4. Dezember 2026):** Diese Seite ist ein Zwischenstand vom 31. Oktober 2026 und nennt die damaligen GitHub-Archivnummern (#13–#37). Den aktuellen Stand führt die [Roadmap #71](https://github.com/Skrockle/Ur-BackupOS/issues/71); inzwischen sind unter anderem AP03, AP04, AP07 und AP08 auf Entwicklungs-/VM-Stufe abgenommen. Die neuen Nummern stehen in der [Issue-Zuordnung](2026-12-03-github-issue-mapping.md).
+
+Stand 31. Oktober 2026. Einstieg damals: [Roadmap #37](https://github.com/Skrockle/Ur-BackupOS/issues/37), heute [#71](https://github.com/Skrockle/Ur-BackupOS/issues/71). v1 ist **kein Releasekandidat**. Zwei Grundlagenpakete (#11/#12) sind auf ihrer dokumentierten Orchestrierungsstufe abgenommen; die übrigen 20 v1-Pakete haben offene Abnahmen. Daraus lässt sich kein seriöser Prozentfortschritt oder Releasetermin ableiten.
 
 ## Was implementiert ist
 

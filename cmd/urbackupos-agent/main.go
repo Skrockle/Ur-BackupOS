@@ -93,15 +93,26 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return errors.New("bounded agent transport unavailable")
 	}
 	defer client.Close()
+	// Without a pre-placed lab envelope the agent asks the controller's
+	// dispatch owner for the envelope of exactly the offered execution. Either
+	// way agentrun opens it only against the offer and local repository pins.
+	grant := func(offer agentwire.Offer) ([]byte, error) {
+		return updates.ReadLocal(cfg.GrantFile, agentwire.MaxSecretPayloadBytes, true)
+	}
+	if cfg.GrantFile == "" {
+		grant = func(offer agentwire.Offer) ([]byte, error) {
+			operation, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			return client.Grant(operation, offer)
+		}
+	}
 	runner, e := agentrun.New(agentrun.Config{
 		Poll: client.Poll,
 		Watch: func(ctx context.Context, offer agentwire.Offer, maximum time.Duration) (agentrun.Observation, error) {
 			return client.Watch(ctx, offer, maximum)
 		},
 		Report: client.Report,
-		Grant: func(offer agentwire.Offer) ([]byte, error) {
-			return updates.ReadLocal(cfg.GrantFile, agentwire.MaxSecretPayloadBytes, true)
-		},
+		Grant:  grant,
 		Launcher: agentrun.NativeLauncher{
 			LauncherPath:   cfg.Launcher.LauncherPath,
 			LauncherSHA256: cfg.Launcher.LauncherSHA256,
@@ -145,7 +156,11 @@ func validAgentConfig(cfg agentConfig) bool {
 	if cfg.MaximumMillis < 1 || cfg.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || cfg.WatchMillis < 1 || cfg.WatchMillis > int64(7*24*time.Hour/time.Millisecond) || cfg.PollMillis < 1000 || cfg.PollMillis > int64(time.Hour/time.Millisecond) {
 		return false
 	}
-	launcher := []string{cfg.Launcher.LauncherPath, cfg.Launcher.EnginePath, cfg.Launcher.ProfileDir, cfg.Launcher.RepositoryPath, cfg.Launcher.RuntimeDir, cfg.ServerCAFile, cfg.ClientCAFile, cfg.RequestDirectory, cfg.IdentityFile, cfg.CertificateFile, cfg.GrantIdentityFile, cfg.GrantFile}
+	launcher := []string{cfg.Launcher.LauncherPath, cfg.Launcher.EnginePath, cfg.Launcher.ProfileDir, cfg.Launcher.RepositoryPath, cfg.Launcher.RuntimeDir, cfg.ServerCAFile, cfg.ClientCAFile, cfg.RequestDirectory, cfg.IdentityFile, cfg.CertificateFile, cfg.GrantIdentityFile}
+	if cfg.GrantFile != "" {
+		// Optional pre-placed lab envelope; empty means controller delivery.
+		launcher = append(launcher, cfg.GrantFile)
+	}
 	for _, path := range launcher {
 		if !privatePath(path) {
 			return false
