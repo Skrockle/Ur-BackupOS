@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 4. Dezember 2026, Projektentwicklung (Claude, Auftrag Justus); **vorgeschlagen, nicht angenommen und nicht implementiert**. Die Wahl der Belegquelle liegt bei Justus. [AP05/#52](https://github.com/Skrockle/Ur-BackupOS/issues/52); REQ-CLIENT-001/002, REQ-JOB-001, REQ-DATA-001; SEC-006/008/011/012/017/018.
+- 4. Dezember 2026, Projektentwicklung (Claude, Auftrag Justus); **vorläufig entschieden**: Justus hat am 4. Dezember 2026 Option 4 gewählt. Umsetzung in Schritten; die Quarantäne bleibt bis zum vollständigen Nachweis. [AP05/#52](https://github.com/Skrockle/Ur-BackupOS/issues/52); REQ-CLIENT-001/002, REQ-JOB-001, REQ-DATA-001; SEC-006/008/011/012/017/018.
 - Problem: Die [Completion-Quarantäne](2026-11-24-agent-completion-containment.md) sperrt den automatischen Agentenabschluss, bis ein unabhängiger Beleg für den erwarteten Dateiumfang vorliegt. Der [Soll/Ist-Abgleich](2026-12-01-agent-independent-selection-proof.md) existiert als lesender Baustein (`VerifySelection`), aber ohne Produktionslieferanten für das Soll. Seit der [Grant-Entscheidung](2026-12-04-agent-dispatch-grant.md) kann ein Agentenlauf unter dem Dispatch-Owner starten; ohne diesen Lieferanten kann er nicht committen.
 - Bekanntes Loch: Ein nativer Teilsnapshot mit korrekten Execution-Tags und Agentenmeldung `ended` ist heute nicht von einem vollständigen Lauf unterscheidbar ([Nachweis fehlende Rechte](../development/2026-12-02-agent-missing-rights.md): die Engine erzeugte trotz unlesbarer Datei einen Punkt).
 
@@ -32,6 +32,12 @@
 6. **Wiederherstellung:** Unberührt; der Manifestsnapshot ist kein Restoreziel. Produkt-Restore filtert ihn aus.
 7. **Gegenmaßnahmen und Alternativen:** Positives, unabhängig erzeugtes Soll statt Schluss aus Schweigen; Ablage im Repository statt neuer Endpunkt. Verworfen: Soll aus dem Agenten, Teilmengenvergleich, Inhaltshash als Pflicht (doppelte Quell-IO).
 8. **Restrisiken und offene Fragen:** (a) kompromittierter Client (bestehende Grenze); (b) Live-Quellen ohne Konsistenzprofil scheitern fail-closed, bis ein Dateisystemsnapshot-Profil qualifiziert ist; (c) Speicher- und Zeitbedarf des Baumvergleichs für große Quellen muss gemessen werden; (d) Retention-Kopplung beider Snapshots.
+
+## Umsetzungsstand
+
+- **Schritt 1 (4. Dezember 2026):** Format 2 und Abgleich als Baustein. `internal/sourcemanifest`: `Build` über ein `fs.FS` ohne Linkverfolgung (z. B. `os.Root.FS()` der gehaltenen Wurzel), Sonderdateien abgelehnt; kanonisches Zeilenformat mit `Write`/`Read` (strikte Felder, sortierte eindeutige Pfade, deklarierte Anzahl, explizite Elternverzeichnisse); `Compare` exakt. `internal/restic`: `AgentCompletion.VerifyManifest` projiziert den authentifizierten nativen Katalog des verifizierten Datenpunkts und vergleicht; Bindungsfehler werden vor Vault-/Enginezugriff abgelehnt. Kein Aufrufer im Produkt, keine Änderung an der Quarantäne.
+- **Schritt 2 (offen):** Erzeugung im Launcher und Ablage als Manifestsnapshot über `--stdin`.
+- **Schritt 3 (offen):** Lesen des Manifestsnapshots im Completion-Owner, Admission in der Resolve-Transaktion, nativer VM-Lauf, separate Entscheidung zur Quarantäne.
 
 ## Nachweis und Freigabe (geplant)
 
