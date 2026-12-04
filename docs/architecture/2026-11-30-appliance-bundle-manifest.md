@@ -22,3 +22,13 @@ Die Stufe `appliance-bundle-verify` erweitert das Manifest um echte Dateinachwei
 - `files_root` muss ein existierendes Verzeichnis sein; die Abgeleiteten Dateinamen sind durch die Zeichenprüfung der Manifeststufe traversalfrei. Kein Netzwerk-, Geräte-, Schreib- oder Prozeßzugriff; keine Ausführung von Dateien.
 - Die Ausgabe ist das kanonische Manifest plus Verifikationsfelder (`files_root`, `files_verified`, `verified`) — weiterhin ohne Zeitstempel und deterministisch.
 - **Keine Signaturprüfung in dieser Stufe:** SHA-256-Gleichheit beweist Integrität gegen die Vorgabe, nicht Herkunft oder Authentizität. Die GPG-Kette echter Rocky-Pakete (gepinnter Key, `repomd.xml.asc`, natives `rpmkeys`) ist ein separater, explizit zu qualifizierender Schritt und bleibt Voraussetzung für jede Releasefreigabe. Auch die verifizierte Stufe ist keine Installations-, Update- oder Produktfreigabe.
+
+## Zusatzstufe Signaturprüfung (4. Dezember 2026, vorläufig entschieden)
+
+Der Befehl `appliance-bundle-signatures` führt zuerst die vollständige Dateiverifikation aus und prüft danach jedes RPM gegen einen **gepinnten** OpenPGP-Schlüssel. Eingabe zusätzlich: `key_file` (absoluter Pfad, reguläre Datei bis 1 MiB) und `key_sha256` (64 Hex). Die Schlüsseldatei wird vor jeder Verwendung gegen diesen Digest geprüft; ein ausgetauschter Schlüssel wird ohne Import abgewiesen.
+
+- Die Prüfung läuft mit dem nativen `/usr/bin/rpmkeys` in einer frischen, temporären RPM-Datenbank (`--dbpath`): Import des gepinnten Schlüssels, dann `--checksig` je Paket. Die System-RPM-Datenbank und das Dateiverzeichnis werden nicht verändert. Kein Netzwerk, keine Shell, leere Umgebung, 60 s Zeitlimit, begrenzte Ausgabe.
+- Akzeptiert wird nur die positive Aussage `signatures OK`; `NOT OK`, `NOKEY`, `BAD`, unsignierte Pakete, Import- oder Startfehler führen fail-closed zu einer Ablehnung ohne Ausgabe.
+- Komponenten (Ur-BackupOS-Binärdateien) sind keine RPMs und tragen hier keine Signatur; ihre Herkunft bleibt Aufgabe der Release-Signaturkette (#64).
+- Die Ausgabe ergänzt `key_sha256`, `signatures_verified`, `signed_verified`.
+- Grenzen: Der Pin der Schlüsseldatei ersetzt nicht die Beschaffung des Rocky-Release-Schlüssels über einen vertrauenswürdigen Weg; `repomd.xml.asc` und die Repository-Metadaten werden nicht geprüft. Der Go-Test verwendet eine Attrappe für rpmkeys; der Nachweis mit echtem `rpmkeys` und einem echt signierten Paket läuft getrennt auf dem Laborhost. Keine Installations- oder Updatefreigabe; Kriterium 2 von #72 bleibt offen, bis echte Rocky-Pakete so geprüft gebündelt sind.
