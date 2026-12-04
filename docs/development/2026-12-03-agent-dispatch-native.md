@@ -23,6 +23,8 @@ Profil: `workers` 3, `poll_millis` 200, `lease_millis` 3000, `max_run_millis` 60
 - RED-Kontrolle: ohne `startRenewal` im Owner scheitert der Test nach 3,3 s mit `dispatch lease was not renewed`.
 - `go vet ./...`, `make fmt-check`, `go test ./...` ohne Opt-ins gruen.
 
+- Labor-VM `ur-backupos-dev` (192.168.1.173), 4. Dezember 2026, unprivilegiert als UID 1000, Kernel 6.12.0-211.68.1.el10_2.x86_64: PASS, 86,69 s; Laufgrenze beendete die Erneuerung nach 62,2 s. Commit `896b74a`; Testbinary auf `hermescoding-vm` (192.168.1.68) mit go1.27.4 linux/amd64, `GOTOOLCHAIN=local`, `CGO_ENABLED=0 go test -c -trimpath` gebaut, SHA-256 `71d8ed0d5456cf81f946e88a422d4c88e27bc6ceae3ac6cb613d393111332b47` auf Bauhost und VM identisch. Verzeichnis `/home/admin/ap05-dispatch.wFKOkYdS`, Log `native.log`; Laborwurzel `runs/` nach dem Lauf leer. Kein sudo, keine Installation.
+
 Aufruf (keine Engine noetig, privates 0700-Elternverzeichnis):
 
 ```bash
@@ -34,6 +36,5 @@ URBACKUPOS_NATIVE_LAB_PARENT=/ABS/private-lab-runs \
 
 ## Offen
 
-- Lauf auf der Labor-VM 192.168.1.173 als UID 1000 mit Dauer, Logpfad und Binary-SHA-256.
 - Secret-Zustellung an den Agenten unter dem Produktions-Owner: seit 4. Dezember 2026 per [Grant-Endpunkt](../architecture/2026-12-04-agent-dispatch-grant.md) umgesetzt (Unit-/mTLS-Tests, kein VM-Nachweis). Offen bleibt der Ende-zu-Ende-Lauf mit Agententod, Commit und Produkt-Restore.
 - Safe-Retry mit `reconcile_quiet_millis` (mindestens 1 h), Liveness-Beleg, Aktivierung im Labor, Produktfreigabe.
