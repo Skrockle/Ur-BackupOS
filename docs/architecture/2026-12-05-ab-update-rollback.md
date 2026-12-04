@@ -8,25 +8,25 @@ Eine **Slot-Wechsel-Zustandsmaschine** (`internal/slotswitch`) mit festen Schnit
 
 ## Ablauf
 
-1. `Begin(version, digest)`: Journal `idle -> preparing`. Auftragsannahme sperren (`Gate.Close`), laufende Aufträge nicht abbrechen, sondern abwarten (`Gate.Drained`).
-2. Verwaltungszustand sichern (`StateBackup.Backup`) und die Sicherung prüfen, **bevor** ein Schema geändert wird.
-3. Inaktiven Slot vollständig synchronisieren und gegen den signierten Digest lesen (`Slots.SyncInactive`, `Slots.Verify`). Erst bei Erfolg: Journal `-> synced`.
-4. Bootloader: nächster Start einmalig in den neuen Slot (`Boot.TryOnce(slot)`), Standard bleibt der alte Slot. Journal `-> trying`. Neustart macht der Aufrufer.
-5. Nach dem Start: `Resume()`. Läuft der neue Slot und ist gesund (`Health.Check`), setzt `Boot.SetDefault(neu)` den Slot dauerhaft (`-> confirmed`). Sonst oder bei Startfehler: Rollback auf den alten Slot (`-> rolledback`).
-6. In beiden Fällen: native Punkte abgleichen (`Reconciler.Reconcile`), erst danach `Gate.Open`. Schlägt der Abgleich fehl, bleibt die Annahme gesperrt und das Journal in `reconcile`.
+1. `Begin(version, digest)` nimmt eine Dateisperre (flock, Begin und Resume sind gegenseitig ausgeschlossen). Erlaubt nur, wenn Journal leer/fertig ist, **der laufende Slot der bestätigte Standard-Slot ist** und kein Einmal-Start armiert ist. So wird nie der einzige gute Slot überschrieben.
+2. Journal `preparing`, Auftragsannahme sperren (`Gate.Close`), laufende Aufträge abwarten (`Drained`).
+3. Verwaltungszustand sichern und die Sicherung prüfen, **bevor** ein Schema geändert wird.
+4. Inaktiven Slot synchronisieren und gegen den signierten Digest lesen. Journal `synced`.
+5. Journal `trying` mit der Boot-ID **vor** `Boot.TryOnce(neu)`, damit ein Absturz dazwischen nicht als „synced“ gelesen wird. Schlägt TryOnce fehl: `ClearTry`, Abbruch, Abgleich, Öffnen. Neustart macht der Aufrufer.
+6. `Resume()` bei jedem Dienststart und nach dem Neustart: Bei unveränderter Boot-ID wird nichts entschieden (ist der Einmal-Start nicht armiert, Abbruch mit `ClearTry`). Bei geänderter Boot-ID: läuft der neue Slot und ist gesund (bis zu 3 Versuche), `SetDefault(neu)`, bestätigt. Läuft der neue Slot krank: `ClearTry`, `SetDefault(alt)`, Zustand `rollback`, **Annahme bleibt zu**, bis der alte Slot tatsächlich läuft. Fiel der Start auf den alten Slot zurück: Rollback sofort abgeschlossen.
+7. In jedem Ende: native Punkte abgleichen, erst danach `Gate.Open`. Schlägt der Abgleich fehl, bleibt die Annahme gesperrt.
 
 ## Wiederaufnahme
 
-Das Journal (0600, atomar ersetzt, fsync von Datei und Verzeichnis) ist die einzige Wahrheit. `Resume()` ist idempotent und liest den Schritt: Abbruch in `preparing`/`synced` führt zurück (Slot nicht aktiv, Annahme wieder öffnen nach Abgleich); in `trying` entscheidet der tatsächlich laufende Slot (`Boot.Running`); `reconcile` wiederholt den Abgleich. Unbekannte oder widersprüchliche Journale halten die Annahme gesperrt (fail-closed).
+Das Journal (0600, atomar ersetzt, fsync, strenge Prüfung inkl. Schritt/Ergebnis-Passung und ohne Nachlauftext) ist die einzige Wahrheit; `Resume()` ist idempotent. Unbekannte oder widersprüchliche Zustände halten die Annahme gesperrt (fail-closed).
 
 ## Sicherheitsbewertung
 
-- Nur ein Update gleichzeitig (Sperrdatei plus Journalzustand). Ein zweites `Begin` im laufenden Zustand wird verweigert.
-- Fail-closed: bei jedem Fehler nach dem Sperren bleibt die Annahme zu, bis der Abgleich erfolgreich war.
-- Der Digest kommt aus der TUF-geprüften Quelle; die Maschine vertraut keinem Slot-Inhalt, der nicht gegen diesen Digest gelesen wurde.
-- Der alte Slot wird nie überschrieben, solange der neue nicht bestätigt ist; Rollback ist nur ein Bootloader-Umschalten.
-- Grenzen: kein Beweis für echten Stromausfall und echten Bootloader (kein VM-Neustart erlaubt); Rollback eines Schema-Updates stellt die Sicherung aus Schritt 2 her, das ist hier nur als Schnittstelle (`StateBackup.Restore`) vorgesehen.
+- Nur ein Update gleichzeitig: flock plus Journalzustand.
+- Der Digest kommt aus der TUF-geprüften Quelle; kein Slot-Inhalt wird ohne Lesen gegen diesen Digest vertraut.
+- Der bestätigte Standard-Slot wird nie überschrieben; Rollback ist nur Bootloader-Umschalten.
+- Grenzen: kein Beweis mit echtem Bootloader oder Stromausfall (kein VM-Neustart erlaubt). **Nicht Teil dieses Schritts:** Wiederherstellen der Zustandssicherung nach einer Schema-Migration. Die Sicherung wird erstellt und geprüft; ein Rückspielen beim Rollback ist ein eigener Folgeschritt mit Migrationsbeweis.
 
 ## Tests
 
-Fake-Schnittstellen mit Fehlerinjektion an jedem Schritt: Sync-/Verify-Fehler, Sicherungsfehler, Startfehler (alter Slot läuft nach Neustart), Gesundheitsfehler, Abbruch (Absturz) nach jedem Journalschritt mit anschließendem `Resume`, Abgleichfehler hält Annahme gesperrt, Doppel-`Begin`.
+Fake-Schnittstellen mit Fehlerinjektion: Sync-/Verify-/Sicherungs-/TryOnce-Fehler, Startfehler, kranker Slot (Rollback wartet auf Neustart, zweites Begin verweigert), Resume vor dem Neustart, Absturz vor/nach TryOnce, Abgleichfehler, parallele Begin (20 Läufe), strenge Journalprüfung.

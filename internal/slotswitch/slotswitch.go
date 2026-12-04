@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 type Slot string
@@ -34,6 +35,7 @@ const (
 	StepPreparing Step = "preparing"
 	StepSynced    Step = "synced"
 	StepTrying    Step = "trying"
+	StepRollback  Step = "rollback"
 	StepReconcile Step = "reconcile"
 	StepDone      Step = "done"
 )
@@ -66,7 +68,14 @@ type Slots interface {
 
 type Boot interface {
 	Running(ctx context.Context) (Slot, error)
+	// Default is the slot a normal boot starts.
+	Default(ctx context.Context) (Slot, error)
+	// BootID changes with every system boot.
+	BootID(ctx context.Context) (string, error)
+	// Pending is the slot armed for a one-shot boot, or "" if none.
+	Pending(ctx context.Context) (Slot, error)
 	TryOnce(ctx context.Context, slot Slot) error
+	ClearTry(ctx context.Context) error
 	SetDefault(ctx context.Context, slot Slot) error
 }
 
@@ -78,13 +87,16 @@ type Reconciler interface {
 	Reconcile(ctx context.Context) error
 }
 
+// Attempts and Wait govern the health check after the new slot started.
 type Deps struct {
-	Gate       Gate
-	Backup     StateBackup
-	Slots      Slots
-	Boot       Boot
-	Health     Health
-	Reconciler Reconciler
+	HealthAttempts int
+	HealthWait     time.Duration
+	Gate           Gate
+	Backup         StateBackup
+	Slots          Slots
+	Boot           Boot
+	Health         Health
+	Reconciler     Reconciler
 }
 
 type Journal struct {
@@ -95,6 +107,7 @@ type Journal struct {
 	Old     Slot    `json:"old,omitempty"`
 	New     Slot    `json:"new,omitempty"`
 	Backup  string  `json:"backup,omitempty"`
+	BootID  string  `json:"boot_id,omitempty"`
 }
 
 var (
@@ -134,7 +147,7 @@ func (m *Machine) Journal() (Journal, error) {
 	var j Journal
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err = dec.Decode(&j); err != nil || !j.valid() {
+	if err = dec.Decode(&j); err != nil || dec.More() || !j.valid() {
 		return Journal{}, errors.New("slotswitch: invalid journal")
 	}
 	return j, nil
@@ -144,7 +157,7 @@ func (j Journal) valid() bool {
 	switch j.Step {
 	case StepIdle:
 		return true
-	case StepPreparing, StepSynced, StepTrying, StepReconcile, StepDone:
+	case StepPreparing, StepSynced, StepTrying, StepRollback, StepReconcile, StepDone:
 	default:
 		return false
 	}
@@ -154,12 +167,16 @@ func (j Journal) valid() bool {
 	if (j.Old != SlotA && j.Old != SlotB) || j.New != j.Old.Other() {
 		return false
 	}
-	switch j.Outcome {
-	case OutcomeNone, OutcomeConfirmed, OutcomeRolledBack, OutcomeAborted:
+	switch j.Step {
+	case StepPreparing, StepSynced:
+		return j.Outcome == OutcomeNone
+	case StepTrying:
+		return j.Outcome == OutcomeNone && j.BootID != ""
+	case StepRollback:
+		return j.Outcome == OutcomeRolledBack
 	default:
-		return false
+		return j.Outcome != OutcomeNone
 	}
-	return true
 }
 
 func (m *Machine) save(j Journal) error {
@@ -194,11 +211,16 @@ func (m *Machine) save(j Journal) error {
 }
 
 // Begin runs steps 1-4. On success the caller reboots and calls Resume. Any
-// failure after the gate is closed leaves intake closed until Resume reconciles.
+// failure after the gate is closed leaves intake closed until it is reconciled.
 func (m *Machine) Begin(ctx context.Context, version, digest string) error {
 	if !versionPattern.MatchString(version) || !digestPattern.MatchString(digest) {
 		return errors.New("slotswitch: invalid version or digest")
 	}
+	unlock, err := m.lock()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	cur, err := m.Journal()
 	if err != nil {
 		return err
@@ -210,8 +232,17 @@ func (m *Machine) Begin(ctx context.Context, version, digest string) error {
 	if err != nil {
 		return err
 	}
-	if running != SlotA && running != SlotB {
-		return errors.New("slotswitch: unknown running slot")
+	def, err := m.deps.Boot.Default(ctx)
+	if err != nil {
+		return err
+	}
+	// Only the confirmed default slot may be the "old" slot, so the one good
+	// slot is never the sync target.
+	if (running != SlotA && running != SlotB) || running != def {
+		return errors.New("slotswitch: running slot is not the confirmed default slot")
+	}
+	if pend, perr := m.deps.Boot.Pending(ctx); perr != nil || pend != "" {
+		return errors.New("slotswitch: a one-shot boot is already armed")
 	}
 	j := Journal{Step: StepPreparing, Version: version, Digest: digest, Old: running, New: running.Other()}
 	if err = m.save(j); err != nil {
@@ -241,25 +272,64 @@ func (m *Machine) Begin(ctx context.Context, version, digest string) error {
 	if err = m.save(j); err != nil {
 		return err
 	}
-	if err = m.deps.Boot.TryOnce(ctx, j.New); err != nil {
-		return m.abort(ctx, j, fmt.Errorf("bootloader: %w", err))
+	bootID, err := m.deps.Boot.BootID(ctx)
+	if err != nil || bootID == "" {
+		return m.abort(ctx, j, errors.New("boot id unavailable"))
 	}
-	j.Step = StepTrying
-	return m.save(j)
+	// Journal first: a crash after TryOnce must find "trying", not "synced".
+	j.Step, j.BootID = StepTrying, bootID
+	if err = m.save(j); err != nil {
+		return err
+	}
+	if err = m.deps.Boot.TryOnce(ctx, j.New); err != nil {
+		return m.abort(ctx, j, fmt.Errorf("bootloader: %w", errors.Join(err, m.deps.Boot.ClearTry(ctx))))
+	}
+	return nil
 }
 
 // abort ends an update that never switched slots: reconcile, then reopen.
 func (m *Machine) abort(ctx context.Context, j Journal, cause error) error {
-	j.Step, j.Outcome = StepReconcile, OutcomeAborted
+	j.Step, j.Outcome, j.BootID = StepReconcile, OutcomeAborted, ""
 	if err := m.save(j); err != nil {
 		return errors.Join(cause, err)
 	}
 	return errors.Join(cause, m.finish(ctx, j))
 }
 
-// Resume is idempotent; call it at every start and after Begin's reboot.
+func (m *Machine) healthy(ctx context.Context) bool {
+	n := m.deps.HealthAttempts
+	if n < 1 {
+		n = 3
+	}
+	for k := 0; k < n; k++ {
+		if m.deps.Health.Check(ctx) == nil {
+			return true
+		}
+		if k < n-1 && m.deps.HealthWait > 0 {
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(m.deps.HealthWait):
+			}
+		}
+	}
+	return false
+}
+
+// Resume is idempotent; call it at every service start and after the reboot.
+// While the decision needs a reboot it returns the journal unchanged, with
+// intake still closed.
 func (m *Machine) Resume(ctx context.Context) (Journal, error) {
+	unlock, err := m.lock()
+	if err != nil {
+		return Journal{}, err
+	}
+	defer unlock()
 	j, err := m.Journal()
+	if err != nil {
+		return j, err
+	}
+	running, err := m.deps.Boot.Running(ctx)
 	if err != nil {
 		return j, err
 	}
@@ -267,40 +337,75 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 	case StepIdle, StepDone:
 		return j, nil
 	case StepPreparing, StepSynced:
-		// Never reached the bootloader switch. Old slot must still run.
-		running, rerr := m.deps.Boot.Running(ctx)
-		if rerr != nil || running != j.Old {
+		// The one-shot boot was never armed. Old slot must still run.
+		if running != j.Old {
 			return j, errors.New("slotswitch: unexpected running slot before switch; intake stays closed")
 		}
-		j.Step, j.Outcome = StepReconcile, OutcomeAborted
+		if err = m.deps.Boot.ClearTry(ctx); err != nil {
+			return j, err
+		}
+		j.Step, j.Outcome, j.BootID = StepReconcile, OutcomeAborted, ""
 		if err = m.save(j); err != nil {
 			return j, err
 		}
 	case StepTrying:
-		running, rerr := m.deps.Boot.Running(ctx)
-		if rerr != nil {
-			return j, rerr
+		bootID, berr := m.deps.Boot.BootID(ctx)
+		if berr != nil {
+			return j, berr
+		}
+		if bootID == j.BootID {
+			// No reboot since Begin: decide nothing while the attempt is armed.
+			pend, perr := m.deps.Boot.Pending(ctx)
+			if perr != nil {
+				return j, perr
+			}
+			if pend == j.New && running == j.Old {
+				return j, nil
+			}
+			if running != j.Old {
+				return j, errors.New("slotswitch: unexpected running slot; intake stays closed")
+			}
+			// Crash before TryOnce took effect: nothing armed, abort safely.
+			if err = m.deps.Boot.ClearTry(ctx); err != nil {
+				return j, err
+			}
+			j.Step, j.Outcome, j.BootID = StepReconcile, OutcomeAborted, ""
+			if err = m.save(j); err != nil {
+				return j, err
+			}
+			break
 		}
 		switch {
-		case running == j.New && m.deps.Health.Check(ctx) == nil:
+		case running == j.New && m.healthy(ctx):
 			if err = m.deps.Boot.SetDefault(ctx, j.New); err != nil {
 				return j, fmt.Errorf("confirm default slot: %w", err)
 			}
-			j.Outcome = OutcomeConfirmed
+			j.Step, j.Outcome = StepReconcile, OutcomeConfirmed
 		case running == j.New:
-			// Unhealthy new slot: make the old one default and let the caller reboot.
-			if err = m.deps.Boot.SetDefault(ctx, j.Old); err != nil {
+			// Sick new slot: make the old one default; intake stays closed
+			// until the old slot actually runs again.
+			if err = errors.Join(m.deps.Boot.ClearTry(ctx), m.deps.Boot.SetDefault(ctx, j.Old)); err != nil {
 				return j, fmt.Errorf("rollback default slot: %w", err)
 			}
-			j.Outcome = OutcomeRolledBack
+			j.Step, j.Outcome = StepRollback, OutcomeRolledBack
 		case running == j.Old:
 			// Start failure: the one-shot attempt fell back to the old slot.
-			if err = m.deps.Boot.SetDefault(ctx, j.Old); err != nil {
+			if err = errors.Join(m.deps.Boot.ClearTry(ctx), m.deps.Boot.SetDefault(ctx, j.Old)); err != nil {
 				return j, fmt.Errorf("rollback default slot: %w", err)
 			}
-			j.Outcome = OutcomeRolledBack
+			j.Step, j.Outcome = StepReconcile, OutcomeRolledBack
 		default:
 			return j, errors.New("slotswitch: unknown running slot")
+		}
+		if err = m.save(j); err != nil {
+			return j, err
+		}
+		if j.Step == StepRollback {
+			return j, nil
+		}
+	case StepRollback:
+		if running != j.Old {
+			return j, nil // still the sick slot: wait for the reboot
 		}
 		j.Step = StepReconcile
 		if err = m.save(j); err != nil {
@@ -308,11 +413,10 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 		}
 	case StepReconcile:
 	}
-	err = m.finish(ctx, j)
-	if err == nil {
-		j, _ = m.Journal()
+	if err = m.finish(ctx, j); err != nil {
+		return j, err
 	}
-	return j, err
+	return m.Journal()
 }
 
 // finish reconciles native points, then reopens intake and records done.
