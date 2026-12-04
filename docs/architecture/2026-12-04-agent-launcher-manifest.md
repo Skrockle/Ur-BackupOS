@@ -1,0 +1,41 @@
+# AP05: Soll-Dateiumfang aus dem Source-Launcher für den Agentenabschluss
+
+## Kontext und Status
+
+- 4. Dezember 2026, Projektentwicklung (Claude, Auftrag Justus); **vorgeschlagen, nicht angenommen und nicht implementiert**. Die Wahl der Belegquelle liegt bei Justus. [AP05/#52](https://github.com/Skrockle/Ur-BackupOS/issues/52); REQ-CLIENT-001/002, REQ-JOB-001, REQ-DATA-001; SEC-006/008/011/012/017/018.
+- Problem: Die [Completion-Quarantäne](2026-11-24-agent-completion-containment.md) sperrt den automatischen Agentenabschluss, bis ein unabhängiger Beleg für den erwarteten Dateiumfang vorliegt. Der [Soll/Ist-Abgleich](2026-12-01-agent-independent-selection-proof.md) existiert als lesender Baustein (`VerifySelection`), aber ohne Produktionslieferanten für das Soll. Seit der [Grant-Entscheidung](2026-12-04-agent-dispatch-grant.md) kann ein Agentenlauf unter dem Dispatch-Owner starten; ohne diesen Lieferanten kann er nicht committen.
+- Bekanntes Loch: Ein nativer Teilsnapshot mit korrekten Execution-Tags und Agentenmeldung `ended` ist heute nicht von einem vollständigen Lauf unterscheidbar ([Nachweis fehlende Rechte](../development/2026-12-02-agent-missing-rights.md): die Engine erzeugte trotz unlesbarer Datei einen Punkt).
+
+## Optionen
+
+1. **Quarantäne behalten, Vollständigkeit nur über regelmäßige Prüf-Restores** — sicher, aber Agentenläufe bleiben dauerhaft ohne Commit; AP05 wäre nicht abnehmbar.
+2. **Commit nur aus `ended` plus nativer Snapshotprüfung** — verworfen im Containment vom 24. November: unvollständige Bäume würden Erfolg.
+3. **Soll aus dem Agentenprozess** — verworfen am 1. Dezember: gemeinsame Herkunft mit dem geprüften Lauf.
+4. **Soll vom gepinnten Source-Launcher (empfohlen).** Der Launcher ist bereits ein eigener, per SHA-256 gepinnter Prozess mit fester Descriptorrolle auf der gehaltenen Quellwurzel. Er erzeugt vor dem Start der Engine aus genau dieser Wurzel ein Manifest und legt es als eigenen, an die Execution gebundenen Manifestsnapshot im selben nativen Repository ab. Der Server-Completion-Owner liest Manifest und Datensnapshot nativ und vergleicht exakt.
+
+## Vorgeschlagene Ausgestaltung von Option 4
+
+- **Erzeugung:** Der Launcher durchläuft die gehaltene Wurzel (dieselbe FD-gebundene Sicht, die er an die Engine übergibt; keine zweite Pfadauflösung) und schreibt kanonische Einträge: relativer Pfad, Typ, Größe regulärer Dateien, Linktext. Kein Inhaltshash im Standardprofil, damit die Quelle nicht doppelt gelesen wird; der vorhandene Format-1-Abgleich mit SHA-256 bleibt für Laborprofile.
+- **Ablage:** Das Manifest geht als eigener nativer Snapshot über `--stdin` in dasselbe Repository, mit den bestehenden vier Execution-Tags und einem festen Zusatztag für die Rolle „manifest“. Damit gibt es keine neue Netzwerkfläche und keine Größengrenze aus einem JSON-Endpunkt; große Quellen werden gestreamt.
+- **Reihenfolge:** Manifest zuerst, dann Datenbackup. Fehlt der Manifestsnapshot oder ist er unlesbar, wird gefencet.
+- **Abgleich:** Der Completion-Owner liest beide Snapshots über den vorhandenen Baumparser und vergleicht Pfadmenge, Typ, Größe und Linktext exakt (keine Teilmenge). Zusätzlich gelten weiter `ended`, Claim/Epoche, native Locks und Identitätsprüfung in derselben Resolve-Transaktion.
+- **Live-Dateien:** Ändert sich die Quelle zwischen Manifest und Backup, scheitert der Abgleich und der Lauf bleibt gefencet (fail-closed). Ohne qualifiziertes Konsistenzprofil (Dateisystemsnapshot) können aktiv beschriebene Quellen dadurch dauerhaft scheitern. Das ist offen zu entscheiden (siehe Restrisiken).
+- **Quarantäne:** Wird erst aufgehoben, wenn Erzeugung, Ablage, Abgleich und der native Lauf auf der Labor-VM belegt sind.
+
+## Verpflichtende Sicherheitsbewertung
+
+1. **Schutzgüter:** Vollständigkeit der Sicherung, Job-/Punktzustand, Repository, Quellmetadaten (Pfadnamen landen im verschlüsselten Repository, nicht im Controllerstate oder in Logs).
+2. **Vertrauensgrenzen:** Agentenmeldungen bleiben unvertrauenswürdig. Das Manifest stammt aus einem getrennten, gepinnten Prozess, ist aber auf demselben Host. Es schützt gegen stille Fehler (Lesefehler, Abbrüche, fehlende Rechte, Enginefehler), nicht gegen einen kompromittierten Client, der Launcher-Pin und Manifest gemeinsam fälschen kann. Diese Grenze gilt bereits für den Agentenvertrag.
+3. **Angreifer/Fehler:** Teilsnapshot (fehlende Datei, unlesbares Verzeichnis), abgebrochene Engine, fehlender Manifestsnapshot, doppelter Manifestsnapshot, Fremdtags und veränderte Quelle führen zu Fencing, nie zu Erfolg.
+4. **Rechte und Secrets:** Keine neuen Rechte. Der Launcher nutzt die bestehende Secretpipe für den zusätzlichen nativen Aufruf; der Server liest mit dem gemeinsamen Vault wie beim bestehenden Abgleich.
+5. **Datenerhalt:** Ein zusätzlicher kleiner Snapshot pro Lauf. Retention muss Manifest- und Datensnapshot gemeinsam behandeln (offen, AP07-Vertrag prüfen).
+6. **Wiederherstellung:** Unberührt; der Manifestsnapshot ist kein Restoreziel. Produkt-Restore filtert ihn aus.
+7. **Gegenmaßnahmen und Alternativen:** Positives, unabhängig erzeugtes Soll statt Schluss aus Schweigen; Ablage im Repository statt neuer Endpunkt. Verworfen: Soll aus dem Agenten, Teilmengenvergleich, Inhaltshash als Pflicht (doppelte Quell-IO).
+8. **Restrisiken und offene Fragen:** (a) kompromittierter Client (bestehende Grenze); (b) Live-Quellen ohne Konsistenzprofil scheitern fail-closed, bis ein Dateisystemsnapshot-Profil qualifiziert ist; (c) Speicher- und Zeitbedarf des Baumvergleichs für große Quellen muss gemessen werden; (d) Retention-Kopplung beider Snapshots.
+
+## Nachweis und Freigabe (geplant)
+
+- RED zuerst: Teilsnapshot mit `ended` und korrekten Tags darf heute nicht committen und muss mit Manifest fencen; vollständiger Lauf committet.
+- Negativfälle: fehlender, doppelter oder fremder Manifestsnapshot, geänderte Quelle zwischen Manifest und Backup, unlesbare Datei, Abbruch nach dem Manifest.
+- Nativer Lauf auf der Labor-VM mit Agent unter dem Dispatch-Owner: Grant, Manifest, Backup, Commit, Produkt-Restore.
+- Erst danach separate Entscheidung zur Aufhebung der Quarantäne.
