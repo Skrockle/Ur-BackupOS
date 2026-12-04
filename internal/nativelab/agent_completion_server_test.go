@@ -60,6 +60,11 @@ func testServerCompletion(t *testing.T, manifest bool) {
 			t.Fatal(e)
 		}
 	}
+	// Marker evidence: the detector recognizes this run's synthetic password
+	// first, then the whole server-owned chain stays inside the journal window.
+	markerControls(t, f.l.password)
+	stopJournal := startJournalMarkerCheck(t, f.l.password)
+	hostStart := time.Now()
 	root := f.l.root
 	controllerDir := filepath.Join(root, "srv-controller")
 	s, e := state.Initialize(ctx, controllerDir)
@@ -293,5 +298,7 @@ func testServerCompletion(t *testing.T, manifest bool) {
 	}
 	f.l.run(t, 0, "check", "--read-data")
 	files, size := scanTreeForMarker(t, root, f.l.password, 24)
+	stopJournal()
+	scanHostJournalWindow(t, hostStart, time.Now(), f.l.password, os.Getenv("URBACKUPOS_NATIVE_JOURNAL_UNIT"))
 	t.Logf("production server (dispatch+grant+completion) committed %s from agent manifest run; %d state files (%d bytes) marker-free", final.Reference[:12], files, size)
 }
