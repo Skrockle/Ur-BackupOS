@@ -186,14 +186,24 @@ func Apply(ctx context.Context, r Runner, targets []Target, c Confirmation) (Pla
 	if err := os.MkdirAll(c.KeyDir, 0o700); err != nil {
 		return Plan{}, errors.New("key directory is not usable")
 	}
-	for _, sp := range plan.Slots {
-		// A fresh observation before each destructive step (device may change).
+	bySlot := map[string]Target{}
+	for _, t := range targets {
+		bySlot[t.Slot] = t
+	}
+	for i, sp := range plan.Slots {
+		// A fresh observation before each destructive step. Only slots not yet
+		// written are compared with the approved plan; finished slots are
+		// legitimately mounted by now.
 		current, err := Observe(ctx, r)
 		if err != nil {
 			return plan, err
 		}
-		again, err := BuildPlan(current, targets)
-		if err != nil || again.Digest != plan.Digest {
+		var rest []Target
+		for _, later := range plan.Slots[i:] {
+			rest = append(rest, bySlot[later.Slot])
+		}
+		again, err := BuildPlan(current, rest)
+		if err != nil || !slices.Equal(again.Slots, plan.Slots[i:]) {
 			return plan, errors.New("observed state changed during apply; stopped")
 		}
 		if err := provision(ctx, r, sp, devicePath(current, sp.Serial), c); err != nil {
