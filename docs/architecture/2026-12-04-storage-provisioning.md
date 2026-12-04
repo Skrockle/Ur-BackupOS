@@ -32,3 +32,11 @@ Aus acht ausdrücklich bestimmten Datenplatten (JBOD) ein RustFS-EC:2-Set (6+2) 
 1. Go-Tests mit Attrappe für Beobachtung und Befehle: Abweisung von Systemplatte, gemountetem/benutztem/partitioniertem Gerät, vertauschten Kennungen, abweichendem Digest, falscher Signaturbestätigung; Zustandsmaschine bei Abbruch.
 2. Native Läufe auf der VM: Einrichtung aller acht Slots durch das Produkt, Pool online 8/8, Backup + Restore; danach Ersatz eines Slots mit Heal und Restore-Nachweis; Negativfälle (falsches Gerät, Digest-Abweichung).
 3. Doku der Nachweise und Grenzen im Issue #59; Kriterium 4 (physische Ausfälle) bleibt offen.
+
+## Erweiterung: Rettungsbündel für die Datenplatten (AP20/#65, erste Stufe)
+
+Die Schlüssel der Datenplatten liegen im Betrieb im Schlüsselordner der Appliance; ohne Rettungsweg wären die Platten beim Verlust der Systemplatte unlesbar. `urbackupos-storage bundle` erzeugt deshalb ein verschlüsseltes Bündel (age X25519, dasselbe Format wie das vorhandene Vault-Recovery, gzip-tar): je Slot das LUKS-Header-Backup (`cryptsetup luksHeaderBackup`) und die Schlüsseldatei, dazu ein Manifest mit Serien, LUKS-UUIDs, SHA-256 und der cryptsetup-Version. `bundle-verify` entschlüsselt und prüft Dateimenge und Digests; `bundle-extract` schreibt Header und Schlüssel in ein neues 0700-Verzeichnis für den Ersatzhost (`cryptsetup open --header … --key-file …`).
+
+- Der Empfängerschlüssel (age) bleibt offline beim Betreiber; die Appliance kennt nur den öffentlichen Teil. Ohne Identität ist das Bündel wertlos; Header und Schlüssel liegen nie unverschlüsselt außerhalb des privaten Temp-Verzeichnisses (0700, wird entfernt).
+- Ausgabe nur in eine neue Datei (0600, exklusiv angelegt); kein Überschreiben. Größen sind begrenzt (Header je Slot ≤ 20 MiB, Gesamtbündel im Rahmen des Recovery-Formats).
+- Grenzen dieser Stufe: keine Schlüsselrotation/Widerruf und keine Altschlüssel im Bündel (Kriterium 2 von #65), keine Repositoryschlüssel/Identitäten/Konfiguration (diese deckt der vorhandene Vault-Export), keine unabhängige Aufbewahrung des Update-Rootkeys; kein Nachweis auf einem echten Ersatzhost.

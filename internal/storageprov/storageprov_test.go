@@ -32,6 +32,15 @@ func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string)
 	if name == "cryptsetup" && len(args) > 0 && args[0] == "luksFormat" {
 		f.last = args[len(args)-1]
 	}
+	if name == "cryptsetup" && len(args) == 1 && args[0] == "--version" {
+		return []byte("cryptsetup 2.8.1\n"), nil
+	}
+	if name == "cryptsetup" && len(args) > 3 && args[0] == "luksHeaderBackup" {
+		if err := os.WriteFile(args[3], []byte("header-of-"+args[1]), 0o600); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
 	if name == "mount" {
 		for i := range f.devices {
 			if "/dev/"+f.devices[i].Name == f.last {
