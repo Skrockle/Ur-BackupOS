@@ -482,15 +482,25 @@ func (a *Adapter) rawDigestsFor(ctx context.Context, b Binding, password []byte,
 }
 
 func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byte, creds *s3Credentials) ([]Snapshot, error) {
+	data, _, err := a.nativeInventoryWithManifests(ctx, b, password, creds)
+	return data, err
+}
+
+// nativeInventoryWithManifests verifies the whole native inventory and splits
+// it: data points as before, plus the attributed launcher manifest snapshots
+// of agent executions. Manifests are never points; retention only couples
+// them to the data point of the same execution.
+func (a *Adapter) nativeInventoryWithManifests(ctx context.Context, b Binding, password []byte, creds *s3Credentials) ([]Snapshot, []Snapshot, error) {
 	points, err := a.engine.snapshots(ctx, b, password, creds)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	raw, err := a.rawDigestsFor(ctx, b, password, creds)
 	if err != nil || len(raw) != len(points) {
-		return nil, ErrUncertain
+		return nil, nil, ErrUncertain
 	}
 	data := make([]Snapshot, 0, len(points))
+	var manifests []Snapshot
 	for _, point := range points {
 		if b.RestoreOnly && point.isManifest() {
 			// A launcher manifest snapshot is expectation evidence of an
@@ -498,14 +508,15 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 			// this instance, policy and source, but it is not adopted.
 			instance, policy, _, execution, e := manifestAttribution(point)
 			if e != nil || instance != a.manifest.Instance || policy != b.PolicyID || point.Hostname != b.SourceID || raw[point.ID] == "" || !manifestPath(point, execution) {
-				return nil, ErrUncertain
+				return nil, nil, ErrUncertain
 			}
+			manifests = append(manifests, point)
 			continue
 		}
 		data = append(data, point)
 		instance, policy, job, execution, e := executionFromTags(point.Tags)
 		if e != nil || instance != a.manifest.Instance || policy != b.PolicyID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath || raw[point.ID] == "" {
-			return nil, ErrUncertain
+			return nil, nil, ErrUncertain
 		}
 		if b.RestoreOnly {
 			// Agent-executed policy: there is no local operation journal. The
@@ -513,19 +524,19 @@ func (a *Adapter) nativeInventory(ctx context.Context, b Binding, password []byt
 			// execution, checked against the tags at qualification time; here the
 			// tags and the raw snapshot digest must hold for every point.
 			if !identifiers.Valid(job) || !randomID(execution) {
-				return nil, ErrUncertain
+				return nil, nil, ErrUncertain
 			}
 			continue
 		}
 		op, e := readOperation(a.config.RuntimeDirectory, b, instance, execution)
 		if e != nil || op == nil || op.Request.JobID != job || op.Result == nil || op.Result.SnapshotID != point.ID || op.Result.SnapshotDigest != raw[point.ID] {
-			return nil, ErrUncertain
+			return nil, nil, ErrUncertain
 		}
 	}
 	if !nativeLocksAbsent(b) {
-		return nil, ErrUncertain
+		return nil, nil, ErrUncertain
 	}
-	return data, nil
+	return data, manifests, nil
 }
 func (a *Adapter) Inspect(ctx context.Context, c state.Claim) (state.Outcome, error) {
 	if c.Kind == state.CatalogJob {

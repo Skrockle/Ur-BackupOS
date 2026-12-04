@@ -57,7 +57,10 @@ type agentConfig struct {
 	MaximumMillis      int64             `json:"maximum_millis"`
 	WatchMillis        int64             `json:"watch_millis"`
 	PollMillis         int64             `json:"poll_millis"`
-	Launcher           launcherConfig    `json:"launcher"`
+	// Manifest runs the launcher manifest mode before every data backup. It
+	// stays off until the server-side completion owner expects manifests.
+	Manifest bool           `json:"manifest,omitempty"`
+	Launcher launcherConfig `json:"launcher"`
 }
 
 func main() {
@@ -130,6 +133,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		NativeConfigSHA256: cfg.NativeConfigSHA256,
 		MaximumMillis:      cfg.MaximumMillis,
 		WatchMaximum:       time.Duration(cfg.WatchMillis) * time.Millisecond,
+		Manifest:           cfg.Manifest,
 	})
 	if e != nil {
 		return errors.New("agent run configuration rejected")

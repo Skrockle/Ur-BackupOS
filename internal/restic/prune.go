@@ -87,7 +87,7 @@ func (a *Adapter) pruneInternal(ctx context.Context, c state.Claim, b Binding, p
 	}
 	var outcome PruneOutcome
 	err = a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
-		points, e := a.nativeInventory(ctx, b, password, creds)
+		points, manifests, e := a.nativeInventoryWithManifests(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}
@@ -108,19 +108,31 @@ func (a *Adapter) pruneInternal(ctx context.Context, c state.Claim, b Binding, p
 			outcome.Forgotten = []string{}
 			return nil
 		}
-		args := make([]string, 0, len(ids)+1)
+		// A launcher manifest snapshot leaves together with the data point of
+		// its execution and never alone: a kept point keeps its manifest.
+		companions := manifestCompanions(ids, points, manifests)
+		args := make([]string, 0, len(ids)+len(companions)+1)
 		args = append(args, "forget")
 		args = append(args, ids...)
+		args = append(args, companions...)
 		if _, e = a.engine.invoke(ctx, b, password, creds, time.Time{}, args...); e != nil {
 			return e
 		}
-		points, e = a.nativeInventory(ctx, b, password, creds)
+		points, manifests, e = a.nativeInventoryWithManifests(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}
-		left := make(map[string]bool, len(points))
+		left := make(map[string]bool, len(points)+len(manifests))
 		for _, point := range points {
 			left[point.ID] = true
+		}
+		for _, point := range manifests {
+			left[point.ID] = true
+		}
+		for _, id := range companions {
+			if left[id] {
+				return ErrUncertain
+			}
 		}
 		forgotten := make([]string, 0, len(ids))
 		for _, id := range ids {
@@ -141,4 +153,31 @@ func (a *Adapter) pruneInternal(ctx context.Context, c state.Claim, b Binding, p
 		return PruneOutcome{}, err
 	}
 	return outcome, nil
+}
+
+// manifestCompanions returns the manifest snapshot IDs attributed to the same
+// execution as one of the forgotten data points. A manifest without a forgotten
+// data point is never selected, and a data point without a manifest simply has
+// none.
+func manifestCompanions(forgotten []string, points, manifests []Snapshot) []string {
+	gone := make(map[string]bool, len(forgotten))
+	for _, id := range forgotten {
+		gone[id] = true
+	}
+	executions := map[string]bool{}
+	for _, point := range points {
+		if !gone[point.ID] {
+			continue
+		}
+		if _, _, _, execution, err := executionFromTags(point.Tags); err == nil {
+			executions[execution] = true
+		}
+	}
+	ids := []string{}
+	for _, manifest := range manifests {
+		if _, _, _, execution, err := manifestAttribution(manifest); err == nil && executions[execution] {
+			ids = append(ids, manifest.ID)
+		}
+	}
+	return ids
 }
