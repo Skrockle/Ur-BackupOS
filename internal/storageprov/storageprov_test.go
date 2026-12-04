@@ -11,12 +11,13 @@ import (
 )
 
 type fake struct {
-	devices []Device
-	calls   []string
-	stdins  []string
-	failOn  string
-	last    string
-	mutate  func(call int)
+	devices          []Device
+	calls            []string
+	stdins           []string
+	failOn           string
+	last             string
+	plainUmountFails bool
+	mutate           func(call int)
 }
 
 func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -37,6 +38,9 @@ func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string)
 				f.devices[i].Mounts = []string{args[len(args)-1]}
 			}
 		}
+	}
+	if f.plainUmountFails && name == "umount" && len(args) == 1 {
+		return nil, errors.New("target is busy")
 	}
 	if name == f.failOn {
 		return nil, errors.New("boom")
