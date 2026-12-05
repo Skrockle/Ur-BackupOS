@@ -50,6 +50,10 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 	if _, err := tx.Exec("DROP TABLE prune_requests"); err != nil {
 		t.Fatal(err)
 	}
+	// Schema 19 adds job terminal times; every historical schema predates them.
+	if _, err := tx.Exec("DROP TABLE job_times"); err != nil {
+		t.Fatal(err)
+	}
 	// Schema 18 adds the qualified per-policy file selection; every historical
 	// schema predates it. The selection must be empty before the downgrade.
 	var selection int

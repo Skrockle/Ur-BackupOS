@@ -46,7 +46,10 @@ func TestMachineSummaryUsesMostSignificantStatePerKindAndNeverInventsSuccess(t *
 	}
 	principal := access.Principal{ID: "admin", Role: access.Administrator}
 	rows := visibleBrowserJobs(snapshot, principal)
-	machines := summarizeMachines([]state.Source{{ID: "alpha", Kind: "linux"}, {ID: "beta", Kind: "qnap"}, {ID: "gamma", Kind: "windows"}}, rows)
+	machines := summarizeMachines([]state.Source{{ID: "alpha", Kind: "linux"}, {ID: "beta", Kind: "qnap"}, {ID: "gamma", Kind: "windows"}}, rows, map[string]int64{"b1": 1700000000, "b2": 1800000000, "a2": 1900000000})
+	if machines[0].LastBackup != 1700000000 {
+		t.Fatalf("last backup must be the newest succeeded backup only: %+v", machines[0])
+	}
 	if len(machines) != 3 {
 		t.Fatalf("machines: %+v", machines)
 	}

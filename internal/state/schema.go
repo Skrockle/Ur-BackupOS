@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 18
+const SchemaVersion = 19
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -228,7 +228,34 @@ var tablesV18 = func() map[string]string {
 	r["policy_selection"] = sourceSelectionTable
 	return r
 }()
-var tables = tablesV18
+
+// jobTimesTable records when a job reached a terminal state (succeeded or
+// failed), as UTC unix seconds. It is display evidence only, never an
+// execution permission; jobs finished before schema 19 simply have no row.
+var jobTimesTable = `CREATE TABLE job_times (
+ job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT,
+ finished INTEGER NOT NULL CHECK(finished>0)
+) STRICT`
+
+var tablesV19 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV18 {
+		r[k] = v
+	}
+	r["job_times"] = jobTimesTable
+	return r
+}()
+var tables = tablesV19
+
+// migrateJobTimesTx adds the terminal-time table. Existing jobs keep no
+// time: the migration never invents one.
+func migrateJobTimesTx(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, jobTimesTable); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "PRAGMA user_version=19")
+	return err
+}
 
 // dbBackupTable is the durable database backup record: the qualified engine,
 // the bound start position (LSN and timeline) and the needed log-chain range
@@ -341,7 +368,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection", "job_times"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -435,6 +462,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV16
 	} else if expected == 17 {
 		definitions = tablesV17
+	} else if expected == 18 {
+		definitions = tablesV18
 	}
 	var app, version int
 	var pageSize int

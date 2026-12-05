@@ -27,7 +27,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 17)
+	s, err := openVersion(ctx, canonical, false, 18)
+	if err != nil {
+		s, err = openVersion(ctx, canonical, false, 17)
+	}
 	if err != nil {
 		s, err = openVersion(ctx, canonical, false, 16)
 	}
@@ -147,8 +150,10 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return err
 		}
 	}
-	if err = migrateCatalogRequestsTx(ctx, tx); err != nil {
-		return err
+	if s.schema <= 12 {
+		if err = migrateCatalogRequestsTx(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if s.schema <= 13 {
 		if err = migrateDenialEventsTx(ctx, tx); err != nil {
@@ -173,6 +178,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if s.schema <= 17 {
 		if err = migrateSourceSelectionTx(ctx, tx); err != nil {
 			return errors.New("source selection schema migration rejected")
+		}
+	}
+	if s.schema <= 18 {
+		if err = migrateJobTimesTx(ctx, tx); err != nil {
+			return errors.New("job times schema migration rejected")
 		}
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
