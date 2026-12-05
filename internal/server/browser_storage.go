@@ -192,6 +192,9 @@ func poolView(v browserView, obs storageObservation) *browserStoragePool {
 		if set.Parity != nil {
 			s.Parity = v.Number(*set.Parity)
 		}
+		if len(p.Sets) == 1 && p.UsableBytes != nil {
+			s.Usable = out.Usable
+		}
 		out.Sets = append(out.Sets, s)
 	}
 	return out

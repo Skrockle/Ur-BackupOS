@@ -81,3 +81,9 @@ th{background:var(--color-surface-2);color:var(--color-muted);font-weight:500;bo
 .top .preferences{position:relative;top:auto;right:auto;display:block;margin:0 0 0 auto;z-index:3}
 .top .preferences+.account{margin-left:0}
 .top .display-settings>summary{color:var(--color-nav-text);border-color:color-mix(in srgb,var(--color-nav-text) 35%,transparent)}
+.info{display:inline-flex;align-items:center;justify-content:center;position:relative;vertical-align:middle;width:1.1rem;height:1.1rem;min-height:0;padding:0;margin-left:.35rem;border:1px solid var(--color-muted);border-radius:50%;background:transparent;color:var(--color-muted);font:600 .65rem/1 var(--font-mono);cursor:help;text-transform:none;letter-spacing:0}
+.info:hover,.info:focus-visible{color:var(--color-primary);border-color:var(--color-primary);box-shadow:none}
+.info::before{content:"";position:absolute;inset:-.65rem}
+.info:hover::after,.info:focus-visible::after{content:attr(data-tip);position:absolute;z-index:5;left:50%;top:calc(100% + .45rem);transform:translateX(-30%);width:max-content;max-width:min(20rem,70vw);padding:.6rem .75rem;background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border);border-radius:var(--radius-sm);font:400 .75rem/1.5 var(--font-sans);text-align:left;white-space:normal;font-weight:400}
+.page-tools{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin:0 0 1.25rem}.page-meta{font:.7rem/1.5 var(--font-mono);color:var(--color-muted);margin:.25rem 0 .75rem}
+.h-info{display:flex;align-items:center;margin:0 0 var(--space-md)}.h-info h2{margin:0}
