@@ -37,6 +37,7 @@ const (
 	StepSynced    Step = "synced"
 	StepTrying    Step = "trying"
 	StepRollback  Step = "rollback"
+	StepRestore   Step = "restore"
 	StepReconcile Step = "reconcile"
 	StepDone      Step = "done"
 )
@@ -60,6 +61,10 @@ type Gate interface {
 type StateBackup interface {
 	Backup(ctx context.Context) (ref string, err error)
 	Verify(ctx context.Context, ref string) error
+	// Restore puts the verified backup back as the management state. It is called
+	// on rollback with intake closed and the state owner stopped, and must be
+	// idempotent: a retry after a crash restores the same backup again.
+	Restore(ctx context.Context, ref string) error
 }
 
 type Slots interface {
@@ -159,7 +164,7 @@ func (j Journal) valid() bool {
 	switch j.Step {
 	case StepIdle:
 		return true
-	case StepPreparing, StepSynced, StepTrying, StepRollback, StepReconcile, StepDone:
+	case StepPreparing, StepSynced, StepTrying, StepRollback, StepRestore, StepReconcile, StepDone:
 	default:
 		return false
 	}
@@ -176,6 +181,8 @@ func (j Journal) valid() bool {
 		return j.Outcome == OutcomeNone && j.BootID != ""
 	case StepRollback:
 		return j.Outcome == OutcomeRolledBack
+	case StepRestore:
+		return j.Outcome == OutcomeRolledBack && j.Backup != ""
 	default:
 		return j.Outcome != OutcomeNone
 	}
@@ -262,6 +269,9 @@ func (m *Machine) Begin(ctx context.Context, version, digest string) error {
 	}
 	if err != nil {
 		return m.abort(ctx, j, fmt.Errorf("state backup: %w", err))
+	}
+	if ref == "" {
+		return m.abort(ctx, j, errors.New("state backup returned no reference"))
 	}
 	j.Backup = ref
 	if err = m.deps.Slots.SyncInactive(ctx, j.New, version); err == nil {
@@ -408,7 +418,7 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 			if err = errors.Join(m.deps.Boot.ClearTry(ctx), m.deps.Boot.SetDefault(ctx, j.Old)); err != nil {
 				return j, fmt.Errorf("rollback default slot: %w", err)
 			}
-			j.Step, j.Outcome = StepReconcile, OutcomeRolledBack
+			j.Step, j.Outcome = StepRestore, OutcomeRolledBack
 		default:
 			return j, errors.New("slotswitch: unknown running slot")
 		}
@@ -422,11 +432,32 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 		if running != j.Old {
 			return j, nil // still the sick slot: wait for the reboot
 		}
+		j.Step = StepRestore
+		if err = m.save(j); err != nil {
+			return j, err
+		}
+	case StepRestore, StepReconcile:
+	}
+	// Past the switch decision, only finish on the slot that outcome belongs to.
+	if j.Step == StepRestore || j.Step == StepReconcile {
+		want := j.Old
+		if j.Outcome == OutcomeConfirmed {
+			want = j.New
+		}
+		if running != want {
+			return j, errors.New("slotswitch: unexpected running slot while finishing; intake stays closed")
+		}
+	}
+	if j.Step == StepRestore {
+		// The old slot runs again and intake is closed: put the pre-update
+		// management state back, because the new version may have migrated it.
+		if err = m.deps.Backup.Restore(ctx, j.Backup); err != nil {
+			return j, fmt.Errorf("restore management state (intake stays closed): %w", err)
+		}
 		j.Step = StepReconcile
 		if err = m.save(j); err != nil {
 			return j, err
 		}
-	case StepReconcile:
 	}
 	if err = m.finish(ctx, j); err != nil {
 		return j, err

@@ -25,6 +25,8 @@ type fake struct {
 	syncs         []Slot
 	events        []string
 	clearFails    bool
+	restoreErrs   int
+	restores      int
 	onArm         bool
 	onCheck       func()
 }
@@ -114,6 +116,20 @@ type backupAdapter struct{ f *fake }
 
 func (a backupAdapter) Backup(c context.Context) (string, error) { return a.f.Backup(c) }
 func (a backupAdapter) Verify(context.Context, string) error     { return a.f.hit("backupverify") }
+func (a backupAdapter) Restore(_ context.Context, ref string) error {
+	a.f.mu.Lock()
+	defer a.f.mu.Unlock()
+	if ref != "b1" {
+		return errors.New("wrong backup reference")
+	}
+	if a.f.restoreErrs > 0 {
+		a.f.restoreErrs--
+		return errors.New("restore failed")
+	}
+	a.f.restores++
+	a.f.events = append(a.f.events, "restore")
+	return nil
+}
 
 func newF() *fake { return &fake{running: SlotA, def: SlotA, open: true} }
 
@@ -191,8 +207,8 @@ func TestStartFailureRollsBack(t *testing.T) {
 	}
 	f.reboot(true)
 	j, err := m.Resume(ctx)
-	if err != nil || j.Outcome != OutcomeRolledBack || f.def != SlotA || !f.open || f.pending != "" {
-		t.Fatal(j, err, f.def, f.open)
+	if err != nil || j.Outcome != OutcomeRolledBack || f.def != SlotA || !f.open || f.pending != "" || f.restores != 1 {
+		t.Fatal(j, err, f.def, f.open, f.restores)
 	}
 }
 
@@ -220,8 +236,52 @@ func TestUnhealthyRollbackWaitsForRebootBeforeOpening(t *testing.T) {
 	}
 	f.reboot(false) // back on slot A
 	j, err = m.Resume(ctx)
-	if err != nil || j.Step != StepDone || j.Outcome != OutcomeRolledBack || !f.open {
-		t.Fatal(j, err)
+	if err != nil || j.Step != StepDone || j.Outcome != OutcomeRolledBack || !f.open || f.restores != 1 {
+		t.Fatal(j, err, f.restores)
+	}
+	ev := strings.Join(f.events, ",")
+	if strings.Index(ev, "restore") < 0 || strings.Index(ev, "restore") > strings.LastIndex(ev, "reconcile") {
+		t.Fatal("restore must precede reconcile", ev)
+	}
+
+}
+
+func TestConfirmedUpdateDoesNotRestore(t *testing.T) {
+	f := newF()
+	m := newM(t, f)
+	ctx := context.Background()
+	if err := m.Begin(ctx, "1.2.3", dig); err != nil {
+		t.Fatal(err)
+	}
+	f.reboot(false)
+	if _, err := m.Resume(ctx); err != nil || f.restores != 0 {
+		t.Fatal(err, f.restores)
+	}
+}
+
+func TestRestoreFailureKeepsIntakeClosedAndRetries(t *testing.T) {
+	f := newF()
+	f.healthFails = 99
+	f.restoreErrs = 2
+	m := newM(t, f)
+	ctx := context.Background()
+	if err := m.Begin(ctx, "1.2.3", dig); err != nil {
+		t.Fatal(err)
+	}
+	f.reboot(false)
+	if _, err := m.Resume(ctx); err != nil { // enters rollback wait
+		t.Fatal(err)
+	}
+	f.reboot(false) // old slot runs again
+	for i := 0; i < 2; i++ {
+		j, err := m.Resume(ctx)
+		if err == nil || f.open || j.Step != StepRestore {
+			t.Fatal("must stay closed in restore", j, err, f.open)
+		}
+	}
+	j, err := m.Resume(ctx)
+	if err != nil || j.Step != StepDone || !f.open || f.restores != 1 {
+		t.Fatal(j, err, f.restores)
 	}
 }
 
@@ -384,8 +444,9 @@ func TestJournalStrictness(t *testing.T) {
 	m := newM(t, f)
 	for _, j := range []Journal{
 		{Step: "weird"},
-		{Step: StepDone, Version: "1", Digest: dig, Old: SlotA, New: SlotB},   // done without outcome
-		{Step: StepTrying, Version: "1", Digest: dig, Old: SlotA, New: SlotB}, // no boot id
+		{Step: StepDone, Version: "1", Digest: dig, Old: SlotA, New: SlotB},                                // done without outcome
+		{Step: StepTrying, Version: "1", Digest: dig, Old: SlotA, New: SlotB},                              // no boot id
+		{Step: StepRestore, Outcome: OutcomeRolledBack, Version: "1", Digest: dig, Old: SlotA, New: SlotB}, // restore without backup ref
 		{Step: StepSynced, Outcome: OutcomeConfirmed, Version: "1", Digest: dig, Old: SlotA, New: SlotB},
 	} {
 		if err := m.save(j); err != nil {
@@ -491,3 +552,45 @@ func TestJournalRejectsClosingBracketGarbage(t *testing.T) {
 		}
 	}
 }
+
+func TestFinishingNeverOpensIntakeOnTheWrongSlot(t *testing.T) {
+	f := newF()
+	f.healthFails = 99
+	f.restoreErrs = 1
+	m := newM(t, f)
+	ctx := context.Background()
+	if err := m.Begin(ctx, "1.2.3", dig); err != nil {
+		t.Fatal(err)
+	}
+	f.reboot(false)
+	if _, err := m.Resume(ctx); err != nil { // sick slot B: rollback wait
+		t.Fatal(err)
+	}
+	f.reboot(false) // slot A again
+	if _, err := m.Resume(ctx); err == nil || f.open {
+		t.Fatal("restore failure must keep intake closed", err)
+	}
+	f.running = SlotB // sick slot picked in the boot menu
+	if j, err := m.Resume(ctx); err == nil || f.open || f.restores != 0 {
+		t.Fatal("must not restore or open on the wrong slot", j, err, f.open, f.restores)
+	}
+	f.running = SlotA
+	if j, err := m.Resume(ctx); err != nil || j.Step != StepDone || !f.open || f.restores != 1 {
+		t.Fatal(j, err)
+	}
+}
+
+func TestEmptyBackupReferenceAborts(t *testing.T) {
+	f := newF()
+	m, err := New(t.TempDir(), Deps{Gate: f, Backup: emptyRef{backupAdapter{f}}, Slots: slotsAdapter{f}, Boot: f, Health: f, Reconciler: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Begin(context.Background(), "1.0", dig); err == nil || !f.open || len(f.syncs) != 0 {
+		t.Fatal(err, f.open, f.syncs)
+	}
+}
+
+type emptyRef struct{ backupAdapter }
+
+func (emptyRef) Backup(context.Context) (string, error) { return "", nil }
