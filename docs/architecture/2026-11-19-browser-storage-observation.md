@@ -34,3 +34,7 @@ Die einzige neue Eingabe steht dem vertrauenswürdigen lokalen Herausgeber offen
 ## Nachweisplan
 
 Synthetisches lokales mTLS: Admin-GET mit und ohne Datei, direkte Rollen-/Sitzungsgrenzen, POST-Abweisung, manipulierte/abgelaufene und nicht private Daten, Geräte online bei unabhängig unvollständigem Heal. Bestehende Playwright-Probe für Sprach-/Themewechsel und responsive Darstellung. Kein Zugriff auf den Labordienst oder reale Geräte.
+
+## Version 3: Pool-Block (RustFS-Dashboard)
+
+Version 3 erlaubt zusätzlich `pool`: `engine`, `version` (Beschriftungen wie `model`), `ready`, `read_quorum`, `write_quorum`, `missing_drives`, `unavailable_drives` und `sets` (höchstens 4; je Set mindestens 2 beobachtete Slots, jeder Slot in genau einem Set, optional `parity` 1 bis halbe Setgröße). Die Werte stammen aus dem, was der Speicher ohne Zugangsdaten meldet (Gesundheits-Endpunkte, `format.json` der Mounts). Die Oberfläche hält keine Zugangsdaten des Speichersystems. Fehlende Werte erscheinen als „Unbekannt“. Parität gilt nur als bestätigt, wenn `parity` gesetzt ist; ohne sie wird keine nutzbare Kapazität berechnet. Objekt-/Bucketzahlen, Durchsatz und Heal brauchen die Admin-API und sind nicht Teil dieser Version.

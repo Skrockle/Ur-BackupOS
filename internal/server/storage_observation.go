@@ -26,6 +26,28 @@ type storageObservation struct {
 		CheckedAt time.Time `json:"checked_at"`
 		Result    string    `json:"result"`
 	} `json:"heal"`
+	// Pool is the optional storage engine view, only valid in version 3. It
+	// carries what the engine reported without credentials: health, quorum
+	// and the erasure set layout. Anything absent is unknown, never assumed.
+	Pool *storagePool `json:"pool,omitempty"`
+}
+
+type storagePool struct {
+	Engine            string       `json:"engine"`
+	Version           string       `json:"version"`
+	Ready             *bool        `json:"ready"`
+	ReadQuorum        *bool        `json:"read_quorum"`
+	WriteQuorum       *bool        `json:"write_quorum"`
+	MissingDrives     *int         `json:"missing_drives"`
+	UnavailableDrives *int         `json:"unavailable_drives"`
+	Sets              []storageSet `json:"sets"`
+}
+
+// storageSet is one erasure set: its member slots and, only when confirmed
+// live by the engine, its parity count.
+type storageSet struct {
+	Slots  []int `json:"slots"`
+	Parity *int  `json:"parity,omitempty"`
 }
 
 type storageDevice struct {
@@ -53,7 +75,7 @@ func readStorageObservation(path string) (storageObservation, error) {
 		return obs, reject
 	}
 	data, err := privatefs.ReadPrivate(path, 8<<10)
-	if err != nil || strictjson.Decode(data, &obs) != nil || (obs.Version != 1 && obs.Version != 2) || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
+	if err != nil || strictjson.Decode(data, &obs) != nil || (obs.Version < 1 || obs.Version > 3) || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
 		return storageObservation{}, reject
 	}
 	if c := obs.Capacity; c != nil && (c.Total == nil || c.Free == nil || *c.Total == 0 || *c.Free > *c.Total) {
@@ -75,6 +97,9 @@ func readStorageObservation(path string) (storageObservation, error) {
 	if h := obs.Heal; h != nil && (!validStorageTime(h.CheckedAt, obs.ObservedAt) || (h.Result != "verified" && h.Result != "incomplete")) {
 		return storageObservation{}, reject
 	}
+	if obs.Pool != nil && !validStoragePool(obs) {
+		return storageObservation{}, reject
+	}
 	slices.SortFunc(obs.Devices, func(a, b storageDevice) int { return a.Slot - b.Slot })
 	return obs, nil
 }
@@ -93,6 +118,40 @@ func validDiskModel(m string) bool {
 	for _, r := range m {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == ' ' || r == '.' || r == '_' || r == '-') {
 			return false
+		}
+	}
+	return true
+}
+
+// validStoragePool bounds the pool block: version 3 only, plain labels, every
+// set member an observed slot used by exactly one set.
+func validStoragePool(obs storageObservation) bool {
+	p := obs.Pool
+	if obs.Version != 3 || !validDiskModel(p.Engine) || !validDiskModel(p.Version) || len(p.Sets) > 4 {
+		return false
+	}
+	for _, c := range []*int{p.MissingDrives, p.UnavailableDrives} {
+		if c != nil && (*c < 0 || *c > maxStorageSlots) {
+			return false
+		}
+	}
+	known := map[int]bool{}
+	for _, d := range obs.Devices {
+		known[d.Slot] = true
+	}
+	used := map[int]bool{}
+	for _, set := range p.Sets {
+		if len(set.Slots) < 2 || len(set.Slots) > maxStorageSlots {
+			return false
+		}
+		if set.Parity != nil && (*set.Parity < 1 || *set.Parity > len(set.Slots)/2) {
+			return false
+		}
+		for _, slot := range set.Slots {
+			if !known[slot] || used[slot] {
+				return false
+			}
+			used[slot] = true
 		}
 	}
 	return true
