@@ -56,3 +56,7 @@ Grenzen: Die grub.cfg mit `load_env`/`save_env` und je einem Menüeintrag pro Sl
 Härtung nach Prüfung: Fehlt die grubenv, ist das ein Fehler (grub2-editenv würde sie sonst still neu anlegen und eine Datei beschreiben, die GRUB nie liest). Doppelte Schlüssel in der Umgebung und ein `ubos.slot=` in einem Anführungszeichen-Wert der Kommandozeile werden abgelehnt. Für die grub.cfg gilt: Der Einmalstart darf nur booten, wenn `save_env` gelungen ist, sonst droht eine Schleife auf dem kranken Slot. Der echte Runner (mit Zeitgrenze, Ursache des Befehlsfehlers im Log) fehlt noch.
 
 Das Image muss die `grubenv` mitbringen (`grub2-editenv … create`). Restrisiko, nur von root schreibbar: Ein mehrzeiliger Wert kann ein `ubos_next` vortäuschen, wenn kein echtes existiert.
+
+## grub.cfg mit zwei Slots (Image-Skript)
+
+`scripts/image/build-image.sh` schreibt jetzt eine grub.cfg mit zwei Einträgen (`slotA`, `slotB`, je mit `ubos.slot=` auf der Kommandozeile) und legt `EFI/rocky/grubenv` mit `ubos_default=A` an. Beim Start lädt GRUB `ubos_default` und `ubos_next`. Ist ein Einmalstart gesetzt, leert GRUB `ubos_next` per `save_env` und bootet ihn nur, wenn das gelang; sonst startet der Standard-Slot. Unbekannte Werte führen zu Slot A. GRUB schreibt den geleerten Einmalstart als leere Zuweisung; der Adapter liest das als „nichts scharf“. Slot B hat beim Bau ein leeres Dateisystem. Dessen Inhalt und die passende `fstab` kommen erst vom Aktualisierungshelfer. Der Bootnachweis in qemu steht aus.

@@ -130,14 +130,45 @@ mkdir -p "$esp"
 cp "$root"/boot/efi/EFI/rocky/shimx64.efi "$esp/BOOTX64.EFI"
 cp "$root"/boot/efi/EFI/rocky/grubx64.efi "$esp/grubx64.efi"
 cp "$root"/boot/efi/EFI/rocky/mmx64.efi "$esp/mmx64.efi" 2>/dev/null || true
+# Slot B ist beim Bau leer; sein Dateisystem bekommt es vom Aktualisierungshelfer.
+uuid_b=$(blkid -s UUID -o value "${loop}p3")
 cat > "$esp/grub.cfg" <<GRUB
+# Zwei Slots. ubos_default = normaler Start, ubos_next = Einmalstart. GRUB verbraucht
+# ubos_next selbst und bootet ihn nur, wenn save_env gelungen ist; sonst droht auf einem
+# kranken Slot eine Schleife.
 set timeout=2
-menuentry 'UrBackupOS slot A' {
+set ubos_default=A
+set ubos_next=
+search --no-floppy --fs-uuid --set=ubos_esp $uuid_esp
+set ubos_envfile=(\$ubos_esp)/EFI/rocky/grubenv
+load_env -f \$ubos_envfile ubos_default ubos_next
+set ubos_choice=\$ubos_default
+if [ -n "\$ubos_next" ]; then
+  set ubos_try=\$ubos_next
+  set ubos_next=
+  if save_env -f \$ubos_envfile ubos_next; then
+    set ubos_choice=\$ubos_try
+  fi
+fi
+if [ "\$ubos_choice" != "B" ]; then
+  set ubos_choice=A
+fi
+set default=slot\$ubos_choice
+menuentry --id slotA 'UrBackupOS slot A' {
   search --no-floppy --fs-uuid --set=root $uuid_a
-  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro console=tty0 console=ttyS0,115200 rd.shell=0 selinux=1 enforcing=1 systemd.ssh_auto=no
+  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 selinux=1 enforcing=1 systemd.ssh_auto=no
+  initrd /boot/initramfs-$kver.img
+}
+menuentry --id slotB 'UrBackupOS slot B' {
+  search --no-floppy --fs-uuid --set=root $uuid_b
+  linux /boot/vmlinuz-$kver root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
 }
 GRUB
+
+# Die Umgebungsdatei muss existieren (der Adapter verlangt es); Standard ist Slot A.
+chroot "$root" /usr/bin/grub2-editenv /boot/efi/EFI/rocky/grubenv create
+chroot "$root" /usr/bin/grub2-editenv /boot/efi/EFI/rocky/grubenv set ubos_default=A
 
 # Der signierte Rocky-GRUB sucht unter /EFI/rocky; shims fallback.efi startet von dort.
 cp "$esp/grub.cfg" "$root/boot/efi/EFI/rocky/grub.cfg"
