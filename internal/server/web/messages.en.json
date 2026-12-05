@@ -616,5 +616,9 @@
   "Die Quellen-ID ist für einen Agenten zu lang.": "The source ID is too long for an agent.",
   "Das Zertifikat wurde nicht akzeptiert. Es muss ein gültiges, von der Client-CA ausgestelltes Agentenzertifikat sein.": "The certificate was not accepted. It must be a valid agent certificate issued by the client CA.",
   "Das Zertifikat gehört bereits zu einer festen Identität.": "The certificate already belongs to a fixed identity.",
-  "Für diese Quelle oder dieses Sicherungsziel besteht schon ein Agent.": "An agent already exists for this source or backup target."
+  "Für diese Quelle oder dieses Sicherungsziel besteht schon ein Agent.": "An agent already exists for this source or backup target.",
+  "Angebundene Agenten": "Connected agents",
+  "Verbunden": "Connected",
+  "Einladung offen": "Invitation pending",
+  "Nicht angebunden": "Not connected"
 }

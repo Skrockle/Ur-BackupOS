@@ -307,7 +307,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	if r.URL.Path == "/admin/agents/connect" {
-		b.agentConnectPage(w, r, v, fail)
+		b.agentConnectPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system" {
@@ -550,6 +550,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		}
 		switch v.Section {
 		case "sources":
+			connections := b.agentConnections(r, c, v)
 			v.Columns = []string{"Quelle", "Plattform", "Backuppläne", "Verbindung"}
 			for _, s := range inventory.Sources {
 				plans := 0
@@ -558,7 +559,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 						plans++
 					}
 				}
-				v.Rows = append(v.Rows, browserRow{ID: s.ID, Href: v.ListPath + "/detail?id=" + s.ID, Cells: []string{s.ID, s.Kind, v.Number(plans), v.Text("Wartet auf Agent")}})
+				v.Rows = append(v.Rows, browserRow{ID: s.ID, Href: v.ListPath + "/detail?id=" + s.ID, Cells: []string{s.ID, s.Kind, v.Number(plans), agentConnectionLabel(connections, v, s.ID)}})
 			}
 		case "targets":
 			v.Columns = []string{"Sicherungsziel", "Zieltyp", "Backend", "Kapazität"}

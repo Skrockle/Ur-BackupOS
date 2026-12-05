@@ -7,6 +7,7 @@ import (
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/state"
 )
 
 // browserAgentsView is the form (and, after success, the one-time token) of
@@ -17,7 +18,10 @@ type browserAgentsView struct {
 	Certificate       string
 	ID, Token, Expiry string
 	Command           string
+	Agents            []browserAgent
 }
+
+type browserAgent struct{ ID, Source, Target, State string }
 
 // agentConnectable is true where this console may invite agents: managed
 // identities, an administrator, no recovery mode, and a client CA to verify
@@ -30,7 +34,7 @@ func (b *browserUI) agentConnectable(v browserView) bool {
 // public certificate of the agent into a pending agent identity and shows the
 // single-use token once. Private keys never reach the console; the certificate
 // is verified against the client CA exactly as the local command does.
-func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	if !b.agentConnectable(v) {
 		fail(http.StatusForbidden, "Agenten anbinden benötigt Administratorrechte im Normalbetrieb.")
 		return
@@ -57,6 +61,13 @@ func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, v b
 		status, v.Error = b.inviteAgent(r, v, view)
 		if v.Error == "" {
 			view.Certificate = ""
+		}
+	}
+	if ids, err := b.store.ListIdentities(r.Context(), c); err == nil {
+		for _, m := range ids {
+			if m.Role == access.Agent {
+				view.Agents = append(view.Agents, browserAgent{ID: m.ID, Source: strings.Join(m.SourceIDs, ", "), Target: strings.Join(m.RepositoryIDs, ", "), State: v.Status(m.State)})
+			}
 		}
 	}
 	b.render(w, status, v)
@@ -93,4 +104,40 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 	view.Expiry = v.Date(expiry)
 	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.host + "/api/v1/identities/enroll"
 	return http.StatusOK, ""
+}
+
+// agentConnections maps source IDs to the connection state of their agent:
+// "Verbunden", "Einladung offen" or "Nicht angebunden". Only administrators
+// may list identities; for everyone else the map is nil and the label is
+// "Unbekannt" rather than a claim about the connection.
+func (b *browserUI) agentConnections(r *http.Request, c state.VaultCaller, v browserView) map[string]string {
+	if !b.managed || b.recovery || !v.CanManage {
+		return nil
+	}
+	ids, err := b.store.ListIdentities(r.Context(), c)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, m := range ids {
+		if m.Role != access.Agent || m.State == "revoked" || len(m.SourceIDs) != 1 {
+			continue
+		}
+		if m.State == "active" {
+			out[m.SourceIDs[0]] = "Verbunden"
+		} else {
+			out[m.SourceIDs[0]] = "Einladung offen"
+		}
+	}
+	return out
+}
+
+func agentConnectionLabel(known map[string]string, v browserView, source string) string {
+	if known == nil {
+		return v.Text("Unbekannt")
+	}
+	if label, ok := known[source]; ok {
+		return v.Text(label)
+	}
+	return v.Text("Nicht angebunden")
 }
