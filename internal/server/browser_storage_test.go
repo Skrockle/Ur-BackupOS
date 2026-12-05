@@ -216,3 +216,59 @@ func TestSizesAreHumanReadableUpToPetabytes(t *testing.T) {
 		}
 	}
 }
+
+func TestStoragePoolBlockIsVersionThreeBoundedAndHonest(t *testing.T) {
+	path := newStorageObservationFixturePath(t)
+	devices := func(n int) string {
+		parts := []string{}
+		for i := 1; i <= n; i++ {
+			parts = append(parts, fmt.Sprintf(`{"slot":%d,"state":"online","replacement":false,"size_bytes":1000,"free_bytes":%d}`, i, 900-i))
+		}
+		return "[" + strings.Join(parts, ",") + "]"
+	}
+	write := func(version int, pool string) error {
+		data := fmt.Sprintf(`{"version":%d,"observed_at":%q,"devices":%s,"pool":%s}`, version, time.Now().UTC().Format(time.RFC3339), devices(8), pool)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readStorageObservation(path)
+		return err
+	}
+	good := `{"engine":"RustFS","version":"1.0.7","ready":true,"read_quorum":true,"write_quorum":true,"missing_drives":0,"unavailable_drives":0,"sets":[{"slots":[1,2,3,4,5,6,7,8]}]}`
+	if err := write(3, good); err != nil {
+		t.Fatal("valid pool rejected", err)
+	}
+	for name, pool := range map[string]string{
+		"unknown slot":   `{"sets":[{"slots":[1,2,3,4,5,6,7,9]}]}`,
+		"slot in two":    `{"sets":[{"slots":[1,2,3,4]},{"slots":[4,5,6,7]}]}`,
+		"parity too big": `{"sets":[{"slots":[1,2,3,4],"parity":3}]}`,
+		"markup engine":  `{"engine":"<b>x</b>","sets":[]}`,
+		"one disk set":   `{"sets":[{"slots":[1]}]}`,
+		"negative count": `{"missing_drives":-1,"sets":[]}`,
+	} {
+		if write(3, pool) == nil {
+			t.Fatal("accepted", name)
+		}
+	}
+	if write(2, good) == nil {
+		t.Fatal("pool block accepted in version 2")
+	}
+
+	// Rendering: parity is unconfirmed, so no usable capacity is invented.
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.StorageObservationFile = path })
+	admin := catalogBrowserLogin(t, f, "admin")
+	if err := write(3, good); err != nil {
+		t.Fatal(err)
+	}
+	_, body := catalogBrowserCall(t, f, admin, "GET", "/admin/storage", nil)
+	if !strings.Contains(body, "Storage pool") || !strings.Contains(body, "RustFS 1.0.7") || !strings.Contains(body, "Not confirmed") || !strings.Contains(body, "<meter") {
+		t.Fatal("pool panel missing")
+	}
+	confirmed := strings.Replace(good, `"slots":[1,2,3,4,5,6,7,8]`, `"slots":[1,2,3,4,5,6,7,8],"parity":2`, 1)
+	if err := write(3, confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if _, body = catalogBrowserCall(t, f, admin, "GET", "/admin/storage", nil); strings.Contains(body, "Not confirmed") || !strings.Contains(body, "6.0 KB") {
+		t.Fatal("confirmed parity must show 6/8 usable of the smallest disk")
+	}
+}

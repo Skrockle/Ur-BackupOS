@@ -9,6 +9,20 @@ type browserStorageView struct {
 	ObservedAt, Total, Free, HealAt, HealStatus string
 	Online, Missing, Replacement                int
 	Devices                                     []browserStorageDevice
+	Pool                                        *browserStoragePool
+}
+
+// browserStoragePool is the engine level view. Every value the engine did not
+// report stays empty and renders as unknown.
+type browserStoragePool struct {
+	Engine, Status, ReadQuorum, WriteQuorum, Missing, Unavailable string
+	Sets                                                          []browserStorageSet
+}
+
+type browserStorageSet struct {
+	Name, Members, Parity, Raw, Usable, Used string
+	UsedPct                                  int
+	HasUsage                                 bool
 }
 
 type browserStorageDevice struct {
@@ -16,6 +30,9 @@ type browserStorageDevice struct {
 	State, StateKey   string
 	Replacement       bool
 	Size, Free, Model string
+	Used              string
+	UsedPct           int
+	HasUsage          bool
 }
 
 func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
@@ -74,11 +91,19 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 			default:
 				d.State = v.Text("Unbekannt")
 			}
+			if device.SizeBytes != nil && device.FreeBytes != nil {
+				d.HasUsage = true
+				d.Used = v.size(float64(*device.SizeBytes - *device.FreeBytes))
+				d.UsedPct = int((*device.SizeBytes - *device.FreeBytes) * 100 / *device.SizeBytes)
+			}
 			if d.Replacement {
 				v.Storage.Replacement++
 			}
 			v.Storage.Devices = append(v.Storage.Devices, d)
 		}
+	}
+	if obs.Pool != nil && now.Sub(obs.ObservedAt) <= storageObservationLifetime {
+		v.Storage.Pool = poolView(v, obs)
 	}
 	if heal := obs.Heal; heal != nil {
 		v.Storage.HealAt = v.Date(heal.CheckedAt)
@@ -92,4 +117,74 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 		}
 	}
 	b.render(w, http.StatusOK, v)
+}
+
+func yesNo(v browserView, b *bool) string {
+	switch {
+	case b == nil:
+		return v.Text("Unbekannt")
+	case *b:
+		return v.Text("Ja")
+	}
+	return v.Text("Nein")
+}
+
+func countText(v browserView, n *int) string {
+	if n == nil {
+		return v.Text("Unbekannt")
+	}
+	return v.Number(*n)
+}
+
+// poolView derives set level numbers only from reported member facts. Parity
+// is shown only when the engine confirmed it; otherwise the usable capacity is
+// not computed rather than guessed.
+func poolView(v browserView, obs storageObservation) *browserStoragePool {
+	p := obs.Pool
+	out := &browserStoragePool{Engine: p.Engine, ReadQuorum: yesNo(v, p.ReadQuorum), WriteQuorum: yesNo(v, p.WriteQuorum), Missing: countText(v, p.MissingDrives), Unavailable: countText(v, p.UnavailableDrives)}
+	if p.Version != "" {
+		out.Engine += " " + p.Version
+	}
+	switch {
+	case p.Ready == nil:
+		out.Status = v.Text("Unbekannt")
+	case *p.Ready:
+		out.Status = v.Text("Bereit")
+	default:
+		out.Status = v.Text("Nicht bereit")
+	}
+	bySlot := map[int]storageDevice{}
+	for _, d := range obs.Devices {
+		bySlot[d.Slot] = d
+	}
+	for i, set := range p.Sets {
+		s := browserStorageSet{Name: v.Text("Set") + " " + v.Number(i+1), Members: v.Number(len(set.Slots)), Parity: v.Text("Nicht bestätigt")}
+		var raw, used, smallest uint64
+		complete := true
+		for _, slot := range set.Slots {
+			d := bySlot[slot]
+			if d.SizeBytes == nil || d.FreeBytes == nil {
+				complete = false
+				continue
+			}
+			raw += *d.SizeBytes
+			used += *d.SizeBytes - *d.FreeBytes
+			if smallest == 0 || *d.SizeBytes < smallest {
+				smallest = *d.SizeBytes
+			}
+		}
+		s.Raw, s.Usable = v.Text("Unbekannt"), v.Text("Unbekannt")
+		if complete && raw > 0 {
+			s.Raw, s.Used, s.HasUsage = v.size(float64(raw)), v.size(float64(used)), true
+			s.UsedPct = int(used * 100 / raw)
+			if set.Parity != nil {
+				s.Usable = v.size(float64(smallest * uint64(len(set.Slots)-*set.Parity)))
+			}
+		}
+		if set.Parity != nil {
+			s.Parity = v.Number(*set.Parity)
+		}
+		out.Sets = append(out.Sets, s)
+	}
+	return out
 }
