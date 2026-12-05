@@ -174,11 +174,12 @@ def resolve_closure(packages, roots):
         return any(o in chosen for o in providers.get(cap.split(" ")[0], []))
 
     def need(cap, by):
-        options = sorted(providers.get(cap.split(" ")[0], []))
+        base = cap.split(" ")[0]
+        options = sorted(providers.get(base, []))
         if not options:
             raise FetchError(f"unresolved requirement {cap} (needed by {by})")
         if not any(o in chosen for o in options):
-            add(cap if cap in options else options[0])
+            add(base if base in options else options[0])
 
     def settle(name):
         # Einfache Anforderungen zuerst, damit Alternativen schon Gewaehltes nutzen.

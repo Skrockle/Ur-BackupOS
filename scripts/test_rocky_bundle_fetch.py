@@ -65,6 +65,10 @@ class ClosureTest(unittest.TestCase):
                 pkg("lib", provides=["lib(x86-64)"]), pkg("m"), pkg("other")]
         self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "lib", "m", "other"])
 
+    def test_same_name_wins_with_version_constraint(self):
+        pkgs = [pkg("a", ["(m >= 1 if o)", "o"]), pkg("m", provides=["m"]), pkg("a-alt", provides=["m"]), pkg("o")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "m", "o"])
+
     def test_unless_and_else_rejected(self):
         for dep in ("(x unless y)", "(x if y else z)"):
             with self.assertRaises(rbf.FetchError):
