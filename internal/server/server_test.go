@@ -267,6 +267,33 @@ func TestTLSRoutesAndShutdown(t *testing.T) {
 	}
 }
 
+func TestPrivateListenNeedsExplicitSwitchAndStaysNarrow(t *testing.T) {
+	cfg, _, _, _ := fixture(t)
+	for _, tc := range []struct {
+		listen string
+		allow  bool
+		gate   bool // refused by the listen-address gate itself
+	}{
+		{"192.168.1.173:8443", false, true},
+		{"192.168.1.173:8443", true, false},
+		{"0.0.0.0:8443", true, true},
+		{"[::]:8443", true, true},
+		{"8.8.8.8:8443", true, true},
+		{"169.254.1.1:8443", true, true},
+	} {
+		c := cfg
+		c.Clients = append([]Client(nil), cfg.Clients...)
+		c.Listen, c.AllowPrivateListen = tc.listen, tc.allow
+		_, err := New(c)
+		if err == nil {
+			t.Fatal("accepted", tc.listen)
+		}
+		if gate := err.Error() == "invalid development server configuration"; gate != tc.gate {
+			t.Fatalf("%s allow=%v: %v", tc.listen, tc.allow, err)
+		}
+	}
+}
+
 func TestConfigurationFailsClosed(t *testing.T) {
 	cfg, _, _, _ := fixture(t)
 	for _, change := range []func(*Config){

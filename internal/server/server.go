@@ -56,6 +56,10 @@ type Config struct {
 	AgentCompletion        *AgentCompletionJobs `json:"agent_completion,omitempty"`
 	AgentDispatch          *AgentDispatch       `json:"agent_dispatch,omitempty"`
 	HostMetrics            *HostMetricsSource   `json:"host_metrics,omitempty"`
+	// AllowPrivateListen additionally permits one explicit private-network
+	// (RFC 1918/ULA) listen IP. Default stays loopback only. Client
+	// certificates remain mandatory; wildcard and public addresses stay refused.
+	AllowPrivateListen bool `json:"allow_private_listen,omitempty"`
 }
 
 type Server struct {
@@ -97,7 +101,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		return nil, err
 	}
 	addr, err := netip.ParseAddrPort(cfg.Listen)
-	if err != nil || !addr.Addr().IsLoopback() || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
+	if err != nil || !(addr.Addr().IsLoopback() || (cfg.AllowPrivateListen && addr.Addr().IsPrivate())) || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")
 	}
 	principals, err := cfg.BootstrapBindings()
