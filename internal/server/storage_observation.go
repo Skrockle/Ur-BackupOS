@@ -41,6 +41,13 @@ type storagePool struct {
 	MissingDrives     *int         `json:"missing_drives"`
 	UnavailableDrives *int         `json:"unavailable_drives"`
 	Sets              []storageSet `json:"sets"`
+	// Engine reported usage, only present when a read-only engine account
+	// supplied it. Absent means unknown.
+	Buckets      *uint64 `json:"buckets,omitempty"`
+	Objects      *uint64 `json:"objects,omitempty"`
+	DataBytes    *uint64 `json:"data_bytes,omitempty"`
+	UsableBytes  *uint64 `json:"usable_bytes,omitempty"`
+	UsedRawBytes *uint64 `json:"used_raw_bytes,omitempty"`
 }
 
 // storageSet is one erasure set: its member slots and, only when confirmed
@@ -128,6 +135,9 @@ func validDiskModel(m string) bool {
 func validStoragePool(obs storageObservation) bool {
 	p := obs.Pool
 	if obs.Version != 3 || !validDiskModel(p.Engine) || !validDiskModel(p.Version) || len(p.Sets) > 4 {
+		return false
+	}
+	if p.UsableBytes != nil && p.UsedRawBytes != nil && *p.UsedRawBytes > *p.UsableBytes*2 {
 		return false
 	}
 	for _, c := range []*int{p.MissingDrives, p.UnavailableDrives} {
