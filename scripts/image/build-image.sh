@@ -142,26 +142,32 @@ set ubos_next=
 search --no-floppy --fs-uuid --set=ubos_esp $uuid_esp
 set ubos_envfile=(\$ubos_esp)/EFI/rocky/grubenv
 load_env -f \$ubos_envfile ubos_default ubos_next
+if [ "\$ubos_default" != "B" ]; then
+  set ubos_default=A
+fi
 set ubos_choice=\$ubos_default
 if [ -n "\$ubos_next" ]; then
   set ubos_try=\$ubos_next
   set ubos_next=
   if save_env -f \$ubos_envfile ubos_next; then
-    set ubos_choice=\$ubos_try
+    # Nur A oder B gelten; alles andere bleibt beim Standard.
+    if [ "\$ubos_try" = "A" -o "\$ubos_try" = "B" ]; then
+      set ubos_choice=\$ubos_try
+    fi
   fi
 fi
-if [ "\$ubos_choice" != "B" ]; then
-  set ubos_choice=A
-fi
+# Startet der gewaehlte Eintrag nicht (z. B. leerer oder kaputter Slot), faellt GRUB
+# auf den Standard-Slot zurueck.
+set fallback=slot\$ubos_default
 set default=slot\$ubos_choice
 menuentry --id slotA 'UrBackupOS slot A' {
   search --no-floppy --fs-uuid --set=root $uuid_a
-  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 selinux=1 enforcing=1 systemd.ssh_auto=no
+  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
 }
 menuentry --id slotB 'UrBackupOS slot B' {
   search --no-floppy --fs-uuid --set=root $uuid_b
-  linux /boot/vmlinuz-$kver root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 selinux=1 enforcing=1 systemd.ssh_auto=no
+  linux /boot/vmlinuz-$kver root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
 }
 GRUB
@@ -181,7 +187,7 @@ After=local-fs.target
 RequiresMountsFor=/srv/ubos
 [Service]
 Type=oneshot
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-BOOT-OK slot=A services=\$\$(findmnt -no SOURCE /srv/ubos)" > /dev/ttyS0'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-BOOT-OK \$\$(grep -o ubos.slot=[AB] /proc/cmdline) services=\$\$(findmnt -no SOURCE /srv/ubos)" > /dev/ttyS0'
 [Install]
 WantedBy=multi-user.target
 UNIT
