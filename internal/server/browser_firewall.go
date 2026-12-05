@@ -167,7 +167,10 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v brows
 		switch st.State {
 		case "trial":
 			view.Trial, view.State, view.StateKey = true, v.Text("Test läuft"), "running"
-			if st.ExpiresAt != nil {
+			if st.ExpiresAt != nil && !time.Now().Before(*st.ExpiresAt) {
+				view.Trial, view.State, view.StateKey = false, v.Text("Test abgelaufen"), "failed"
+			}
+			if st.ExpiresAt != nil && view.Trial {
 				view.Expires = v.Date(*st.ExpiresAt)
 			}
 		case "confirmed":

@@ -17,4 +17,4 @@ PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
-InaccessiblePaths=/mnt /var/lib/ubos-lab-keys
+InaccessiblePaths=-/mnt -/var/lib/ubos-lab-keys

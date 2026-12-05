@@ -14,3 +14,4 @@ identity.txt
 .env
 .env.*
 __pycache__/
+/urbackupos-firewall

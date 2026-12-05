@@ -516,6 +516,7 @@
   "Die Angaben sind ungültig. Netze als CIDR eintragen, zum Beispiel 192.168.1.0/24.": "The input is invalid. Enter networks as CIDR, for example 192.168.1.0/24.",
   "Test gestartet. Konsole in einem neuen Tab über das neue Netz öffnen und dort bestätigen.": "Test started. Open the console in a new tab through the new network and confirm there.",
   "Bestätigen geht nur über einen der neuen Zugänge. Die Konsole in einem neuen Tab über das neue Netz öffnen.": "Confirming works only through one of the new accesses. Open the console in a new tab through the new network.",
+  "Test abgelaufen": "Test expired",
   "Test läuft": "Test running",
   "Dauerhaft aktiv": "Permanently active",
   "Der Helfer meldete einen Fehler.": "The helper reported an error.",
