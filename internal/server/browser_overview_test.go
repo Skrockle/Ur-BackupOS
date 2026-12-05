@@ -33,3 +33,30 @@ func TestOverviewCountsOnlyVisibleJobsAndArchiveResources(t *testing.T) {
 		t.Fatal("invalid principal granted metadata")
 	}
 }
+
+func TestMachineSummaryUsesMostSignificantStatePerKindAndNeverInventsSuccess(t *testing.T) {
+	snapshot := state.Snapshot{Policies: []state.Policy{{ID: "p", SourceID: "alpha", TargetID: "t"}, {ID: "q", SourceID: "beta", TargetID: "t"}}}
+	snapshot.Jobs = []state.Job{
+		{ID: "b1", PolicyID: "p", State: "succeeded", Kind: "backup"},
+		{ID: "b2", PolicyID: "p", State: "failed", Kind: "backup"},
+		{ID: "a1", PolicyID: "p", State: "queued", Kind: "archive"},
+		{ID: "a2", PolicyID: "p", State: "succeeded", Kind: "archive"},
+		{ID: "c1", PolicyID: "p", State: "failed", Kind: "prune"},
+		{ID: "x1", PolicyID: "q", State: "running", Kind: "backup"},
+	}
+	principal := access.Principal{ID: "admin", Role: access.Administrator}
+	rows := visibleBrowserJobs(snapshot, principal)
+	machines := summarizeMachines([]state.Source{{ID: "alpha", Kind: "linux"}, {ID: "beta", Kind: "qnap"}, {ID: "gamma", Kind: "windows"}}, rows)
+	if len(machines) != 3 {
+		t.Fatalf("machines: %+v", machines)
+	}
+	if got := machines[0]; got.Pips != [3]string{"failed", "queued", ""} || got.Overall != "failed" {
+		t.Fatalf("alpha: %+v", got)
+	}
+	if got := machines[1]; got.Pips != [3]string{"running", "", ""} || got.Overall != "running" {
+		t.Fatalf("beta: %+v", got)
+	}
+	if got := machines[2]; got.Pips != [3]string{"", "", ""} || got.Overall != "" {
+		t.Fatalf("a source without jobs must stay unknown: %+v", got)
+	}
+}

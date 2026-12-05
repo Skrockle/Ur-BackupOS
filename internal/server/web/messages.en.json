@@ -443,5 +443,17 @@
   "Über zugewiesene Pläne verbunden": "Connected through assigned policies",
   "Übergeordnetes Verzeichnis": "Parent directory",
   "Übersicht": "Overview",
-  "Übersicht benötigt keine Parameter.": "The overview does not accept parameters."
+  "Übersicht benötigt keine Parameter.": "The overview does not accept parameters.",
+  "Aufträge fehlgeschlagen oder im Abgleich": "jobs failed or awaiting reconciliation",
+  "Aufträge prüfen": "Review jobs",
+  "Rechner": "Machines",
+  "Alle Quellen": "All sources",
+  "Zustand der sichtbaren Aufträge je Quelle": "State of visible jobs per source",
+  "Backup · Kopie · Restore": "Backup · Copy · Restore",
+  "Backup": "Backup",
+  "Kopie": "Copy",
+  "Restore": "Restore",
+  "Zustand der sichtbaren Aufträge, nicht der Zeitpunkt des letzten Backups. Das System speichert noch keine Auftragszeiten.": "State of the visible jobs, not the time of the last backup. The system does not store job times yet.",
+  "Noch keine Rechner registriert.": "No machines registered yet.",
+  "Keine Aufträge": "No jobs"
 }
