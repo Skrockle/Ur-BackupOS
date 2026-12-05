@@ -184,6 +184,13 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 420519,
+      "name": "diffutils",
+      "sha256": "32bfb2c9581634d73ffc53c20ad86f1b6656f8b4a93017a25ac0c7f67a5919c0",
+      "version": "3.10-8.el10"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 394073,
       "name": "dracut",
       "sha256": "9f77736679b7567f5da6908f376c4848420eb9684a5b94e70101a0eaef03e4c7",
@@ -800,6 +807,13 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 111779,
+      "name": "libselinux-utils",
+      "sha256": "0ca2be7bb4e35404aa63aed6fcefabca1591d800660daeead7ac2645e9556eaa",
+      "version": "3.11-2.el10"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 125104,
       "name": "libsemanage",
       "sha256": "04f89800c862c45a51b2e932a0b62456dbf4314eba24a6afd6506e267e45a4ab",
@@ -1059,6 +1073,13 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 239055,
+      "name": "policycoreutils",
+      "sha256": "3f27f13306590447fd5b087137c0c7ff371ad6fb3bcb8d92ec04ca0619084dd3",
+      "version": "3.11-1.el10"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 68862,
       "name": "polkit-libs",
       "sha256": "f669e2769490601e936ae2b32731cc7590b0f103e324e488f3f0f6a426f38cc3",
@@ -1150,6 +1171,13 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 17309,
+      "name": "rpm-plugin-selinux",
+      "sha256": "af1e152c7a5cd0457bd39f0b43ebb96407aab14f4d5d3a5c9576ffc12a53bc50",
+      "version": "4.19.1.1-29.el10_3"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 18158,
       "name": "rpm-plugin-syslog",
       "sha256": "a1d3d46faf669c3da5c006c9e05a39b5fd36b3077c14f627c308f55dbd10b499",
@@ -1168,6 +1196,20 @@
       "name": "sed",
       "sha256": "79c5d8273708898836f6b4b2d37d9e39f8fed08ace90ea29913059ad6c56483b",
       "version": "4.9-5.el10"
+    },
+    {
+      "arch": "noarch",
+      "bytes": 60326,
+      "name": "selinux-policy",
+      "sha256": "ae5c0ec6786d42c1935f86b65e09f38a971dcbc4c9ae9db1058f86721f8c843e",
+      "version": "42.1.27-2.el10_3.2"
+    },
+    {
+      "arch": "noarch",
+      "bytes": 6220470,
+      "name": "selinux-policy-targeted",
+      "sha256": "eeadc25567ed58457db2635bda1ce3bee633c69ccdbe626a615ba006ee4c7d88",
+      "version": "42.1.27-2.el10_3.2"
     },
     {
       "arch": "noarch",

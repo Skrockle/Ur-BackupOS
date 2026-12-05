@@ -19,6 +19,14 @@ size=${3:-12G}
 [ -d "$rpms" ] || { echo "kein Verzeichnis: $rpms" >&2; exit 1; }
 [ ! -e "$image" ] || { echo "Image existiert schon: $image" >&2; exit 1; }
 case "$image" in /dev/*) echo "keine Geraetedatei als Ziel" >&2; exit 1;; esac
+# Laborschluessel gleich pruefen, nicht erst am Ende des Baus. Bei sudo muss die
+# Variable in der sudo-Zeile stehen: sudo UBOS_IMAGE_SSH_KEY=... build-image.sh ...
+if [ -n "${UBOS_IMAGE_SSH_KEY:-}" ]; then
+  [ -f "$UBOS_IMAGE_SSH_KEY" ] || { echo "kein Schluessel: $UBOS_IMAGE_SSH_KEY" >&2; exit 1; }
+  grep -qE '^(ssh-(ed25519|rsa)|ecdsa-sha2-|sk-)[^ ]* AAAA' "$UBOS_IMAGE_SSH_KEY" \
+    && ! grep -q 'PRIVATE KEY' "$UBOS_IMAGE_SSH_KEY" \
+    || { echo "kein oeffentlicher SSH-Schluessel: $UBOS_IMAGE_SSH_KEY" >&2; exit 1; }
+fi
 
 # Der Satz muss exakt der Lockdatei entsprechen (Namen, Groesse, SHA-256, nichts dazu).
 lock=$(dirname -- "$0")/../../deploy/appliance/bundle-lock-rocky-10.3.json
@@ -44,7 +52,7 @@ work=$(mktemp -d /var/tmp/ubos-image.XXXXXX)
 loop=""
 cleanup() {
   set +e
-  for m in dev/pts dev sys proc boot/efi ""; do mountpoint -q "$work/root/$m" 2>/dev/null && umount "$work/root/$m"; done
+  for m in dev/pts dev sys proc boot/efi srv/ubos ""; do mountpoint -q "$work/root/$m" 2>/dev/null && umount "$work/root/$m"; done
   [ -n "$loop" ] && losetup -d "$loop"
   # Nie ueber Mountgrenzen loeschen: ein haengengebliebenes /dev bliebe unberuehrt.
   rm -rf --one-file-system "$work"
@@ -59,6 +67,9 @@ parted -s "$image" mklabel gpt \
   mkpart slotB xfs 4609MiB 8705MiB \
   mkpart services xfs 8705MiB 100%
 loop=$(losetup --find --show --partscan "$image")
+# Die Partitionsknoten erscheinen nicht immer sofort (einmal beobachtet).
+udevadm settle
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "${loop}p4" ] && break; sleep 0.5; done
 mkfs.vfat -F32 -n UBOS-EFI "${loop}p1" >/dev/null
 mkfs.xfs -q -L ubos-slot-a "${loop}p2"
 mkfs.xfs -q -L ubos-slot-b "${loop}p3"
@@ -102,6 +113,9 @@ chroot "$root" systemd-machine-id-setup
 chroot "$root" systemd-sysusers
 # Beim Entpacken fehlten die Benutzer noch; Besitzer, Rechte und Capabilities nachziehen.
 chroot "$root" rpm --restore -a
+# PAM-Stapel und nsswitch.conf sind %ghost und entstehen erst im Paketskript von
+# authselect; ohne sie scheitert jede Anmeldung. Derselbe Aufruf wie dort.
+chroot "$root" authselect select local --force --nobackup
 # Ohne Paketskripte ist keine Unit aktiviert (u. a. fehlt dbus.service): Presets anwenden.
 chroot "$root" systemctl preset-all
 chroot "$root" systemd-tmpfiles --create || true
@@ -120,7 +134,7 @@ cat > "$esp/grub.cfg" <<GRUB
 set timeout=2
 menuentry 'UrBackupOS slot A' {
   search --no-floppy --fs-uuid --set=root $uuid_a
-  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro console=tty0 console=ttyS0,115200 rd.shell=0
+  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro console=tty0 console=ttyS0,115200 rd.shell=0 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
 }
 GRUB
@@ -142,9 +156,70 @@ WantedBy=multi-user.target
 UNIT
 chroot "$root" systemctl enable ubos-boot-marker.service
 chroot "$root" systemctl set-default multi-user.target
-# Testimage: kein Passwort, Login nur an der Konsole des Labors.
-sed -i 's/^root:[^:]*:/root::/' "$root/etc/shadow"
-touch "$root/.autorelabel" 2>/dev/null || true
+# Haertung. Root ist gesperrt (kein Passwort, kein Konsolenlogin). SSH bleibt aus,
+# ausser fuer das Labor ist ein oeffentlicher Schluessel angegeben:
+#   sudo UBOS_IMAGE_SSH_KEY=/pfad/zu/key.pub build-image.sh ...
+# Die SSH-Sockets des systemd-ssh-generator (AF_UNIX, vsock) schaltet die
+# Kernelzeile mit systemd.ssh_auto=no ab.
+sed -i 's/^root:[^:]*:/root:!*:/' "$root/etc/shadow"
+ssh_rule=""
+if [ -n "${UBOS_IMAGE_SSH_KEY:-}" ]; then
+  install -d -m 0700 "$root/root/.ssh"
+  install -m 0600 "$UBOS_IMAGE_SSH_KEY" "$root/root/.ssh/authorized_keys"
+  mkdir -p "$root/etc/ssh/sshd_config.d"
+  printf 'PermitRootLogin prohibit-password\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitEmptyPasswords no\n' \
+    > "$root/etc/ssh/sshd_config.d/00-ubos.conf"
+  chroot "$root" systemctl enable sshd.service
+  ssh_rule="tcp dport 22 accept"
+else
+  chroot "$root" systemctl disable sshd.service || true
+fi
+
+# Firewall: alles Eingehende verboten, ausser Loopback, Antworten und (nur mit Labor-Schluessel) SSH.
+cat > "$root/etc/sysconfig/nftables.conf" <<NFT
+flush ruleset
+table inet ubos_filter {
+  chain input {
+    type filter hook input priority 0; policy drop;
+    iif lo accept
+    ct state established,related accept
+    ct state invalid drop
+    ip protocol icmp icmp type echo-request limit rate 5/second accept
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, echo-request } accept
+    udp dport 546 accept
+    $ssh_rule
+  }
+  chain forward {
+    type filter hook forward priority 0; policy drop;
+  }
+}
+NFT
+chroot "$root" systemctl enable nftables.service
+
+
+# Zweite Bootmarke: belegt, dass die Haertung im gestarteten System wirkt.
+cat > "$root/etc/systemd/system/ubos-hardening-marker.service" <<UNIT
+[Unit]
+Description=UrBackupOS Haertungsmarke
+After=multi-user.target nftables.service
+Wants=nftables.service
+RequiresMountsFor=/srv/ubos
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-HARDENING selinux=\$\$(getenforce) rootpw=\$\$(passwd -S root | cut -d" " -f2) nft_input_drop=\$\$(nft list chain inet ubos_filter input | grep -c "policy drop") sshd=\$\$(systemctl is-active sshd.service) sshsockets=\$\$(systemctl list-units --type=socket --state=active --no-legend "sshd*" | wc -l) svclabel=\$\$(stat -c %%C /srv/ubos | cut -d: -f3)" > /dev/ttyS0'
+[Install]
+WantedBy=multi-user.target
+UNIT
+chroot "$root" systemctl enable ubos-hardening-marker.service
+
+# SELinux: Policy ist im Satz, Modus erzwingend; alle Dateien nach der Policy etikettieren
+# (ESP ist vfat ohne xattr und bleibt aussen vor). Das Dienste-Dateisystem muss
+# dafuer eingehaengt und eigens genannt sein (setfiles steigt von "/" nicht in
+# andere Dateisysteme ab), sonst bleibt es unlabeled_t.
+mount "${loop}p4" "$root/srv/ubos"
+printf 'SELINUX=enforcing\nSELINUXTYPE=targeted\n' > "$root/etc/selinux/config"
+chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
+  /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
 
 sync
 echo "Image fertig: $image (kernel $kver)"
