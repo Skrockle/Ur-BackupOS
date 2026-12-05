@@ -29,8 +29,8 @@ typography:
   mono:
     fontFamily: '"SFMono-Regular","Consolas",monospace'
 rounded:
-  sm: "0.25rem"
-  md: "0.5rem"
+  sm: "0.125rem"
+  md: "0"
 spacing:
   sm: "0.5rem"
   md: "1rem"
@@ -109,6 +109,8 @@ Lokaler Sans-Stack für deutsche Texte, Mono für technische IDs, Sequenzen und 
 Hierarchie durch Flächen, Abstände und einpixelige Trennlinien. Keine verschachtelten Kartenstapel, Overlays, Schatten oder Unschärfe. Hover zeigt einen Innenrand am Button. Vier kompakte Objekt-/Auftragskennzahlen stehen über dem Arbeitsraster aus Hauptspalte und Betriebsspalte. Unter 1000px wechseln die Spalten in den Dokumentfluss, unter 800px sind Kennzahlen zweispaltig. Formulare behalten natürliche Höhe; kein Tabellen-Viewport beschneidet Eingaben.
 
 ## Shapes
+
+Redesign Schritt 2 (#54): eckig und flach. `rounded.sm` 2px nur für Buttons/Felder, `rounded.md` 0. Datenflächen sind Rechtecke mit einpixeliger Linie; Panels im Arbeitsbereich haben einen Titelbalken (`surface-2`, abgeleitet per `color-mix` aus `text` und `surface`). Kennzahlen bilden einen zusammenhängenden Streifen. Auftragszustände erscheinen als quadratischer Marker plus Text. Beschriftungen in normaler Schreibweise, keine Großbuchstaben mit Sperrung, Schriftstärken bis 600. Mindesthöhe 44px für Bedienelemente bleibt (UX-Vertrag).
 
 sm für Buttons/Felder, md für Daten- und Formularflächen. Rechteckige Datenstruktur; keine Pillen für jede Zahl. Trennlinien ordnen Zeilen. Die typografische Marke ur· BackupOS und gemeinsame eingebettete SVG-Linienicons verwenden dieselbe reduzierte Kantensprache.
 
