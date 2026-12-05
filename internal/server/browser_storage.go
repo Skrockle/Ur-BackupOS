@@ -16,6 +16,7 @@ type browserStorageView struct {
 // report stays empty and renders as unknown.
 type browserStoragePool struct {
 	Engine, Status, ReadQuorum, WriteQuorum, Missing, Unavailable string
+	Buckets, Objects, DataSize, Usable                            string
 	Sets                                                          []browserStorageSet
 }
 
@@ -145,6 +146,13 @@ func poolView(v browserView, obs storageObservation) *browserStoragePool {
 	if p.Version != "" {
 		out.Engine += " " + p.Version
 	}
+	out.Buckets, out.Objects, out.DataSize, out.Usable = countText(v, intPtr(p.Buckets)), countText(v, intPtr(p.Objects)), v.Text("Unbekannt"), v.Text("Unbekannt")
+	if p.DataBytes != nil {
+		out.DataSize = v.size(float64(*p.DataBytes))
+	}
+	if p.UsableBytes != nil {
+		out.Usable = v.size(float64(*p.UsableBytes))
+	}
 	switch {
 	case p.Ready == nil:
 		out.Status = v.Text("Unbekannt")
@@ -184,7 +192,18 @@ func poolView(v browserView, obs storageObservation) *browserStoragePool {
 		if set.Parity != nil {
 			s.Parity = v.Number(*set.Parity)
 		}
+		if len(p.Sets) == 1 && p.UsableBytes != nil {
+			s.Usable = out.Usable
+		}
 		out.Sets = append(out.Sets, s)
 	}
 	return out
+}
+
+func intPtr(n *uint64) *int {
+	if n == nil || *n > 1<<40 {
+		return nil
+	}
+	i := int(*n)
+	return &i
 }

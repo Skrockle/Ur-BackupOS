@@ -245,6 +245,7 @@ func TestStoragePoolBlockIsVersionThreeBoundedAndHonest(t *testing.T) {
 		"markup engine":  `{"engine":"<b>x</b>","sets":[]}`,
 		"one disk set":   `{"sets":[{"slots":[1]}]}`,
 		"negative count": `{"missing_drives":-1,"sets":[]}`,
+		"absurd usage":   `{"usable_bytes":10,"used_raw_bytes":100,"sets":[]}`,
 	} {
 		if write(3, pool) == nil {
 			t.Fatal("accepted", name)
@@ -270,5 +271,12 @@ func TestStoragePoolBlockIsVersionThreeBoundedAndHonest(t *testing.T) {
 	}
 	if _, body = catalogBrowserCall(t, f, admin, "GET", "/admin/storage", nil); strings.Contains(body, "Not confirmed") || !strings.Contains(body, "6.0 KB") {
 		t.Fatal("confirmed parity must show 6/8 usable of the smallest disk")
+	}
+	withUsage := strings.Replace(confirmed, `"sets":`, `"buckets":1,"objects":63,"data_bytes":881000000,"usable_bytes":128345702400,"used_raw_bytes":3500000000,"sets":`, 1)
+	if err := write(3, withUsage); err != nil {
+		t.Fatal("engine usage rejected", err)
+	}
+	if _, body = catalogBrowserCall(t, f, admin, "GET", "/admin/storage", nil); !strings.Contains(body, "Usable capacity") || !strings.Contains(body, "63") || !strings.Contains(body, "128.3 GB") {
+		t.Fatal("engine reported usage missing")
 	}
 }
