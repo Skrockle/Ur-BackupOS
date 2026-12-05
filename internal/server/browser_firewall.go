@@ -52,6 +52,15 @@ type browserFirewallView struct {
 	ErrorShown string
 }
 
+// effective is the state to show: a trial past its expiry is expired, its
+// rules are gone.
+func (s firewallStatus) effective(now time.Time) string {
+	if s.State == "trial" && s.ExpiresAt != nil && !now.Before(*s.ExpiresAt) {
+		return "expired"
+	}
+	return s.State
+}
+
 func (h *firewallHandoff) readStatus() (firewallStatus, bool) {
 	var st firewallStatus
 	f, err := os.OpenFile(filepath.Join(h.dir, firewallStatusName), os.O_RDONLY|oNoFollow, 0)
@@ -164,15 +173,14 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v brows
 	}
 	if st, ok := h.readStatus(); ok {
 		view.Digest = st.Digest
-		switch st.State {
+		switch st.effective(time.Now()) {
 		case "trial":
 			view.Trial, view.State, view.StateKey = true, v.Text("Test läuft"), "running"
-			if st.ExpiresAt != nil && !time.Now().Before(*st.ExpiresAt) {
-				view.Trial, view.State, view.StateKey = false, v.Text("Test abgelaufen"), "failed"
-			}
-			if st.ExpiresAt != nil && view.Trial {
+			if st.ExpiresAt != nil {
 				view.Expires = v.Date(*st.ExpiresAt)
 			}
+		case "expired":
+			view.State, view.StateKey = v.Text("Test abgelaufen"), "failed"
 		case "confirmed":
 			view.State, view.StateKey = v.Text("Dauerhaft aktiv"), "succeeded"
 		default:
@@ -189,8 +197,10 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v brows
 		} else if st.Policy.Scope == firewallprov.ScopeAnywhere && !post {
 			view.Scope = firewallprov.ScopeAnywhere
 		}
-		if plan, err := firewallprov.BuildPlan(st.Policy); err == nil {
-			view.Rules = plan.Rules
+		if eff := st.effective(time.Now()); eff == "trial" || eff == "confirmed" {
+			if plan, err := firewallprov.BuildPlan(st.Policy); err == nil {
+				view.Rules = plan.Rules
+			}
 		}
 	} else {
 		view.State, view.StateKey = v.Text("Nicht eingerichtet"), ""
