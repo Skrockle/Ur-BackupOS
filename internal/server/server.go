@@ -65,6 +65,11 @@ type Config struct {
 	// StorageDiskObservation lets the console read the block device tree
 	// (read-only lsblk) to plan a storage pool. It never writes to disks.
 	StorageDiskObservation bool `json:"storage_disk_observation,omitempty"`
+	// FirewallSpoolDir enables the firewall setup page. It is a private
+	// directory (mode 0700, owned by the server user) shared with the root
+	// helper urbackupos-firewall; the server only writes requests and reads
+	// the status there.
+	FirewallSpoolDir string `json:"firewall_spool_dir,omitempty"`
 }
 
 type Server struct {
@@ -297,6 +302,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
+		if cfg.FirewallSpoolDir != "" {
+			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir, int(addr.Port())); err != nil {
+				return nil, err
+			}
+		}
 		if cfg.HostMetrics != nil {
 			sampler, samplerErr := newHostMetricsSampler(cfg.HostMetrics)
 			if samplerErr != nil {

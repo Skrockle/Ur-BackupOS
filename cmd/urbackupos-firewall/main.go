@@ -16,7 +16,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 
 	"ur-backupos/internal/firewallprov"
@@ -60,7 +59,7 @@ func main() { os.Exit(run(os.Args[1:], runner{}, os.Stderr)) }
 
 func readRequest(path string) (request, error) {
 	var req request
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
 	if err != nil {
 		return req, errors.New("request unreadable")
 	}

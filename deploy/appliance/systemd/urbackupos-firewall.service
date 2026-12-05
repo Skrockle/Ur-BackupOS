@@ -1,0 +1,11 @@
+[Unit]
+Description=UrBackupOS firewall helper (applies one validated request)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/urbackupos/urbackupos-firewall handle /var/lib/urbackupos-firewall/request.json /var/lib/urbackupos-firewall/status.json
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-firewall
+PrivateTmp=true

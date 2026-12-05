@@ -36,6 +36,7 @@ type browserUI struct {
 	storageObservationFile string
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 	diskObserver           storageprov.Runner
+	firewall               *firewallHandoff
 }
 type browserRow struct {
 	Cells     []string
@@ -67,6 +68,7 @@ type browserView struct {
 	CanRestore, CanStorage                                     bool
 	Storage                                                    *browserStorageView
 	System                                                     *browserSystemView
+	Firewall                                                   *browserFirewallView
 	Pool                                                       *browserPoolView
 }
 
@@ -288,6 +290,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" {
 		b.poolPage(w, r, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/setup/firewall" || r.URL.Path == "/admin/setup/firewall/apply" || r.URL.Path == "/admin/setup/firewall/confirm" {
+		b.firewallPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system" {
