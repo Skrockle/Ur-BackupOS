@@ -48,7 +48,7 @@ type browserView struct {
 	Total, Page                                                int
 	Identity                                                   *state.IdentityMetadata
 	Progress                                                   state.AuditInfo
-	Language, Theme                                            string
+	Language, Theme, Palette                                   string
 	Summary                                                    browserSummary
 	Energy                                                     *power.Observation
 	Denied                                                     int64
@@ -136,7 +136,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	// strict-origin preserves CSRF origin proof without disclosing paths/query.
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
+	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), Palette: browserPalette(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {

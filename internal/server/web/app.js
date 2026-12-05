@@ -41,6 +41,15 @@ document.querySelectorAll('[data-theme-choice]').forEach(button => {
   });
 });
 
+const palettes = ['slate', 'github', 'vscode', 'solarized', 'nord', 'dracula', 'one', 'gruvbox', 'catppuccin', 'tokyo'];
+document.querySelectorAll('[data-palette-choice]').forEach(select => {
+  select.addEventListener('change', () => {
+    if (!palettes.includes(select.value)) return;
+    preferenceCookie('__Host-urbackupos-palette', select.value);
+    document.documentElement.dataset.palette = select.value;
+  });
+});
+
 document.querySelectorAll('.search').forEach(form => {
   const input = form.querySelector('input');
   let composing = false;
