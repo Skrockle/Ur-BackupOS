@@ -270,6 +270,9 @@ func (m *Machine) Begin(ctx context.Context, version, digest string) error {
 	if err != nil {
 		return m.abort(ctx, j, fmt.Errorf("state backup: %w", err))
 	}
+	if ref == "" {
+		return m.abort(ctx, j, errors.New("state backup returned no reference"))
+	}
 	j.Backup = ref
 	if err = m.deps.Slots.SyncInactive(ctx, j.New, version); err == nil {
 		err = m.deps.Slots.Verify(ctx, j.New, digest)
@@ -434,6 +437,16 @@ func (m *Machine) Resume(ctx context.Context) (Journal, error) {
 			return j, err
 		}
 	case StepRestore, StepReconcile:
+	}
+	// Past the switch decision, only finish on the slot that outcome belongs to.
+	if j.Step == StepRestore || j.Step == StepReconcile {
+		want := j.Old
+		if j.Outcome == OutcomeConfirmed {
+			want = j.New
+		}
+		if running != want {
+			return j, errors.New("slotswitch: unexpected running slot while finishing; intake stays closed")
+		}
 	}
 	if j.Step == StepRestore {
 		// The old slot runs again and intake is closed: put the pre-update

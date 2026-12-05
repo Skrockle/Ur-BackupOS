@@ -552,3 +552,45 @@ func TestJournalRejectsClosingBracketGarbage(t *testing.T) {
 		}
 	}
 }
+
+func TestFinishingNeverOpensIntakeOnTheWrongSlot(t *testing.T) {
+	f := newF()
+	f.healthFails = 99
+	f.restoreErrs = 1
+	m := newM(t, f)
+	ctx := context.Background()
+	if err := m.Begin(ctx, "1.2.3", dig); err != nil {
+		t.Fatal(err)
+	}
+	f.reboot(false)
+	if _, err := m.Resume(ctx); err != nil { // sick slot B: rollback wait
+		t.Fatal(err)
+	}
+	f.reboot(false) // slot A again
+	if _, err := m.Resume(ctx); err == nil || f.open {
+		t.Fatal("restore failure must keep intake closed", err)
+	}
+	f.running = SlotB // sick slot picked in the boot menu
+	if j, err := m.Resume(ctx); err == nil || f.open || f.restores != 0 {
+		t.Fatal("must not restore or open on the wrong slot", j, err, f.open, f.restores)
+	}
+	f.running = SlotA
+	if j, err := m.Resume(ctx); err != nil || j.Step != StepDone || !f.open || f.restores != 1 {
+		t.Fatal(j, err)
+	}
+}
+
+func TestEmptyBackupReferenceAborts(t *testing.T) {
+	f := newF()
+	m, err := New(t.TempDir(), Deps{Gate: f, Backup: emptyRef{backupAdapter{f}}, Slots: slotsAdapter{f}, Boot: f, Health: f, Reconciler: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = m.Begin(context.Background(), "1.0", dig); err == nil || !f.open || len(f.syncs) != 0 {
+		t.Fatal(err, f.open, f.syncs)
+	}
+}
+
+type emptyRef struct{ backupAdapter }
+
+func (emptyRef) Backup(context.Context) (string, error) { return "", nil }

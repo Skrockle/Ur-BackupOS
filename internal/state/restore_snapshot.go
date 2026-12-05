@@ -1,8 +1,10 @@
 package state
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -73,9 +75,11 @@ func RestoreSnapshot(ctx context.Context, dir, backup string, schema int) (resul
 	_, restoreErr := root.Lstat("state.db.restore")
 	_, liveErr := root.Lstat("state.db")
 	switch {
-	case restoreErr == nil && os.IsNotExist(liveErr):
+	case restoreErr == nil && os.IsNotExist(liveErr) && stagedMatches(root, data):
 		return finishRestore(ctx, root, canonical, schema)
 	case restoreErr == nil:
+		// Staged file of another snapshot (or the live database still there):
+		// never trust it, stage this snapshot afresh.
 		if err = root.Remove("state.db.restore"); err != nil {
 			return errors.New("remove stale restore file")
 		}
@@ -112,7 +116,27 @@ func RestoreSnapshot(ctx context.Context, dir, backup string, schema int) (resul
 	return finishRestore(ctx, root, canonical, schema)
 }
 
+func stagedMatches(root *os.Root, want []byte) bool {
+	f, err := root.Open("state.db.restore")
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	got, err := io.ReadAll(io.LimitReader(f, int64(len(want))+1))
+	return err == nil && bytes.Equal(got, want)
+}
+
 func finishRestore(ctx context.Context, root *os.Root, dir string, schema int) error {
+	// A WAL/SHM of the replaced database (a crash can leave them behind) must never
+	// be applied to the restored file: set them aside before the new file appears.
+	n := strconv.FormatInt(time.Now().UnixNano(), 10)
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if _, e := root.Lstat("state.db" + suffix); e == nil {
+			if err := root.Rename("state.db"+suffix, "state.db.replaced-"+n+suffix); err != nil {
+				return errors.New("set aside stale write-ahead log")
+			}
+		}
+	}
 	if err := root.Rename("state.db.restore", "state.db"); err != nil {
 		return errors.New("put restored state in place")
 	}

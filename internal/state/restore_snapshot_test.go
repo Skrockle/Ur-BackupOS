@@ -123,3 +123,78 @@ func TestRestoreSnapshotCompletesInterruptedRestore(t *testing.T) {
 	}
 	r.Close()
 }
+
+func TestRestoreSnapshotSetsAsideStaleWALAfterInterruptedRestore(t *testing.T) {
+	s, dir := testStore(t)
+	backup := filepath.Join(t.TempDir(), "snap")
+	if err := s.Backup(context.Background(), backup); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(backup, "state.db"))
+	// Crash after state.db was set aside but before its WAL/SHM were.
+	if err := os.WriteFile(filepath.Join(dir, "state.db.restore"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "state.db"), filepath.Join(dir, "state.db.replaced-1")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"state.db-wal", "state.db-shm"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("newer frames"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RestoreSnapshot(context.Background(), dir, backup, SchemaVersion); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"state.db-wal", "state.db-shm"} {
+		if got, err := os.ReadFile(filepath.Join(dir, name)); err == nil && string(got) == "newer frames" {
+			t.Fatal("stale", name, "left next to the restored database")
+		}
+	}
+	entries, _ := os.ReadDir(dir)
+	var kept int
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "state.db.replaced-") && (strings.HasSuffix(e.Name(), "-wal") || strings.HasSuffix(e.Name(), "-shm")) {
+			kept++
+		}
+	}
+	if kept != 2 {
+		t.Fatal("stale WAL/SHM not kept aside", kept)
+	}
+	r, err := Open(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+}
+
+func TestRestoreSnapshotIgnoresStagedFileOfAnotherSnapshot(t *testing.T) {
+	s, dir := testStore(t)
+	ctx := context.Background()
+	a := filepath.Join(t.TempDir(), "a")
+	if err := s.Backup(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dataA, _ := os.ReadFile(filepath.Join(a, "state.db"))
+	// A staged file of some other snapshot (here: different bytes) must not be installed.
+	other := append(append([]byte{}, dataA...), 0)
+	if err := os.WriteFile(filepath.Join(dir, "state.db.restore"), other, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "state.db"), filepath.Join(dir, "state.db.replaced-1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := RestoreSnapshot(ctx, dir, a, SchemaVersion); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "state.db"))
+	if err != nil || string(got) != string(dataA) {
+		t.Fatal("staged file of another snapshot was installed", err)
+	}
+}
