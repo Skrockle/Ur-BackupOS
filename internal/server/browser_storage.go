@@ -53,16 +53,16 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 		v.Notice = "Speicherbeobachtung ist veraltet."
 	} else {
 		if c := obs.Capacity; c != nil {
-			v.Storage.Total = v.Number(*c.Total) + " B"
-			v.Storage.Free = v.Number(*c.Free) + " B"
+			v.Storage.Total = v.size(float64(*c.Total))
+			v.Storage.Free = v.size(float64(*c.Free))
 		}
 		for _, device := range obs.Devices {
 			d := browserStorageDevice{Slot: device.Slot, Replacement: *device.Replacement, StateKey: device.State, Model: device.Model}
 			if device.SizeBytes != nil {
-				d.Size = v.Number(*device.SizeBytes) + " B"
+				d.Size = v.size(float64(*device.SizeBytes))
 			}
 			if device.FreeBytes != nil {
-				d.Free = v.Number(*device.FreeBytes) + " B"
+				d.Free = v.size(float64(*device.FreeBytes))
 			}
 			switch device.State {
 			case "online":

@@ -122,7 +122,7 @@ func (v browserView) bytesPerSecond(p *float64) string {
 }
 
 func (v browserView) size(b float64) string {
-	units := []string{"B", "KB", "MB", "GB", "TB"}
+	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
 	i := 0
 	for b >= 1000 && i < len(units)-1 {
 		b /= 1000

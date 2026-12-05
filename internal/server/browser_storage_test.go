@@ -101,7 +101,7 @@ func TestBrowserStorageObservation(t *testing.T) {
 	}
 	data := storageFixtureJSON(now, allOnline, "")
 	write(data)
-	call(200, "20,000,000,000 B", "12,000,000,000 B", "2 of 2 observed", "Replacement", "Not independently checked", "UTC")
+	call(200, "20.0 GB", "12.0 GB", "2 of 2 observed", "Replacement", "Not independently checked", "UTC")
 	b, err := os.ReadFile(path)
 	if err != nil || string(b) != data {
 		t.Fatal("GET altered the observation file", err)
@@ -117,7 +117,7 @@ func TestBrowserStorageObservation(t *testing.T) {
 		t.Fatal("stale Heal displayed as verified")
 	}
 	write(storageFixtureJSON(now.Add(-16*time.Minute), allOnline, ""))
-	if body := call(200, "Storage observation is stale", "Not independently checked"); strings.Contains(body, "20,000,000,000 B") || strings.Contains(body, "2 of 2 observed") {
+	if body := call(200, "Storage observation is stale", "Not independently checked"); strings.Contains(body, "20.0 GB") || strings.Contains(body, "2 of 2 observed") {
 		t.Fatal("stale values displayed")
 	}
 	for name, malformed := range map[string]string{
@@ -191,6 +191,28 @@ func TestStorageObservationVersionTwoDetailsAreBoundedAndOptional(t *testing.T) 
 		}
 		if write(devices, version) == nil {
 			t.Fatal("accepted", name)
+		}
+	}
+}
+
+func TestSizesAreHumanReadableUpToPetabytes(t *testing.T) {
+	de, en := browserView{Language: "de"}, browserView{Language: "en"}
+	for _, tc := range []struct {
+		in       float64
+		de, want string
+	}{
+		{999, "999 B", "999 B"},
+		{1500, "1,5 KB", "1.5 KB"},
+		{21458059264, "21,5 GB", "21.5 GB"},
+		{171127603200, "171,1 GB", "171.1 GB"},
+		{74e12, "74,0 TB", "74.0 TB"},
+		{3.2e15, "3,2 PB", "3.2 PB"},
+	} {
+		if got := de.size(tc.in); got != tc.de {
+			t.Fatalf("de %v: %q", tc.in, got)
+		}
+		if got := en.size(tc.in); got != tc.want {
+			t.Fatalf("en %v: %q", tc.in, got)
 		}
 	}
 }
