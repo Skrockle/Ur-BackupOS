@@ -32,6 +32,11 @@ type storageDevice struct {
 	Slot        int    `json:"slot"`
 	State       string `json:"state"`
 	Replacement *bool  `json:"replacement"`
+	// Optional detail, only valid in observation version 2. Values are
+	// reported facts of the local observer; absent means unknown.
+	SizeBytes *uint64 `json:"size_bytes,omitempty"`
+	FreeBytes *uint64 `json:"free_bytes,omitempty"`
+	Model     string  `json:"model,omitempty"`
 }
 
 func readStorageObservation(path string) (storageObservation, error) {
@@ -48,7 +53,7 @@ func readStorageObservation(path string) (storageObservation, error) {
 		return obs, reject
 	}
 	data, err := privatefs.ReadPrivate(path, 8<<10)
-	if err != nil || strictjson.Decode(data, &obs) != nil || obs.Version != 1 || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
+	if err != nil || strictjson.Decode(data, &obs) != nil || (obs.Version != 1 && obs.Version != 2) || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
 		return storageObservation{}, reject
 	}
 	if c := obs.Capacity; c != nil && (c.Total == nil || c.Free == nil || *c.Total == 0 || *c.Free > *c.Total) {
@@ -57,6 +62,12 @@ func readStorageObservation(path string) (storageObservation, error) {
 	seen := [maxStorageSlots + 1]bool{}
 	for _, d := range obs.Devices {
 		if d.Slot < 1 || d.Slot > maxStorageSlots || seen[d.Slot] || d.Replacement == nil || (d.State != "online" && d.State != "missing" && d.State != "unknown") {
+			return storageObservation{}, reject
+		}
+		if obs.Version == 1 && (d.SizeBytes != nil || d.FreeBytes != nil || d.Model != "") {
+			return storageObservation{}, reject
+		}
+		if (d.SizeBytes != nil && *d.SizeBytes == 0) || (d.FreeBytes != nil && (d.SizeBytes == nil || *d.FreeBytes > *d.SizeBytes)) || !validDiskModel(d.Model) {
 			return storageObservation{}, reject
 		}
 		seen[d.Slot] = true
@@ -71,4 +82,18 @@ func readStorageObservation(path string) (storageObservation, error) {
 func validStorageTime(at, until time.Time) bool {
 	_, offset := at.Zone()
 	return at.Year() >= 2000 && offset == 0 && !at.After(until)
+}
+
+// validDiskModel allows only a short printable ASCII label, never markup or
+// control characters from a device string.
+func validDiskModel(m string) bool {
+	if len(m) > 64 {
+		return false
+	}
+	for _, r := range m {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == ' ' || r == '.' || r == '_' || r == '-') {
+			return false
+		}
+	}
+	return true
 }
