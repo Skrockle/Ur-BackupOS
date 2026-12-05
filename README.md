@@ -1,120 +1,87 @@
 # Ur-BackupOS
 
-Rocky-basierte Backup-Appliance mit gemeinsamer Oberfläche, Verschlüsselung, Deduplizierung, Kompression und eigenständigen USB-/S3-Archiven. Der aktuelle Stand enthält das technische Konzept, Go-Sicherheitsmodelle, Entwicklungsupdates und einen ausführbaren mTLS-Entwicklungsserver; eine installierbare oder produktionsreife Backup-Appliance liegt noch nicht vor.
+Backup-Appliance auf Rocky Linux, geschrieben in Go. Geplant sind ein gemeinsamer Server mit Weboberfläche, Agenten für die gesicherten Rechner, verschlüsselte und deduplizierte Sicherungen mit restic und ein lokaler Primärspeicher auf RustFS. Dazu kommen später eigenständige USB- und S3-Archive.
 
-[Repository](https://github.com/Skrockle/Ur-BackupOS) · [CI](https://github.com/Skrockle/Ur-BackupOS/actions) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
+**Status (5. Dezember 2026): Version 1 ist nicht releasereif.** Es gibt eine Entwicklungsversion, die auf Testsystemen läuft. Eine freigegebene Produktionsversion gibt es nicht. Was noch fehlt, steht in der [Roadmap (#71)](https://github.com/Skrockle/Ur-BackupOS/issues/71) und unten unter „Offen“.
 
-**[Grafische Programmübersicht: Was läuft wo, eigene Programme und externe Komponenten](docs/architecture/program-overview.md)**
+[Repository](https://github.com/Skrockle/Ur-BackupOS) · [Roadmap #71](https://github.com/Skrockle/Ur-BackupOS/issues/71) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 
 ![Ur-BackupOS: grafische Übersicht der eigenen Programme, externen Komponenten, Datenwege und des Entwicklungsstands](docs/architecture/program-overview.svg)
 
-- [Technisches Gesamtkonzept](docs/superpowers/specs/2026-10-25-ur-backupos-technical-concept.md)
-- [Umsetzungsfolge](docs/superpowers/plans/2026-10-25-implementation-roadmap.md)
-- [M0a-Teilplan](docs/superpowers/plans/2026-10-25-m0a-safety-models.md)
-- [Ausführungsstand](docs/superpowers/plans/2026-10-25-m0a-progress.md)
-- [Verbindliche Sprach- und Wartungsentscheidung](docs/architecture/2026-10-25-language-policy.md)
-- [Arbeitsregeln für KI-Agenten](AGENTS.md) und [ausführlicher Agentenleitfaden](docs/development/agent-guide.md)
-- [Softwareanforderungen mit Abnahmekriterien](docs/requirements/software-requirements.md)
-- [QNAP-NAS als Sicherungsquellen: Umfang und Sicherheitsentscheidung](docs/architecture/2026-10-26-qnap-sources.md) und [Qualifikationsplan](docs/superpowers/plans/2026-10-26-qnap-source-qualification.md)
-- [Sicherheitsanforderungen](docs/security/security-requirements.md)
-- [Vorlage für Architekturentscheidungen mit Sicherheitsprüfung](docs/architecture/decision-template.md)
-- [Prometheus-/Node-Exporter-Architektur](docs/architecture/2026-10-25-prometheus-monitoring.md) und [nächster Go-Metrikteilplan](docs/superpowers/plans/2026-10-25-m0mon-a-metrics-contract.md)
-- [Rocky-Testbootstrap](docs/superpowers/plans/2026-10-25-m0b-bootstrap-progress.md) und [versionierte Labor-Monitoringkonfiguration](deploy/monitoring/lab/README.md)
+[Grafische Programmübersicht: Was läuft wo, eigene Programme und externe Komponenten](docs/architecture/program-overview.md)
 
-## Gemeinsame Programmiersprache
+## Was es heute gibt
 
-Go ist verbindlich für alle eigenen Dienste, Agenten einschließlich späterer Mac-Clients, Adapter, Helper und Wartungswerkzeuge. Die gemeinsame Weboberfläche wird mit Go-Templates und eingebetteten HTML-/CSS-Dateien ausgeliefert; kleines JavaScript bleibt auf Browserinteraktion begrenzt. Die bisherige React-/TypeScript-Planung entfällt. Plattforminstaller bleiben dünne Integrationen; Fremdengines werden unverändert eingebunden. [AGENTS.md](AGENTS.md) verankert diese Regeln für weitere Änderungen.
+Die Angaben sind Entwicklungs- und Laborstand. Jede Seite unter `docs/` nennt, bis zu welcher Stufe etwas nachgewiesen ist. Ein Modelltest, ein Test im Labor und eine Betriebsfreigabe sind getrennt, und keine davon ersetzt die nächste.
 
-## Sicherheit und Nachweise
+- **Server** (`cmd/urbackupos-server`): SQLite-Zustand (aktuell Schema 19) mit dauerhaften Aufträgen, Sperren, Wiederanlauf und Zeitplänen, Rollen und Zertifikatsidentitäten per mTLS, Vault mit Schlüsselrotation, unabhängiger Auditdienst, Retention und Restoresteuerung. [Servergrundlage](docs/development/2026-10-26-server-foundation.md), [Zustandsbasis](docs/development/2026-10-26-sqlite-state.md), [Zugriffskontrolle](docs/development/2026-10-27-access-control.md), [Vault](docs/development/2026-10-27-vault.md).
+- **Sicherung und Restore:** Der native restic-Pfad (gepinnt auf 0.19.1) sichert verschlüsselt, dedupliziert und komprimiert und stellt isoliert wieder her. Er läuft im Labor auf Rocky Linux. [Nachweis](docs/development/2026-10-30-native-runner.md), [Release-1-Stand](docs/development/2026-10-29-release1-status.md) (Zwischenstand, historisch).
+- **Linux-Agent** (`cmd/urbackupos-agent`, Roadmap #52): Der Agent holt Aufträge per mTLS ab, führt sie aus und meldet den Abschluss. Der Server bestätigt den Abschluss unabhängig. Dazu gehören Dienstbetrieb, Wiederanlauf nach Neustart und der Produkt-Restore eines Agentenpunkts. [Agentenleitfaden](docs/development/agent-guide.md), [Agentenlauf](docs/development/2026-11-03-agent-run.md), [Produkt-Restore](docs/development/2026-12-03-agent-point-product-restore.md).
+- **Speicher:** Primärspeicher ist RustFS (S3) mit Erasure Coding EC:2 über acht Datenplatten, je Platte LUKS2 und XFS ([Entscheidung](docs/architecture/2026-11-14-rustfs-primary-storage.md), vorläufig). Das Werkzeug `urbackupos-storage` richtet Platten ein und ersetzt sie; es ist ein eigener schmaler Helfer mit Root-Rechten, der Server selbst bleibt unprivilegiert. [Teilplan Einrichtung und Ersatz](docs/architecture/2026-12-04-storage-provisioning.md).
+- **Appliance-Image** (Roadmap #72/#73): `scripts/image/build-image.sh` baut aus dem gesperrten Rocky-10.3-Paketsatz ein GPT-Image mit EFI, Slot A, Slot B und Dienstepartition. Es startet im Labor unter UEFI und mit Secure Boot, läuft mit SELinux im Enforcing-Modus, hat gesperrten Root-Zugang und eine nftables-Firewall. Für A/B-Updates mit Rollback gibt es die Zustandsmaschine `internal/slotswitch`; die Anbindung an Bootloader und Image ist noch nicht bewiesen. [Image-Bau und Bootnachweis](docs/architecture/2026-12-05-image-build-test.md), [A/B-Update und Rollback](docs/architecture/2026-12-05-ab-update-rollback.md), [Paketsatz](docs/architecture/2026-11-30-appliance-bundle-manifest.md).
+- **Weboberfläche** (Roadmap #54, in Arbeit): Go-Templates mit eingebettetem HTML und CSS, Deutsch und Englisch, Farbthemen, Anmeldung per Clientzertifikat. Vorhanden sind eine Rechnertabelle mit Rechner-Detailseite, Systemleistung aus dem lokalen `node_exporter` (Verlauf der letzten 60 Minuten im Arbeitsspeicher), auf der Übersicht ein 14-Tage-Verlauf der bestätigten Backups, ein Speicherpool-Dashboard für RustFS, eine Firewall-Seite mit privilegiertem Helfer, eine Einrichtungsliste und ein Pool-Assistent, der bisher nur erkennt und plant. [Bedienung](docs/development/2026-10-28-localized-console.md), [Systemleistung](docs/development/2026-12-05-host-metrics-console.md), [Pool-Assistent](docs/development/2026-12-05-pool-wizard-planning.md), [Firewall-Helfer](docs/architecture/2026-12-05-firewall-helper.md).
+- **Monitoring:** Prometheus-Metriken und ein mTLS-Node-Exporter. [Vertrag](docs/development/monitoring-contract.md), [Architektur](docs/architecture/2026-10-25-prometheus-monitoring.md), [Labor-Konfiguration](deploy/monitoring/lab/README.md).
+- **Energieplanung:** Eine lesende Vorschau für Suspend und geordnetes Ausschalten. Die Ausführung auf dem Host fehlt. [Energieplaner](docs/development/2026-10-28-energy-planning.md).
+- **Entwicklungsupdates:** Ein signierter Entwicklungskanal (Releases `dev-N` auf GitHub, TUF-Prüfung durch `urbackupos-update`). Produktive Updates sind damit nicht freigegeben. [Einrichtung und Stand](docs/development/2026-10-25-development-updates.md).
 
-Jede Architekturentscheidung bewertet Sicherheits- und Restorefolgen vor ihrer Umsetzung. Anforderungen tragen stabile `REQ-*`-/`SEC-*`-IDs; Teilpläne und Prüfberichte nennen die tatsächlich nachgewiesene Stufe. Modelltest, echter Backendtest und Betriebsfreigabe sind getrennt. Eine Änderung mit wesentlicher offener Sicherheitsfrage erhält keine betroffene Produktionsfreigabe. Neben den M0a-Modellen sind inzwischen begrenzte M0b-Bootstrap-/Monitoringprüfungen nachgewiesen; eine installierbare Backup-Appliance oder Produktionsfreigabe liegt weiterhin nicht vor.
+Weitere Programme im Repository: `urbackupos-check` (Modellprüfungen, siehe unten), `urbackupos-witness` (Auditdienst), `urbackupos-firewall` (Firewall-Helfer), `urbackupos-source-exec`, `urbackupos-release`.
 
-## Lokale Prüfung
+## Offen
 
-Der [native Entwicklungsserver](docs/development/2026-10-26-server-foundation.md) lässt sich mit `make server` oder direkt mit `go build -o .build/urbackupos-server ./cmd/urbackupos-server` bauen. Er bietet geschützte read-only Status-/Metrikendpunkte auf Loopback. `/readyz` bleibt HTTP 503, bis echte Backupbereitschaft implementiert und nachgewiesen ist. Konfiguration: [absichtlich ungültiges Beispiel](deploy/server/server.example.json). Die signierte Update-Komponentenliste wird dadurch nicht automatisch erweitert.
+Diese Punkte sind nicht abgenommen. Maßgeblich ist die [Roadmap #71](https://github.com/Skrockle/Ur-BackupOS/issues/71).
 
-Die [SQLite-Zustandsbasis aus AP01/#11](docs/development/2026-10-26-sqlite-state.md) persistiert Quellen-/Ziel-/Policy-/Jobmetadaten mit WAL/FULL, Schema-/Fremdschlüsselprüfung und exklusivem Controllerlock. [AP02/#12](docs/development/2026-10-27-persistent-jobs.md) ergänzt dauerhafte Jobs, Ressourcenlocks, Wiederanlauf, begrenzte interne Worker und tägliche Zeitpläne. Vorhandene Schemata werden ausschließlich mit `state-migrate` nach geprüfter Vorherkopie auf das aktuelle Schema 17 gehoben. [Dauerhafte Ausführungsadmission](docs/development/2026-10-30-durable-start-window.md) bewahrt die zugelassene Startfrist; unbekannte historische Fristen erlauben nur Abgleich. Der Server meldet Zustandssummen; native Backends und verschlüsseltes Recoverybundle folgen gesondert. [Arbeitspakete (Gitea; historisch GitHub #37)](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30) sind der verbindliche Entwicklungseinstieg.
+- Das Image ist nur als Testimage mit Labornachweis belegt (#72). Die A/B-Anbindung an den Bootloader (#73), Installation und sichere Produktupdates (#64) fehlen noch.
+- Der durchgängige Restore auf dem Produktpfad und der Datenpool (#59): Der Pool-Assistent kann noch keine Platten einrichten, das Ausführen folgt als Teil 2. Das Verhalten bei Stromausfall und zwei ausgefallenen Platten (#74) ist im Labor geprüft, die physische Abnahme steht aus.
+- Die Weboberfläche deckt noch nicht alle Bedienabläufe ab (#54).
+- Der Windows-Client mit VSS (#53), die QNAP-App für QTS und QuTS hero (#55), das Unraid-Plugin (#56), Docker- und Datenbanksicherung (#57/#58), rotierende USB-Archive (#60) und das S3-Archiv (#61) sind noch nicht umgesetzt.
+- Fachmetriken und Alarme (#62), Netzwerkverwaltung, Stromsparbetrieb und Leistungsmessung (#63), Schlüsselrettung und Wiederaufbau der Appliance (#65) und die Gesamtabnahme mit Restorematrix, Ausfalltests und Sicherheitsreview (#66).
+- Nach v1: macOS-Client (#67) und Proxmox als reiner Clientteil (#68). Ein PBS-Server, PBS-Container oder eine Rocky-Portierung gehören nicht zum Plan.
 
-Die [Rollen-/Objektgrenzen und der interne Sitzungsvertrag](docs/development/2026-10-27-access-control.md) werden durch [persistente Zertifikatsbindungen](docs/development/2026-10-27-managed-identities.md) ergänzt: Schema 3, einmalige gepinnte Einladungen, native Aufnahme/Rotation, Laufzeitwiderruf und begrenztes bereinigtes Audit. Der Verwaltungsmodus ist ausdrücklich optional. [Offline-Client-CA, lokale CSRs und verschlüsselte Schlüsseldateien](docs/development/2026-10-27-offline-pki.md) ergänzen jetzt den Provisionierungsweg. Der [versionierte Vault mit Hauptschlüsselrotation, Jobübergabe und unabhängigem Recoveryexport](docs/development/2026-10-27-vault.md) ist ebenfalls angebunden. [Browseradministration und verpflichtendes Offline-Ausstelleraudit](docs/development/2026-10-28-browser-and-issuer-audit.md) ergänzen Schema 6: Anmeldung/CSRF, scoped Metadaten/Audit und bestätigter laufender Widerruf mit echten Browsernachweisen. Tatsächliche unabhängige Hosttrennung, Infrastrukturzertifikatsbetrieb und vollständige Backend-Recoveryfreigabe bleiben offen. [Unabhängiger Go-Auditdienst und kontrollierte lesende Recoveryadministration](docs/development/2026-10-27-audit-witness.md) ergänzen Schema 5; bestätigte Auditrotation ist implementiert, eine Backendfreigabe wird dadurch nicht erteilt.
+## Sprache, Sicherheit, Nachweise
 
-Das Modul benötigt Go 1.27.4; die gemeinsame Build-/CI-Werkzeugkette ist in [.go-version](.go-version) festgelegt. Die Sicherheitsmodelle nutzen die Standardbibliothek; das interne Monitoringpaket verwendet die festgelegte offizielle Prometheus-Go-Clientbibliothek samt `go.sum`. Mit dieser Werkzeugkette auf dem PATH:
+Go ist verbindlich für alle eigenen Dienste, Agenten, Helfer und Wartungswerkzeuge. Die Weboberfläche kommt ohne JavaScript-Framework aus; kleines JavaScript bleibt auf Browserinteraktion begrenzt. Fremdengines (restic, RustFS) werden unverändert eingebunden. [Sprachentscheidung](docs/architecture/2026-10-25-language-policy.md), [AGENTS.md](AGENTS.md).
+
+Jede Architekturentscheidung bewertet vorab die Folgen für Sicherheit und Restore. Anforderungen tragen stabile `REQ-*`- und `SEC-*`-IDs. Offene Sicherheitsfragen blockieren die betroffene Freigabe. [Softwareanforderungen](docs/requirements/software-requirements.md), [Sicherheitsanforderungen](docs/security/security-requirements.md), [Vorlage für Architekturentscheidungen](docs/architecture/decision-template.md).
+
+## Bauen und prüfen
+
+Voraussetzung ist die Go-Version aus [.go-version](.go-version) (derzeit 1.27.4).
 
 ```sh
-make check
+make check      # Formatierung, vet und Tests mit Race Detector
+make ci-local   # alles, was früher die GitHub-CI lief (auch Windows-/macOS-Cross-Builds)
 make fuzz
 make dist
+make server     # baut .build/urbackupos-server
 ```
 
-CI läuft seit dem 3. Dezember 2026 auf GitHub Actions mit GitHub-gehosteten Runnern (`ubuntu-latest`, `windows-latest`) und testet nativ auf Linux und Windows, einschließlich Race Detector, Browserprobe, Formatierung, Vet, Parser-Fuzzing, Workflow-Lint und `govulncheck`. Reine Doku-Änderungen (`docs/**`, `*.md`) lösen keinen CI-Lauf aus; die tägliche Full CI hält den signierten Entwicklungskanal aktiv. macOS bleibt pausiert (reale Clientqualifikation folgt mit den jeweiligen Clientpaketen). Builds decken Linux amd64/arm64, macOS Intel/Apple Silicon und Windows amd64 ab. Der manuelle Draft-Prereleasepfad bleibt erhalten. [Aufteilung, Trigger und Kostenregeln der CI](docs/development/ci-cd-architecture.md). Zusätzlich gibt es einen signierten nativen Entwicklungskanal: Nach grüner main-CI veröffentlicht GitHub einen gemeinsamen Programmsatz als Release `dev-N`; der ausdrücklich aktivierte Go-Updater prüft TUF-Vertrauen und Buildidentität vor dem atomaren lokalen Wechsel. [Einrichtung, Rückfall und tatsächlicher Aktivierungsstand](docs/development/2026-10-25-development-updates.md). Produktive Backup-/Backend-/Schemaupdates sind dadurch nicht freigegeben.
-
-Bei eingeschränkten Schreibrechten können Go-Caches lokal im Projekt liegen:
+Der Entwicklungsserver bietet geschützte, lesende Status- und Metrikendpunkte; `/readyz` bleibt HTTP 503, bis echte Backupbereitschaft nachgewiesen ist. Die [Beispielkonfiguration](deploy/server/server.example.json) ist absichtlich ungültig. Mit eingeschränkten Schreibrechten lassen sich die Go-Caches ins Projekt legen:
 
 ```sh
-export GOCACHE="$PWD/.cache/go-build"
-export GOMODCACHE="$PWD/.cache/go-mod"
-export GOTOOLCHAIN=local
-go test ./...
-go vet ./...
-mkdir -p .build
-go build -o .build/urbackupos-check ./cmd/urbackupos-check
+export GOCACHE="$PWD/.cache/go-build" GOMODCACHE="$PWD/.cache/go-mod" GOTOOLCHAIN=local
 ```
 
-Das Prüfwerkzeug liest ausschließlich explizite reguläre JSON-Dateien bis 1 MiB und schreibt Ergebnisse auf stdout. Es enthält keine Datenträgerformatierung, Dienstinstallation, Netzwerkverbindung oder Backupausführung.
-
-Die Kapazitätsvorschau akzeptiert höchstens 128 physische Laufwerke mit Identitäten bis 256 Byte. JSON-Feldnamen verwenden exakt `lower_snake_case`; doppelte Felder und Verschachtelung über 64 Ebenen werden abgewiesen. Diese Grenzen verhindern übergroße oder mehrdeutige Vorschauen und sind keine allgemeine Hardwarefreigabe.
+Das Modellprüfwerkzeug liest nur explizite JSON-Dateien und führt keine Backups, Formatierungen oder Netzwerkzugriffe aus. Exitcode 0 heißt gültige Modellprüfung, 1 fachlicher oder Dateifehler, 2 falsche Benutzung.
 
 ```sh
 .build/urbackupos-check storage-plan testdata/storage-mixed.json
 .build/urbackupos-check archive-closure testdata/archive-chain.json
-.build/urbackupos-check client-check testdata/client-macos-pending.json
+.build/urbackupos-check client-check testdata/client-macos-pending.json   # wird absichtlich mit Exitcode 1 abgewiesen
 ```
 
-Das Speicherbeispiel enthält 40 TiB bereits bereinigte nutzbare Laufwerksbereiche: zwei RAID6-Gruppen ergeben 24 TiB Datenkapazität und 16 TiB Parität vor Dateisystem-/Poolreserve. Das Modell ersetzt keine Hardwareinventarisierung, Alignmentprüfung oder Kapazitätsfreigabe. Physische IDs stammen im späteren Produkt aus einem qualifizierten Inventaradapter; frei eingegebene IDs sind kein Nachweis realer Geräteidentität.
+Die Ergebnisse sind Modellrechnungen und keine Hardware-, Kapazitäts- oder Clientfreigabe.
 
-Das Archivbeispiel muss `db-base`, `db-wal-001`, `db-wal-002` und `db-target` in dieser Reihenfolge liefern. Eine berechnete Abhängigkeitshülle beweist nicht die Existenz oder Integrität echter Backupdaten.
+## CI und Entwicklungsweg
 
-Das Mac-Beispiel wird absichtlich mit Exitcode 1 abgewiesen: Der Agentbericht allein verleiht keine serverseitige Clientfreigabe. Die CLI kann eine hypothetische Qualifikation aus einer lokalen Datei prüfen; sie ist kein Registrierungsdienst und keine Sicherheitsgrenze gegenüber manipulierten Eingabedateien. Exitcode 0 bedeutet nur eine gültige Modellprüfung, 1 einen fachlichen/Datei-/Ausgabefehler und 2 falsche Benutzung.
+Seit dem 4. Dezember 2026 läuft auf GitHub keine CI mehr automatisch. Geprüft wird mit `make ci-local` auf der Build-VM; Full CI und der Dev-Release-Workflow starten nur manuell. [Aufbau der CI](docs/development/ci-cd-architecture.md) (enthält noch ältere Abschnitte zu Gitea und automatischen Läufen).
 
-## Interner Zustands- und Metrikbaustein
+Das führende Repository ist seit dem 3. Dezember 2026 [Skrockle/Ur-BackupOS auf GitHub](https://github.com/Skrockle/Ur-BackupOS); Gitea ist abgelöst. Ältere Dokumente nennen noch Gitea- oder alte GitHub-Issuenummern. Die [Issue-Zuordnung](docs/development/2026-12-03-github-issue-mapping.md) übersetzt sie.
 
-`internal/monitoring` validiert begrenzte unveränderliche Snapshots für lokale Backups, USB-/S3-Archive und isolierte Restoretests. Ungültige Updates verwerfen die Fachwerte; Scrapes erneuern keine Erfassungszeit. Ein interner read-only Handler erzeugt 13 Metrikfamilien über eine eigene Prometheus-Registry, ohne Listener, Jobausführung oder Datenbankzugriff. [Vertrag, Grenzen und Integration](docs/development/monitoring-contract.md), [Umsetzungsnachweis](docs/superpowers/plans/2026-10-25-m0mon-a-progress.md). Keine echte Backup-/TLS-/Restorefreigabe aus den Pakettests ableiten.
+## Weiterführende Dokumente
 
-## Clientplattformen
-
-Die Modelle berücksichtigen Linux/Windows amd64 sowie macOS auf Apple Silicon (`darwin/arm64`) und Intel (`darwin/amd64`). macOS ist eine verbindliche spätere Clientplattform. Native Dienstintegration, Full Disk Access, APFS-Konsistenz, Metadaten und Restore müssen dafür gesondert implementiert und getestet werden. Cross-Compilation allein ist keine Clientfreigabe.
-
-## Nächste technische Nachweise
-
-QNAP-NAS mit QTS und QuTS hero gehören seit dem 26. Oktober 2026 verbindlich zum Quellumfang (REQ-QNAP-001–003). Geplant sind Freigabensicherung, qualifizierte Konsistenz-/Metadatenprofile und isolierter Restore einschließlich unabhängiger USB-/S3-Kopien. Implementierung und reale QNAP-Backup-/Restorequalifikation stehen aus; konkrete Modelle/Firmware werden vor deren Tests aufgenommen.
-
-v1 entwickelt den nativen Ur-BackupOS-Server mit restic für Dateien und Archive, einschließlich geplanter QNAP-App; der lokale Primärspeicher wird nach der [RustFS-Entscheidung](docs/architecture/2026-11-14-rustfs-primary-storage.md) (14.11.2026, vorläufig) über S3 angebunden und ersetzt rest-server als Primärziel. Proxmox kommt erst nach v1 und ausschließlich als Clientteil. PBS-Server, Container oder Rocky-Portierung gehören nicht zum Produktplan. [Servergrundlage](docs/superpowers/plans/2026-10-26-server-foundation.md) und SQLite sind vorhanden; die [persistente Jobsteuerung](docs/superpowers/plans/2026-10-26-persistent-jobs.md) ist auf ihrer Orchestrierungsstufe abgenommen. Aktuell folgen Identitäten/Rollen/Secrets und der reale restic-Backup-/Restorepfad. Vollständige Leerlaufmessung und weitere Quelladapter bleiben offen. Die [Rocky-Testumgebung](docs/development/2026-10-25-rocky-test-environment.md) und der unprivilegierte mTLS-Node-Exporter sind davon getrennte Entwicklungsnachweise.
-
-## Optionale Betriebsintegration
-
-Eine konkrete externe Prometheus-/Unraid-Konfiguration ist ein standortbezogenes Extra. Sie gehört nicht zur Produktinstallation oder zum CI-/Releasepfad. Lokale Sonderkonfigurationen unter `deploy/monitoring/unraid/` werden nicht versioniert; private Schlüssel verbleiben außerhalb des Repositorys. Die Nutzerkonfiguration wurde laut Rückmeldung im aktiven Prometheus-Config-Verzeichnis abgelegt und umbenannt; ein erfolgreicher Scrape ist damit noch nicht nachgewiesen. Generische Exporter-/Monitoringverträge werden unabhängig davon weiterentwickelt.
-
-## Stromsparbetrieb
-
-Zeitplanabhängiger Suspend und geordnetes Ausschalten sind verbindlicher v1-Umfang. Der [erste gemeinsame Energieplaner](docs/development/2026-10-28-energy-planning.md) berücksichtigt tatsächliche Zustände und liefert eine lesende Vorschau; noch keine Hostausführung. Reale Wake-/Entsperr-/Poolqualifikation und W/Wh-Messung bleiben erforderlich. Die Entwicklungs-VM wird nicht abgeschaltet.
-
-Das führende Repository ist seit dem 3. Dezember 2026 [Skrockle/Ur-BackupOS auf GitHub](https://github.com/Skrockle/Ur-BackupOS) (öffentlich). Gitea (`git.gozdzik.online`) ist abgelöst; ältere Dokumente verweisen noch auf Gitea- oder alte GitHub-Issuenummern, die [Issue-Zuordnung](docs/development/2026-12-03-github-issue-mapping.md) übersetzt sie. Die versionierten Vorschauen liegen außerdem direkt unter `docs/development/images/` im lokalen Checkout.
-
-### Betriebsoberfläche und Sprachen
-
-Die bestehende Go-Webadministration bietet Deutsch/Englisch und Dark/Light/System. [Bedienung, English operator guide, echte Screenshots und Prüfgrenzen](docs/development/2026-10-28-localized-console.md). Die Übersicht trennt Auftragszustand, Speicher, Energie und Auditnachweise; fehlende Messungen bleiben unbekannt. Kein produktiver Backup-/Restore- oder Sleep-/Wake-Nachweis durch die UI.
-
-Der [aktuelle Backup-Arbeitsbereich](docs/development/2026-10-28-backup-workspace.md) ergänzt echte persistente Registrierung von Quellen, Sicherungszielen und täglichen Backupplänen, Inventare/Details und Auftragsfilter. Schema 7 bestätigt Konfiguration und Audit atomar; bestehende Zustände benötigen eine ausdrückliche Migration. Metadatenanlage startet keine Sicherung und ersetzt keine Agent-/Backend-/Restoreanbindung.
-
-[Lastabhängige Jobpools](docs/development/2026-10-29-job-pools.md) bündeln bis zu 32 Backuppläne in einem täglichen Startfenster. CPU-/RAM-/I/O-Druck-/Netzgrenzen, Parallelitätslimit und Startabstand steuern neue Starts. Deutsch/Englisch, Poolanlage/-inventar/-details und Energieprojektion sind integriert. Verpasste Fenster bleiben Rückstand; automatische Hostübergänge und gemessene Energieeinsparung sind noch nicht freigegeben.
-
-Der [aktuelle v1-Stand mit offenen Releasegates und getrennten VM-Nachweisen](docs/development/2026-10-29-release1-status.md) benennt die noch fehlende Produktkette. Ein echter nativer restic-Backup-/Restorevorlauf auf Rocky10 ist belegt; der SSH-Zugang zur separaten Labor-VM 192.168.1.173 ist wiederhergestellt (14.11.2026) und die VM trägt das 8er-RustFS-Set mit [Kaltstart-/Heal-/Stromausfallnachweisen](docs/development/2026-11-14-rustfs-8disk-set.md).
-
-Der [gemeinsame native Runnerpfad](docs/development/2026-10-30-native-runner.md) verbindet jetzt das lokale Linux/amd64-Entwicklungsprofil mit Store/Vault, erneuerbaren Claims und geschützten nativen Abschlussbelegen. Echte Backup-/Restore- und Wiederanlaufproben sind lokal auch unter dem Race-Detector bestanden. Noch keine produktive Serverregistrierung, öffentliche Restorebedienung oder Netzwerk-/Append-only-Freigabe.
-
-Der [isolierte native Netzwerkpfad und die aktualisierten Enginebuilds](docs/development/2026-10-30-rest-gateway.md) ergänzen echte mTLS-/Append-only-/Quoten-/Restoreproben. [Lieferprofile](deploy/backends/README.md) fixieren Herstellerquellen, Modulstände und reproduzierte Binärdigests. Der Anschluss dieses Pfades an produktive Serveridentität/Agentjobs bleibt offen.
-
-Der [kontrollierte native Empfangsprozess](docs/development/2026-10-30-native-receiver.md) setzt das geprüfte Append-only-/Quotenprofil selbst und teilt Prozess-/Deskriptorlogik mit restic. Die echte Netzprobe läuft durch diesen Owner; der dauerhafte Server-/Jobanschluss bleibt offen.
-
-Der [interne native Serveranschluss](docs/development/2026-10-30-managed-native-server.md) verbindet den kontrollierten Receiver mit der bestehenden dauerhaften mTLS-Agentenaufnahme und dem aktuellen Widerruf. Echte Sicherung/Restore und Serviceausfall sind geprüft; öffentliche Aktivierung und Agentauftrag-/Secret-/Commitfluss bleiben offen. Die Dedup-Probe unterscheidet jetzt native Dateidatenblöcke und Verzeichnismetadaten.
-
-[Gebundener Agentenabruf und Statusannahme](docs/development/2026-10-30-agent-work-endpoints.md) ergänzen die bestehende mTLS-Verwaltung. Angebote enthalten ausschließlich bereits gebundene aktuelle Metadaten, keine Secrets oder Startberechtigung. Durchgängiger Agentenlauf und unabhängiger nativer Jobabschluss bleiben offen.
+- [Technisches Gesamtkonzept](docs/superpowers/specs/2026-10-25-ur-backupos-technical-concept.md) und [Umsetzungsfolge](docs/superpowers/plans/2026-10-25-implementation-roadmap.md)
+- [Arbeitsregeln für KI-Agenten](AGENTS.md) und [ausführlicher Agentenleitfaden](docs/development/agent-guide.md)
+- [QNAP-NAS als Sicherungsquellen](docs/architecture/2026-10-26-qnap-sources.md): verbindlicher v1-Umfang, Implementierung und reale Qualifikation stehen aus
+- [Rocky-Testumgebung](docs/development/2026-10-25-rocky-test-environment.md) und [RustFS-Achtplatten-Set mit Kaltstart-, Heal- und Stromausfallnachweisen](docs/development/2026-11-14-rustfs-8disk-set.md)
+- [Native Netzwerk- und Serveranbindung](docs/development/2026-10-30-managed-native-server.md) und [Agentenabruf und Statusannahme](docs/development/2026-10-30-agent-work-endpoints.md)
+- [Optionale private Listen-Adresse](docs/development/2026-12-05-private-listen.md) und [Test-Passwortanmeldung](docs/development/2026-12-05-test-password-login.md), beide nur für Laborinstanzen
