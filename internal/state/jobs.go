@@ -474,6 +474,9 @@ func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, 
 			}
 		}
 		_, err = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,execution_id=?,claim_token='',owner_epoch=?,lease_until=0,next_run=?,backend_ref=? WHERE job_id=?", state, execution, epoch, next, ref, c.ID)
+		if err == nil && (state == "succeeded" || state == "failed") {
+			_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO job_times(job_id,finished) VALUES(?,?)", c.ID, now.UTC().Unix())
+		}
 		if err == nil && state == "queued" {
 			err = deleteAdmission(ctx, tx, current)
 		}

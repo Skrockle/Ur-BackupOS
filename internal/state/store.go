@@ -35,6 +35,9 @@ type Job struct {
 	State           string `json:"state"`
 	Kind            string `json:"kind"`
 	ArchiveTargetID string `json:"archive_target_id,omitempty"`
+	// FinishedAt is the UTC unix time the job reached a terminal state; zero
+	// when unknown (jobs finished before schema 19).
+	FinishedAt int64 `json:"finished_at,omitempty"`
 }
 type Snapshot struct {
 	Sources  []Source `json:"sources"`
@@ -380,9 +383,13 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	}); err != nil {
 		return Snapshot{}, errors.New("read policy state")
 	}
-	if err = read("SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,'') FROM jobs j JOIN job_runs r ON r.job_id=j.id ORDER BY j.id", func(r *sql.Rows) error {
+	jobQuery := "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),0 FROM jobs j JOIN job_runs r ON r.job_id=j.id ORDER BY j.id"
+	if s.schema >= 19 {
+		jobQuery = "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),coalesce(t.finished,0) FROM jobs j JOIN job_runs r ON r.job_id=j.id LEFT JOIN job_times t ON t.job_id=j.id ORDER BY j.id"
+	}
+	if err = read(jobQuery, func(r *sql.Rows) error {
 		var v Job
-		if err := r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID); err != nil {
+		if err := r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt); err != nil {
 			return err
 		}
 		result.Jobs = append(result.Jobs, v)

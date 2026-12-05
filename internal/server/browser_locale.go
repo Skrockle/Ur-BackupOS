@@ -138,6 +138,15 @@ func (v browserView) Date(t time.Time) string {
 	return t.UTC().Format(layout) + " UTC"
 }
 
+// UnixDate renders a stored UTC unix time; zero means the store never recorded
+// one, which reads as unknown and never as a recent success.
+func (v browserView) UnixDate(unix int64) string {
+	if unix <= 0 {
+		return v.Text("Unbekannt")
+	}
+	return v.Date(time.Unix(unix, 0))
+}
+
 // Stable technical states stay in data attributes/diagnostics; users read labels.
 // PipStatus names the job state behind one pip; an empty state is unknown, never success.
 func (v browserView) PipStatus(state string) string {

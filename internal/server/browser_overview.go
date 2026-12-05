@@ -15,14 +15,17 @@ type browserSummary struct {
 	Machines                                         []browserMachine
 }
 
-// browserMachine summarizes the visible job states of one source by kind. The
-// store keeps no job timestamps yet, so each pip is the most significant state
-// among the visible jobs of that kind (failed/reconciling > running > queued >
-// succeeded); an empty state means no visible job of that kind exists.
+// browserMachine summarizes the visible job states of one source by kind. Each
+// pip is the most significant state among the visible jobs of that kind
+// (failed/reconciling > running > queued > succeeded); an empty state means no
+// visible job of that kind exists. LastBackup is the newest backend-confirmed
+// finish time (UTC unix seconds) of a succeeded backup job; zero means unknown
+// (no such job, or it finished before the store recorded times).
 type browserMachine struct {
-	ID, Kind string
-	Pips     [3]string // backup, archive (copy), restore
-	Overall  string
+	ID, Kind   string
+	Pips       [3]string // backup, archive (copy), restore
+	Overall    string
+	LastBackup int64
 }
 
 var browserPipKinds = [3]string{"backup", "archive", "restore"}
@@ -41,13 +44,16 @@ func jobStateRank(state string) int {
 	return 0
 }
 
-func summarizeMachines(sources []state.Source, rows []browserRow) []browserMachine {
+func summarizeMachines(sources []state.Source, rows []browserRow, finished map[string]int64) []browserMachine {
 	machines := make([]browserMachine, 0, len(sources))
 	for _, source := range sources {
 		m := browserMachine{ID: source.ID, Kind: source.Kind}
 		for _, row := range rows {
 			if row.Cells[3] != source.ID {
 				continue
+			}
+			if row.Cells[1] == "backup" && row.Cells[2] == "succeeded" && finished[row.ID] > m.LastBackup {
+				m.LastBackup = finished[row.ID]
 			}
 			for i, kind := range browserPipKinds {
 				if row.Cells[1] == kind && jobStateRank(row.Cells[2]) > jobStateRank(m.Pips[i]) {
@@ -96,7 +102,11 @@ func (b *browserUI) overview(ctx context.Context, v *browserView) error {
 	if err != nil {
 		return err
 	}
-	v.Summary.Machines = summarizeMachines(inventory.Sources, visibleBrowserJobs(snapshot, v.Principal))
+	finished := map[string]int64{}
+	for _, j := range snapshot.Jobs {
+		finished[j.ID] = j.FinishedAt
+	}
+	v.Summary.Machines = summarizeMachines(inventory.Sources, visibleBrowserJobs(snapshot, v.Principal), finished)
 	v.Summary.Machines = v.Summary.Machines[:min(10, len(v.Summary.Machines))]
 	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
 	v.Pools, err = b.store.JobPools(ctx)
