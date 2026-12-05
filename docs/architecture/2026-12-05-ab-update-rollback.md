@@ -40,3 +40,19 @@ Fake-Schnittstellen mit Fehlerinjektion: Sync-/Verify-/Sicherungs-/TryOnce-Fehle
 - **Abwarten**: `Store.ActiveExecutions` zählt laufende Ausführungen; `stateglue.Gate.Drained` wartet, bis eine vom Aufrufer gelieferte Zählfunktion 0 meldet oder der Kontext endet.
 - **Sicherung**: `stateglue.Snapshots` sichert über `state.Store.Backup` (Controller gestoppt, weil `state.Open` die Sperre braucht), prüft über `state.VerifySnapshot` (schreibgeschützt, liefert die Schemaversion der Sicherung) und spielt über `state.RestoreSnapshot` mit genau dieser Schemaversion zurück. Der Verweis ist ein fester Name `snap-<n>` unterhalb eines festen Verzeichnisses; Pfade aus dem Journal können es nicht verlassen.
 - Noch offen: Anbindung des Controllers (Zählfunktion `Active`, Stoppen/Starten des Servers um Backup/Restore), echter Bootloader, Reconciler der nativen Punkte, Laborbeweis.
+
+## Bootloader-Adapter (grubboot)
+
+`internal/slotswitch/grubboot` setzt `slotswitch.Boot` auf GRUB um. Der Adapter ruft nur den festen Befehl `/usr/bin/grub2-editenv <EnvFile> list|set|unset` auf, ohne Shell, mit geprüften Werten (nur `A` oder `B`, `EnvFile` absolut und bereinigt).
+
+- `ubos_default`: Slot, der ohne Einmalstart bootet.
+- `ubos_next`: Einmalstart. GRUB verbraucht ihn selbst (`save_env`/`unset` vor dem Kernelstart). Startet der neue Slot nicht, greift beim nächsten Boot wieder `ubos_default`.
+- Laufender Slot: genau ein `ubos.slot=A|B` aus `/proc/cmdline`; sonst Fehler.
+- Boot-ID aus `/proc/sys/kernel/random/boot_id`.
+- `TryOnce`, `ClearTry`, `SetDefault` lesen nach dem Schreiben zurück; ein nicht bestätigter Schreibvorgang ist ein Fehler.
+
+Grenzen: Die grub.cfg mit `load_env`/`save_env` und je einem Menüeintrag pro Slot ist noch nicht im Image. Getestet ist bisher nur mit einer Attrappe für `grub2-editenv`; ein echter qemu-Lauf steht aus.
+
+Härtung nach Prüfung: Fehlt die grubenv, ist das ein Fehler (grub2-editenv würde sie sonst still neu anlegen und eine Datei beschreiben, die GRUB nie liest). Doppelte Schlüssel in der Umgebung und ein `ubos.slot=` in einem Anführungszeichen-Wert der Kommandozeile werden abgelehnt. Für die grub.cfg gilt: Der Einmalstart darf nur booten, wenn `save_env` gelungen ist, sonst droht eine Schleife auf dem kranken Slot. Der echte Runner (mit Zeitgrenze, Ursache des Befehlsfehlers im Log) fehlt noch.
+
+Das Image muss die `grubenv` mitbringen (`grub2-editenv … create`). Restrisiko, nur von root schreibbar: Ein mehrzeiliger Wert kann ein `ubos_next` vortäuschen, wenn kein echtes existiert.
