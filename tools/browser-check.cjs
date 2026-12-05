@@ -89,7 +89,7 @@ async function main() {
     await expect(storageLink).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('region', { name: 'Kapazität' })).toContainText('20.000.000.000 B');
     await expect(page.getByRole('region', { name: 'Geräte', exact: true })).toContainText('1 von 2 beobachtet');
-    await expect(page.getByRole('row', { name: '1 Online Ersatzposition' })).toBeVisible();
+    await expect(page.getByRole('row', { name: /^1 Online .*Ersatzposition$/ })).toBeVisible();
     await expect(page.getByRole('row', { name: /2 Fehlend/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Unabhängige Prüfung: Heal unvollständig');
     await expect(page.locator('main form')).toHaveCount(0);

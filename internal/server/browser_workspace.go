@@ -93,6 +93,22 @@ func visibleInventory(snapshot state.Snapshot, p access.Principal) state.Snapsho
 	}
 	return out
 }
+
+// targetKindLabels names a target by where the data lives, not by protocol:
+// the internal store also speaks S3, so "S3" alone would be ambiguous.
+var targetKindLabels = map[string]string{
+	"local": "Interner Speicher (Datenplatten dieser Appliance)",
+	"usb":   "USB-Datenträger (Archiv)",
+	"s3":    "Externer S3-Speicher (andere Appliance oder Cloud)",
+}
+
+func targetKindLabel(kind string) string {
+	if label, ok := targetKindLabels[kind]; ok {
+		return label
+	}
+	return kind
+}
+
 func configFields(section string, snapshot state.Snapshot) *browserConfigurationForm {
 	f := &browserConfigurationForm{Action: "/admin/" + section + "/new", Back: "/admin/" + section, Submit: "Registrieren"}
 	f.Fields = []browserField{{Name: "id", Label: "Kennung", Hint: "Kleinbuchstaben, Ziffern, Bindestrich oder Unterstrich; maximal 64 Zeichen."}}
@@ -100,7 +116,7 @@ func configFields(section string, snapshot state.Snapshot) *browserConfiguration
 	case "sources":
 		f.Fields = append(f.Fields, browserField{Name: "kind", Label: "Plattform", Value: "qnap", Options: []browserOption{{"qnap", "QNAP NAS"}, {"linux", "Linux"}, {"windows", "Windows"}, {"unraid", "Unraid"}}})
 	case "targets":
-		f.Fields = append(f.Fields, browserField{Name: "kind", Label: "Zieltyp", Value: "local", Options: []browserOption{{"local", "Lokaler Speicher"}, {"usb", "USB-Archiv"}, {"s3", "S3-Archiv"}}})
+		f.Fields = append(f.Fields, browserField{Name: "kind", Label: "Zieltyp", Value: "local", Hint: "Wo die Sicherungen liegen: auf den Datenplatten dieser Appliance, auf einem USB-Datenträger oder in einem S3-kompatiblen Speicher außerhalb dieser Appliance.", Options: []browserOption{{"local", targetKindLabels["local"]}, {"usb", targetKindLabels["usb"]}, {"s3", targetKindLabels["s3"]}}})
 	case "plans":
 		f.Submit = "Backupplan anlegen"
 		source, target := browserField{Name: "source", Label: "Quelle"}, browserField{Name: "target", Label: "Sicherungsziel"}
@@ -347,7 +363,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					found = true
 					detail.Kind = t.Kind
 					detail.Description = "Registriertes Sicherungsziel. Backend und Verschlüsselung müssen vor der ersten Sicherung eingerichtet und geprüft werden."
-					detail.Facts = []browserFact{{Label: "Zieltyp", Value: t.Kind}, {Label: "Backend", Value: "Noch nicht eingerichtet"}, {Label: "Kapazität", Value: "Nicht gemessen"}}
+					detail.Facts = []browserFact{{Label: "Zieltyp", Value: v.Text(targetKindLabel(t.Kind))}, {Label: "Backend", Value: "Noch nicht eingerichtet"}, {Label: "Kapazität", Value: "Nicht gemessen"}}
 				}
 			}
 		case "plans":

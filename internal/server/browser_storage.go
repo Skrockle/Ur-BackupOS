@@ -12,9 +12,10 @@ type browserStorageView struct {
 }
 
 type browserStorageDevice struct {
-	Slot        int
-	State       string
-	Replacement bool
+	Slot              int
+	State, StateKey   string
+	Replacement       bool
+	Size, Free, Model string
 }
 
 func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
@@ -56,7 +57,13 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 			v.Storage.Free = v.Number(*c.Free) + " B"
 		}
 		for _, device := range obs.Devices {
-			d := browserStorageDevice{Slot: device.Slot, Replacement: *device.Replacement}
+			d := browserStorageDevice{Slot: device.Slot, Replacement: *device.Replacement, StateKey: device.State, Model: device.Model}
+			if device.SizeBytes != nil {
+				d.Size = v.Number(*device.SizeBytes) + " B"
+			}
+			if device.FreeBytes != nil {
+				d.Free = v.Number(*device.FreeBytes) + " B"
+			}
 			switch device.State {
 			case "online":
 				v.Storage.Online++

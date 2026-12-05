@@ -162,3 +162,35 @@ func TestBrowserStorageObservation(t *testing.T) {
 	}
 	call(503, "Storage observation unavailable")
 }
+
+func TestStorageObservationVersionTwoDetailsAreBoundedAndOptional(t *testing.T) {
+	path := newStorageObservationFixturePath(t)
+	write := func(devices string, version int) error {
+		data := fmt.Sprintf(`{"version":%d,"observed_at":%q,"capacity":{"total_bytes":20000000000,"free_bytes":12000000000},"devices":%s}`, version, time.Now().UTC().Format(time.RFC3339), devices)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readStorageObservation(path)
+		return err
+	}
+	good := `[{"slot":1,"state":"online","replacement":false,"size_bytes":1000,"free_bytes":400,"model":"Virtual disk 1.0"}]`
+	if err := write(good, 2); err != nil {
+		t.Fatal("valid v2 details rejected", err)
+	}
+	for name, devices := range map[string]string{
+		"details in v1":     good,
+		"free above size":   `[{"slot":1,"state":"online","replacement":false,"size_bytes":10,"free_bytes":11}]`,
+		"free without size": `[{"slot":1,"state":"online","replacement":false,"free_bytes":1}]`,
+		"zero size":         `[{"slot":1,"state":"online","replacement":false,"size_bytes":0}]`,
+		"markup in model":   `[{"slot":1,"state":"online","replacement":false,"model":"<b>x</b>"}]`,
+		"long model":        `[{"slot":1,"state":"online","replacement":false,"model":"` + strings.Repeat("a", 65) + `"}]`,
+	} {
+		version := 2
+		if name == "details in v1" {
+			version = 1
+		}
+		if write(devices, version) == nil {
+			t.Fatal("accepted", name)
+		}
+	}
+}
