@@ -175,3 +175,23 @@ func TestResetStopsAtFirstFailureAndNeverRestartsTheService(t *testing.T) {
 		}
 	}
 }
+
+func TestResetBundleArgumentsComeTogetherAndAFailedBundleKeepsTheFlag(t *testing.T) {
+	f := newPoolFake("/mnt/pool")
+	req := resetRequest(t, f)
+	half := req
+	half.Recipient = "age1" + strings.Repeat("q", 58)
+	if _, err := Reset(context.Background(), f, half); err == nil {
+		t.Fatal("recipient without output path accepted")
+	}
+	for _, c := range f.calls {
+		if !strings.HasPrefix(c, "lsblk") {
+			t.Fatal("ran a command before validation", c)
+		}
+	}
+	req.Recipient, req.BundleOut = "age1"+strings.Repeat("q", 58), filepath.Join(t.TempDir(), "b.age")
+	res, err := Reset(context.Background(), f, req)
+	if err == nil || res.Step != "done-without-bundle" || !res.BundleRequired {
+		t.Fatal("a failed bundle must be reported and keep the flag", res, err)
+	}
+}

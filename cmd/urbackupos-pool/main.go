@@ -2,7 +2,7 @@
 // data pool on its current eight disks. It runs only fixed commands with
 // fixed absolute paths.
 //
-//	urbackupos-pool handle request.json status.json service mount-root key-dir
+//	urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir]
 //
 // The request is written by the unprivileged server into a private spool
 // directory. This helper reads it without following symlinks, observes the
@@ -21,6 +21,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"ur-backupos/internal/storageprov"
@@ -128,8 +130,8 @@ func writeStatus(path string, s status) error {
 }
 
 func run(args []string, r storageprov.Runner, stderr io.Writer) int {
-	if len(args) != 6 || args[0] != "handle" {
-		fmt.Fprintln(stderr, "usage: urbackupos-pool handle request.json status.json service mount-root key-dir")
+	if (len(args) != 6 && len(args) != 8) || args[0] != "handle" {
+		fmt.Fprintln(stderr, "usage: urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir]")
 		return 2
 	}
 	statusPath := args[2]
@@ -146,9 +148,16 @@ func run(args []string, r storageprov.Runner, stderr io.Writer) int {
 		return fail("none", req.Digest, errors.New("request is not an approved reset"))
 	}
 	_ = writeStatus(statusPath, status{State: "running", Step: "start", Digest: req.Digest})
-	res, err := storageprov.Reset(context.Background(), r, storageprov.ResetRequest{
-		Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab",
-	})
+	rr := storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab"}
+	if len(args) == 8 {
+		raw, err := os.ReadFile(args[6])
+		recipient := strings.TrimSpace(string(raw))
+		if err != nil || !strings.HasPrefix(recipient, "age1") || len(recipient) > 200 || strings.ContainsAny(recipient, " \n") {
+			return fail("none", req.Digest, errors.New("recipient file is not an age public key"))
+		}
+		rr.Recipient, rr.BundleOut = recipient, filepath.Join(args[7], "ubos-pool-bundle-"+time.Now().UTC().Format("20060102-150405")+".age")
+	}
+	res, err := storageprov.Reset(context.Background(), r, rr)
 	if err != nil {
 		return fail(res.Step, req.Digest, err)
 	}

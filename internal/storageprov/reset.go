@@ -64,6 +64,11 @@ type ResetRequest struct {
 	KeyDir    string `json:"key_dir"`
 	Crypttab  string `json:"crypttab"`
 	Fstab     string `json:"fstab"`
+	// Recipient (age public key) and BundleOut, both optional and only
+	// together: a rescue bundle for the new keys is written when the pool is
+	// ready, so the operator is not left with a pool nobody can recover.
+	Recipient string `json:"recipient,omitempty"`
+	BundleOut string `json:"bundle_out,omitempty"`
 }
 
 // ResetResult says how far the reset got. Step is the last finished step.
@@ -83,6 +88,9 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 	res := ResetResult{Step: "none"}
 	if !serviceName.MatchString(req.Service) {
 		return res, errors.New("service name is invalid")
+	}
+	if (req.Recipient == "") != (req.BundleOut == "") || (req.BundleOut != "" && (!filepath.IsAbs(req.BundleOut) || filepath.Clean(req.BundleOut) != req.BundleOut)) {
+		return res, errors.New("recipient and bundle path must be given together as a clean absolute path")
 	}
 	devices, err := Observe(ctx, r)
 	if err != nil {
@@ -145,5 +153,13 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 		return res, errors.New("storage service did not start")
 	}
 	res.Step, res.BundleRequired = "done", true
+	if req.Recipient != "" {
+		if _, err := CreateBundle(ctx, r, targets, req.KeyDir, req.Recipient, req.BundleOut); err != nil {
+			// The pool itself is fine; the status keeps bundle_required.
+			res.Step = "done-without-bundle"
+			return res, fmt.Errorf("pool is ready but the rescue bundle failed: %w", err)
+		}
+		res.BundleRequired = false
+	}
 	return res, nil
 }

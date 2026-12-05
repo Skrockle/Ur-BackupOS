@@ -9,3 +9,7 @@ Die Seite `/admin/storage/pool` bietet das Neu-Aufsetzen des laufenden Pools an,
 - **Tests:** zustandsbehaftete Attrappe (acht Platten, Befehle ändern den Zustand): Reihenfolge, Systemplatte unberührt, veralteter Digest, fehlendes Mitglied, Abbruch ohne Neustart; Helfer: Phrase, unbekannte Felder, Symlinks; Web: Phrase, Digest, CSRF, unvollständiger Pool.
 
 Hinweis zur Unit: Der Helfer hängt Datenplatten für das ganze System ein und aus. Optionen mit eigenem Mount-Namensraum (`PrivateTmp`, `ProtectHome`, `ProtectSystem`, `ProtectKernelModules`, `ProtectControlGroups`) dürfen in `urbackupos-pool.service` nicht gesetzt werden; auf der Testinstanz kam sonst das Ein- und Aushängen nicht beim System an. Die Pfadeinheit wird nur bewusst aktiviert, weil sonst jeder mit Konsolenzugang per Formular den Pool löschen könnte.
+
+## Rettungsbündel automatisch
+
+Mit den zwei optionalen Zusatzargumenten `recipient-file bundle-dir` (Datei mit dem öffentlichen age-Schlüssel, Zielordner) schreibt der Helfer nach erfolgreichem Aufbau ein Rettungsbündel `ubos-pool-bundle-<zeit>.age` (`CreateBundle`) und meldet `bundle_required: false`. Schlägt das Bündel fehl, ist der Pool trotzdem bereit; der Status nennt den Schritt `done-without-bundle`, der Hinweis „Neues Rettungsbündel erforderlich“ bleibt. Ohne die Argumente bleibt es beim Hinweis. Das Bündel liegt auf derselben Maschine wie die Schlüssel und gehört für den Ernstfall auf ein anderes Gerät.
