@@ -206,4 +206,10 @@ func TestMissingEnvFileAndForgedInputs(t *testing.T) {
 	if _, err := newBoot(&fakeEnv{vars: map[string]string{}}, `foo="x ubos.slot=B y" ubos.slot=A`).Running(ctx); err == nil {
 		t.Fatal("quoted slot accepted")
 	}
+	if _, err := newBoot(&fakeEnv{vars: map[string]string{}}, `ro foo="x ubos.slot=B y"`).Running(ctx); err == nil {
+		t.Fatal("lone quoted slot accepted")
+	}
+	if s, err := newBoot(&fakeEnv{vars: map[string]string{}}, `ro foo="x y" ubos.slot=B`).Running(ctx); err != nil || s != slotswitch.SlotB {
+		t.Fatal("slot after a closed quote rejected", s, err)
+	}
 }

@@ -113,7 +113,15 @@ func (b *Boot) Running(context.Context) (slotswitch.Slot, error) {
 	}
 	var found slotswitch.Slot
 	n := 0
+	quoted := false
 	for _, field := range strings.Fields(string(data)) {
+		wasQuoted := quoted
+		if strings.Count(field, `"`)%2 == 1 {
+			quoted = !quoted
+		}
+		if wasQuoted {
+			continue // inside a quoted value: not a separate parameter
+		}
 		if v, ok := strings.CutPrefix(field, "ubos.slot="); ok {
 			n++
 			s, perr := parseSlot(v)
