@@ -71,6 +71,17 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'overview-desktop.png'), fullPage: true });
     checks.push('keyboard login and skip link; security headers; runtime colors');
 
+    await page.getByRole('link', { name: 'Systemleistung', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Systemleistung', exact: true })).toBeVisible();
+    await expect(page.locator('.metric').first()).toContainText('Prozessorlast');
+    await expect(page.locator('svg.chart')).toHaveCount(2);
+    await expect(page.getByText('Temperaturen und SMART').first()).toBeVisible();
+    await expect(page.locator('main form')).toHaveCount(0);
+    await accessibility(page, 'German dark system performance');
+    await page.screenshot({ path: path.join(output, 'system-performance-desktop.png'), fullPage: true });
+    await page.goto(fixture.url + '/admin/overview');
+    checks.push('read-only system performance page with charts, unknown temperatures and no forms');
+
     const storageLink = page.getByRole('link', { name: 'Speicher', exact: true });
     await storageLink.focus();
     await page.keyboard.press('Enter');

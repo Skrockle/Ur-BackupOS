@@ -8,13 +8,16 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/hostmetrics"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/testsupport"
@@ -197,7 +200,42 @@ func TestBrowserLiveFixture(t *testing.T) {
 	}
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.StorageObservationFile = path }, true)
 	f.StorageFile = path
+	attachSyntheticHostMetrics(t, f)
 	writeLiveBrowserFixture(t, f, manifest)
+}
+
+// attachSyntheticHostMetrics gives the live browser fixture a deterministic,
+// synthetic node_exporter so the system performance page can be probed.
+func attachSyntheticHostMetrics(t *testing.T, f *browserFixture) {
+	t.Helper()
+	var mu sync.Mutex
+	var i, idle, user, rx, tx, read, written int64
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		i++
+		idle += 60
+		user += 10 + i%5*6
+		rx += 3000000 + i%9*2000000
+		tx += 400000 + i%4*100000
+		read += 38000000
+		written += 21000000
+		fmt.Fprintf(w, "node_cpu_seconds_total{cpu=\"0\",mode=\"idle\"} %d\nnode_cpu_seconds_total{cpu=\"0\",mode=\"user\"} %d\nnode_memory_MemTotal_bytes 8e9\nnode_memory_MemAvailable_bytes 2e9\nnode_memory_SwapTotal_bytes 4e9\nnode_memory_SwapFree_bytes 3.8e9\nnode_load1 0.84\nnode_load5 0.71\nnode_load15 0.66\nnode_network_receive_bytes_total{device=\"eth0\"} %d\nnode_network_transmit_bytes_total{device=\"eth0\"} %d\nnode_disk_read_bytes_total{device=\"sda\"} %d\nnode_disk_written_bytes_total{device=\"sda\"} %d\nnode_filesystem_size_bytes{mountpoint=\"/\"} 220e9\nnode_filesystem_avail_bytes{mountpoint=\"/\"} 182e9\n", idle, user, rx, tx, read, written)
+	}))
+	t.Cleanup(node.Close)
+	start := time.Now().Add(-40 * hostmetrics.Interval)
+	// The clock follows the number of served scrapes, so reading the view never ages the data.
+	sampler := hostmetrics.NewSamplerWithClock(node.URL, node.Client(), func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return start.Add(time.Duration(i) * hostmetrics.Interval)
+	})
+	for i := 0; i < 40; i++ {
+		if err := sampler.Poll(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.server.browser.hostMetrics.Store(sampler)
 }
 
 func TestBrowserRestoreLiveFixture(t *testing.T) {
