@@ -1,0 +1,20 @@
+{{define "pool"}}
+<p>{{$.Text "Hier wird nur geplant. Es wird nichts formatiert und nichts verändert."}}</p>
+<section class="panel" aria-labelledby="pool-shape"><h2 id="pool-shape">{{$.Text "Pool-Aufbau"}}</h2>
+<dl class="detail-facts"><div><dt>{{$.Text "Datenträger"}}</dt><dd>{{.Number .Pool.Required}}</dd></div><div><dt>{{$.Text "Redundanz"}}</dt><dd>{{$.Text "Sechs Daten- plus zwei Paritätsanteile; zwei Datenträger dürfen ausfallen"}}</dd></div><div><dt>{{$.Text "Schutz"}}</dt><dd>{{$.Text "Jeder Datenträger einzeln verschlüsselt (LUKS2), Dateisystem XFS"}}</dd></div></dl></section>
+{{if .Pool.Error}}<p class="notice" role="alert">{{$.Text .Pool.Error}}{{if .Pool.Detail}} <code>{{.Pool.Detail}}</code>{{end}}</p>{{end}}
+<section class="panel" aria-labelledby="pool-disks"><h2 id="pool-disks">{{$.Text "Datenträger auswählen"}}</h2>
+{{if .Pool.Disks}}<form action="/admin/storage/pool/plan" method="post" novalidate><input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="table-wrap" tabindex="0" role="region" aria-label="{{$.Text "Erkannte Datenträger"}}"><table><caption class="sr-only">{{$.Text "Erkannte Datenträger"}}</caption>
+<thead><tr><th scope="col">{{$.Text "Auswahl"}}</th><th scope="col">{{$.Text "Gerät"}}</th><th scope="col">{{$.Text "Seriennummer"}}</th><th scope="col">{{$.Text "Größe"}}</th><th scope="col">{{$.Text "Zustand"}}</th></tr></thead>
+<tbody>{{range .Pool.Disks}}<tr><td>{{if .Selectable}}<input type="checkbox" id="disk-{{.Serial}}" name="serial" value="{{.Serial}}" {{if .Checked}}checked{{end}} aria-label="{{.Serial}}">{{else}}—{{end}}</td><td>{{.Name}}</td><td>{{if .Serial}}{{.Serial}}{{else}}{{$.Text "Unbekannt"}}{{end}}</td><td>{{.Size}}</td><td>{{.Status}}</td></tr>{{end}}</tbody></table></div>
+<div class="actions"><button type="submit">{{$.Text "Plan erstellen"}}</button></div></form>
+{{else}}<p>{{$.Text "Keine Datenträger erkannt."}}</p>{{end}}</section>
+{{if .Pool.Slots}}<section class="panel" aria-labelledby="pool-plan"><h2 id="pool-plan">{{$.Text "Plan"}}</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="{{$.Text "Plan"}}"><table><caption class="sr-only">{{$.Text "Plan"}}</caption>
+<thead><tr><th scope="col">{{$.Text "Position"}}</th><th scope="col">{{$.Text "Seriennummer"}}</th><th scope="col">{{$.Text "Größe"}}</th><th scope="col">{{$.Text "Inhalt heute"}}</th></tr></thead>
+<tbody>{{range .Pool.Slots}}<tr><th scope="row">{{.Slot}}</th><td>{{.Serial}}</td><td>{{.Size}}</td><td>{{if eq .Disposition "blank"}}{{$.Text "Leer"}}{{else}}{{$.Text "Alte LUKS-Daten"}} ({{.OldUUID}}){{end}}</td></tr>{{end}}</tbody></table></div>
+<dl class="detail-facts"><div><dt>{{$.Text "Geschützte Nutzkapazität (höchstens)"}}</dt><dd>{{.Pool.Capacity}}</dd></div><div><dt>{{$.Text "Prüfsumme des Plans"}}</dt><dd><code>{{.Pool.Digest}}</code></dd></div></dl>
+<p class="context-note">{{$.Text "Die Ausführung ist in dieser Version noch nicht freigegeben. Sie braucht den getrennten, eng begrenzten Helfer und eine ausdrückliche Bestätigung. Dieser Plan formatiert nichts."}}</p>
+{{if .Pool.HasOldLUKS}}<p class="context-note">{{$.Text "Mindestens ein Datenträger enthält alte LUKS-Daten. Das Überschreiben würde zusätzlich die Bestätigung der jeweiligen LUKS-Kennung verlangen."}}</p>{{end}}</section>{{end}}
+{{end}}

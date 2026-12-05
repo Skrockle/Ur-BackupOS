@@ -62,6 +62,9 @@ type Config struct {
 	AllowPrivateListen bool `json:"allow_private_listen,omitempty"`
 	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
 	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
+	// StorageDiskObservation lets the console read the block device tree
+	// (read-only lsblk) to plan a storage pool. It never writes to disks.
+	StorageDiskObservation bool `json:"storage_disk_observation,omitempty"`
 }
 
 type Server struct {
@@ -286,6 +289,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		browser, err = newBrowserUI(cfg.BrowserOrigin, persistent, recoveryAdmin, cfg.ManagedIdentities)
 		if err != nil {
 			return nil, err
+		}
+		if cfg.StorageDiskObservation {
+			browser.diskObserver = lsblkRunner{}
 		}
 		if cfg.TestPasswordLogin != nil {
 			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)

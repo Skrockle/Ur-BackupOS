@@ -18,6 +18,7 @@ import (
 	"ur-backupos/internal/load"
 	"ur-backupos/internal/power"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/storageprov"
 )
 
 //go:embed web/*
@@ -34,6 +35,7 @@ type browserUI struct {
 	jobs                   *localJobService
 	storageObservationFile string
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
+	diskObserver           storageprov.Runner
 }
 type browserRow struct {
 	Cells     []string
@@ -65,6 +67,7 @@ type browserView struct {
 	CanRestore, CanStorage                                     bool
 	Storage                                                    *browserStorageView
 	System                                                     *browserSystemView
+	Pool                                                       *browserPoolView
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -119,7 +122,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	for k, v := range r.PostForm {
-		multiple := r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32
+		multiple := (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || (r.URL.Path == "/admin/storage/pool/plan" && k == "serial" && len(v) >= 1 && len(v) <= 32)
 		if (len(v) != 1 && !multiple) || !contains(allowed, k) {
 			return false
 		}
@@ -281,6 +284,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" {
+		b.poolPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system" {

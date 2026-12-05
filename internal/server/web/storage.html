@@ -1,4 +1,5 @@
 {{define "storage"}}
+<p><a href="/admin/storage/pool">{{$.Text "Speicherpool einrichten"}} →</a></p>
 <p>{{$.Text "Nur lesend. Geräte online bedeutet nicht, dass der Heal geprüft wurde."}}</p>
 {{if .Storage.ObservedAt}}<p>{{$.Text "Beobachtet am:"}} {{.Storage.ObservedAt}}</p>{{end}}
 <section class="panel" aria-labelledby="storage-capacity"><h2 id="storage-capacity">{{$.Text "Kapazität"}}</h2>
