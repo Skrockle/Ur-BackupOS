@@ -37,6 +37,7 @@ type browserUI struct {
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 	diskObserver           storageprov.Runner
 	firewall               *firewallHandoff
+	poolSpool              *poolHandoff
 }
 type browserRow struct {
 	Cells     []string
@@ -288,7 +289,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.storagePage(w, r, v, fail)
 		return
 	}
-	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" {
+	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/reset" {
 		b.poolPage(w, r, v, fail)
 		return
 	}

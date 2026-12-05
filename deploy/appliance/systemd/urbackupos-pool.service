@@ -1,0 +1,14 @@
+[Unit]
+Description=UrBackupOS pool rebuild helper (one approved request)
+
+[Service]
+Type=oneshot
+# Arguments: request, status, storage service, mount root, key directory.
+# Override the last three in a drop-in where the layout differs.
+ExecStart=/usr/local/libexec/urbackupos/urbackupos-pool handle /var/lib/urbackupos-pool/request.json /var/lib/urbackupos-pool/status.json rustfs.service /mnt/ubos-pool /var/lib/ubos-keys
+TimeoutStartSec=30min
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelModules=true
+ProtectControlGroups=true

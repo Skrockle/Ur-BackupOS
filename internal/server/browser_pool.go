@@ -56,6 +56,7 @@ type browserPoolView struct {
 	Error      string
 	Detail     string
 	Required   int
+	Reset      *browserPoolResetView
 }
 
 func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
@@ -63,9 +64,10 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 		fail(http.StatusForbidden, "Speicher benötigt Administratorrechte.")
 		return
 	}
+	resetting := r.URL.Path == "/admin/storage/pool/reset"
 	planning := r.URL.Path == "/admin/storage/pool/plan"
-	if (!planning && r.Method != http.MethodGet) || (planning && r.Method != http.MethodPost) {
-		w.Header().Set("Allow", map[bool]string{true: "POST", false: "GET"}[planning])
+	if ((!planning && !resetting) && r.Method != http.MethodGet) || ((planning || resetting) && r.Method != http.MethodPost) {
+		w.Header().Set("Allow", map[bool]string{true: "POST", false: "GET"}[planning || resetting])
 		fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
 		return
 	}
@@ -113,7 +115,8 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 	if planning {
 		b.buildPoolPlan(v, devices, chosen, view)
 	}
-	b.render(w, http.StatusOK, v)
+	code := b.poolReset(r, &v, view, devices)
+	b.render(w, code, v)
 }
 
 func serialAllowed(s string) bool {
