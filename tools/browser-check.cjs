@@ -87,7 +87,7 @@ async function main() {
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Speicher', exact: true })).toBeVisible();
     await expect(storageLink).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('region', { name: 'Kapazität' })).toContainText('20.000.000.000 B');
+    await expect(page.getByRole('region', { name: 'Kapazität' })).toContainText('20,0 GB');
     await expect(page.getByRole('region', { name: 'Geräte', exact: true })).toContainText('1 von 2 beobachtet');
     await expect(page.getByRole('row', { name: /^1 Online .*Ersatzposition$/ })).toBeVisible();
     await expect(page.getByRole('row', { name: /2 Fehlend/ })).toBeVisible();
@@ -96,7 +96,7 @@ async function main() {
     await accessibility(page, 'German dark storage');
     await choose(page, 'English');
     await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Capacity' })).toContainText('20,000,000,000 B');
+    await expect(page.getByRole('region', { name: 'Capacity' })).toContainText('20.0 GB');
     await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Independent check found incomplete heal');
     await choose(page, 'Light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
