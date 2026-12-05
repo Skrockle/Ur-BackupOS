@@ -5,9 +5,9 @@ Reads the engine's own numbers with a read-only admin account (policy with
 admin:ServerInfo, admin:StorageInfo and admin:DataUsageInfo only) and prints
 a JSON object with the optional pool usage fields of storage observation v3.
 Prints nothing and exits 1 on any failure, so the web shows "Unbekannt".
-The key file holds two lines: access key, secret key. Never printed.
+The key file holds two lines: access key, secret key (optionally name=value). Never printed.
 """
-import datetime, hashlib, hmac, http.client, json, sys, urllib.parse
+import datetime, hashlib, hmac, http.client, json, ssl, sys
 
 HOST, PORT, REGION = "127.0.0.1", 9120, "us-east-1"
 KEYFILE = sys.argv[1] if len(sys.argv) > 1 else "/var/lib/ubos-lab-keys/ubos-dashboard.key"
@@ -30,7 +30,10 @@ def get(path, ak, sk):
     k = sign(sign(sign(sign(("AWS4" + sk).encode(), day), REGION), "s3"), "aws4_request")
     sig = hmac.new(k, sts.encode(), hashlib.sha256).hexdigest()
     headers["authorization"] = f"AWS4-HMAC-SHA256 Credential={ak}/{scope}, SignedHeaders={names}, Signature={sig}"
-    c = http.client.HTTPConnection(HOST, PORT, timeout=5)
+    # The engine speaks TLS with its own certificate on loopback only.
+    ctx = ssl.create_default_context()
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    c = http.client.HTTPSConnection(HOST, PORT, timeout=5, context=ctx)
     c.request("GET", path, headers=headers)
     r = c.getresponse()
     body = r.read(1 << 20)
@@ -41,8 +44,10 @@ def get(path, ak, sk):
 
 def main():
     try:
-        ak, sk = open(KEYFILE).read().split()[:2]
+        vals = [l.split("=", 1)[-1].strip() for l in open(KEYFILE).read().split("\n") if l.strip()]
+        ak, sk = vals[0], vals[1]
         info = get("/rustfs/admin/v3/info", ak, sk)
+        info = info.get("info", info)
         use = get("/rustfs/admin/v3/datausageinfo", ak, sk)
         out = {}
         for key, val in (("buckets", (info.get("buckets") or {}).get("count")),
