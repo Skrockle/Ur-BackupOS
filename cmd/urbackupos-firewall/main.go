@@ -156,10 +156,14 @@ func run(args []string, r firewallprov.Runner, stderr io.Writer) int {
 	switch {
 	case err != nil:
 	case req.Action == "apply":
-		_, err = firewallprov.Apply(ctx, r, req.Policy, req.Digest)
+		var already bool
+		_, already, err = firewallprov.Apply(ctx, r, req.Policy, req.Digest)
 		exp := now.Add(firewallprov.TrialSeconds * time.Second)
 		st.State, st.ExpiresAt = "trial", &exp
-		if err == nil {
+		if err == nil && already {
+			// Everything is permanent already: nothing is on a timer.
+			st.State, st.ExpiresAt = "confirmed", nil
+		} else if err == nil {
 			data, _ := json.Marshal(st)
 			err = writeFileSafely(trial, data, 0o600)
 		}

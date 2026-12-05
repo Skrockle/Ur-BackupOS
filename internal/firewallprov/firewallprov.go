@@ -138,27 +138,54 @@ func addArgs(rule string, timeout int, permanent bool) []string {
 	return a
 }
 
-// Apply adds the planned rules to the runtime configuration with a timeout.
-func Apply(ctx context.Context, r Runner, p Policy, digest string) (Plan, error) {
-	plan, err := BuildPlan(p)
-	if err != nil {
-		return Plan{}, err
+func queryArg(rule string) string {
+	if strings.HasPrefix(rule, "port ") {
+		return "--query-port=" + strings.TrimPrefix(rule, "port ")
 	}
-	if plan.Digest != digest {
-		return Plan{}, errors.New("plan digest does not match")
-	}
-	for _, rule := range plan.Rules {
-		if _, err := r.Run(ctx, nil, "firewall-cmd", addArgs(rule, TrialSeconds, false)...); err != nil {
-			return Plan{}, errors.New("firewall-cmd failed while adding a rule")
-		}
-	}
-	return plan, nil
+	return "--query-rich-rule=" + rule
 }
 
-var oldRule = regexp.MustCompile(`^rule family="ipv[46]" source address="[0-9a-fA-F:./]+" port port="([0-9]+)" protocol="tcp" accept$`)
+func removeArgs(rule string, permanent bool) []string {
+	a := []string{}
+	if permanent {
+		a = append(a, "--permanent")
+	}
+	if strings.HasPrefix(rule, "port ") {
+		return append(a, "--remove-port="+strings.TrimPrefix(rule, "port "))
+	}
+	return append(a, "--remove-rich-rule="+rule)
+}
+
+// Apply adds the planned rules to the runtime configuration with a timeout.
+// A rule that is already permanent is left alone: firewalld would otherwise
+// attach the timeout to it and close the port when the trial ends. The result
+// says whether every rule was already permanent, in which case there is
+// nothing to try and nothing to confirm.
+func Apply(ctx context.Context, r Runner, p Policy, digest string) (Plan, bool, error) {
+	plan, err := BuildPlan(p)
+	if err != nil {
+		return Plan{}, false, err
+	}
+	if plan.Digest != digest {
+		return Plan{}, false, errors.New("plan digest does not match")
+	}
+	allPermanent := true
+	for _, rule := range plan.Rules {
+		if out, err := r.Run(ctx, nil, "firewall-cmd", "--permanent", queryArg(rule)); err == nil && strings.TrimSpace(string(out)) == "yes" {
+			continue
+		}
+		allPermanent = false
+		if _, err := r.Run(ctx, nil, "firewall-cmd", addArgs(rule, TrialSeconds, false)...); err != nil {
+			return Plan{}, false, errors.New("firewall-cmd failed while adding a rule")
+		}
+	}
+	return plan, allPermanent, nil
+}
 
 // Confirm makes the policy permanent and removes earlier rules for the port
 // that this helper could have created (its own rich rules and a plain port).
+// The runtime rule of the trial still carries its timeout, so it is removed
+// and added again without one; otherwise the port closes when the trial ends.
 func Confirm(ctx context.Context, r Runner, p Policy, digest string) (Plan, error) {
 	plan, err := BuildPlan(p)
 	if err != nil {
@@ -198,8 +225,13 @@ func Confirm(ctx context.Context, r Runner, p Policy, digest string) (Plan, erro
 		if _, err := r.Run(ctx, nil, "firewall-cmd", addArgs(rule, 0, true)...); err != nil {
 			return Plan{}, errors.New("cannot make a rule permanent")
 		}
-		// Re-add without timeout so the runtime rule stops expiring.
-		_, _ = r.Run(ctx, nil, "firewall-cmd", addArgs(rule, 0, false)...)
+		// Drop the trial rule with its timer, then set it again without one.
+		_, _ = r.Run(ctx, nil, "firewall-cmd", removeArgs(rule, false)...)
+		if _, err := r.Run(ctx, nil, "firewall-cmd", addArgs(rule, 0, false)...); err != nil {
+			return Plan{}, errors.New("cannot keep the rule active")
+		}
 	}
 	return plan, nil
 }
+
+var oldRule = regexp.MustCompile(`^rule family="ipv[46]" source address="[0-9a-fA-F:./]+" port port="([0-9]+)" protocol="tcp" accept$`)

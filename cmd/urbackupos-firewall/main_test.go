@@ -30,7 +30,7 @@ func TestHandleAppliesTrialAndWritesStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := &fakeRunner{}
-	if run([]string{"handle", rp, sp, filepath.Join(dir, "trial.json"), "9301"}, f, &bytes.Buffer{}) != 0 || len(f.calls) != 1 {
+	if run([]string{"handle", rp, sp, filepath.Join(dir, "trial.json"), "9301"}, f, &bytes.Buffer{}) != 0 || len(f.calls) != 2 || !strings.Contains(f.calls[1], "--timeout=120") {
 		t.Fatal("apply failed", f.calls)
 	}
 	data, _ := os.ReadFile(sp)
