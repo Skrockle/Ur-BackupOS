@@ -96,7 +96,7 @@ async function main() {
     await accessibility(page, 'German dark storage');
     await choose(page, 'English');
     await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Capacity' })).toContainText('20,0 GB');
+    await expect(page.getByRole('region', { name: 'Capacity' })).toContainText('20.0 GB');
     await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Independent check found incomplete heal');
     await choose(page, 'Light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
