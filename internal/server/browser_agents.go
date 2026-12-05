@@ -1,0 +1,96 @@
+package server
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"ur-backupos/internal/access"
+	"ur-backupos/internal/identifiers"
+)
+
+// browserAgentsView is the form (and, after success, the one-time token) of
+// the agent connection page.
+type browserAgentsView struct {
+	Sources, Targets  []string
+	Source, Target    string
+	Certificate       string
+	ID, Token, Expiry string
+	Command           string
+}
+
+// agentConnectable is true where this console may invite agents: managed
+// identities, an administrator, no recovery mode, and a client CA to verify
+// the agent certificate against.
+func (b *browserUI) agentConnectable(v browserView) bool {
+	return v.CanManage && b.managed && !b.recovery && b.roots != nil
+}
+
+// agentConnectPage turns a registered source, a registered target and the
+// public certificate of the agent into a pending agent identity and shows the
+// single-use token once. Private keys never reach the console; the certificate
+// is verified against the client CA exactly as the local command does.
+func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+	if !b.agentConnectable(v) {
+		fail(http.StatusForbidden, "Agenten anbinden benötigt Administratorrechte im Normalbetrieb.")
+		return
+	}
+	snapshot, err := b.store.Snapshot(r.Context())
+	if err != nil {
+		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return
+	}
+	view := &browserAgentsView{}
+	for _, s := range snapshot.Sources {
+		view.Sources = append(view.Sources, s.ID)
+	}
+	for _, t := range snapshot.Targets {
+		view.Targets = append(view.Targets, t.ID)
+	}
+	v.Title = "Agent anbinden"
+	v.Section = "agents"
+	v.Agents = view
+	status := http.StatusOK
+	if r.Method == http.MethodPost {
+		view.Source, view.Target = r.PostForm.Get("source"), r.PostForm.Get("target")
+		view.Certificate = strings.TrimSpace(r.PostForm.Get("certificate"))
+		status, v.Error = b.inviteAgent(r, v, view)
+		if v.Error == "" {
+			view.Certificate = ""
+		}
+	}
+	b.render(w, status, v)
+}
+
+func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAgentsView) (int, string) {
+	if !contains(view.Sources, view.Source) || !contains(view.Targets, view.Target) {
+		return http.StatusUnprocessableEntity, "Quelle und Sicherungsziel müssen registriert sein."
+	}
+	id := "agent-" + view.Source
+	if !identifiers.Valid(id) {
+		return http.StatusUnprocessableEntity, "Die Quellen-ID ist für einen Agenten zu lang."
+	}
+	now := time.Now()
+	cert, err := access.VerifyClientPEM([]byte(view.Certificate), b.roots, now)
+	if err != nil {
+		return http.StatusUnprocessableEntity, "Das Zertifikat wurde nicht akzeptiert. Es muss ein gültiges, von der Client-CA ausgestelltes Agentenzertifikat sein."
+	}
+	for fp, p := range b.bindings {
+		if fp == cert.Fingerprint() || p.ID == id {
+			return http.StatusConflict, "Das Zertifikat gehört bereits zu einer festen Identität."
+		}
+	}
+	p := access.Principal{ID: id, Role: access.Agent, SourceIDs: []string{view.Source}, RepositoryIDs: []string{view.Target}}
+	token, err := b.store.InviteIdentity(r.Context(), p, cert, now)
+	if err != nil {
+		return http.StatusConflict, "Für diese Quelle oder dieses Sicherungsziel besteht schon ein Agent."
+	}
+	view.ID, view.Token = id, token
+	expiry := now.Add(10 * time.Minute)
+	if cert.NotAfter().Before(expiry) {
+		expiry = cert.NotAfter()
+	}
+	view.Expiry = v.Date(expiry)
+	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.host + "/api/v1/identities/enroll"
+	return http.StatusOK, ""
+}

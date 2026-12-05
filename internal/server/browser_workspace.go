@@ -70,6 +70,8 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "digest", "confirm"}
 	case "/admin/setup/firewall/apply":
 		return []string{"csrf", "scope", "networks"}
+	case "/admin/agents/connect":
+		return []string{"csrf", "source", "target", "certificate"}
 	case "/admin/setup/firewall/confirm":
 		return []string{"csrf"}
 	case "/admin/storage/pool/plan":

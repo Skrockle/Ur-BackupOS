@@ -1,0 +1,50 @@
+package server
+
+import (
+	"crypto/x509"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
+	f := liveBrowserFixture(t)
+	admin := catalogBrowserLogin(t, f, "admin")
+	post := func(c catalogBrowserSession, v url.Values) (int, string) {
+		v.Set("csrf", c.csrf)
+		return catalogBrowserCall(t, f, c, "POST", "/admin/agents/connect", v)
+	}
+	if code, body := catalogBrowserCall(t, f, admin, "GET", "/admin/agents/connect", nil); code != 200 || !strings.Contains(body, "Invite agent") {
+		t.Fatal("page", code)
+	}
+	fresh := issue(t, &f.ca, 90, x509.ExtKeyUsageClientAuth, false)
+	good := url.Values{"source": {"hidden"}, "target": {"hidden"}, "certificate": {string(fresh.certPEM)}}
+	for name, bad := range map[string]url.Values{
+		"garbage":        {"source": {"hidden"}, "target": {"hidden"}, "certificate": {"nope"}},
+		"unknown source": {"source": {"zzz"}, "target": {"hidden"}, "certificate": {string(fresh.certPEM)}},
+		"unknown target": {"source": {"hidden"}, "target": {"zzz"}, "certificate": {string(fresh.certPEM)}},
+	} {
+		if code, _ := post(admin, bad); code != 422 {
+			t.Fatal("accepted", name, code)
+		}
+	}
+	// A certificate already bound to a fixed identity is refused.
+	boot := url.Values{"source": {"hidden"}, "target": {"hidden"}, "certificate": {string(f.peers["admin"].certPEM)}}
+	if code, _ := post(admin, boot); code == 200 {
+		t.Fatal("bootstrap certificate accepted")
+	}
+	code, body := post(admin, good)
+	if code != 200 || !strings.Contains(body, "agent-hidden") || !strings.Contains(body, "/api/v1/identities/enroll") {
+		t.Fatal("invite", code)
+	}
+	// Source alpha already has an agent: a second one is refused.
+	other := issue(t, &f.ca, 91, x509.ExtKeyUsageClientAuth, false)
+	if code, _ := post(admin, url.Values{"source": {"alpha"}, "target": {"alpha"}, "certificate": {string(other.certPEM)}}); code != 409 {
+		t.Fatal("second agent", code)
+	}
+	// Other roles may not use the page.
+	op := catalogBrowserLogin(t, f, "operator")
+	if code, _ := catalogBrowserCall(t, f, op, "GET", "/admin/agents/connect", nil); code != 403 {
+		t.Fatal("operator", code)
+	}
+}

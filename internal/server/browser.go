@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"crypto/x509"
 	"embed"
 	"encoding/base64"
 	"html/template"
@@ -38,6 +39,8 @@ type browserUI struct {
 	diskObserver           storageprov.Runner
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
+	roots                  *x509.CertPool
+	bindings               map[string]access.Principal
 }
 type browserRow struct {
 	Cells     []string
@@ -71,6 +74,8 @@ type browserView struct {
 	System                                                     *browserSystemView
 	Firewall                                                   *browserFirewallView
 	Pool                                                       *browserPoolView
+	Agents                                                     *browserAgentsView
+	CanConnect                                                 bool
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -117,6 +122,9 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	limit := int64(4096)
+	if r.URL.Path == "/admin/agents/connect" {
+		limit = 20 << 10
+	}
 	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
 		limit = 64 << 10
 	}
@@ -155,6 +163,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), Palette: browserPalette(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
+	v.CanConnect = b.agentConnectable(v)
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
@@ -295,6 +304,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/setup/firewall" || r.URL.Path == "/admin/setup/firewall/apply" || r.URL.Path == "/admin/setup/firewall/confirm" {
 		b.firewallPage(w, r, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/agents/connect" {
+		b.agentConnectPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system" {
