@@ -9,4 +9,8 @@
 <div class="field"><label for="ag-cert">{{$.Text "Agentenzertifikat (PEM)"}}</label><textarea id="ag-cert" name="certificate" rows="8" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{.Agents.Certificate}}</textarea></div>
 <div class="actions"><button type="submit">{{$.Text "Einladung erzeugen"}}</button></div></form>
 {{else}}<p>{{$.Text "Zuerst eine Quelle und ein Sicherungsziel registrieren."}}</p><div class="actions"><a class="button" href="/admin/sources/new">{{$.Text "Quelle anlegen"}}</a></div>{{end}}</section>
+{{if .Agents.Agents}}<section class="panel" aria-labelledby="ag-list"><h2 id="ag-list">{{$.Text "Angebundene Agenten"}}</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="{{$.Text "Angebundene Agenten"}}"><table><caption class="sr-only">{{$.Text "Angebundene Agenten"}}</caption>
+<thead><tr><th scope="col">{{$.Text "Identität"}}</th><th scope="col">{{$.Text "Quelle"}}</th><th scope="col">{{$.Text "Sicherungsziel"}}</th><th scope="col">{{$.Text "Zustand"}}</th></tr></thead>
+<tbody>{{range .Agents.Agents}}<tr><td>{{.ID}}</td><td>{{.Source}}</td><td>{{.Target}}</td><td>{{.State}}</td></tr>{{end}}</tbody></table></div></section>{{end}}
 {{end}}

@@ -7,6 +7,7 @@ import (
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/state"
 )
 
 // browserAgentsView is the form (and, after success, the one-time token) of
@@ -17,7 +18,10 @@ type browserAgentsView struct {
 	Certificate       string
 	ID, Token, Expiry string
 	Command           string
+	Agents            []browserAgent
 }
+
+type browserAgent struct{ ID, Source, Target, State string }
 
 // agentConnectable is true where this console may invite agents: managed
 // identities, an administrator, no recovery mode, and a client CA to verify
@@ -30,7 +34,7 @@ func (b *browserUI) agentConnectable(v browserView) bool {
 // public certificate of the agent into a pending agent identity and shows the
 // single-use token once. Private keys never reach the console; the certificate
 // is verified against the client CA exactly as the local command does.
-func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	if !b.agentConnectable(v) {
 		fail(http.StatusForbidden, "Agenten anbinden benötigt Administratorrechte im Normalbetrieb.")
 		return
@@ -57,6 +61,13 @@ func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, v b
 		status, v.Error = b.inviteAgent(r, v, view)
 		if v.Error == "" {
 			view.Certificate = ""
+		}
+	}
+	if ids, err := b.store.ListIdentities(r.Context(), c); err == nil {
+		for _, m := range ids {
+			if m.Role == access.Agent {
+				view.Agents = append(view.Agents, browserAgent{ID: m.ID, Source: strings.Join(m.SourceIDs, ", "), Target: strings.Join(m.RepositoryIDs, ", "), State: v.Status(m.State)})
+			}
 		}
 	}
 	b.render(w, status, v)

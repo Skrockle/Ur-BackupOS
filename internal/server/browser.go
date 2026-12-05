@@ -307,7 +307,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	if r.URL.Path == "/admin/agents/connect" {
-		b.agentConnectPage(w, r, v, fail)
+		b.agentConnectPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system" {
