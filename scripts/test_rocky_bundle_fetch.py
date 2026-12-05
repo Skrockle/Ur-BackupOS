@@ -29,6 +29,66 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def pkg(name, requires=(), provides=(), version="1-1"):
+    return {"name": name, "arch": "x86_64", "version": version, "sha256": "0" * 64, "bytes": 1,
+            "href": f"Packages/{name}.rpm", "provides": set(provides), "requires": list(requires)}
+
+
+class ClosureTest(unittest.TestCase):
+    def test_follows_requires_provides_and_files(self):
+        pkgs = [pkg("a", ["libb.so()(64bit)", "/bin/sh", "rpmlib(X)"]),
+                pkg("b", provides=["libb.so()(64bit)"]), pkg("bash", provides=["/bin/sh"]), pkg("unused")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "b", "bash"])
+
+    def test_unresolved_is_error(self):
+        with self.assertRaises(rbf.FetchError):
+            rbf.resolve_closure([pkg("a", ["nothing"])], {"a"})
+
+    def test_missing_root(self):
+        with self.assertRaises(rbf.FetchError):
+            rbf.resolve_closure([pkg("a")], {"x"})
+
+    def test_conditional_needs_trigger(self):
+        pkgs = [pkg("a", ["(extra if other)", "(core or full)"]), pkg("extra"), pkg("core"), pkg("full"), pkg("other")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "core"])
+
+    def test_conditional_added_when_trigger_present(self):
+        pkgs = [pkg("a", ["(extra if other)", "other"]), pkg("extra", ["more"]), pkg("more"), pkg("other")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "extra", "more", "other"])
+
+    def test_conditional_trigger_arrives_later(self):
+        pkgs = [pkg("a", ["(extra if late)", "b"]), pkg("b", ["late"]), pkg("late"), pkg("extra")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "b", "extra", "late"])
+
+    def test_conditional_with_arch_capability_and_parenthesised_version(self):
+        pkgs = [pkg("a", ["(lib(x86-64) = 1 if other)", "((m = 1) if other)", "other"]),
+                pkg("lib", provides=["lib(x86-64)"]), pkg("m"), pkg("other")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "lib", "m", "other"])
+
+    def test_same_name_wins_with_version_constraint(self):
+        pkgs = [pkg("a", ["(m >= 1 if o)", "o"]), pkg("m", provides=["m"]), pkg("a-alt", provides=["m"]), pkg("o")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "m", "o"])
+
+    def test_unless_and_else_rejected(self):
+        for dep in ("(x unless y)", "(x if y else z)"):
+            with self.assertRaises(rbf.FetchError):
+                rbf.resolve_closure([pkg("a", [dep])], {"a"})
+
+    def test_alternative_already_chosen(self):
+        pkgs = [pkg("a", ["(core or full)", "full"]), pkg("core"), pkg("full")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a"})), ["a", "full"])
+
+    def test_and_rich_dependency_rejected(self):
+        with self.assertRaises(rbf.FetchError):
+            rbf.resolve_closure([pkg("a", ["(x and y)"]), pkg("x"), pkg("y")], {"a"})
+
+    def test_newest_version_and_cycle(self):
+        pkgs = [pkg("a", ["b"], version="1-1"), pkg("a", ["b"], version="1-2"), pkg("b", ["a"])]
+        got = rbf.resolve_closure(pkgs, {"a"})
+        self.assertEqual(got["a"]["version"], "1-2")
+        self.assertEqual(list(got), ["a", "b"])
+
+
 class FetchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
