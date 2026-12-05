@@ -163,7 +163,7 @@ async function main() {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Register', exact: true }).click();
     await page.waitForURL('**/admin/sources/detail?id=qnap-finance');
-    await expect(page.locator('main')).toContainText('Awaiting agent');
+    await expect(page.locator('main')).toContainText('Not connected');
     await page.reload();
     await expect(page.getByRole('heading', { name: 'qnap-finance', exact: true })).toHaveCount(2);
     await page.goto(fixture.url + '/admin/targets/new');
