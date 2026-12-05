@@ -2,6 +2,7 @@ package server
 
 import (
 	"testing"
+	"time"
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/state"
 )
@@ -61,5 +62,28 @@ func TestMachineSummaryUsesMostSignificantStatePerKindAndNeverInventsSuccess(t *
 	}
 	if got := machines[2]; got.Pips != [3]string{"", "", ""} || got.Overall != "" {
 		t.Fatalf("a source without jobs must stay unknown: %+v", got)
+	}
+}
+
+func TestHistoryCountsOnlyTimedBackupsPerUTCDay(t *testing.T) {
+	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	today := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC).Unix()
+	old := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC).Unix()
+	rows := []browserRow{
+		{ID: "a", Cells: []string{"a", "backup", "succeeded"}},
+		{ID: "b", Cells: []string{"b", "backup", "failed"}},
+		{ID: "c", Cells: []string{"c", "backup", "succeeded"}}, // no time: unknown, not counted
+		{ID: "d", Cells: []string{"d", "archive", "succeeded"}},
+		{ID: "e", Cells: []string{"e", "backup", "succeeded"}}, // older than the window
+	}
+	days, max := summarizeHistory(rows, map[string]int64{"a": today, "b": today, "d": today, "e": old}, now)
+	last := days[historyDays-1]
+	if len(days) != historyDays || last.OK != 1 || last.Failed != 1 || max != 2 || last.Label != "05.12." {
+		t.Fatalf("history: %+v max=%d", last, max)
+	}
+	for _, d := range days[:historyDays-1] {
+		if d.OK != 0 || d.Failed != 0 {
+			t.Fatalf("unexpected counts: %+v", d)
+		}
 	}
 }

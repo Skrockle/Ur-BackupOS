@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"strings"
+	"time"
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/state"
 )
@@ -13,6 +14,8 @@ type browserSummary struct {
 	Plans                                            []browserRow
 	SourceCount, TargetCount, PlanCount              int
 	Machines                                         []browserMachine
+	History                                          []browserDay
+	HistoryMax                                       int
 }
 
 // browserMachine summarizes the visible job states of one source by kind. Each
@@ -106,7 +109,9 @@ func (b *browserUI) overview(ctx context.Context, v *browserView) error {
 	for _, j := range snapshot.Jobs {
 		finished[j.ID] = j.FinishedAt
 	}
-	v.Summary.Machines = summarizeMachines(inventory.Sources, visibleBrowserJobs(snapshot, v.Principal), finished)
+	visible := visibleBrowserJobs(snapshot, v.Principal)
+	v.Summary.Machines = summarizeMachines(inventory.Sources, visible, finished)
+	v.Summary.History, v.Summary.HistoryMax = summarizeHistory(visible, finished, time.Now())
 	v.Summary.Machines = v.Summary.Machines[:min(10, len(v.Summary.Machines))]
 	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
 	v.Pools, err = b.store.JobPools(ctx)
@@ -141,4 +146,70 @@ func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principa
 	}
 	summary.Jobs = rows[:min(5, len(rows))]
 	return summary
+}
+
+// historyDays is the length of the overview history in UTC days.
+const historyDays = 14
+
+// browserDay counts backend-confirmed backup endings of one UTC day. The bar
+// geometry is precomputed because the CSP forbids inline styles.
+type browserDay struct {
+	Label            string
+	OK, Failed       int
+	OKY, OKH, FY, FH int
+	X                int
+}
+
+// summarizeHistory counts visible backup jobs by the UTC day they finished.
+// Jobs without a recorded time are not counted: unknown stays unknown.
+func summarizeHistory(rows []browserRow, finished map[string]int64, now time.Time) ([]browserDay, int) {
+	now = now.UTC()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	days := make([]browserDay, historyDays)
+	for i := range days {
+		days[i].Label = today.AddDate(0, 0, i-historyDays+1).Format("02.01.")
+		days[i].X = i*20 + 4
+	}
+	first := today.AddDate(0, 0, 1-historyDays).Unix()
+	for _, row := range rows {
+		at := finished[row.ID]
+		if row.Cells[1] != "backup" || at < first || at >= today.AddDate(0, 0, 1).Unix() {
+			continue
+		}
+		i := int((at - first) / 86400)
+		switch row.Cells[2] {
+		case "succeeded":
+			days[i].OK++
+		case "failed":
+			days[i].Failed++
+		}
+	}
+	max := 0
+	for _, d := range days {
+		max = maxInt(max, d.OK+d.Failed)
+	}
+	const height = 60
+	for i := range days {
+		if max == 0 {
+			break
+		}
+		days[i].OKH = days[i].OK * height / max
+		days[i].FH = days[i].Failed * height / max
+		if days[i].OK > 0 && days[i].OKH == 0 {
+			days[i].OKH = 1
+		}
+		if days[i].Failed > 0 && days[i].FH == 0 {
+			days[i].FH = 1
+		}
+		days[i].FY = height - days[i].FH
+		days[i].OKY = days[i].FY - days[i].OKH
+	}
+	return days, max
+}
+
+func maxInt(a, b int) int {
+	if b > a {
+		return b
+	}
+	return a
 }
