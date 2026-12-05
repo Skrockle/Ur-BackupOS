@@ -8,11 +8,21 @@ import (
 	"ur-backupos/internal/state"
 )
 
+// browserSetupStep is one line of the first-time setup list. Done is a
+// reported fact (a confirmed rule, an observed ready pool, registered items),
+// never a guess; Detail says what was found.
+type browserSetupStep struct {
+	Label, Detail, Href string
+	Done                bool
+	Number              string
+}
+
 type browserSummary struct {
 	Sources, Repositories, Queued, Active, Attention int
 	Jobs                                             []browserRow
 	Plans                                            []browserRow
 	SourceCount, TargetCount, PlanCount              int
+	Steps                                            []browserSetupStep
 	Machines                                         []browserMachine
 	History                                          []browserDay
 	HistoryMax                                       int
@@ -114,6 +124,7 @@ func (b *browserUI) overview(ctx context.Context, v *browserView) error {
 	v.Summary.History, v.Summary.HistoryMax = summarizeHistory(visible, finished, time.Now())
 	v.Summary.Machines = v.Summary.Machines[:min(10, len(v.Summary.Machines))]
 	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
+	v.Summary.Steps = b.setupSteps(*v)
 	v.Pools, err = b.store.JobPools(ctx)
 	if err != nil {
 		return err
@@ -212,4 +223,42 @@ func maxInt(a, b int) int {
 		return b
 	}
 	return a
+}
+
+// setupSteps lists the first-time setup in order. Steps that this system
+// cannot report on (no firewall helper, no storage observation) are left out
+// rather than shown as open.
+func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
+	var steps []browserSetupStep
+	add := func(label, detail, href string, done bool) {
+		steps = append(steps, browserSetupStep{Label: v.Text(label), Detail: detail, Href: href, Done: done, Number: v.Number(len(steps) + 1)})
+	}
+	if b.firewall != nil && v.CanManage {
+		done, detail := false, v.Text("Nicht eingerichtet")
+		if st, ok := b.firewall.readStatus(); ok {
+			switch st.State {
+			case "confirmed":
+				done, detail = true, v.Text("Dauerhaft aktiv")
+			case "trial":
+				detail = v.Text("Test läuft")
+			default:
+				detail = v.Text("Fehlgeschlagen")
+			}
+		}
+		add("Zugang", detail, "/admin/setup/firewall", done)
+	}
+	if b.storageObservationFile != "" && v.CanStorage {
+		done, detail := false, v.Text("Unbekannt")
+		if obs, err := readStorageObservation(b.storageObservationFile); err == nil {
+			detail = v.Text("Nicht bereit")
+			if obs.Pool != nil && obs.Pool.Ready != nil && *obs.Pool.Ready {
+				done, detail = true, v.Text("Bereit")
+			}
+		}
+		add("Speicher", detail, "/admin/storage", done)
+	}
+	add("Quellen", v.Number(v.Summary.SourceCount)+" "+v.Text("registriert"), "/admin/sources", v.Summary.SourceCount > 0)
+	add("Sicherungsziele", v.Number(v.Summary.TargetCount)+" "+v.Text("registriert"), "/admin/targets", v.Summary.TargetCount > 0)
+	add("Backuppläne", v.Number(v.Summary.PlanCount)+" "+v.Text("angelegt"), "/admin/plans", v.Summary.PlanCount > 0)
+	return steps
 }
