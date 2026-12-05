@@ -36,6 +36,19 @@ type Sessions struct {
 	origin, host string
 	crossOrigin  *http.CrossOriginProtection
 	sessions     map[[sha256.Size]byte]browserSession
+	// labCredential is the TEST-ONLY certificate-less credential (see
+	// EnableLabPassword); empty means every session needs a verified certificate.
+	labCredential string
+}
+
+// EnableLabPassword lets sessions for exactly this credential bind to a TLS
+// connection without a client certificate. Only a lab test console may call it,
+// and only after it verifies a password itself; sessions stay bounded and CSRF
+// protected. Never enable it on a real appliance.
+func (s *Sessions) EnableLabPassword(credential string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.labCredential = credential
 }
 
 func NewSessions(origin string) (*Sessions, error) {
@@ -63,6 +76,9 @@ func validToken(value string) bool {
 }
 
 func (s *Sessions) binding(r *http.Request, credential string, now time.Time) bool {
+	if s.labCredential != "" && credential == s.labCredential && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && r.Host == s.host && !now.IsZero() {
+		return true
+	}
 	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || r.Host != s.host || now.IsZero() {
 		return false
 	}
@@ -126,7 +142,9 @@ func (s *Sessions) issueLocked(r *http.Request, credential string, now time.Time
 	}
 	raw, csrf := token(), token()
 	expires := now.Add(sessionLifetime)
-	if end := r.TLS.PeerCertificates[0].NotAfter; end.Before(expires) {
+	if len(r.TLS.PeerCertificates) == 0 {
+		// Lab password session: bounded by the normal lifetime only.
+	} else if end := r.TLS.PeerCertificates[0].NotAfter; end.Before(expires) {
 		// Parsed certificate dates lack a monotonic reading. Preserve the
 		// issuing process clock while retaining the same certificate deadline.
 		expires = now.Add(end.Sub(now))

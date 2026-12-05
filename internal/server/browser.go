@@ -45,6 +45,7 @@ type browserRow struct {
 type browserView struct {
 	Title, Section, CSRF, Error, Notice, Query, Previous, Next string
 	Principal                                                  access.Principal
+	PasswordLogin                                              bool
 	Login, Recovery, CanManage, CanAudit, Overview, AuditBound bool
 	Columns                                                    []string
 	Rows                                                       []browserRow
@@ -135,6 +136,12 @@ func contains(v []string, s string) bool {
 }
 
 func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultCaller) {
+	b.serveMode(w, r, c, nil)
+}
+
+// serveMode serves the console; a non-nil gate is the TEST-ONLY password login
+// for a connection without client certificate (see TestPasswordLogin).
+func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.VaultCaller, gate *passwordGate) {
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	// Native POST navigations serialize Origin as null under no-referrer.
 	// strict-origin preserves CSRF origin proof without disclosing paths/query.
@@ -200,13 +207,31 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 			fail(400, "Anmeldeparameter sind nicht erlaubt.")
 			return
 		}
+		v.PasswordLogin = gate != nil
 		if r.Method == "GET" {
 			b.render(w, 200, v)
 			return
 		}
-		if !browserForm(w, r) {
+		allowed := []string{}
+		if gate != nil {
+			allowed = []string{"username", "password"}
+		}
+		if !browserForm(w, r, allowed...) {
 			fail(400, "Ungültiges Anmeldeformular.")
 			return
+		}
+		if gate != nil {
+			ok, locked := gate.check(r.PostForm.Get("username"), r.PostForm.Get("password"))
+			if locked {
+				v.PasswordLogin = true
+				fail(429, "Zu viele Anmeldeversuche. Bitte eine Minute warten.")
+				return
+			}
+			if !ok {
+				v.PasswordLogin = true
+				fail(401, "Benutzername oder Passwort falsch.")
+				return
+			}
 		}
 		cookie, csrf, err := b.sessions.Issue(r, c.Fingerprint)
 		if err != nil {

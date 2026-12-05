@@ -60,6 +60,8 @@ type Config struct {
 	// (RFC 1918/ULA) listen IP. Default stays loopback only. Client
 	// certificates remain mandatory; wildcard and public addresses stay refused.
 	AllowPrivateListen bool `json:"allow_private_listen,omitempty"`
+	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
+	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
 }
 
 type Server struct {
@@ -107,6 +109,16 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	principals, err := cfg.BootstrapBindings()
 	if err != nil {
 		return nil, err
+	}
+	var testGate *passwordGate
+	var testCaller state.VaultCaller
+	if t := cfg.TestPasswordLogin; t != nil {
+		p := principals[t.ClientFingerprint]
+		if cfg.BrowserOrigin == "" || len(t.Username) == 0 || len(t.Username) > 64 || len(t.Password) < 4 || len(t.Password) > 128 || p.Role != access.Administrator {
+			return nil, errors.New("invalid test password login configuration")
+		}
+		testGate = newPasswordGate(t)
+		testCaller = state.VaultCaller{Principal: p, Fingerprint: t.ClientFingerprint, Bootstrap: true}
 	}
 	read := func(path string, private bool) ([]byte, error) {
 		if !filepath.IsAbs(path) {
@@ -275,6 +287,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if err != nil {
 			return nil, err
 		}
+		if cfg.TestPasswordLogin != nil {
+			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)
+		}
 		browser.storageObservationFile = cfg.StorageObservationFile
 		if cfg.HostMetrics != nil {
 			sampler, samplerErr := newHostMetricsSampler(cfg.HostMetrics)
@@ -323,6 +338,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				return
 			}
 			serveEnrollment(w, r, persistent, roots)
+			return
+		}
+		if testGate != nil && (r.TLS == nil || len(r.TLS.PeerCertificates) == 0) {
+			// Certificate-less lab access reaches only the console.
+			if browser != nil && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/admin/")) {
+				browser.serveMode(w, r, testCaller, testGate)
+				return
+			}
+			http.Error(w, "client authentication required", http.StatusUnauthorized)
 			return
 		}
 		principal, err := authorize(r.Context(), r.TLS)
@@ -484,8 +508,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			http.Error(w, "route not found", http.StatusNotFound)
 		}
 	})
-	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: tls.RequireAndVerifyClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true,
+	clientAuth := tls.RequireAndVerifyClientCert
+	if testGate != nil {
+		clientAuth = tls.VerifyClientCertIfGiven
+	}
+	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: clientAuth, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true,
 		VerifyConnection: func(peer tls.ConnectionState) error {
+			if testGate != nil && len(peer.PeerCertificates) == 0 {
+				return nil
+			}
 			if recoveryAdmin {
 				fp, err := verifyPeer(&peer)
 				if err != nil || fp != recoveryFingerprint {
