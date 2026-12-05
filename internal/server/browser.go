@@ -9,7 +9,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
+	"ur-backupos/internal/hostmetrics"
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
@@ -31,6 +33,7 @@ type browserUI struct {
 	recovery, managed      bool
 	jobs                   *localJobService
 	storageObservationFile string
+	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 }
 type browserRow struct {
 	Cells     []string
@@ -60,6 +63,7 @@ type browserView struct {
 	ListPath, CreatePath, CreateLabel, StateFilter             string
 	CanRestore, CanStorage                                     bool
 	Storage                                                    *browserStorageView
+	System                                                     *browserSystemView
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -162,7 +166,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		allow := "GET, POST"
-		if r.URL.Path == "/admin/storage" {
+		if r.URL.Path == "/admin/storage" || r.URL.Path == "/admin/system" {
 			allow = "GET"
 		}
 		w.Header().Set("Allow", allow)
@@ -252,6 +256,10 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 	}
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/system" {
+		b.systemPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/energy" {

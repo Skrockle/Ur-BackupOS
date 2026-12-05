@@ -55,6 +55,7 @@ type Config struct {
 	LocalJobs              *LocalJobs           `json:"local_jobs,omitempty"`
 	AgentCompletion        *AgentCompletionJobs `json:"agent_completion,omitempty"`
 	AgentDispatch          *AgentDispatch       `json:"agent_dispatch,omitempty"`
+	HostMetrics            *HostMetricsSource   `json:"host_metrics,omitempty"`
 }
 
 type Server struct {
@@ -271,6 +272,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
+		if cfg.HostMetrics != nil {
+			sampler, samplerErr := newHostMetricsSampler(cfg.HostMetrics)
+			if samplerErr != nil {
+				return nil, samplerErr
+			}
+			browser.hostMetrics.Store(sampler)
+		}
+	} else if cfg.HostMetrics != nil {
+		return nil, errors.New("host metrics require the browser console")
 	}
 	var jobService *localJobService
 	inflight := make(chan struct{}, 8)
@@ -639,6 +649,13 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 				}
 			}
 		}()
+		defer func() { cancel(); <-done }()
+	}
+	if s.browser != nil && s.browser.hostMetrics.Load() != nil {
+		metricsCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		sampler := s.browser.hostMetrics.Load()
+		go func() { defer close(done); sampler.Run(metricsCtx) }()
 		defer func() { cancel(); <-done }()
 	}
 	if s.receiver != nil && !s.receiver.Available() {
