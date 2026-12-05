@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,8 +56,8 @@ func TestIntakeMarkerThatIsNotAPrivateFileCountsAsClosed(t *testing.T) {
 	if !closed || err == nil {
 		t.Fatal("directory as marker accepted", closed, err)
 	}
-	if c, err := s.ClaimNext(context.Background(), time.Now().UTC(), 2, time.Minute); err == nil || errors.Is(err, ErrNoJob) || c.ID != "" {
-		t.Fatal("a broken marker must stop claims with a visible error", c, err)
+	if c, err := s.ClaimNext(context.Background(), time.Now().UTC(), 2, time.Minute); err == nil || !errors.Is(err, ErrNoJob) || !strings.Contains(err.Error(), "intake gate unreadable") || c.ID != "" {
+		t.Fatal("a broken marker must stop claims as ErrNoJob with a visible cause", c, err)
 	}
 }
 

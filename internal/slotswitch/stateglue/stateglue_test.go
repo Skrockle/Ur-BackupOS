@@ -108,3 +108,14 @@ func TestSnapshotDirectoryInsideStateIsRefusedAtBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotDirectoryThroughSymlinkIntoStateIsRefused(t *testing.T) {
+	dir := newState(t)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (Snapshots{StateDir: dir, Dir: link}).Backup(context.Background()); err == nil {
+		t.Fatal("backup through a symlink into the state directory accepted")
+	}
+}

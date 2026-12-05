@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 	"ur-backupos/internal/load"
@@ -372,7 +373,9 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 		return Claim{}, err
 	}
 	if gateClosed && gateErr != nil {
-		return Claim{}, errors.New("intake gate unreadable, no job handed out: " + gateErr.Error())
+		// Still "no job" for the runner and dispatch (a stray marker must not stop
+		// the controller), but the cause stays in the error text.
+		return Claim{}, fmt.Errorf("%w: intake gate unreadable: %v", ErrNoJob, gateErr)
 	}
 	if result.ID == "" {
 		return Claim{}, ErrNoJob
