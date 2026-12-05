@@ -320,6 +320,25 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					detail.Kind = s.Kind
 					detail.Description = "Registrierte Quelle. Agentverbindung und Auswahl der zu sichernden Daten sind noch nicht eingerichtet."
 					detail.Facts = []browserFact{{Label: "Plattform", Value: s.Kind}, {Label: "Verbindung", Value: "Wartet auf Agent"}}
+					finished := map[string]int64{}
+					for _, j := range snapshot.Jobs {
+						finished[j.ID] = j.FinishedAt
+					}
+					visible := visibleBrowserJobs(snapshot, c.Principal)
+					for _, m := range summarizeMachines([]state.Source{s}, visible, finished) {
+						detail.Facts = append(detail.Facts,
+							browserFact{Label: "Letztes bestätigtes Backup", Value: v.UnixDate(m.LastBackup)},
+							browserFact{Label: "Backup", Value: v.PipStatus(m.Pips[0])},
+							browserFact{Label: "Kopie", Value: v.PipStatus(m.Pips[1])},
+							browserFact{Label: "Restore", Value: v.PipStatus(m.Pips[2])})
+					}
+					shown := 0
+					for i := len(visible) - 1; i >= 0 && shown < 10; i-- {
+						if visible[i].Cells[3] == s.ID {
+							detail.Related = append(detail.Related, browserFact{Label: "Auftrag", Value: visible[i].ID + " · " + visible[i].Cells[1] + " · " + v.Status(visible[i].Cells[2]), Href: "/admin/jobs/detail?id=" + url.QueryEscape(visible[i].ID)})
+							shown++
+						}
+					}
 				}
 			}
 		case "targets":
