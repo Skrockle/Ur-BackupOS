@@ -66,6 +66,10 @@ type storageDevice struct {
 	SizeBytes *uint64 `json:"size_bytes,omitempty"`
 	FreeBytes *uint64 `json:"free_bytes,omitempty"`
 	Model     string  `json:"model,omitempty"`
+	// Measured throughput in bytes per second from two kernel counter
+	// samples. Absent means not measured.
+	ReadBps  *uint64 `json:"read_bps,omitempty"`
+	WriteBps *uint64 `json:"write_bps,omitempty"`
 }
 
 func readStorageObservation(path string) (storageObservation, error) {
@@ -94,6 +98,12 @@ func readStorageObservation(path string) (storageObservation, error) {
 			return storageObservation{}, reject
 		}
 		if obs.Version == 1 && (d.SizeBytes != nil || d.FreeBytes != nil || d.Model != "") {
+			return storageObservation{}, reject
+		}
+		if obs.Version == 1 && (d.ReadBps != nil || d.WriteBps != nil) {
+			return storageObservation{}, reject
+		}
+		if (d.ReadBps != nil && *d.ReadBps > 1<<40) || (d.WriteBps != nil && *d.WriteBps > 1<<40) {
 			return storageObservation{}, reject
 		}
 		if (d.SizeBytes != nil && *d.SizeBytes == 0) || (d.FreeBytes != nil && (d.SizeBytes == nil || *d.FreeBytes > *d.SizeBytes)) || !validDiskModel(d.Model) {
