@@ -345,7 +345,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					found = true
 					detail.Kind = s.Kind
 					detail.Description = "Registrierte Quelle. Agentverbindung und Auswahl der zu sichernden Daten sind noch nicht eingerichtet."
-					detail.Facts = []browserFact{{Label: "Plattform", Value: s.Kind}, {Label: "Verbindung", Value: "Wartet auf Agent"}}
+					detail.Facts = []browserFact{{Label: "Plattform", Value: s.Kind}, {Label: "Verbindung", Value: agentConnectionLabel(b.agentConnections(r, c, *v), *v, s.ID)}}
 					finished := map[string]int64{}
 					for _, j := range snapshot.Jobs {
 						finished[j.ID] = j.FinishedAt

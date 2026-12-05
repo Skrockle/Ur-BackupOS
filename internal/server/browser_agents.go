@@ -105,3 +105,39 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.host + "/api/v1/identities/enroll"
 	return http.StatusOK, ""
 }
+
+// agentConnections maps source IDs to the connection state of their agent:
+// "Verbunden", "Einladung offen" or "Nicht angebunden". Only administrators
+// may list identities; for everyone else the map is nil and the label is
+// "Unbekannt" rather than a claim about the connection.
+func (b *browserUI) agentConnections(r *http.Request, c state.VaultCaller, v browserView) map[string]string {
+	if !b.managed || b.recovery || !v.CanManage {
+		return nil
+	}
+	ids, err := b.store.ListIdentities(r.Context(), c)
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, m := range ids {
+		if m.Role != access.Agent || m.State == "revoked" || len(m.SourceIDs) != 1 {
+			continue
+		}
+		if m.State == "active" {
+			out[m.SourceIDs[0]] = "Verbunden"
+		} else {
+			out[m.SourceIDs[0]] = "Einladung offen"
+		}
+	}
+	return out
+}
+
+func agentConnectionLabel(known map[string]string, v browserView, source string) string {
+	if known == nil {
+		return v.Text("Unbekannt")
+	}
+	if label, ok := known[source]; ok {
+		return v.Text(label)
+	}
+	return v.Text("Nicht angebunden")
+}
