@@ -228,6 +228,10 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 	if !validTime(now) || workers < 1 || workers > 8 || lease < time.Second || lease > 10*time.Minute {
 		return Claim{}, errors.New("invalid claim limits")
 	}
+	// A closed (or unreadable) intake gate hands out no new execution.
+	if closed, err := IntakeClosed(s.directory); closed || err != nil {
+		return Claim{}, ErrNoJob
+	}
 	var result Claim
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var pending int

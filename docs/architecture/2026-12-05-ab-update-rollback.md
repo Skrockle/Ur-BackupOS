@@ -33,3 +33,10 @@ Das Journal (0600, atomar ersetzt, fsync, strenge Prüfung inkl. Schritt/Ergebni
 ## Tests
 
 Fake-Schnittstellen mit Fehlerinjektion: Sync-/Verify-/Sicherungs-/TryOnce-Fehler, Startfehler, kranker Slot (Rollback wartet auf Neustart, zweites Begin verweigert), Resume vor dem Neustart, Absturz vor/nach TryOnce, Abgleichfehler, parallele Begin (20 Läufe), strenge Journalprüfung.
+
+## Verdrahtung mit dem Verwaltungszustand (Teil 1, 5. Dezember 2026)
+
+- **Auftragssperre**: `state.CloseIntake/OpenIntake/IntakeClosed` verwalten die private Markerdatei `intake.closed` im Zustandsverzeichnis. Sie braucht die Zustandssperre nicht, kann also von außen gesetzt werden, während der Controller läuft. `ClaimNext*` gibt bei geschlossener oder unlesbarer Marke keinen neuen Lauf aus (`ErrNoJob`); bereits begonnene Läufe laufen weiter. Eine Marke, die kein privates reguläres File ist, gilt als geschlossen (fail-closed).
+- **Abwarten**: `Store.ActiveExecutions` zählt laufende Ausführungen; `stateglue.Gate.Drained` wartet, bis eine vom Aufrufer gelieferte Zählfunktion 0 meldet oder der Kontext endet.
+- **Sicherung**: `stateglue.Snapshots` sichert über `state.Store.Backup` (Controller gestoppt, weil `state.Open` die Sperre braucht), prüft über `state.VerifySnapshot` (schreibgeschützt, liefert die Schemaversion der Sicherung) und spielt über `state.RestoreSnapshot` mit genau dieser Schemaversion zurück. Der Verweis ist ein fester Name `snap-<n>` unterhalb eines festen Verzeichnisses; Pfade aus dem Journal können es nicht verlassen.
+- Noch offen: Anbindung des Controllers (Zählfunktion `Active`, Stoppen/Starten des Servers um Backup/Restore), echter Bootloader, Reconciler der nativen Punkte, Laborbeweis.
