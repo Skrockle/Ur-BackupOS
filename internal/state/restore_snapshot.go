@@ -137,6 +137,9 @@ func finishRestore(ctx context.Context, root *os.Root, dir string, schema int) e
 			}
 		}
 	}
+	if err := syncDirectory(dir); err != nil {
+		return err
+	}
 	if err := root.Rename("state.db.restore", "state.db"); err != nil {
 		return errors.New("put restored state in place")
 	}
