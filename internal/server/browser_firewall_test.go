@@ -44,12 +44,21 @@ func TestFirewallPageWritesOnlyValidatedRequestsAndShowsStatus(t *testing.T) {
 		t.Fatal("confirm without trial", code)
 	}
 	exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
-	status := `{"state":"trial","policy":{"port":1,"scope":"anywhere","networks":null},"digest":"d","at":"` + time.Now().UTC().Format(time.RFC3339) + `","expires_at":"` + exp + `","error":""}`
+	status := `{"state":"trial","policy":{"port":9301,"scope":"networks","networks":["192.168.1.0/24"]},"digest":"d","at":"` + time.Now().UTC().Format(time.RFC3339) + `","expires_at":"` + exp + `","error":""}`
 	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := catalogBrowserCall(t, f, admin, "GET", "/admin/setup/firewall", nil); code != 200 || !strings.Contains(body, "Test running") || !strings.Contains(body, "Keep permanently") {
 		t.Fatal("trial not shown")
+	}
+	// The test client is not in 192.168.1.0/24: confirming from the old
+	// path must be refused.
+	if code, _ := post("/admin/setup/firewall/confirm", url.Values{}); code != 409 {
+		t.Fatal("confirm from outside the new networks", code)
+	}
+	status = strings.Replace(status, "192.168.1.0/24", "127.0.0.0/8", 1)
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if code, _ := post("/admin/setup/firewall/confirm", url.Values{}); code != 200 {
 		t.Fatal("confirm", code)

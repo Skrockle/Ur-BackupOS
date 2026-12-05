@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,6 +82,24 @@ func (h *firewallHandoff) writeRequest(action string, pol firewallprov.Policy, d
 	return os.Rename(tmp, filepath.Join(h.dir, firewallRequestName))
 }
 
+// clientInPolicy proves the confirming browser arrived through the new
+// rules, so a wrong network cannot be made permanent from the old path.
+func clientInPolicy(p firewallprov.Policy, remote string) bool {
+	if p.Scope == firewallprov.ScopeAnywhere {
+		return true
+	}
+	ap, err := netip.ParseAddrPort(remote)
+	if err != nil {
+		return false
+	}
+	for _, n := range p.Networks {
+		if pre, err := netip.ParsePrefix(n); err == nil && pre.Contains(ap.Addr().Unmap()) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseNetworks(text string) []string {
 	out := []string{}
 	for _, f := range strings.FieldsFunc(text, func(r rune) bool { return r == ',' || r == ';' || r == ' ' || r == '\n' || r == '\r' || r == '\t' }) {
@@ -112,6 +131,9 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v brows
 			st, ok := h.readStatus()
 			if !ok || st.State != "trial" {
 				v.Error = "Es läuft kein Test, der bestätigt werden kann."
+				status = http.StatusConflict
+			} else if !clientInPolicy(st.Policy, r.RemoteAddr) {
+				v.Error = "Bestätigen geht nur über einen der neuen Zugänge. Die Konsole in einem neuen Tab über das neue Netz öffnen."
 				status = http.StatusConflict
 			} else if err := h.writeRequest("confirm", st.Policy, st.Digest); err != nil {
 				v.Error = "Anfrage konnte nicht abgelegt werden."
