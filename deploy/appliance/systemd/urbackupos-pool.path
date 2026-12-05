@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS pool rebuild request from the console
+
+[Path]
+PathChanged=/var/lib/urbackupos-pool/request.json
+Unit=urbackupos-pool.service
+
+[Install]
+WantedBy=multi-user.target

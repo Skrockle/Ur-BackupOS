@@ -1,0 +1,160 @@
+// urbackupos-pool is the narrow privileged helper that rebuilds the running
+// data pool on its current eight disks. It runs only fixed commands with
+// fixed absolute paths.
+//
+//	urbackupos-pool handle request.json status.json service mount-root key-dir
+//
+// The request is written by the unprivileged server into a private spool
+// directory. This helper reads it without following symlinks, observes the
+// pool itself, requires the approved digest and the confirmation phrase, and
+// writes the status after every step. Rationale: docs/architecture/2026-12-05-pool-reset.md.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"time"
+
+	"ur-backupos/internal/storageprov"
+	"ur-backupos/internal/strictjson"
+)
+
+// ConfirmPhrase must be typed by the operator; it is checked here again.
+const ConfirmPhrase = "POOL LOESCHEN"
+
+type request struct {
+	Action  string `json:"action"` // reset
+	Digest  string `json:"digest"`
+	Confirm string `json:"confirm"`
+}
+
+type status struct {
+	State          string    `json:"state"` // running | done | failed
+	Step           string    `json:"step"`
+	At             time.Time `json:"at"`
+	Digest         string    `json:"digest"`
+	BundleRequired bool      `json:"bundle_required"`
+	Error          string    `json:"error,omitempty"`
+}
+
+var allowed = map[string]string{
+	"lsblk":      "/usr/bin/lsblk",
+	"cryptsetup": "/usr/sbin/cryptsetup",
+	"mkfs.xfs":   "/usr/sbin/mkfs.xfs",
+	"mkdir":      "/usr/bin/mkdir",
+	"mount":      "/usr/bin/mount",
+	"umount":     "/usr/bin/umount",
+	"systemctl":  "/usr/bin/systemctl",
+}
+
+type runner struct{}
+
+func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
+	path, ok := allowed[name]
+	if !ok {
+		return nil, errors.New("command not allowed")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, path, args...)
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+func main() { os.Exit(run(os.Args[1:], runner{}, os.Stderr)) }
+
+func readRequest(path string) (request, error) {
+	var req request
+	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
+	if err != nil {
+		return req, errors.New("request unreadable")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4<<10 {
+		return req, errors.New("request must be a regular file up to 4 KiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 4<<10))
+	if err != nil || strictjson.Decode(data, &req) != nil {
+		return req, errors.New("invalid request")
+	}
+	return req, nil
+}
+
+// writeStatus creates the file exclusively under a random name and renames
+// it over the target; the spool directory belongs to the unprivileged server.
+func writeStatus(path string, s status) error {
+	s.At = time.Now().UTC()
+	data, _ := json.Marshal(s)
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		return err
+	}
+	tmp := path + "." + hex.EncodeToString(suffix) + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|oNoFollow, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Close()
+	} else {
+		f.Close()
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func run(args []string, r storageprov.Runner, stderr io.Writer) int {
+	if len(args) != 6 || args[0] != "handle" {
+		fmt.Fprintln(stderr, "usage: urbackupos-pool handle request.json status.json service mount-root key-dir")
+		return 2
+	}
+	statusPath := args[2]
+	fail := func(step string, digest string, err error) int {
+		fmt.Fprintln(stderr, "error:", err)
+		_ = writeStatus(statusPath, status{State: "failed", Step: step, Digest: digest, Error: err.Error()})
+		return 1
+	}
+	req, err := readRequest(args[1])
+	if err != nil {
+		return fail("none", "", err)
+	}
+	if req.Action != "reset" || req.Confirm != ConfirmPhrase {
+		return fail("none", req.Digest, errors.New("request is not an approved reset"))
+	}
+	_ = writeStatus(statusPath, status{State: "running", Step: "start", Digest: req.Digest})
+	res, err := storageprov.Reset(context.Background(), r, storageprov.ResetRequest{
+		Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab",
+	})
+	if err != nil {
+		return fail(res.Step, req.Digest, err)
+	}
+	if writeStatus(statusPath, status{State: "done", Step: res.Step, Digest: req.Digest, BundleRequired: res.BundleRequired}) != nil {
+		fmt.Fprintln(stderr, "error: status not written")
+		return 1
+	}
+	return 0
+}

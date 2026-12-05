@@ -70,6 +70,11 @@ type Config struct {
 	// helper urbackupos-firewall; the server only writes requests and reads
 	// the status there.
 	FirewallSpoolDir string `json:"firewall_spool_dir,omitempty"`
+	// PoolSpoolDir and PoolMountRoot enable "rebuild the pool" on the pool
+	// page: a private spool directory shared with the root helper
+	// urbackupos-pool, and the directory below which the slots are mounted.
+	PoolSpoolDir  string `json:"pool_spool_dir,omitempty"`
+	PoolMountRoot string `json:"pool_mount_root,omitempty"`
 }
 
 type Server struct {
@@ -302,6 +307,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
+		if cfg.PoolSpoolDir != "" {
+			if browser.poolSpool, err = newPoolHandoff(cfg.PoolSpoolDir, cfg.PoolMountRoot); err != nil {
+				return nil, err
+			}
+		}
 		if cfg.FirewallSpoolDir != "" {
 			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir, int(addr.Port())); err != nil {
 				return nil, err
