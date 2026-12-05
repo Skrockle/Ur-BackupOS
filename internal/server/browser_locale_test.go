@@ -186,3 +186,21 @@ func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestBrowserPaletteCookieIsAllowlisted(t *testing.T) {
+	for value, want := range map[string]string{"": "slate", "nord": "nord", "tokyo": "tokyo", "evil\"><x": "slate", "NORD": "slate", "slate": "slate"} {
+		r, _ := http.NewRequest("GET", "/admin/overview", nil)
+		if value != "" {
+			r.AddCookie(&http.Cookie{Name: paletteCookie, Value: value})
+		}
+		if got := browserPalette(r); got != want {
+			t.Fatalf("cookie %q: got %q want %q", value, got, want)
+		}
+	}
+	r, _ := http.NewRequest("GET", "/admin/overview", nil)
+	r.AddCookie(&http.Cookie{Name: paletteCookie, Value: "nord"})
+	r.AddCookie(&http.Cookie{Name: paletteCookie, Value: "dracula"})
+	if got := browserPalette(r); got != "slate" {
+		t.Fatalf("duplicate cookies must fall back, got %q", got)
+	}
+}

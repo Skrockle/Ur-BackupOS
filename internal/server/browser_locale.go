@@ -11,6 +11,10 @@ import (
 // Presentation preferences never grant permissions or change domain state.
 const languageCookie = "__Host-urbackupos-language"
 const themeCookie = "__Host-urbackupos-theme"
+const paletteCookie = "__Host-urbackupos-palette"
+
+// browserPalettes lists the selectable color palettes; "slate" is the default.
+var browserPalettes = []string{"slate", "github", "vscode", "solarized", "nord", "dracula", "one", "gruvbox", "catppuccin", "tokyo"}
 
 var browserEnglish = func() map[string]string {
 	data, err := browserAssets.ReadFile("web/messages.en.json")
@@ -83,6 +87,12 @@ func browserTheme(r *http.Request) string {
 		return value
 	}
 	return "dark"
+}
+func browserPalette(r *http.Request) string {
+	if value := presentationCookie(r, paletteCookie, browserPalettes...); value != "" {
+		return value
+	}
+	return "slate"
 }
 func (v browserView) Text(source string) string {
 	if v.Language == "en" {
