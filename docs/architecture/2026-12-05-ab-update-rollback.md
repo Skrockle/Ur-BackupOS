@@ -52,3 +52,5 @@ Fake-Schnittstellen mit Fehlerinjektion: Sync-/Verify-/Sicherungs-/TryOnce-Fehle
 - `TryOnce`, `ClearTry`, `SetDefault` lesen nach dem Schreiben zurück; ein nicht bestätigter Schreibvorgang ist ein Fehler.
 
 Grenzen: Die grub.cfg mit `load_env`/`save_env` und je einem Menüeintrag pro Slot ist noch nicht im Image. Getestet ist bisher nur mit einer Attrappe für `grub2-editenv`; ein echter qemu-Lauf steht aus.
+
+Härtung nach Prüfung: Fehlt die grubenv, ist das ein Fehler (grub2-editenv würde sie sonst still neu anlegen und eine Datei beschreiben, die GRUB nie liest). Doppelte Schlüssel in der Umgebung und ein `ubos.slot=` in einem Anführungszeichen-Wert der Kommandozeile werden abgelehnt. Für die grub.cfg gilt: Der Einmalstart darf nur booten, wenn `save_env` gelungen ist, sonst droht eine Schleife auf dem kranken Slot. Der echte Runner (mit Zeitgrenze, Ursache des Befehlsfehlers im Log) fehlt noch.

@@ -60,8 +60,21 @@ func parseSlot(v string) (slotswitch.Slot, error) {
 	return "", fmt.Errorf("grubboot: unexpected slot value %q", v)
 }
 
+// present insists that the environment file already exists: grub2-editenv
+// creates a missing file silently, and a file GRUB never reads would make a
+// write look confirmed.
+func (b *Boot) present() error {
+	if _, err := b.ReadFile(b.EnvFile); err != nil {
+		return errors.New("grubboot: boot environment file missing")
+	}
+	return nil
+}
+
 func (b *Boot) env(ctx context.Context) (map[string]string, error) {
 	if err := b.check(); err != nil {
+		return nil, err
+	}
+	if err := b.present(); err != nil {
 		return nil, err
 	}
 	out, err := b.Runner.Run(ctx, editenv, b.EnvFile, "list")
@@ -80,6 +93,10 @@ func (b *Boot) env(ctx context.Context) (map[string]string, error) {
 		if !ok {
 			return nil, errors.New("grubboot: malformed boot environment line")
 		}
+		if _, dup := vars[k]; dup {
+			// A multi-line value would otherwise forge a later key.
+			return nil, errors.New("grubboot: duplicate key in boot environment")
+		}
 		vars[k] = v
 	}
 	return vars, nil
@@ -95,14 +112,20 @@ func (b *Boot) Running(context.Context) (slotswitch.Slot, error) {
 		return "", errors.New("grubboot: kernel command line unavailable")
 	}
 	var found slotswitch.Slot
+	n := 0
 	for _, field := range strings.Fields(string(data)) {
 		if v, ok := strings.CutPrefix(field, "ubos.slot="); ok {
+			n++
 			s, perr := parseSlot(v)
 			if perr != nil || s == "" || found != "" {
 				return "", errors.New("grubboot: ambiguous or invalid ubos.slot")
 			}
 			found = s
 		}
+	}
+	// An occurrence hidden inside a quoted value is not a separate field.
+	if strings.Count(string(data), "ubos.slot=") != n {
+		return "", errors.New("grubboot: ambiguous or invalid ubos.slot")
 	}
 	if found == "" {
 		return "", errors.New("grubboot: kernel command line names no slot")
@@ -150,6 +173,9 @@ func (b *Boot) set(ctx context.Context, name string, slot slotswitch.Slot) error
 	if slot != slotswitch.SlotA && slot != slotswitch.SlotB {
 		return errors.New("grubboot: invalid slot")
 	}
+	if err := b.present(); err != nil {
+		return err
+	}
 	if _, err := b.Runner.Run(ctx, editenv, b.EnvFile, "set", name+"="+string(slot)); err != nil {
 		return errors.New("grubboot: writing the boot environment failed")
 	}
@@ -170,6 +196,9 @@ func (b *Boot) TryOnce(ctx context.Context, slot slotswitch.Slot) error {
 
 func (b *Boot) ClearTry(ctx context.Context) error {
 	if err := b.check(); err != nil {
+		return err
+	}
+	if err := b.present(); err != nil {
 		return err
 	}
 	if _, err := b.Runner.Run(ctx, editenv, b.EnvFile, "unset", "ubos_next"); err != nil {

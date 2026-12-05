@@ -66,6 +66,8 @@ func (f *fakeEnv) Run(_ context.Context, name string, args ...string) ([]byte, e
 func newBoot(f *fakeEnv, cmdline string) *Boot {
 	return &Boot{Runner: f, EnvFile: "/boot/efi/EFI/rocky/grubenv", ReadFile: func(p string) ([]byte, error) {
 		switch p {
+		case "/boot/efi/EFI/rocky/grubenv":
+			return []byte("# GRUB Environment Block\n"), nil
 		case "/proc/cmdline":
 			return []byte(cmdline), nil
 		case "/proc/sys/kernel/random/boot_id":
@@ -174,5 +176,34 @@ func TestRejectsUnexpectedEnvironmentAndCommandLine(t *testing.T) {
 	rel.EnvFile = "grubenv"
 	if _, err := rel.Default(ctx); err == nil {
 		t.Fatal("relative env path accepted")
+	}
+}
+
+func TestMissingEnvFileAndForgedInputs(t *testing.T) {
+	ctx := context.Background()
+	f := &fakeEnv{vars: map[string]string{"ubos_default": "A"}}
+	b := newBoot(f, "ubos.slot=A")
+	read := b.ReadFile
+	b.ReadFile = func(p string) ([]byte, error) {
+		if p == b.EnvFile {
+			return nil, errors.New("gone")
+		}
+		return read(p)
+	}
+	calls := len(f.calls)
+	if b.SetDefault(ctx, slotswitch.SlotB) == nil || b.TryOnce(ctx, slotswitch.SlotB) == nil || b.ClearTry(ctx) == nil {
+		t.Fatal("missing grubenv accepted")
+	}
+	if _, err := b.Default(ctx); err == nil {
+		t.Fatal("missing grubenv read")
+	}
+	if len(f.calls) != calls {
+		t.Fatal("editenv ran although the file is missing")
+	}
+	if _, err := newBoot(&fakeEnv{bad: "ubos_default=A\nubos_default=B\n"}, "ubos.slot=A").Default(ctx); err == nil {
+		t.Fatal("duplicate key accepted")
+	}
+	if _, err := newBoot(&fakeEnv{vars: map[string]string{}}, `foo="x ubos.slot=B y" ubos.slot=A`).Running(ctx); err == nil {
+		t.Fatal("quoted slot accepted")
 	}
 }
