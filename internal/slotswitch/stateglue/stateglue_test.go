@@ -99,3 +99,12 @@ func TestSnapshotReferenceCannotEscape(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotDirectoryInsideStateIsRefusedAtBackup(t *testing.T) {
+	dir := newState(t)
+	for _, d := range []string{dir, filepath.Join(dir, "snaps")} {
+		if _, err := (Snapshots{StateDir: dir, Dir: d}).Backup(context.Background()); err == nil {
+			t.Fatal("backup into the state directory accepted:", d)
+		}
+	}
+}

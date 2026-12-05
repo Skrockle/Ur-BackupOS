@@ -55,8 +55,8 @@ func TestIntakeMarkerThatIsNotAPrivateFileCountsAsClosed(t *testing.T) {
 	if !closed || err == nil {
 		t.Fatal("directory as marker accepted", closed, err)
 	}
-	if _, err = s.ClaimNext(context.Background(), time.Now().UTC(), 2, time.Minute); !errors.Is(err, ErrNoJob) {
-		t.Fatal("claim with a broken marker", err)
+	if c, err := s.ClaimNext(context.Background(), time.Now().UTC(), 2, time.Minute); err == nil || errors.Is(err, ErrNoJob) || c.ID != "" {
+		t.Fatal("a broken marker must stop claims with a visible error", c, err)
 	}
 }
 
@@ -78,5 +78,25 @@ func TestVerifySnapshotReturnsSchemaAndRejectsGarbage(t *testing.T) {
 	}
 	if _, err := VerifySnapshot(context.Background(), bad); err == nil {
 		t.Fatal("garbage accepted")
+	}
+}
+
+func TestClosedIntakeStillFreesExpiredLeases(t *testing.T) {
+	s, dir := testStore(t)
+	seed(t, s)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if _, err := s.ClaimNext(ctx, now, 2, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := CloseIntake(dir); err != nil {
+		t.Fatal(err)
+	}
+	// The claim's lease ran out (the agent or run died): draining must not hang.
+	if _, err := s.ClaimNext(ctx, now.Add(2*time.Minute), 2, time.Minute); !errors.Is(err, ErrNoJob) {
+		t.Fatal(err)
+	}
+	if n, err := s.ActiveExecutions(ctx); err != nil || n != 0 {
+		t.Fatal("expired claim still counted as active", n, err)
 	}
 }

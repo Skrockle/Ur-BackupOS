@@ -73,6 +73,11 @@ func (s Snapshots) Backup(ctx context.Context) (string, error) {
 	if s.Now != nil {
 		now = s.Now
 	}
+	// Restore refuses a snapshot inside the state directory, so refuse it already
+	// here instead of at rollback time with intake closed.
+	if rel, err := filepath.Rel(filepath.Clean(s.StateDir), filepath.Clean(s.Dir)); err != nil || rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
+		return "", errors.New("stateglue: snapshot directory must be outside the state directory")
+	}
 	ref := fmt.Sprintf("snap-%d", now().UnixNano())
 	store, err := state.Open(ctx, s.StateDir)
 	if err != nil {
@@ -113,9 +118,6 @@ func (s Snapshots) Restore(ctx context.Context, ref string) error {
 	schema, err := state.VerifySnapshot(ctx, p)
 	if err != nil {
 		return err
-	}
-	if strings.Contains(p, "..") {
-		return errors.New("stateglue: invalid snapshot path")
 	}
 	return state.RestoreSnapshot(ctx, s.StateDir, p, schema)
 }
