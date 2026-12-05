@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 	"ur-backupos/internal/load"
@@ -229,6 +230,8 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 		return Claim{}, errors.New("invalid claim limits")
 	}
 	var result Claim
+	var gateClosed bool
+	var gateErr error
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		var pending int
 		if err := tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending); err != nil || pending != 0 {
@@ -236,6 +239,13 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 		}
 		if _, err := tx.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',lease_until=0,next_run=0 WHERE state IN ('running','reconciling') AND claim_token!='' AND lease_until<=?", now.UnixNano()); err != nil {
 			return err
+		}
+		// A closed (or unreadable) intake gate hands out no new execution. It is
+		// checked inside the transaction, so a claim cannot start after a closer
+		// saw ActiveExecutions drained; expired leases above are freed regardless.
+		if closed, err := IntakeClosed(s.directory); closed || err != nil {
+			gateClosed, gateErr = true, err
+			return nil
 		}
 		var active int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&active); err != nil {
@@ -361,6 +371,11 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 	})
 	if err != nil {
 		return Claim{}, err
+	}
+	if gateClosed && gateErr != nil {
+		// Still "no job" for the runner and dispatch (a stray marker must not stop
+		// the controller), but the cause stays in the error text.
+		return Claim{}, fmt.Errorf("%w: intake gate unreadable: %v", ErrNoJob, gateErr)
 	}
 	if result.ID == "" {
 		return Claim{}, ErrNoJob
