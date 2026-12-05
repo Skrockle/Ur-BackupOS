@@ -11,7 +11,9 @@ kernel
 NetworkManager
 nftables
 openssh-server
+policycoreutils
 rpm
+selinux-policy-targeted
 shim-x64
 sudo
 systemd
