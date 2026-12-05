@@ -100,3 +100,25 @@ func TestOverviewSetupListReportsFirewallStateOnlyWhenAvailable(t *testing.T) {
 		t.Fatal("confirmed firewall not marked done")
 	}
 }
+
+func TestExpiredTrialShowsNoActiveRulesAnywhere(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.FirewallSpoolDir = dir })
+	admin := catalogBrowserLogin(t, f, "admin")
+	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	status := `{"state":"trial","policy":{"port":9301,"scope":"anywhere","networks":null},"digest":"d","at":"` + past + `","expires_at":"` + past + `","error":""}`
+	if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, page := catalogBrowserCall(t, f, admin, "GET", "/admin/setup/firewall", nil)
+	if !strings.Contains(page, "Test expired") || strings.Contains(page, "9301/tcp") || strings.Contains(page, "Keep permanently") {
+		t.Fatal("expired trial shown as active")
+	}
+	_, over := catalogBrowserCall(t, f, admin, "GET", "/admin/overview", nil)
+	if !strings.Contains(over, "Test expired") || strings.Contains(over, "Test running") {
+		t.Fatal("setup list ignores expiry")
+	}
+}
