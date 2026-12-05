@@ -599,5 +599,22 @@
   "Auslagerung (Swap)": "Swap",
   "Temperaturen und SMART": "Temperatures and SMART",
   "Temperaturen und SMART folgen mit einem eigenen Adapter; sie werden nicht aus anderen Werten abgeleitet.": "Temperatures and SMART follow with a dedicated adapter; they are not derived from other values.",
-  "Die Messung wird nur gelesen. Ohne konfigurierten lokalen node_exporter gibt es hier keine Werte.": "Measurements are read-only. Without a configured local node_exporter there are no values here."
+  "Die Messung wird nur gelesen. Ohne konfigurierten lokalen node_exporter gibt es hier keine Werte.": "Measurements are read-only. Without a configured local node_exporter there are no values here.",
+  "Agent anbinden": "Connect agent",
+  "Agent einladen": "Invite agent",
+  "Einmal-Token": "One-time token",
+  "Das Token gilt zehn Minuten, nur einmal und nur für das eingetragene Zertifikat. Es wird nur jetzt angezeigt.": "The token is valid for ten minutes, once, and only for the entered certificate. It is shown only now.",
+  "Gültig bis": "Valid until",
+  "Token": "Token",
+  "Aufnahme vom Agenten-Rechner": "Enrollment from the agent machine",
+  "Ein Agent gehört zu genau einer Quelle und einem Sicherungsziel. Es wird nur das öffentliche Zertifikat eingetragen, der private Schlüssel bleibt auf dem Rechner.": "An agent belongs to exactly one source and one backup target. Only the public certificate is entered; the private key stays on the machine.",
+  "Agentenzertifikat (PEM)": "Agent certificate (PEM)",
+  "Einladung erzeugen": "Create invitation",
+  "Quelle anlegen": "Create source",
+  "Agenten anbinden benötigt Administratorrechte im Normalbetrieb.": "Connecting agents requires administrator rights in normal operation.",
+  "Quelle und Sicherungsziel müssen registriert sein.": "Source and backup target must be registered.",
+  "Die Quellen-ID ist für einen Agenten zu lang.": "The source ID is too long for an agent.",
+  "Das Zertifikat wurde nicht akzeptiert. Es muss ein gültiges, von der Client-CA ausgestelltes Agentenzertifikat sein.": "The certificate was not accepted. It must be a valid agent certificate issued by the client CA.",
+  "Das Zertifikat gehört bereits zu einer festen Identität.": "The certificate already belongs to a fixed identity.",
+  "Für diese Quelle oder dieses Sicherungsziel besteht schon ein Agent.": "An agent already exists for this source or backup target."
 }

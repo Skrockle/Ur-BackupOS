@@ -1,0 +1,12 @@
+{{define "agents"}}
+{{if .Agents.Token}}<section class="panel" aria-labelledby="ag-token"><div class="h-info"><h2 id="ag-token">{{$.Text "Einmal-Token"}}</h2>{{template "info" ($.Text "Das Token gilt zehn Minuten, nur einmal und nur für das eingetragene Zertifikat. Es wird nur jetzt angezeigt.")}}</div>
+<dl class="detail-facts"><div><dt>{{$.Text "Identität"}}</dt><dd>{{.Agents.ID}}</dd></div><div><dt>{{$.Text "Gültig bis"}}</dt><dd>{{.Agents.Expiry}}</dd></div><div><dt>{{$.Text "Token"}}</dt><dd><code>{{.Agents.Token}}</code></dd></div></dl>
+<div class="field"><label for="ag-cmd">{{$.Text "Aufnahme vom Agenten-Rechner"}}</label><textarea id="ag-cmd" rows="4" readonly>{{.Agents.Command}}</textarea></div></section>{{end}}
+<section class="panel" aria-labelledby="ag-form"><div class="h-info"><h2 id="ag-form">{{$.Text "Agent einladen"}}</h2>{{template "info" ($.Text "Ein Agent gehört zu genau einer Quelle und einem Sicherungsziel. Es wird nur das öffentliche Zertifikat eingetragen, der private Schlüssel bleibt auf dem Rechner.")}}</div>
+{{if and .Agents.Sources .Agents.Targets}}<form action="/admin/agents/connect" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field"><label for="ag-source">{{$.Text "Quelle"}}</label><select id="ag-source" name="source">{{range .Agents.Sources}}<option value="{{.}}" {{if eq . $.Agents.Source}}selected{{end}}>{{.}}</option>{{end}}</select></div>
+<div class="field"><label for="ag-target">{{$.Text "Sicherungsziel"}}</label><select id="ag-target" name="target">{{range .Agents.Targets}}<option value="{{.}}" {{if eq . $.Agents.Target}}selected{{end}}>{{.}}</option>{{end}}</select></div>
+<div class="field"><label for="ag-cert">{{$.Text "Agentenzertifikat (PEM)"}}</label><textarea id="ag-cert" name="certificate" rows="8" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----">{{.Agents.Certificate}}</textarea></div>
+<div class="actions"><button type="submit">{{$.Text "Einladung erzeugen"}}</button></div></form>
+{{else}}<p>{{$.Text "Zuerst eine Quelle und ein Sicherungsziel registrieren."}}</p><div class="actions"><a class="button" href="/admin/sources/new">{{$.Text "Quelle anlegen"}}</a></div>{{end}}</section>
+{{end}}
