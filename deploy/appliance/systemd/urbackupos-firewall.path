@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS firewall request from the console
+
+[Path]
+PathChanged=/var/lib/urbackupos-firewall/request.json
+Unit=urbackupos-firewall.service
+
+[Install]
+WantedBy=multi-user.target

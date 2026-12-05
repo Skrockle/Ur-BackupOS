@@ -34,6 +34,7 @@ type browserStorageDevice struct {
 	Used              string
 	UsedPct           int
 	HasUsage          bool
+	Read, Write       string
 }
 
 func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
@@ -91,6 +92,13 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 				d.State = v.Text("Fehlend")
 			default:
 				d.State = v.Text("Unbekannt")
+			}
+			d.Read, d.Write = v.Text("Nicht gemessen"), v.Text("Nicht gemessen")
+			if device.ReadBps != nil {
+				d.Read = v.size(float64(*device.ReadBps)) + "/s"
+			}
+			if device.WriteBps != nil {
+				d.Write = v.size(float64(*device.WriteBps)) + "/s"
 			}
 			if device.SizeBytes != nil && device.FreeBytes != nil {
 				d.HasUsage = true

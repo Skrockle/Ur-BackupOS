@@ -1,0 +1,20 @@
+[Unit]
+Description=UrBackupOS firewall helper (applies one validated request)
+
+[Service]
+Type=oneshot
+# The last argument is the console port; the helper refuses any other port.
+ExecStart=/usr/local/libexec/urbackupos/urbackupos-firewall handle /var/lib/urbackupos-firewall/request.json /var/lib/urbackupos-firewall/status.json /run/urbackupos-firewall/trial.json 9301
+RuntimeDirectory=urbackupos-firewall
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-firewall
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+InaccessiblePaths=-/mnt -/var/lib/ubos-lab-keys

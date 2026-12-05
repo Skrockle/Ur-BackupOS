@@ -280,3 +280,33 @@ func TestStoragePoolBlockIsVersionThreeBoundedAndHonest(t *testing.T) {
 		t.Fatal("engine reported usage missing")
 	}
 }
+
+func TestStorageDeviceThroughputIsBoundedAndShown(t *testing.T) {
+	path := newStorageObservationFixturePath(t)
+	write := func(version int, dev string) error {
+		data := fmt.Sprintf(`{"version":%d,"observed_at":%q,"devices":[%s]}`, version, time.Now().UTC().Format(time.RFC3339), dev)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err := readStorageObservation(path)
+		return err
+	}
+	ok := `{"slot":1,"state":"online","replacement":false,"size_bytes":1000,"free_bytes":500,"read_bps":2500000,"write_bps":0}`
+	if err := write(2, ok); err != nil {
+		t.Fatal("valid throughput rejected", err)
+	}
+	if write(1, ok) == nil {
+		t.Fatal("throughput accepted in version 1")
+	}
+	if write(2, strings.Replace(ok, "2500000", "99999999999999", 1)) == nil {
+		t.Fatal("absurd throughput accepted")
+	}
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.StorageObservationFile = path })
+	admin := catalogBrowserLogin(t, f, "admin")
+	if err := write(2, ok); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/storage", nil); !strings.Contains(body, "2.5 MB/s") {
+		t.Fatal("throughput missing")
+	}
+}

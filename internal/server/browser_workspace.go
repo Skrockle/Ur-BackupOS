@@ -66,6 +66,10 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "policy", "window", "keep"}
 	case "/admin/pools/new":
 		return []string{"csrf", "id", "time", "zone", "window", "parallel", "cpu", "memory", "io", "network", "gap", "policy"}
+	case "/admin/setup/firewall/apply":
+		return []string{"csrf", "scope", "networks"}
+	case "/admin/setup/firewall/confirm":
+		return []string{"csrf"}
 	case "/admin/storage/pool/plan":
 		return []string{"csrf", "serial"}
 	case "/admin/sources/new", "/admin/targets/new":
