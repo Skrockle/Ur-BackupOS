@@ -7,8 +7,8 @@ require (
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/prometheus/common v0.72.0
-	github.com/sigstore/sigstore v1.11.1
-	github.com/theupdateframework/go-tuf/v2 v2.4.2
+	github.com/sigstore/sigstore v1.11.3
+	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	golang.org/x/sys v0.49.0
 	modernc.org/sqlite v1.61.0
 )
