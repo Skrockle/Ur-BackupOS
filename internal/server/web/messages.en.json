@@ -624,5 +624,8 @@
   "Agenten": "Agents",
   "verbunden": "connected",
   "Agent-Konfiguration (Vorlage)": "Agent configuration (template)",
-  "Alles, was die Konsole kennt, ist eingetragen. Werte in spitzen Klammern und die Pfade bestehen nur auf dem Agenten-Rechner und müssen dort angepasst werden. Es steht kein Geheimnis darin.": "Everything the console knows is filled in. Values in angle brackets and the paths exist only on the agent machine and must be adjusted there. It contains no secret."
+  "Alles, was die Konsole kennt, ist eingetragen. Werte in spitzen Klammern und die Pfade bestehen nur auf dem Agenten-Rechner und müssen dort angepasst werden. Es steht kein Geheimnis darin.": "Everything the console knows is filled in. Values in angle brackets and the paths exist only on the agent machine and must be adjusted there. It contains no secret.",
+  "Jetzt sichern": "Back up now",
+  "Sichern benötigt Administratorrechte im Normalbetrieb.": "Backing up requires administrator rights in normal operation.",
+  "Auftrag konnte nicht angelegt werden. Auftragsliste prüfen.": "The job could not be created. Check the job list."
 }

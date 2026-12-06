@@ -17,6 +17,7 @@ type browserWorkspace struct {
 	Facts                                  []browserFact
 	Related                                []browserFact
 	Selection                              []string
+	RunPath                                string
 }
 type browserOption struct{ Value, Label string }
 type browserField struct {
@@ -382,6 +383,9 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					found = true
 					detail.Kind = "backup"
 					detail.Description = "Gespeicherte Zuordnung und Zeitplanung. Die Ausführung bleibt bis zur Backendfreigabe gesperrt."
+					if v.CanManage && !b.recovery {
+						detail.RunPath = "/admin/plans/run"
+					}
 					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Zeitplan", Value: "Ohne Zeitplan"}}
 					labels := browserScheduleDescriptions(p.ID, schedules)
 					for _, pool := range v.Pools {
