@@ -138,6 +138,7 @@ func (b *browserUI) agentConfigTemplate(id string, view *browserAgentsView) stri
 		"maximum_millis":       3600000,
 		"watch_millis":         60000,
 		"poll_millis":          5000,
+		"manifest":             true,
 		"launcher": map[string]any{
 			"launcher_path":   "/usr/libexec/urbackupos/urbackupos-source-exec",
 			"launcher_sha256": "<64 Hex-Zeichen>",
