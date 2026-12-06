@@ -43,6 +43,9 @@ func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
 	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/sources", nil); !strings.Contains(body, "Invitation pending") || !strings.Contains(body, "Connected") {
 		t.Fatal("source connection state")
 	}
+	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/overview", nil); !strings.Contains(body, "/admin/agents/connect") || !strings.Contains(body, "connected") {
+		t.Fatal("setup step agents")
+	}
 	// Source alpha already has an agent: a second one is refused.
 	other := issue(t, &f.ca, 91, x509.ExtKeyUsageClientAuth, false)
 	if code, _ := post(admin, url.Values{"source": {"alpha"}, "target": {"alpha"}, "certificate": {string(other.certPEM)}}); code != 409 {
