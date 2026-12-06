@@ -1,18 +1,24 @@
 name: Fast CI
 
 on:
-  # GitHub CI paused entirely (2026-12-04, Justus): everything is validated
-  # with `make ci-local` on the hermes build VM. Manual run only.
+  push:
+    branches: [main]
+    # Documentation-only pushes trigger neither Fast CI nor Full CI. The daily
+    # Full CI schedule (03:17 UTC) keeps the signed development channel
+    # publishing; workflow_call/workflow_dispatch runs are unaffected.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '**/*.md'
+  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# The newest commit of a ref supersedes older runs, on main as on pull
-# requests. Full CI and publishing keep their own non-cancelling groups.
 concurrency:
   group: fast-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GOTOOLCHAIN: local
@@ -26,13 +32,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          # Module and build cache keyed by go.sum. Pull requests restore the
-          # cache written on main; an exact key hit saves nothing new.
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
       - name: Formatting check
         run: make fmt-check
       - name: Test CI selection
@@ -57,11 +60,6 @@ jobs:
 
   targeted:
     name: Targeted race and browser tests
-    # Race and browser sets run before the merge, on the pull request. The
-    # merge push to main would only repeat them for the same tree; direct
-    # pushes to main are covered by the nightly Full CI race suite.
-    if: >-
-      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -69,7 +67,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
           cache: true

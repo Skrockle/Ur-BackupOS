@@ -69,13 +69,13 @@ Aktuelle ausdrückliche Nutzeranweisungen und übergeordnete Vorgaben haben Vorr
 
 ## Arbeits- und Nachweispflicht
 
-### Verbindlich über GitHub-Arbeitspakete arbeiten
+### Verbindlich über Gitea-Arbeitspakete arbeiten
 
-- Einstieg ist das [Roadmap-Issue #71](https://github.com/Skrockle/Ur-BackupOS/issues/71) (bis 3.12.2026 Gitea #30). Vor Entwicklung das passende offene Arbeitspaket, seine Abnahme, Abhängigkeiten und den Meilenstein lesen. `priority:next` benennt den nächsten Entwicklungsschritt; Voraussetzungen zuerst prüfen. Keine erledigten Grundlagen erneut als offene Arbeit erfinden.
-- Ein Paket in einem nachvollziehbaren Teilplan konkretisieren und seinen laufenden Stand in GitHub sichtbar halten. Issue und Repositorydokumentation ergänzen einander; historische Texte ersetzen den aktuellen Nutzerauftrag nicht.
+- Einstieg ist das [Roadmap-Issue #30](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30) (auf GitHub zwischenzeitlich #71). Vor Entwicklung das passende offene Arbeitspaket, seine Abnahme, Abhängigkeiten und den Meilenstein lesen. `priority:next` benennt den nächsten Entwicklungsschritt; Voraussetzungen zuerst prüfen. Keine erledigten Grundlagen erneut als offene Arbeit erfinden.
+- Ein Paket in einem nachvollziehbaren Teilplan konkretisieren und seinen laufenden Stand in Gitea sichtbar halten. Issue und Repositorydokumentation ergänzen einander; historische Texte ersetzen den aktuellen Nutzerauftrag nicht.
 - Commits und Prüfberichte referenzieren die Issue-ID. Bei bereits beauftragter Fortsetzung sichere reversible Arbeit selbstständig weiterführen; keine erneute Methodenfreigabe für normale Implementierung verlangen. Neue wesentliche externe oder destruktive Aktionen benötigen weiterhin passende Autorisierung.
-- Issue erst nach belegter Abnahme schließen. Teilfortschritt mit fehlenden Tests/Umgebungen ausdrücklich dokumentieren und offen lassen; CI-Erfolg ersetzt weder Restore-/Ausfallnachweis noch Produktfreigabe. GitHub-Abhängigkeiten und `priority:next` nach nachgewiesenem Abschluss aktualisieren.
-- Bei beauftragter Fortsetzung größere zusammenhängende Entwicklungsabschnitte einschließlich Integration, Negativtests, Commit, CI und GitHub-Nachweisen autonom abschließen. Zwischen kleinen Teilschritten kein erneutes „Weiter“ verlangen. Kurze Fortschrittsmeldungen sind keine Unterbrechungen; nur tatsächlich benötigte Nutzerentscheidungen abfragen.
+- Issue erst nach belegter Abnahme schließen. Teilfortschritt mit fehlenden Tests/Umgebungen ausdrücklich dokumentieren und offen lassen; CI-Erfolg ersetzt weder Restore-/Ausfallnachweis noch Produktfreigabe. Gitea-Abhängigkeiten und `priority:next` nach nachgewiesenem Abschluss aktualisieren.
+- Bei beauftragter Fortsetzung größere zusammenhängende Entwicklungsabschnitte einschließlich Integration, Negativtests, Commit, CI und Gitea-Nachweisen autonom abschließen. Zwischen kleinen Teilschritten kein erneutes „Weiter“ verlangen. Kurze Fortschrittsmeldungen sind keine Unterbrechungen; nur tatsächlich benötigte Nutzerentscheidungen abfragen.
 - v1, spätere Clients und optionale Erweiterungen in ihren Meilensteinen halten. Proxmox ausschließlich nach v1 als Clientteil; keine PBS-Serverarbeiten aus alten Plänen ableiten.
 
 - Relevante Superpowers-Workflows nutzen; vor Änderungen Anforderungen, Referenzen, Plan und Risiko prüfen. Kleine nachvollziehbare Änderungen durchführen, keine unbestellte Umstrukturierung.

@@ -2,9 +2,9 @@
 
 Backup-Appliance auf Rocky Linux, geschrieben in Go. Geplant sind ein gemeinsamer Server mit Weboberfläche, Agenten für die gesicherten Rechner, verschlüsselte und deduplizierte Sicherungen mit restic und ein lokaler Primärspeicher auf RustFS. Dazu kommen später eigenständige USB- und S3-Archive.
 
-**Status (5. Dezember 2026): Version 1 ist nicht releasereif.** Es gibt eine Entwicklungsversion, die auf Testsystemen läuft. Eine freigegebene Produktionsversion gibt es nicht. Was noch fehlt, steht in der [Roadmap (#71)](https://github.com/Skrockle/Ur-BackupOS/issues/71) und unten unter „Offen“.
+**Status (5. Dezember 2026): Version 1 ist nicht releasereif.** Es gibt eine Entwicklungsversion, die auf Testsystemen läuft. Eine freigegebene Produktionsversion gibt es nicht. Was noch fehlt, steht in der [Roadmap (#30)](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30) und unten unter „Offen“.
 
-[Repository](https://github.com/Skrockle/Ur-BackupOS) · [Roadmap #71](https://github.com/Skrockle/Ur-BackupOS/issues/71) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
+[Repository](https://git.gozdzik.online/Justus/Ur-BackupOS) · [Roadmap #30](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30) · [Mitarbeit und Releaseablauf](CONTRIBUTING.md) · [Sicherheit melden](SECURITY.md)
 
 ![Ur-BackupOS: grafische Übersicht der eigenen Programme, externen Komponenten, Datenwege und des Entwicklungsstands](docs/architecture/program-overview.svg)
 
@@ -22,13 +22,13 @@ Die Angaben sind Entwicklungs- und Laborstand. Jede Seite unter `docs/` nennt, b
 - **Weboberfläche** (Roadmap #54, in Arbeit): Go-Templates mit eingebettetem HTML und CSS, Deutsch und Englisch, Farbthemen, Anmeldung per Clientzertifikat. Vorhanden sind eine Rechnertabelle mit Rechner-Detailseite, Systemleistung aus dem lokalen `node_exporter` (Verlauf der letzten 60 Minuten im Arbeitsspeicher), auf der Übersicht ein 14-Tage-Verlauf der bestätigten Backups, ein Speicherpool-Dashboard für RustFS, eine Firewall-Seite mit privilegiertem Helfer, eine Einrichtungsliste und ein Pool-Assistent, der bisher nur erkennt und plant. [Bedienung](docs/development/2026-10-28-localized-console.md), [Systemleistung](docs/development/2026-12-05-host-metrics-console.md), [Pool-Assistent](docs/development/2026-12-05-pool-wizard-planning.md), [Firewall-Helfer](docs/architecture/2026-12-05-firewall-helper.md).
 - **Monitoring:** Prometheus-Metriken und ein mTLS-Node-Exporter. [Vertrag](docs/development/monitoring-contract.md), [Architektur](docs/architecture/2026-10-25-prometheus-monitoring.md), [Labor-Konfiguration](deploy/monitoring/lab/README.md).
 - **Energieplanung:** Eine lesende Vorschau für Suspend und geordnetes Ausschalten. Die Ausführung auf dem Host fehlt. [Energieplaner](docs/development/2026-10-28-energy-planning.md).
-- **Entwicklungsupdates:** Ein signierter Entwicklungskanal (Releases `dev-N` auf GitHub, TUF-Prüfung durch `urbackupos-update`). Produktive Updates sind damit nicht freigegeben. [Einrichtung und Stand](docs/development/2026-10-25-development-updates.md).
+- **Entwicklungsupdates:** Ein signierter Entwicklungskanal (Releases `dev-N` auf Gitea, TUF-Prüfung durch `urbackupos-update`). Produktive Updates sind damit nicht freigegeben. [Einrichtung und Stand](docs/development/2026-10-25-development-updates.md).
 
 Weitere Programme im Repository: `urbackupos-check` (Modellprüfungen, siehe unten), `urbackupos-witness` (Auditdienst), `urbackupos-firewall` (Firewall-Helfer), `urbackupos-source-exec`, `urbackupos-release`.
 
 ## Offen
 
-Diese Punkte sind nicht abgenommen. Maßgeblich ist die [Roadmap #71](https://github.com/Skrockle/Ur-BackupOS/issues/71).
+Diese Punkte sind nicht abgenommen. Maßgeblich ist die [Roadmap #30](https://git.gozdzik.online/Justus/Ur-BackupOS/issues/30).
 
 - Das Image ist nur als Testimage mit Labornachweis belegt (#72). Die A/B-Anbindung an den Bootloader (#73), Installation und sichere Produktupdates (#64) fehlen noch.
 - Der durchgängige Restore auf dem Produktpfad und der Datenpool (#59): Der Pool-Assistent kann noch keine Platten einrichten, das Ausführen folgt als Teil 2. Das Verhalten bei Stromausfall und zwei ausgefallenen Platten (#74) ist im Labor geprüft, die physische Abnahme steht aus.
@@ -73,9 +73,9 @@ Die Ergebnisse sind Modellrechnungen und keine Hardware-, Kapazitäts- oder Clie
 
 ## CI und Entwicklungsweg
 
-Seit dem 4. Dezember 2026 läuft auf GitHub keine CI mehr automatisch. Geprüft wird mit `make ci-local` auf der Build-VM; Full CI und der Dev-Release-Workflow starten nur manuell. [Aufbau der CI](docs/development/ci-cd-architecture.md) (enthält noch ältere Abschnitte zu Gitea und automatischen Läufen).
+Die CI läuft auf Gitea mit dem eigenen Runner (Fast CI auf Push und Pull Request, Full CI und Dev-Release nach Zeitplan bzw. manuell). Geprüft wird vor dem Merge zusätzlich mit `make ci-local` auf der Build-VM. [Aufbau der CI](docs/development/ci-cd-architecture.md) (enthält noch Abschnitte aus der GitHub-Phase).
 
-Das führende Repository ist seit dem 3. Dezember 2026 [Skrockle/Ur-BackupOS auf GitHub](https://github.com/Skrockle/Ur-BackupOS); Gitea ist abgelöst. Ältere Dokumente nennen noch Gitea- oder alte GitHub-Issuenummern. Die [Issue-Zuordnung](docs/development/2026-12-03-github-issue-mapping.md) übersetzt sie.
+Das führende Repository ist seit dem 6. Dezember 2026 wieder [Justus/Ur-BackupOS auf Gitea](https://git.gozdzik.online/Justus/Ur-BackupOS). GitHub (`Skrockle/Ur-BackupOS`) ist ein reiner Push-Spiegel ohne CI. Ältere Dokumente nennen Gitea-Nummern, alte GitHub-Archivnummern oder die GitHub-Nummern #51–#98 aus der Phase vom 3. bis 6. Dezember. Die Zuordnung steht in [docs/development/2026-12-03-github-issue-mapping.md](docs/development/2026-12-03-github-issue-mapping.md) (Gitea → GitHub); die Gitea-Nummer ist maßgeblich.
 
 ## Weiterführende Dokumente
 
