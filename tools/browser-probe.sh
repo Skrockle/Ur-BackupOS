@@ -7,7 +7,11 @@ set -e
 cd "$(dirname "$0")/.."
 
 npm install --prefix .build/browser-tools --ignore-scripts --no-audit --no-fund playwright@1.62.1 axe-core@4.10.3
-node .build/browser-tools/node_modules/playwright/cli.js install --with-deps chromium
+# System libraries only where the runner may install them (root or passwordless
+# sudo); otherwise they must be preinstalled (`npx playwright install-deps`).
+deps_flag=
+if [ "$(id -u)" = 0 ] || sudo -n true 2>/dev/null; then deps_flag=--with-deps; fi
+node .build/browser-tools/node_modules/playwright/cli.js install $deps_flag chromium
 fixture_dir=$(mktemp -d)
 export URBACKUPOS_BROWSER_FIXTURE="$fixture_dir/fixture.json"
 go test ./internal/server -run '^TestBrowserLiveFixture$' -count=1 -timeout=3m > .build/browser-fixture.log 2>&1 &
