@@ -255,3 +255,20 @@ func TestRestoreTargetCompletesTimesAcrossHardlinksWithoutTouchingLinkTarget(t *
 		t.Fatal("symlink times differ")
 	}
 }
+
+// The host policy labels every restored node; the foreign label of the client
+// original is not compared, any other attribute difference still fails.
+func TestRestoreTargetIgnoresForeignHostLabelOnly(t *testing.T) {
+	root, c := targetCatalogFixture(t)
+	n := c.Entries["file"]
+	n.Attributes = append(append([]rootAttribute(nil), n.Attributes...), rootAttribute{hostLabelAttribute, []byte("unconfined_u:object_r:foreign_t:s0")})
+	c.Entries["file"] = n
+	if _, err := inspectRestoreTarget(context.Background(), root, c); err != nil {
+		t.Fatal("foreign host label refused:", err)
+	}
+	n.Attributes = append(n.Attributes, rootAttribute{"user.unexpected", []byte("x")})
+	c.Entries["file"] = n
+	if _, err := inspectRestoreTarget(context.Background(), root, c); err == nil {
+		t.Fatal("missing user attribute accepted")
+	}
+}

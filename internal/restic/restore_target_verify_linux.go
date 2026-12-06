@@ -126,11 +126,21 @@ func inspectRestoreNode(root *os.Root, name string, node nativeTreeNode) (unix.S
 			return st, err
 		}
 	}
-	if len(attrs) != len(node.Attributes) {
+	// The host policy assigns the SELinux label of every restored node; the
+	// label of the client original is foreign and not compared (see
+	// hostLabelAttribute). Every other attribute must match exactly.
+	delete(attrs, hostLabelAttribute)
+	expectedCount := 0
+	for _, attr := range node.Attributes {
+		if attr.Name != hostLabelAttribute {
+			expectedCount++
+		}
+	}
+	if len(attrs) != expectedCount {
 		return st, ErrIdentity
 	}
 	for _, attr := range node.Attributes {
-		if !equalRootAttribute(attrs, attr.Name, attr.Value) {
+		if attr.Name != hostLabelAttribute && !equalRootAttribute(attrs, attr.Name, attr.Value) {
 			return st, ErrIdentity
 		}
 	}
