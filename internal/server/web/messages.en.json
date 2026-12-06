@@ -622,5 +622,7 @@
   "Einladung offen": "Invitation pending",
   "Nicht angebunden": "Not connected",
   "Agenten": "Agents",
-  "verbunden": "connected"
+  "verbunden": "connected",
+  "Agent-Konfiguration (Vorlage)": "Agent configuration (template)",
+  "Alles, was die Konsole kennt, ist eingetragen. Werte in spitzen Klammern und die Pfade bestehen nur auf dem Agenten-Rechner und müssen dort angepasst werden. Es steht kein Geheimnis darin.": "Everything the console knows is filled in. Values in angle brackets and the paths exist only on the agent machine and must be adjusted there. It contains no secret."
 }

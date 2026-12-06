@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ type browserAgentsView struct {
 	Certificate       string
 	ID, Token, Expiry string
 	Command           string
+	Config            string
+	policies          []state.Policy
 	Agents            []browserAgent
 }
 
@@ -48,6 +51,7 @@ func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c s
 	for _, s := range snapshot.Sources {
 		view.Sources = append(view.Sources, s.ID)
 	}
+	view.policies = snapshot.Policies
 	for _, t := range snapshot.Targets {
 		view.Targets = append(view.Targets, t.ID)
 	}
@@ -103,7 +107,52 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 	}
 	view.Expiry = v.Date(expiry)
 	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.host + "/api/v1/identities/enroll"
+	view.Config = b.agentConfigTemplate(id, view)
 	return http.StatusOK, ""
+}
+
+// agentConfigTemplate is the protected local agent configuration with
+// everything the console knows filled in. Paths and values that only exist on
+// the agent machine stay marked placeholders; no secret is part of it.
+func (b *browserUI) agentConfigTemplate(id string, view *browserAgentsView) string {
+	policies := []string{}
+	for _, p := range view.policies {
+		if p.SourceID == view.Source && p.TargetID == view.Target {
+			policies = append(policies, p.ID)
+		}
+	}
+	const dir = "/etc/urbackupos-agent/"
+	cfg := map[string]any{
+		"controller_url":       "https://" + b.host,
+		"server_ca_file":       dir + "server-ca.pem",
+		"client_ca_file":       dir + "client-ca.pem",
+		"request_directory":    dir + "request",
+		"identity_file":        dir + "client-key",
+		"certificate_file":     dir + "client.pem",
+		"grant_identity_file":  dir + "grant-identity.txt",
+		"agent_id":             id,
+		"instance":             "<32 Hex-Zeichen>",
+		"binding":              map[string]any{"source_id": view.Source, "repository_id": view.Target, "policy_ids": policies},
+		"native_repository_id": "<64 Hex-Zeichen>",
+		"native_config_sha256": "<64 Hex-Zeichen>",
+		"maximum_millis":       3600000,
+		"watch_millis":         60000,
+		"poll_millis":          5000,
+		"launcher": map[string]any{
+			"launcher_path":   "/usr/libexec/urbackupos/urbackupos-source-exec",
+			"launcher_sha256": "<64 Hex-Zeichen>",
+			"engine_path":     "/usr/libexec/urbackupos/restic",
+			"profile_dir":     dir + "profile",
+			"protected":       []string{dir},
+			"repository_path": "<Repository-Pfad>",
+			"runtime_dir":     "/run/urbackupos-agent",
+		},
+	}
+	out, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 // agentConnections maps source IDs to the connection state of their agent:
