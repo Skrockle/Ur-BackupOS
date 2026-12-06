@@ -620,5 +620,7 @@
   "Angebundene Agenten": "Connected agents",
   "Verbunden": "Connected",
   "Einladung offen": "Invitation pending",
-  "Nicht angebunden": "Not connected"
+  "Nicht angebunden": "Not connected",
+  "Agenten": "Agents",
+  "verbunden": "connected"
 }

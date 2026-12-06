@@ -22,6 +22,8 @@ type browserSummary struct {
 	Jobs                                             []browserRow
 	Plans                                            []browserRow
 	SourceCount, TargetCount, PlanCount              int
+	AgentCount                                       int
+	AgentsKnown                                      bool
 	Steps                                            []browserSetupStep
 	Machines                                         []browserMachine
 	History                                          []browserDay
@@ -104,7 +106,7 @@ func visibleBrowserJobs(snapshot state.Snapshot, principal access.Principal) []b
 	}
 	return rows
 }
-func (b *browserUI) overview(ctx context.Context, v *browserView) error {
+func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultCaller) error {
 	snapshot, err := b.store.Snapshot(ctx)
 	if err != nil {
 		return err
@@ -124,6 +126,16 @@ func (b *browserUI) overview(ctx context.Context, v *browserView) error {
 	v.Summary.History, v.Summary.HistoryMax = summarizeHistory(visible, finished, time.Now())
 	v.Summary.Machines = v.Summary.Machines[:min(10, len(v.Summary.Machines))]
 	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
+	if b.agentConnectable(*v) {
+		if ids, err := b.store.ListIdentities(ctx, c); err == nil {
+			v.Summary.AgentsKnown = true
+			for _, m := range ids {
+				if m.Role == access.Agent && m.State == "active" {
+					v.Summary.AgentCount++
+				}
+			}
+		}
+	}
 	v.Summary.Steps = b.setupSteps(*v)
 	v.Pools, err = b.store.JobPools(ctx)
 	if err != nil {
@@ -261,6 +273,9 @@ func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
 	}
 	add("Quellen", v.Number(v.Summary.SourceCount)+" "+v.Text("registriert"), "/admin/sources", v.Summary.SourceCount > 0)
 	add("Sicherungsziele", v.Number(v.Summary.TargetCount)+" "+v.Text("registriert"), "/admin/targets", v.Summary.TargetCount > 0)
+	if v.Summary.AgentsKnown {
+		add("Agenten", v.Number(v.Summary.AgentCount)+" "+v.Text("verbunden"), "/admin/agents/connect", v.Summary.AgentCount > 0)
+	}
 	add("Backuppläne", v.Number(v.Summary.PlanCount)+" "+v.Text("angelegt"), "/admin/plans", v.Summary.PlanCount > 0)
 	return steps
 }

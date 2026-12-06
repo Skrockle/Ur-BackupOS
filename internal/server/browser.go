@@ -472,7 +472,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Progress, err = b.store.AuditStatus(r.Context())
 		v.AuditBound = v.Progress.WitnessRequired
 		if err == nil {
-			err = b.overview(r.Context(), &v)
+			err = b.overview(r.Context(), &v, c)
 		}
 		if err == nil && v.CanManage {
 			observation, e := b.store.PowerObservation(r.Context(), time.Now())
