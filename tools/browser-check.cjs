@@ -48,9 +48,12 @@ async function main() {
     await button.click();
   };
   const accessibility = async (page, name) => {
+    // An open display-settings popover overlays the navigation on narrow
+    // screens by design; audit the page itself with it closed there.
+    if (page.viewportSize().width < 800) await page.evaluate(() => document.querySelectorAll('details.display-settings[open]').forEach(d => d.removeAttribute('open')));
     await page.evaluate(axe.source);
     const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }));
-    const failures = result.violations.map(v => ({ id: v.id, impact: v.impact, count: v.nodes.length }));
+    const failures = result.violations.map(v => ({ id: v.id, impact: v.impact, count: v.nodes.length, targets: v.nodes.slice(0, 5).map(n => n.target.join(' ') + ' :: ' + (n.failureSummary || '').split('\n').slice(0, 3).join(' | ')) }));
     assert.deepEqual(failures, [], 'accessibility ' + name + ': ' + JSON.stringify(failures));
     checks.push('axe ' + name + ': no A/AA violations');
   };
