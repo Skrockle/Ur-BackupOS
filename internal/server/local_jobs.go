@@ -195,19 +195,56 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 	}
 	return nil
 }
+
+// localJobsNativeConfig validates the private local job section and builds the
+// native configuration. The server start and the explicit runtime
+// initialization share it, so both describe exactly the same runtime manifest.
+func localJobsNativeConfig(cfg Config, store *state.Store, witness *auditnet.Client, receiver *restreceiver.Receiver, recovery bool) (native.Config, error) {
+	c := *cfg.LocalJobs
+	if store == nil || !cfg.ManagedIdentities || recovery || !validLocalJobLimits(c) || !validLocalS3Jobs(c.S3, c.Bindings) {
+		return native.Config{}, errors.New("local jobs require active managed state and bounded source profile")
+	}
+	if err := protectLocalJobs(cfg, c, witness, receiver); err != nil {
+		return native.Config{}, err
+	}
+	nativeConfig := native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings, SourceProcess: c.SourceProcess}
+	if err := configureLocalRestores(cfg, c, witness, receiver, &nativeConfig); err != nil {
+		return native.Config{}, err
+	}
+	return nativeConfig, nil
+}
+
+// InitializeLocalJobs creates the native runtime (and the source scratch
+// directory) of the configured local job section once. The server must be
+// stopped (exclusive state access). Both directories must not exist yet and
+// existing runtimes are never changed. The S3 section is not covered.
+func InitializeLocalJobs(ctx context.Context, cfg Config) error {
+	if cfg.LocalJobs == nil || cfg.LocalJobs.S3 != nil {
+		return errors.New("local job runtime initialization requires a local job section without S3")
+	}
+	store, err := state.Open(ctx, cfg.StateDir)
+	if err != nil {
+		return errors.New("state unavailable")
+	}
+	defer store.Close()
+	nativeConfig, err := localJobsNativeConfig(cfg, store, nil, nil, false)
+	if err != nil {
+		return err
+	}
+	adapter, err := native.Initialize(ctx, nativeConfig)
+	if err != nil {
+		return errors.New("local job runtime initialization failed (directories must not exist yet)")
+	}
+	return adapter.Close()
+}
+
 func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, receiver *restreceiver.Receiver, recovery bool) (*localJobService, error) {
 	if cfg.LocalJobs == nil {
 		return nil, nil
 	}
 	c := *cfg.LocalJobs
-	if store == nil || !cfg.ManagedIdentities || recovery || !validLocalJobLimits(c) || !validLocalS3Jobs(c.S3, c.Bindings) {
-		return nil, errors.New("local jobs require active managed state and bounded source profile")
-	}
-	if err := protectLocalJobs(cfg, c, witness, receiver); err != nil {
-		return nil, err
-	}
-	nativeConfig := native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings, SourceProcess: c.SourceProcess}
-	if err := configureLocalRestores(cfg, c, witness, receiver, &nativeConfig); err != nil {
+	nativeConfig, err := localJobsNativeConfig(cfg, store, witness, receiver, recovery)
+	if err != nil {
 		return nil, err
 	}
 	adapter, err := native.Open(context.Background(), nativeConfig)

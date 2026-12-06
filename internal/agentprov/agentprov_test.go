@@ -65,7 +65,7 @@ func TestProvisionBuildsRegistryProfileAndConfigsWithoutSecrets(t *testing.T) {
 	if res.AgentID != "agent-plan" || res.Instance == "" || len(res.NativeRepositoryID) != 64 || len(res.NativeConfigSHA256) != 64 {
 		t.Fatalf("%+v", res)
 	}
-	for _, p := range []string{"registry", "source-profile", "keys-server/identity.txt", "keys-agent/recipient.txt", "provision.json", "agent-runtime/tmp", "restore-registry", "restore-target", "restore-runtime/tmp", "restore-scratch"} {
+	for _, p := range []string{"registry", "source-profile", "keys-server/identity.txt", "keys-agent/recipient.txt", "provision.json", "agent-runtime/tmp", "restore-registry", "restore-target"} {
 		if _, err := os.Stat(filepath.Join(o.Base, p)); err != nil {
 			t.Fatal(p, err)
 		}
@@ -76,6 +76,11 @@ func TestProvisionBuildsRegistryProfileAndConfigsWithoutSecrets(t *testing.T) {
 	}
 	if _, err := restorebinding.Open(filepath.Join(o.Base, "restore-registry"), []string{o.Engine}); err != nil {
 		t.Fatal("restore registry not openable:", err)
+	}
+	for _, p := range []string{"restore-runtime", "restore-scratch"} {
+		if _, err := os.Stat(filepath.Join(o.Base, p)); err == nil {
+			t.Fatal(p, "must be left to local-jobs-init")
+		}
 	}
 	rc, _ := json.Marshal(res.RestoreConfig)
 	if !strings.Contains(string(rc), `"restore_only":true`) || !strings.Contains(string(rc), `"automatic":true`) {

@@ -134,7 +134,7 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	keysServer, keysAgent, repo, profileDir, registry := sub("keys-server"), sub("keys-agent"), sub("repo"), sub("source-profile"), sub("registry")
 	agentRuntime, serverRuntime, tmp := sub("agent-runtime"), sub("server-runtime"), sub("tmp")
 	restoreRegistry, restoreRuntime, restoreScratch := sub("restore-registry"), sub("restore-runtime"), sub("restore-scratch")
-	if err = mkdirs(agentRuntime, serverRuntime, tmp, filepath.Join(agentRuntime, "tmp"), filepath.Join(serverRuntime, "tmp"), restoreRuntime, filepath.Join(restoreRuntime, "tmp"), restoreScratch); err != nil {
+	if err = mkdirs(agentRuntime, serverRuntime, tmp, filepath.Join(agentRuntime, "tmp"), filepath.Join(serverRuntime, "tmp")); err != nil {
 		return res, err
 	}
 	restoreRoot := o.RestoreRoot
