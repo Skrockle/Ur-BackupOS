@@ -1,21 +1,12 @@
 version: 2
 updates:
-  # Monthly and grouped: one pull request per ecosystem instead of one per
-  # dependency, so each update round costs one CI run. Security updates
-  # still arrive immediately and separately.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 2
-    groups:
-      github-actions:
-        patterns: ['*']
+      interval: weekly
+    open-pull-requests-limit: 5
   - package-ecosystem: gomod
     directory: /
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 2
-    groups:
-      go-modules:
-        patterns: ['*']
+      interval: weekly
+    open-pull-requests-limit: 5

@@ -1,9 +1,10 @@
 name: Full CI
 
 on:
-  # PAUSED automatic runs (2026-12-04): Full CI runs only manually, from
-  # Development release (workflow_call), or on demand. Heavy validation runs
-  # locally / on the lab VM (make ci-local, make check).
+  # Full validation for every check: scheduled daily, manual, for releases
+  # (workflow_call from Development release) and for critical-path changes.
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -11,6 +12,24 @@ on:
         description: 'Set by Development release; disables development channel publishing for this run'
         type: string
         default: ''
+  push:
+    branches: [main]
+    # Critical paths run the complete validation immediately in addition to
+    # Fast CI: TUF/trust chain, security components, release infrastructure
+    # and the CI definition itself. All other paths validate through Fast CI
+    # plus the daily schedule.
+    paths:
+      - '.github/workflows/**'
+      - '.go-version'
+      - 'go.mod'
+      - 'go.sum'
+      - 'Makefile'
+      - 'deploy/**'
+      - 'internal/pki/**'
+      - 'internal/secrets/**'
+      - 'internal/updates/**'
+      - 'internal/witness/**'
+      - 'internal/agentgrant/**'
 
 permissions:
   contents: read
@@ -28,9 +47,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GitHub-hosted runners: free for the public repository. macOS stays
-        # paused; restore with os: [ubuntu-latest, windows-latest, macos-latest].
-        os: [ubuntu-latest, windows-latest]
+        # Windows test leg re-enabled 2026-11-26 with the dedicated Windows
+        # runner (owner decision); the runner provides the labels 'windows'
+        # and 'windows-x64'. macOS stays paused until a macOS runner exists.
+        # Restore macOS with:
+        #   os: [ubuntu-latest, windows-x64, macos-latest]
+        os: [ubuntu-latest, windows-x64]
     runs-on: ${{ matrix.os }}
     # Leave room for cold builds, browser checks and the bounded race suite.
     timeout-minutes: 40
@@ -38,11 +60,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
-          cache: true
-          cache-dependency-path: go.sum
+          cache: false
       - name: Unit tests
         run: go test -count=1 ./...
       - name: Namespace availability and fail-closed probe
@@ -60,7 +81,7 @@ jobs:
           name: browser-administration-proof
           path: .build/ui/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
       - name: Native development update and rollback
         if: runner.os != 'Windows'
         env:
@@ -76,7 +97,7 @@ jobs:
           name: coverage-${{ matrix.os }}
           path: coverage.out
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
   quality:
     name: Formatting and fuzz
@@ -86,7 +107,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
           cache: true
@@ -105,7 +126,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
           cache: true
@@ -136,7 +157,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
           cache: true
@@ -155,14 +176,14 @@ jobs:
           name: development-binaries
           path: .build/dist/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: development-publisher
           path: .build/publisher/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
   gate:
     name: CI gate
@@ -182,8 +203,10 @@ jobs:
     # Publishes the signed development channel only for direct runs on main
     # (push, schedule, dispatch). When Full CI is invoked via workflow_call
     # (Development release verify), inputs.release_verify is 'true' and
-    # publishing stays skipped. The explicit input guard is observable in run
-    # logs.
+    # publishing stays skipped. The previous `github.workflow == 'CI'` guard
+    # did not evaluate as intended on this Gitea instance and silently skipped
+    # every publishing run since the migration; the explicit input guard is
+    # observable in run logs instead.
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && inputs.release_verify != 'true'
     permissions:
       contents: write

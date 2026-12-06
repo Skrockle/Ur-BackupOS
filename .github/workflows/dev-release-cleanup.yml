@@ -1,7 +1,10 @@
 name: Development release cleanup
 
 on:
-  # Schedule paused 2026-12-04 (minimal GitHub CI); manual run only.
+  schedule:
+    # Weekly, Sunday 04:17 UTC — away from the daily Full CI (03:17 UTC)
+    # and the Monday hardware runner diagnose (04:43 UTC).
+    - cron: '17 4 * * 0'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -19,8 +22,11 @@ jobs:
   cleanup:
     name: Prune old development channel releases
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
+      - name: Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - name: Prune development releases beyond the retention window
         env:
           TOKEN: ${{ github.token }}
@@ -44,7 +50,9 @@ jobs:
           dry_run = os.environ.get("DRY_RUN", "false").lower() == "true"
           keep_days = 60
           keep_count = 20
-          # The GitHub API requires a user agent; send an explicit one.
+          # The instance sits behind Cloudflare and rejects the default
+          # Python-urllib user agent (403/1010), so every request here
+          # carries an explicit user agent.
           token = os.environ.get("AUTOMATION_TOKEN") or os.environ["TOKEN"]
           headers = {"Authorization": "token " + token, "User-Agent": "urbackupos-dev-cleanup/1.0"}
 
@@ -119,17 +127,19 @@ jobs:
       - name: Prune the tags of deleted development releases
         if: ${{ inputs.dry_run != 'true' }}
         env:
-          GH_TOKEN: ${{ secrets.AUTOMATION_TOKEN || github.token }}
+          TOKEN: ${{ github.token }}
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
           REPO: ${{ github.repository }}
           TAG_LIST: ${{ runner.temp }}/dev-cleanup-tags.txt
         run: |
           set -eu
           [ -f "$TAG_LIST" ] || { echo 'tag list missing'; exit 1; }
+          token=${AUTOMATION_TOKEN:-$TOKEN}
+          host=${GITHUB_SERVER_URL:-https://git.gozdzik.online}
           count=0
           while read -r tag; do
             [ -n "$tag" ] || continue
-            [[ "$tag" =~ ^dev-[0-9]+-[0-9a-f]{12,40}$ ]] || { echo "unexpected tag $tag"; exit 1; }
-            gh api --method DELETE "repos/$REPO/git/refs/tags/$tag" --silent
+            git -c http.extraheader="Authorization: token $token" push "$host/$REPO.git" ":refs/tags/$tag"
             count=$((count + 1))
           done < "$TAG_LIST"
           echo "pruned $count development release tags"

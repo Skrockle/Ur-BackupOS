@@ -1,4 +1,11 @@
-# All workflows run on GitHub-hosted runners (ubuntu-latest, windows-latest),
-# which actionlint knows. List labels here only for self-hosted runners.
 self-hosted-runner:
-  labels: []
+  # Custom labels reported by the self-hosted Gitea hardware runners
+  # (gitea-runner-hw01/hw02, VLAN 40). ubuntu-24.04 is also a known hosted
+  # label; listing it here documents that it is served by our own runners.
+  labels:
+    - ci-hw
+    - ubuntu-24.04
+    - ubuntu-latest
+    # Dedicated Windows runner (owner-provided); serves both labels.
+    - windows
+    - windows-x64
