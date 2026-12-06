@@ -36,7 +36,7 @@ jobs:
         run: python3 tools/python_test_audit.py --start tools --pattern 'test_python_test_audit.py'
       - name: Install Python test dependencies
         run: |
-          python3 -m pip install --user boto3
+          python3 -m pip install --user --break-system-packages boto3
       - name: Offline qualification regression tests
         run: python3 tools/python_test_audit.py --start scripts --pattern 'test_qual_*.py'
       - name: Check AP35 security assertions
