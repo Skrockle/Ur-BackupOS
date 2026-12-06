@@ -151,3 +151,41 @@ func TestRootMetadataRefusesUnsupportedBeforeMutation(t *testing.T) {
 		})
 	}
 }
+
+// The host policy labels the box root; a foreign label of the client original
+// must neither fail the check nor be applied.
+func TestRootMetadataIgnoresForeignHostLabel(t *testing.T) {
+	f, err := os.Open(testsupport.TempDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.Chmod(0700); err != nil {
+		t.Fatal(err)
+	}
+	var before unix.Stat_t
+	if err := unix.Fstat(int(f.Fd()), &before); err != nil {
+		t.Fatal(err)
+	}
+	n := rootMetadata{UID: before.Uid, GID: before.Gid, Mode: os.ModeDir | 0700, ModTime: time.Unix(1700000000, 123), AccessTime: time.Unix(1700000000, 456)}
+	attrs, err := rootXattrs(int(f.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range attrs {
+		if name != hostLabelAttribute {
+			n.Attributes = append(n.Attributes, rootAttribute{name, value})
+		}
+	}
+	n.Attributes = append(n.Attributes, rootAttribute{hostLabelAttribute, []byte("unconfined_u:object_r:foreign_t:s0")})
+	if err := applyRootMetadata(f, n); err != nil {
+		t.Fatal("foreign host label refused:", err)
+	}
+	after, err := rootXattrs(int(f.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after[hostLabelAttribute]) == "unconfined_u:object_r:foreign_t:s0" {
+		t.Fatal("foreign host label applied")
+	}
+}

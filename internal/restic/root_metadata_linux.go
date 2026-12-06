@@ -9,6 +9,12 @@ import (
 	"strings"
 )
 
+// hostLabelAttribute is the SELinux label. The kernel and the host policy
+// assign it to every new box root; the label of the client original names a
+// foreign policy and cannot be reproduced. It is neither compared, created,
+// removed nor modified, and every other non-user attribute stays refused.
+const hostLabelAttribute = "security.selinux"
+
 func rootXattrs(fd int) (map[string][]byte, error) {
 	return readBoundedXattrs(func(buf []byte) (int, error) { return unix.Flistxattr(fd, buf) }, func(name string, buf []byte) (int, error) { return unix.Fgetxattr(fd, name, buf) })
 }
@@ -68,9 +74,12 @@ func applyRootMetadata(f *os.File, n rootMetadata) error {
 	if err != nil {
 		return err
 	}
+	delete(actual, hostLabelAttribute)
 	expected := make(map[string][]byte, len(n.Attributes))
 	for _, attr := range n.Attributes {
-		expected[attr.Name] = attr.Value
+		if attr.Name != hostLabelAttribute {
+			expected[attr.Name] = attr.Value
+		}
 	}
 	for name := range actual {
 		if _, exists := expected[name]; !exists {
@@ -106,6 +115,9 @@ func applyRootMetadata(f *os.File, n rootMetadata) error {
 		return ErrIdentity
 	}
 	checked, err := rootXattrs(fd)
+	if err == nil {
+		delete(checked, hostLabelAttribute)
+	}
 	if err != nil || len(checked) != len(expected) {
 		return ErrIdentity
 	}
