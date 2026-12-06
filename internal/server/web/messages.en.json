@@ -627,5 +627,21 @@
   "Alles, was die Konsole kennt, ist eingetragen. Werte in spitzen Klammern und die Pfade bestehen nur auf dem Agenten-Rechner und müssen dort angepasst werden. Es steht kein Geheimnis darin.": "Everything the console knows is filled in. Values in angle brackets and the paths exist only on the agent machine and must be adjusted there. It contains no secret.",
   "Jetzt sichern": "Back up now",
   "Sichern benötigt Administratorrechte im Normalbetrieb.": "Backing up requires administrator rights in normal operation.",
-  "Auftrag konnte nicht angelegt werden. Auftragsliste prüfen.": "The job could not be created. Check the job list."
+  "Auftrag konnte nicht angelegt werden. Auftragsliste prüfen.": "The job could not be created. Check the job list.",
+  "Fehlgeschlagener Schritt": "Failed step",
+  "Fehlerart": "Error kind",
+  "Vom Betrieb geschlossen": "Closed by operator",
+  "Mit restore-abandon geschlossen; Journal und Zielbox liegen beiseite": "Closed with restore-abandon; journal and target box set aside",
+  "Abgleich": "Reconciliation",
+  "Restoreziel prüfen": "Checking restore target",
+  "Restoreprozess": "Restore process",
+  "Zielwurzel prüfen": "Checking target root",
+  "Inhalt und Metadaten prüfen": "Checking content and metadata",
+  "Belege nach Abbruch prüfen": "Checking evidence after abort",
+  "Zustand unklar, Abgleich nötig": "State unclear, reconciliation needed",
+  "Vorübergehend nicht verfügbar": "Temporarily unavailable",
+  "Identität passt nicht": "Identity mismatch",
+  "Gesperrt bis zum Neustart mit Abgleich": "Blocked until restart with reconciliation",
+  "Abgebrochen oder Zeit überschritten": "Canceled or timed out",
+  "Sonstiger Fehler": "Other error"
 }

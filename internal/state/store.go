@@ -38,6 +38,13 @@ type Job struct {
 	// FinishedAt is the UTC unix time the job reached a terminal state; zero
 	// when unknown (jobs finished before schema 19).
 	FinishedAt int64 `json:"finished_at,omitempty"`
+	// FailureStage and FailureClass name the bounded cause of the latest
+	// failed or uncertain step of the current execution (schema 20).
+	FailureStage string `json:"failure_stage,omitempty"`
+	FailureClass string `json:"failure_class,omitempty"`
+	// Abandoned reports that an operator closed the execution with
+	// restore-abandon.
+	Abandoned bool `json:"abandoned,omitempty"`
 }
 type Snapshot struct {
 	Sources  []Source `json:"sources"`
@@ -385,11 +392,20 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	jobQuery := "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),0 FROM jobs j JOIN job_runs r ON r.job_id=j.id ORDER BY j.id"
 	if s.schema >= 19 {
-		jobQuery = "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),coalesce(t.finished,0) FROM jobs j JOIN job_runs r ON r.job_id=j.id LEFT JOIN job_times t ON t.job_id=j.id ORDER BY j.id"
+		jobQuery = "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),coalesce(t.finished,0),'','',0 FROM jobs j JOIN job_runs r ON r.job_id=j.id LEFT JOIN job_times t ON t.job_id=j.id ORDER BY j.id"
+	}
+	if s.schema >= 20 {
+		jobQuery = "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),coalesce(t.finished,0),coalesce(f.stage,''),coalesce(f.class,''),a.job_id IS NOT NULL FROM jobs j JOIN job_runs r ON r.job_id=j.id LEFT JOIN job_times t ON t.job_id=j.id LEFT JOIN job_failures f ON f.job_id=j.id AND f.execution_id=r.execution_id LEFT JOIN restore_abandons a ON a.job_id=j.id ORDER BY j.id"
 	}
 	if err = read(jobQuery, func(r *sql.Rows) error {
 		var v Job
-		if err := r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt); err != nil {
+		var err error
+		if s.schema >= 19 {
+			err = r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt, &v.FailureStage, &v.FailureClass, &v.Abandoned)
+		} else {
+			err = r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt)
+		}
+		if err != nil {
 			return err
 		}
 		result.Jobs = append(result.Jobs, v)

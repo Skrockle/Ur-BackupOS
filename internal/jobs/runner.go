@@ -34,6 +34,40 @@ var ErrAdapterFenced = errors.New("adapter owner fenced; restart and independent
 
 var ErrShutdown = errors.New("adapter shutdown unconfirmed; resources remain protected")
 
+// FailureCause is implemented by adapter errors that name the bounded step
+// and error class of a failure. The runner records it as display evidence for
+// operators (#104); it never changes the outcome or releases resources.
+type FailureCause interface {
+	FailureStage() string
+	FailureClass() string
+}
+
+func failureCause(err error, fallback string) (string, string) {
+	var cause FailureCause
+	if errors.As(err, &cause) {
+		return cause.FailureStage(), cause.FailureClass()
+	}
+	switch {
+	case errors.Is(err, ErrAdapterFenced):
+		return fallback, "fenced"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return fallback, "canceled"
+	}
+	return fallback, "other"
+}
+
+// recordFailure stores the bounded cause best effort: a failed write must not
+// change the job's durable outcome.
+func (r *Runner) recordFailure(ctx context.Context, c state.Claim, err error, fallback string) {
+	if err == nil || r.Store == nil {
+		return
+	}
+	stage, class := failureCause(err, fallback)
+	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_ = r.Store.RecordFailure(persist, c, stage, class, time.Now().UTC())
+}
+
 type Runner struct {
 	Store            *state.Store
 	Adapter          Adapter
@@ -272,7 +306,9 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 		} else if !permitted {
 			deferred = true
 		} else {
-			_ = r.Adapter.Execute(operation, c)
+			if execErr := r.Adapter.Execute(operation, c); execErr != nil {
+				r.recordFailure(ctx, c, execErr, "execute")
+			}
 			observation, err = r.Adapter.Inspect(operation, c)
 		}
 	}
@@ -280,6 +316,7 @@ func (r *Runner) perform(ctx context.Context, c state.Claim) error {
 		deferred = true
 	}
 	fenced := errors.Is(err, ErrAdapterFenced)
+	r.recordFailure(ctx, c, err, "inspect")
 	join()
 	if renewalError != nil {
 		err = renewalError
