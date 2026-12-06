@@ -40,6 +40,9 @@ func fixture(t *testing.T) (Options, string) {
 	run := func(_ context.Context, base string, args []string, password []byte) ([]byte, error) {
 		seen = append(seen, append([]byte(nil), password...))
 		repo := filepath.Join(base, "repo")
+		if args[len(args)-1] == "check" {
+			return nil, nil
+		}
 		if args[len(args)-2] == "cat" {
 			return []byte(`{"id":"` + strings.Repeat("ab", 32) + `"}`), nil
 		}
@@ -71,6 +74,12 @@ func TestProvisionBuildsRegistryProfileAndConfigsWithoutSecrets(t *testing.T) {
 	}
 	if _, err := agentbinding.Open(filepath.Join(o.Base, "registry")); err != nil {
 		t.Fatal("registry not openable:", err)
+	}
+	// A second base in the same state is refused with the real reason.
+	second := o
+	second.Base = o.Base + "-2"
+	if _, err := Provision(context.Background(), second); err == nil || !strings.Contains(err.Error(), "vault") {
+		t.Fatal("second vault not explained:", err)
 	}
 	// A second run never overwrites the first.
 	if _, err := Provision(context.Background(), o); err == nil {

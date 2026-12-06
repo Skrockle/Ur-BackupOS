@@ -6,18 +6,16 @@
 package agentprov
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"ur-backupos/internal/agentbinding"
 	"ur-backupos/internal/agentwire"
@@ -29,6 +27,9 @@ import (
 )
 
 var ErrProvision = errors.New("agent provisioning rejected")
+
+// step names the failed step without any secret value.
+func step(what string) error { return fmt.Errorf("%w: %s", ErrProvision, what) }
 
 const secretID = "repository-password"
 
@@ -69,34 +70,6 @@ func sha256File(path string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func realEngine(ctx context.Context, dir string, args []string, password []byte) ([]byte, error) {
-	r, w, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	defer r.Close()
-	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
-	cmd.Dir = dir
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir, "TMPDIR=" + filepath.Join(dir, "tmp"), "GOMAXPROCS=2"}
-	cmd.ExtraFiles = []*os.File{r}
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var out, errBuf bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errBuf
-	if err = cmd.Start(); err != nil {
-		w.Close()
-		return nil, err
-	}
-	_, _ = w.Write(append(append([]byte(nil), password...), '\n'))
-	w.Close()
-	if err = cmd.Wait(); err != nil {
-		return nil, ErrProvision
-	}
-	if bytes.Contains(out.Bytes(), password) || bytes.Contains(errBuf.Bytes(), password) {
-		return nil, ErrProvision
-	}
-	return out.Bytes(), nil
-}
-
 func mkdirs(paths ...string) error {
 	for _, p := range paths {
 		if err := os.Mkdir(p, 0o700); err != nil {
@@ -124,7 +97,7 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	}
 	if !o.SkipPin {
 		if d, e := sha256File(o.Engine); e != nil || d != nativeexec.ResticLinuxAMD64Digest {
-			return res, ErrProvision
+			return res, step("engine does not match the pinned digest")
 		}
 	}
 	launcherDigest, e := sha256File(o.Launcher)
@@ -147,10 +120,10 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 		}
 	}
 	if source == "" {
-		return res, ErrProvision
+		return res, step("backup plan not found")
 	}
 	if err = os.Mkdir(o.Base, 0o700); err != nil {
-		return res, ErrProvision
+		return res, step("base directory exists or cannot be created")
 	}
 	sub := func(n string) string { return filepath.Join(o.Base, n) }
 	keysServer, keysAgent, repo, profileDir, registry := sub("keys-server"), sub("keys-agent"), sub("repo"), sub("source-profile"), sub("registry")
@@ -163,7 +136,7 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	}
 	caller := state.LocalVaultCaller()
 	if err = store.InitializeVault(ctx, caller, filepath.Join(keysServer, "recipient.txt")); err != nil {
-		return res, ErrProvision
+		return res, step("vault initialization refused (a vault already exists in this state)")
 	}
 	seed := make([]byte, 32)
 	if _, err = rand.Read(seed); err != nil {
@@ -173,10 +146,10 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	hex.Encode(password, seed)
 	defer clear(password)
 	if err = store.PutVaultSecret(ctx, caller, state.VaultSecret{ID: secretID, SourceID: source, RepositoryID: repository, Purpose: "restic-password"}, 0, password); err != nil {
-		return res, ErrProvision
+		return res, step("storing the repository password in the vault")
 	}
 	if _, err = run(ctx, o.Base, []string{o.Engine, "--repo", repo, "--password-file", "/proc/self/fd/3", "--json", "--no-cache", "init", "--repository-version", "2"}, password); err != nil {
-		return res, ErrProvision
+		return res, step("repository init")
 	}
 	configDigest, e := sha256File(filepath.Join(repo, "config"))
 	if e != nil {
@@ -195,14 +168,17 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	if _, e = hex.DecodeString(nc.ID); e != nil {
 		return res, ErrProvision
 	}
+	if _, err = run(ctx, o.Base, []string{o.Engine, "--repo", repo, "--password-file", "/proc/self/fd/3", "--json", "--no-cache", "check"}, password); err != nil {
+		return res, step("repository check")
+	}
 	reg := agentbinding.Registration{AgentID: o.AgentID, PolicyID: o.PolicyID, SourceID: source, RepositoryID: repository, SecretID: secretID, SecretVersion: 1, RecipientFile: filepath.Join(keysAgent, "recipient.txt"), NativeRepositoryID: nc.ID, NativeConfigSHA256: configDigest}
 	if err = agentbinding.Initialize(registry, []agentbinding.Registration{reg}); err != nil {
-		return res, ErrProvision
+		return res, step("agent registry")
 	}
 	prof := sourceprofile.Profile{Format: 1, PolicyID: o.PolicyID, SourceID: source, RepositoryID: repository, Root: o.SourceRoot, Consistency: "live-files", ExplicitLive: true, Paths: []string{"."}, ExcludePaths: o.Exclude}
 	binding := agentwire.Binding{SourceID: source, RepositoryID: repository, PolicyIDs: []string{o.PolicyID}}
 	if err = sourceprofile.Initialize(profileDir, prof, binding, []string{repo, agentRuntime, o.Launcher, o.Engine}); err != nil {
-		return res, ErrProvision
+		return res, step("source profile")
 	}
 	audit, e := store.AuditStatus(ctx)
 	if e != nil {

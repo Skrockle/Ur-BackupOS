@@ -9,7 +9,7 @@ urbackupos-server agent-provision --dir <Zustand> --base <neues privates Verzeic
   --controller-url https://<Server>:9301 [--agent-id agent-<quelle>] [--exclude cache,tmp]
 ```
 
-Der Plan muss existieren; Quelle und Repository ergeben sich aus ihm. Das Werkzeug legt unter `--base` an: Laufzeitverzeichnisse, Schlüssel für Server-Vault und Agent-Grants, den Vault samt neuem zufälligem Repository-Passwort (nur im Vault, nie ausgegeben), das native restic-Repository (Passwort über Descriptor 3), die Agent-Registry und das Quellprofil. Die Engine wird gegen den Pin geprüft. Ein vorhandenes `--base` wird nie überschrieben.
+Der Plan muss existieren; Quelle und Repository ergeben sich aus ihm. Das Werkzeug legt unter `--base` an: Laufzeitverzeichnisse, Schlüssel für Server-Vault und Agent-Grants, den Vault samt neuem zufälligem Repository-Passwort (nur im Vault, nie ausgegeben), das native restic-Repository (Passwort über Descriptor 3), die Agent-Registry und das Quellprofil. Die Engine wird gegen den Pin geprüft, das neue Repository mit `check` verifiziert. Fehler nennen den Schritt (z. B. wenn der Zustand schon einen Vault enthält: dieser Befehl legt einen neuen Vault an und bedient nur Zustände ohne Vault). Ein vorhandenes `--base` wird nie überschrieben.
 
 Ausgabe und `provision.json` (0600) enthalten keine Geheimnisse: Instanz, `native_repository_id`, `native_config_sha256`, Launcher-Digest sowie fertige Abschnitte `agent_dispatch`/`agent_completion` für die Serverkonfiguration und eine `agent.json` (Zertifikatspfade unter `agent-id/`).
 
