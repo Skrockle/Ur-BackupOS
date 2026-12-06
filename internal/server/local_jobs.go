@@ -116,6 +116,13 @@ func validLocalJobLimits(c LocalJobs) bool {
 	return c.SourceProcess != nil && c.Workers >= 1 && c.Workers <= 8 && c.OperationMillis >= 1 && c.OperationMillis <= int64(7*24*time.Hour/time.Millisecond) && (c.LeaseMillis == 0 || (c.LeaseMillis >= 1000 && c.LeaseMillis <= 600000)) && (c.RecoveryMillis == 0 || (c.RecoveryMillis >= 1 && c.RecoveryMillis <= 300000))
 }
 func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receiver *restreceiver.Receiver) error {
+	return protectLocalJobsFor(cfg, c, witness, receiver, false)
+}
+
+// protectLocalJobsFor is protectLocalJobs; with initialize the native runtime
+// and scratch directories may still be absent (under an unchanged trusted
+// parent), because the explicit runtime initialization is what creates them.
+func protectLocalJobsFor(cfg Config, c LocalJobs, witness *auditnet.Client, receiver *restreceiver.Receiver, initialize bool) error {
 	reject := errors.New("local job protection unavailable")
 	protected := []string{cfg.CertificateFile, cfg.KeyFile, cfg.ClientCAFile}
 	if cfg.AuditWitnessFile != "" {
@@ -141,7 +148,7 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 		path          string
 		missingSource bool
 	}
-	roots := []workerRoot{{c.RuntimeDirectory, false}, {c.SourceProcess.ScratchDirectory, false}}
+	roots := []workerRoot{{c.RuntimeDirectory, initialize}, {c.SourceProcess.ScratchDirectory, initialize}}
 	for _, b := range c.Bindings {
 		if b.RestoreOnly {
 			// The native restore prefix names the client source; it is not an
@@ -199,12 +206,12 @@ func protectLocalJobs(cfg Config, c LocalJobs, witness *auditnet.Client, receive
 // localJobsNativeConfig validates the private local job section and builds the
 // native configuration. The server start and the explicit runtime
 // initialization share it, so both describe exactly the same runtime manifest.
-func localJobsNativeConfig(cfg Config, store *state.Store, witness *auditnet.Client, receiver *restreceiver.Receiver, recovery bool) (native.Config, error) {
+func localJobsNativeConfig(cfg Config, store *state.Store, witness *auditnet.Client, receiver *restreceiver.Receiver, recovery, initialize bool) (native.Config, error) {
 	c := *cfg.LocalJobs
 	if store == nil || !cfg.ManagedIdentities || recovery || !validLocalJobLimits(c) || !validLocalS3Jobs(c.S3, c.Bindings) {
 		return native.Config{}, errors.New("local jobs require active managed state and bounded source profile")
 	}
-	if err := protectLocalJobs(cfg, c, witness, receiver); err != nil {
+	if err := protectLocalJobsFor(cfg, c, witness, receiver, initialize); err != nil {
 		return native.Config{}, err
 	}
 	nativeConfig := native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings, SourceProcess: c.SourceProcess}
@@ -227,7 +234,7 @@ func InitializeLocalJobs(ctx context.Context, cfg Config) error {
 		return errors.New("state unavailable")
 	}
 	defer store.Close()
-	nativeConfig, err := localJobsNativeConfig(cfg, store, nil, nil, false)
+	nativeConfig, err := localJobsNativeConfig(cfg, store, nil, nil, false, true)
 	if err != nil {
 		return err
 	}
@@ -243,7 +250,7 @@ func newLocalJobs(cfg Config, store *state.Store, witness *auditnet.Client, rece
 		return nil, nil
 	}
 	c := *cfg.LocalJobs
-	nativeConfig, err := localJobsNativeConfig(cfg, store, witness, receiver, recovery)
+	nativeConfig, err := localJobsNativeConfig(cfg, store, witness, receiver, recovery, false)
 	if err != nil {
 		return nil, err
 	}
