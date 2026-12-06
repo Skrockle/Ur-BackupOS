@@ -3,12 +3,14 @@ package agentprov
 import (
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"ur-backupos/internal/agentbinding"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/testsupport"
 )
@@ -63,7 +65,7 @@ func TestProvisionBuildsRegistryProfileAndConfigsWithoutSecrets(t *testing.T) {
 	if res.AgentID != "agent-plan" || res.Instance == "" || len(res.NativeRepositoryID) != 64 || len(res.NativeConfigSHA256) != 64 {
 		t.Fatalf("%+v", res)
 	}
-	for _, p := range []string{"registry", "source-profile", "keys-server/identity.txt", "keys-agent/recipient.txt", "provision.json", "agent-runtime/tmp"} {
+	for _, p := range []string{"registry", "source-profile", "keys-server/identity.txt", "keys-agent/recipient.txt", "provision.json", "agent-runtime/tmp", "restore-registry", "restore-target", "restore-runtime/tmp", "restore-scratch"} {
 		if _, err := os.Stat(filepath.Join(o.Base, p)); err != nil {
 			t.Fatal(p, err)
 		}
@@ -71,6 +73,13 @@ func TestProvisionBuildsRegistryProfileAndConfigsWithoutSecrets(t *testing.T) {
 	raw, _ := os.ReadFile(filepath.Join(o.Base, "provision.json"))
 	if strings.Contains(string(raw), "AGE-SECRET-KEY") || strings.Contains(string(raw), "password\":\"") {
 		t.Fatal("secret in provision.json")
+	}
+	if _, err := restorebinding.Open(filepath.Join(o.Base, "restore-registry"), []string{o.Engine}); err != nil {
+		t.Fatal("restore registry not openable:", err)
+	}
+	rc, _ := json.Marshal(res.RestoreConfig)
+	if !strings.Contains(string(rc), `"restore_only":true`) || !strings.Contains(string(rc), `"automatic":true`) {
+		t.Fatal("restore config incomplete:", string(rc))
 	}
 	if _, err := agentbinding.Open(filepath.Join(o.Base, "registry")); err != nil {
 		t.Fatal("registry not openable:", err)

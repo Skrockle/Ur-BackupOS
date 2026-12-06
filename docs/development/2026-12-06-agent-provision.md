@@ -14,3 +14,7 @@ Der Plan muss existieren; Quelle und Repository ergeben sich aus ihm. Das Werkze
 Ausgabe und `provision.json` (0600) enthalten keine Geheimnisse: Instanz, `native_repository_id`, `native_config_sha256`, Launcher-Digest sowie fertige Abschnitte `agent_dispatch`/`agent_completion` für die Serverkonfiguration und eine `agent.json` (Zertifikatspfade unter `agent-id/`).
 
 Vorbedingungen aus dem Lauf: Engine, Launcher und Repository gehören dem Prozessbenutzer (Rechte ohne Gruppen-/Weltzugriff); Server und Agent brauchen auf einem Host dieselbe Benutzerkennung; `manifest` bleibt `true`.
+
+## Restore-Ziel (Produkt-Restore)
+
+Ohne Wiederherstellung taugt ein Backup nichts, deshalb legt `agent-provision` zusätzlich den Restore-Pfad an: ein Restore-Ziel-Verzeichnis (`--restore-root <vorhandenes privates Verzeichnis>`, Standard ein neues `restore-target` unter `--base`), die Zielregistry `restore-registry` (nur Metadaten, es wird nichts überschrieben), eigene Laufzeit- und Scratch-Verzeichnisse und in `provision.json` den Abschnitt `restore_config.local_jobs` mit einer `restore_only`-Bindung ([Entscheidung](../architecture/2026-12-03-agent-point-product-restore.md)). Dieser Abschnitt wird als `local_jobs` in die Serverkonfiguration übernommen; danach zeigen `/api/v1/restores/preview` und `/api/v1/restores` die Agentenpunkte, und jeder Restore landet in einer frischen exklusiven Box unterhalb des Restore-Ziels.

@@ -21,6 +21,7 @@ import (
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/nativeexec"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/state"
@@ -47,8 +48,11 @@ type Options struct {
 	PolicyID   string
 	AgentID    string // default "agent-" + source
 	Controller string // https URL for the agent configuration
-	Run        Engine // default: real engine process
-	SkipPin    bool   // tests only: do not compare the engine digest
+	// RestoreRoot is an existing private directory on the appliance below which
+	// restore target boxes are created. Empty: a new directory in Base.
+	RestoreRoot string
+	Run         Engine // default: real engine process
+	SkipPin     bool   // tests only: do not compare the engine digest
 }
 
 type Result struct {
@@ -59,6 +63,7 @@ type Result struct {
 	LauncherSHA256     string `json:"launcher_sha256"`
 	ServerConfig       any    `json:"server_config"`
 	AgentConfig        any    `json:"agent_config"`
+	RestoreConfig      any    `json:"restore_config"`
 }
 
 func sha256File(path string) (string, error) {
@@ -128,8 +133,16 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	sub := func(n string) string { return filepath.Join(o.Base, n) }
 	keysServer, keysAgent, repo, profileDir, registry := sub("keys-server"), sub("keys-agent"), sub("repo"), sub("source-profile"), sub("registry")
 	agentRuntime, serverRuntime, tmp := sub("agent-runtime"), sub("server-runtime"), sub("tmp")
-	if err = mkdirs(agentRuntime, serverRuntime, tmp, filepath.Join(agentRuntime, "tmp"), filepath.Join(serverRuntime, "tmp")); err != nil {
+	restoreRegistry, restoreRuntime, restoreScratch := sub("restore-registry"), sub("restore-runtime"), sub("restore-scratch")
+	if err = mkdirs(agentRuntime, serverRuntime, tmp, filepath.Join(agentRuntime, "tmp"), filepath.Join(serverRuntime, "tmp"), restoreRuntime, filepath.Join(restoreRuntime, "tmp"), restoreScratch); err != nil {
 		return res, err
+	}
+	restoreRoot := o.RestoreRoot
+	if restoreRoot == "" {
+		restoreRoot = sub("restore-target")
+		if err = mkdirs(restoreRoot); err != nil {
+			return res, err
+		}
 	}
 	if err = errors.Join(secrets.InitializeIdentity(keysServer), secrets.InitializeIdentity(keysAgent)); err != nil {
 		return res, ErrProvision
@@ -180,6 +193,11 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 	if err = sourceprofile.Initialize(profileDir, prof, binding, []string{repo, agentRuntime, o.Launcher, o.Engine}); err != nil {
 		return res, step("source profile")
 	}
+	// The restore destination is metadata only: the product restore creates a
+	// fresh exclusive box below the root and never overwrites existing data.
+	if err = restorebinding.Initialize(restoreRegistry, []restorebinding.Registration{{ID: "restore-" + o.PolicyID, PolicyID: o.PolicyID, SourceID: source, RepositoryID: repository, Root: restoreRoot}}, []string{repo, agentRuntime, serverRuntime, restoreRuntime, restoreScratch, keysServer, keysAgent, o.Launcher, o.Engine}); err != nil {
+		return res, step("restore destination (root missing, not private or overlapping)")
+	}
 	audit, e := store.AuditStatus(ctx)
 	if e != nil {
 		return res, ErrProvision
@@ -190,6 +208,18 @@ func Provision(ctx context.Context, o Options) (res Result, err error) {
 		"agent_completion": map[string]any{"binary": o.Engine, "runtime_directory": serverRuntime, "vault_identity": filepath.Join(keysServer, "identity.txt"),
 			"bindings":    []map[string]any{{"policy_id": o.PolicyID, "source_id": source, "repository_id": repository, "native_repository_id": nc.ID, "native_config_sha256": configDigest, "source_path": o.SourceRoot, "repository_path": repo, "password": map[string]any{"id": secretID, "version": 1}}},
 			"poll_millis": 500, "operation_millis": 120000, "lease_millis": 30000},
+	}
+	// Restore-only binding: the original source lives on the client, so
+	// source_path is only the native restore prefix and no appliance path.
+	res.RestoreConfig = map[string]any{
+		"local_jobs": map[string]any{
+			"binary": o.Engine, "runtime_directory": restoreRuntime, "vault_identity": filepath.Join(keysServer, "identity.txt"),
+			"bindings":       []map[string]any{{"policy_id": o.PolicyID, "source_id": source, "repository_id": repository, "native_repository_id": nc.ID, "native_config_sha256": configDigest, "source_path": o.SourceRoot, "repository_path": repo, "password": map[string]any{"id": secretID, "version": 1}, "restore_only": true}},
+			"source_process": map[string]any{"binary": o.Launcher, "sha256": launcherDigest, "scratch_directory": restoreScratch, "maximum_millis": 600000},
+			"workers":        1, "operation_millis": 600000,
+			"restores": map[string]any{"automatic": true, "destinations": []map[string]any{{"registry": restoreRegistry, "destination_id": "restore-" + o.PolicyID, "policy_id": o.PolicyID}}},
+		},
+		"restore_root": restoreRoot,
 	}
 	idDir := sub("agent-id")
 	res.AgentConfig = map[string]any{

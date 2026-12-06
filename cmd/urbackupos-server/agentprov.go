@@ -25,6 +25,7 @@ func runAgentProvision(ctx context.Context, args []string, out io.Writer) error 
 	policy := flags.String("policy", "", "existing backup plan ID")
 	agent := flags.String("agent-id", "", "agent identity (default agent-<plan>)")
 	controller := flags.String("controller-url", "", "https URL of the server for the agent configuration")
+	restoreRoot := flags.String("restore-root", "", "existing private directory for restore targets (default: new directory in base)")
 	exclude := flags.String("exclude", "", "comma separated relative paths to exclude")
 	if flags.Parse(args) != nil || flags.NArg() != 0 {
 		return errors.New("invalid agent-provision arguments")
@@ -34,13 +35,16 @@ func runAgentProvision(ctx context.Context, args []string, out io.Writer) error 
 			return errors.New("invalid agent-provision arguments")
 		}
 	}
+	if *restoreRoot != "" && !filepath.IsAbs(*restoreRoot) {
+		return errors.New("invalid agent-provision arguments")
+	}
 	var ex []string
 	for _, e := range strings.Split(*exclude, ",") {
 		if e = strings.TrimSpace(e); e != "" {
 			ex = append(ex, e)
 		}
 	}
-	res, err := agentprov.Provision(ctx, agentprov.Options{StateDir: *dir, Base: *base, Engine: *engine, Launcher: *launcher, SourceRoot: *source, Exclude: ex, PolicyID: *policy, AgentID: *agent, Controller: *controller})
+	res, err := agentprov.Provision(ctx, agentprov.Options{StateDir: *dir, Base: *base, Engine: *engine, Launcher: *launcher, SourceRoot: *source, Exclude: ex, PolicyID: *policy, AgentID: *agent, Controller: *controller, RestoreRoot: *restoreRoot})
 	if err != nil {
 		return err
 	}
