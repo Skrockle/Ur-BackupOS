@@ -35,11 +35,15 @@ Ablauf:
    - Erstanmeldung vertraut dem Passwortinhaber (wer das Startpasswort kennt, richtet den Faktor ein). Startpasswort deshalb über einen sicheren Kanal übergeben und sofort anmelden.
    - TOTP ist nicht phishingresistent.
    - Ein Angreifer mit Lesezugriff auf die Zustandsdatenbank kann TOTP-Codes erzeugen; er bräuchte zusätzlich das Passwort.
-   - Die Sperre gilt pro Konto, nicht pro Quelladresse: Ein Angreifer kann ein bekanntes Konto wiederholt für fünf Minuten sperren. Der mTLS-Weg bleibt davon unberührt.
+   - Die Sperre gilt pro Konto, nicht pro Quelladresse: Ein Angreifer kann ein bekanntes Konto wiederholt für fünf Minuten sperren. Der mTLS-Weg bleibt davon unberührt. Eine Drosselung pro Quelladresse ist ein Folgepunkt.
+   - Das TOTP-Geheimnis liegt auch in jeder Sicherung des Zustandsverzeichnisses.
+   - Ein Code des nächsten Zeitschritts sperrt den aktuellen Code bis zu 30 Sekunden (Wiederholungsschutz), nur ein Komfortnachteil.
+
+Nachbesserungen aus dem Review auf der .68: Das Anmeldeformular verlangt den eigenen `Origin`, damit fremde Seiten kein Fehlversuchsbudget verbrauchen. Der Web-Listener hat ein eigenes Limit von 4 gleichzeitigen Anfragen, damit argon2id-Prüfungen nie die Plätze von Agenten und API belegen.
 
 ## Nachweis und Freigabe
 
 - `internal/state`: `TestConsoleAccountPasswordFactorLockoutAndRevocation` (Passwort, Faktor, Sperre, Wiederholung, Widerruf).
-- `internal/server`: `TestConsoleAccountLoginNeedsFactorAndFreshIdentity` (echter TLS-Web-Listener: ohne Sitzung zur Anmeldung, falsches Passwort und unbekanntes Konto 401, erst Faktor, CSRF-Schutz, Sitzungsende nach Einrichtung, Code nötig, Codewiederholung abgelehnt, Widerruf wirkt sofort); `TestConsoleAccountsConfigurationIsStrict`.
+- `internal/server`: `TestConsoleAccountLoginNeedsOwnOrigin`, `TestConsoleAccountLoginNeedsFactorAndFreshIdentity` (echter TLS-Web-Listener: ohne Sitzung zur Anmeldung, falsches Passwort und unbekanntes Konto 401, erst Faktor, CSRF-Schutz, Sitzungsende nach Einrichtung, Code nötig, Codewiederholung abgelehnt, Widerruf wirkt sofort); `TestConsoleAccountsConfigurationIsStrict`.
 - `urbackupos-server`: `TestConsoleAccountCommandsKeepPasswordOutOfOutput`.
 - Offen: Lauf auf der .68 (`make ci-local`), Browserprobe der neuen Seiten in Deutsch/Englisch und Dark/Light, Laborlauf auf der .173. Keine Produktfreigabe aus diesen Tests.

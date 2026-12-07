@@ -103,6 +103,12 @@ func (b *browserUI) accountLogin(w http.ResponseWriter, r *http.Request, v brows
 		fail(400, "Ungültiges Anmeldeformular.")
 		return
 	}
+	// Login has no session token yet: a foreign page must not be able to
+	// spend the account's failure budget, so the origin must be our own.
+	if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != "https://"+b.host {
+		fail(403, "Formularschutz ungültig. Seite neu öffnen.")
+		return
+	}
 	session, err := b.store.ConsoleLogin(r.Context(), r.PostForm.Get("username"), r.PostForm.Get("password"), r.PostForm.Get("code"), time.Now())
 	if err != nil {
 		// One message for unknown account, wrong password, wrong code and

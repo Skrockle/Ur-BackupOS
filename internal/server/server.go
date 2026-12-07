@@ -12,16 +12,20 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/acmecert"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/identifiers"
@@ -75,6 +79,10 @@ type Config struct {
 	// PKI (#105, stage 3). It must chain to ClientCAFile; the offline root key
 	// never comes here. Without it the server issues no client certificates.
 	ClientIssuer *ClientIssuer `json:"client_issuer,omitempty"`
+	// WebACME obtains the web listener's certificate over ACME DNS-01 (#105,
+	// stage 5). BrowserOrigin is then https://<domain>:<web port>. Until the
+	// first certificate exists, the web listener uses CertificateFile.
+	WebACME *acmecert.Config `json:"web_acme,omitempty"`
 	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
 	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
 	// StorageDiskObservation lets the console read the block device tree
@@ -106,6 +114,19 @@ type Server struct {
 	browser       *browserUI
 	jobMetrics    *monitoring.Store
 	issuer        *pki.Intermediate
+	acme          *acmecert.Manager
+}
+
+// webOrigin is the browser origin the web listener serves: its address, or
+// with ACME the certificate's domain on the same port.
+func webOrigin(cfg Config, web netip.AddrPort) string {
+	if cfg.WebACME == nil {
+		return "https://" + cfg.WebListen
+	}
+	if web.Port() == 443 {
+		return "https://" + cfg.WebACME.Domain
+	}
+	return "https://" + cfg.WebACME.Domain + ":" + strconv.Itoa(int(web.Port()))
 }
 
 // ClientIssuer names the appliance intermediate: the request bundle holding
@@ -147,10 +168,23 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	var webAddr netip.AddrPort
 	if cfg.WebListen != "" {
 		webAddr, err = netip.ParseAddrPort(cfg.WebListen)
-		if err != nil || !(webAddr.Addr().IsLoopback() || (cfg.AllowPrivateListen && webAddr.Addr().IsPrivate())) || webAddr.Port() == 0 || webAddr == addr || cfg.BrowserOrigin != "https://"+cfg.WebListen || (cfg.TestPasswordLogin == nil) == !cfg.ConsoleAccounts {
+		if err != nil || !(webAddr.Addr().IsLoopback() || (cfg.AllowPrivateListen && webAddr.Addr().IsPrivate())) || webAddr.Port() == 0 || webAddr == addr || cfg.BrowserOrigin != webOrigin(cfg, webAddr) || (cfg.TestPasswordLogin == nil) == !cfg.ConsoleAccounts {
 			// The separate console needs exactly one certificate-less login:
 			// console accounts, or the lab password login.
 			return nil, errors.New("invalid web listener configuration")
+		}
+	}
+	var acmeManager *acmecert.Manager
+	if a := cfg.WebACME; a != nil {
+		if cfg.WebListen == "" || a.Validate() != nil {
+			return nil, errors.New("invalid web ACME configuration")
+		}
+		provider, err := acmecert.NewCloudflare(a.DNS)
+		if err != nil {
+			return nil, err
+		}
+		if acmeManager, err = acmecert.New(*a, provider); err != nil {
+			return nil, err
 		}
 	}
 	if cfg.ConsoleAccounts && (cfg.WebListen == "" || !cfg.ManagedIdentities) {
@@ -652,13 +686,16 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	}
 	var web *http.Server
 	if cfg.WebListen != "" {
+		// The console has its own small budget: password checks (argon2id)
+		// must never take the agents' and API's request slots.
+		webInflight := make(chan struct{}, 4)
 		webHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 			select {
-			case inflight <- struct{}{}:
-				defer func() { <-inflight }()
+			case webInflight <- struct{}{}:
+				defer func() { <-webInflight }()
 			default:
 				http.Error(w, "server busy", http.StatusServiceUnavailable)
 				return
@@ -673,10 +710,18 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			browser.serveMode(w, r, testCaller, testGate)
 		})
-		webTLS := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
+		fallback := cert
+		webTLS := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if acmeManager != nil {
+				if current := acmeManager.Current(); current != nil {
+					return current, nil
+				}
+			}
+			return &fallback, nil
+		}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
 		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
-	return &Server{issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -801,6 +846,15 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 				case <-ticker.C:
 				}
 			}
+		}()
+		defer func() { cancel(); <-done }()
+	}
+	if s.acme != nil {
+		acmeCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.acme.Run(acmeCtx, func(message string) { fmt.Fprintln(os.Stderr, "server:", message) })
 		}()
 		defer func() { cancel(); <-done }()
 	}

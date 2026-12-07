@@ -98,8 +98,8 @@ func newConsoleCredential(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// CreateConsoleAccount is a trusted LOCAL operation (CLI, server stopped or
-// not): it creates an active identity with its role and scopes and a console
+// CreateConsoleAccount is a trusted LOCAL operation (CLI with the exclusive
+// state lock, so the server is stopped): it creates an active identity with its role and scopes and a console
 // credential. The second factor is enrolled at the first sign-in.
 func (s *Store) CreateConsoleAccount(ctx context.Context, p access.Principal, password string, now time.Time) error {
 	if s.schema < 21 || !validTime(now) || p.Validate() != nil || p.ID == "local-admin" || !validPassword(password) {

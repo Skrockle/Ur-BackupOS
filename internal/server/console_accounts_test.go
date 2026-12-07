@@ -180,3 +180,54 @@ func TestConsoleAccountsConfigurationIsStrict(t *testing.T) {
 		}
 	}
 }
+
+func TestConsoleAccountLoginNeedsOwnOrigin(t *testing.T) {
+	web := freeLoopback(t)
+	ctx := context.Background()
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
+		st, err := state.Open(ctx, c.StateDir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		if err := st.CreateConsoleAccount(ctx, access.Principal{ID: "console-admin", Role: access.Administrator}, "correct horse battery", time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		c.WebListen = web
+		c.BrowserOrigin = "https://" + web
+		c.ConsoleAccounts = true
+	})
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(f.ca.certPEM)
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}
+	t.Cleanup(tr.CloseIdleConnections)
+	client := &http.Client{Transport: tr, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	form := url.Values{"username": {"console-admin"}, "password": {"correct horse battery"}, "code": {""}}.Encode()
+	for _, origin := range []string{"", "https://evil.example", "null"} {
+		r, _ := http.NewRequest("POST", "https://"+web+"/admin/login", strings.NewReader(form))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		var res *http.Response
+		var err error
+		for i := 0; i < 50; i++ {
+			if res, err = client.Do(r); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+			r, _ = http.NewRequest("POST", "https://"+web+"/admin/login", strings.NewReader(form))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if origin != "" {
+				r.Header.Set("Origin", origin)
+			}
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != 403 {
+			t.Fatal("login accepted from foreign origin", origin, res.StatusCode)
+		}
+	}
+}
