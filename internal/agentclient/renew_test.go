@@ -69,12 +69,17 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	valid := map[string]bool{}
 	pending := map[string]string{} // token -> fingerprint
 	loseEnrollResponse := true
+	serverDown := false
 	oldBlock, _ := pem.Decode(oldChain)
 	valid[fp(oldBlock.Bytes)] = true
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		peer := fp(r.TLS.PeerCertificates[0].Raw)
+		if serverDown {
+			w.WriteHeader(503)
+			return
+		}
 		switch r.URL.Path {
 		case "/api/v1/agent/renew":
 			var body struct {
@@ -157,6 +162,19 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	if _, err := os.Stat(certFile + ".next"); err != nil {
 		t.Fatal("pending certificate not kept", err)
 	}
+	// While the server is unreachable or failing, ".next" is kept.
+	mu.Lock()
+	serverDown = true
+	mu.Unlock()
+	if _, err := client.Renew(ctx, later); err == nil {
+		t.Fatal("unreachable server reported success")
+	}
+	if _, err := os.Stat(certFile + ".next"); err != nil {
+		t.Fatal("pending certificate removed on a server error", err)
+	}
+	mu.Lock()
+	serverDown = false
+	mu.Unlock()
 	// The next check finds ".next" accepted by the server and promotes it.
 	if state, err := client.Renew(ctx, later); err != nil || state != RenewRecovered {
 		t.Fatal("lost enrollment not recovered", state, err)

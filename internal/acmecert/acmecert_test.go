@@ -243,7 +243,7 @@ func TestPebbleIssuesAndRenews(t *testing.T) {
 	if err := failed.Obtain(ctx); err == nil || failed.Current() != nil {
 		t.Fatal("order without DNS record succeeded")
 	}
-	if _, err := os.Stat(filepath.Join(other, "chain.pem")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(other, "certificate.pem")); !os.IsNotExist(err) {
 		t.Fatal("failed order wrote a certificate")
 	}
 }

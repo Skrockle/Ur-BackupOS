@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -52,8 +53,14 @@ func (c *Client) Renew(ctx context.Context, now time.Time) (RenewState, error) {
 	}
 	defer c.renewing.Store(false)
 	if _, err := os.Lstat(c.nextFile()); err == nil {
-		if c.promoteIfAccepted(ctx, now) {
+		accepted, rejected := c.probeNext(ctx, now)
+		if accepted {
 			return RenewRecovered, nil
+		}
+		if !rejected {
+			// Network error, timeout or server trouble: the server may already
+			// have switched to ".next", so keep it and ask again later.
+			return "", ErrTransport
 		}
 		if err := os.Remove(c.nextFile()); err != nil {
 			return "", ErrTransport
@@ -152,28 +159,43 @@ func (c *Client) enroll(ctx context.Context, next *tls.Certificate, token string
 	return err
 }
 
-// promoteIfAccepted handles a leftover ".next": if the server accepts it
-// (its offers endpoint answers), enrollment happened before a crash.
-func (c *Client) promoteIfAccepted(ctx context.Context, now time.Time) bool {
+// probeNext handles a leftover ".next": if the server accepts it (its offers
+// endpoint answers), enrollment happened before a crash and it is promoted.
+// rejected is true only when the file is unusable or the server clearly
+// refuses the certificate (401/403); only then may ".next" be removed.
+func (c *Client) probeNext(ctx context.Context, now time.Time) (accepted, rejected bool) {
 	data, err := privatefs.ReadPrivate(c.nextFile(), 16<<10)
 	if err != nil {
-		return false
+		return false, true
 	}
-	live := c.current.Load()
-	next, err := c.certificateFor(data, live, now)
+	next, err := c.certificateFor(data, c.current.Load(), now)
 	if err != nil {
-		return false
+		return false, true
 	}
 	cfg := c.transport.TLSClientConfig.Clone()
 	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return next, nil }
 	transport := c.transport.Clone()
 	transport.TLSClientConfig = cfg
 	defer transport.CloseIdleConnections()
-	probe := &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: c.http.CheckRedirect}, transport: transport, origin: c.origin, lifetime: c.lifetime, cancel: func() {}}
-	if _, err := probe.exchange(ctx, "/api/v1/agent/offers", nil, http.StatusOK, 1<<20); err != nil {
-		return false
+	operation, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(operation, http.MethodGet, c.origin+"/api/v1/agent/offers", nil)
+	if err != nil {
+		return false, false
 	}
-	return c.promote(next) == nil
+	response, err := (&http.Client{Transport: transport, CheckRedirect: c.http.CheckRedirect}).Do(request)
+	if err != nil {
+		return false, false
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<20))
+	response.Body.Close()
+	switch {
+	case response.StatusCode == http.StatusOK && response.TLS != nil && len(response.TLS.VerifiedChains) != 0:
+		return c.promote(next) == nil, false
+	case response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden:
+		return false, true
+	}
+	return false, false
 }
 
 // promote replaces the certificate file atomically and swaps the live

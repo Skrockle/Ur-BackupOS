@@ -37,7 +37,8 @@ type Config struct {
 	Domain string `json:"domain"`
 	// Contact is an optional e-mail address for the ACME account.
 	Contact string `json:"contact,omitempty"`
-	// StateDir is a private directory (0700) for account key, key and chain.
+	// StateDir is a private directory (0700) for the account key and the
+	// certificate file (chain and key in one file, replaced atomically).
 	StateDir string `json:"state_dir"`
 	// DirectoryCAFile optionally pins the CA of the ACME directory's TLS
 	// endpoint and of issued chains (test CAs such as Pebble). Empty means
@@ -160,16 +161,14 @@ func (m *Manager) Due(now time.Time) bool {
 func (m *Manager) path(name string) string { return filepath.Join(m.cfg.StateDir, name) }
 
 func (m *Manager) load() (*tls.Certificate, error) {
-	chain, err := readOwnerOnly(m.path("chain.pem"), 64<<10)
+	// One file holds chain and key, so a crash can never pair a new key
+	// with an old chain (X509KeyPair picks the blocks it needs).
+	data, err := readOwnerOnly(m.path("certificate.pem"), 80<<10)
 	if err != nil {
 		return nil, err
 	}
-	key, err := readOwnerOnly(m.path("key.pem"), 16<<10)
-	if err != nil {
-		return nil, err
-	}
-	defer clear(key)
-	cert, err := tls.X509KeyPair(chain, key)
+	defer clear(data)
+	cert, err := tls.X509KeyPair(data, data)
 	if err != nil {
 		return nil, err
 	}
@@ -346,13 +345,10 @@ func (m *Manager) Obtain(ctx context.Context) error {
 	if err != nil || m.verify(cert, m.now()) != nil {
 		return errors.New("issued certificate rejected")
 	}
-	// Key first, then chain: a crash in between leaves a pair that load()
-	// rejects (key does not match), and the next run obtains a new one.
-	if err := replace(m.path("key.pem"), keyPEM); err != nil {
-		return errors.New("store certificate key")
-	}
-	if err := replace(m.path("chain.pem"), chain.Bytes()); err != nil {
-		return errors.New("store certificate chain")
+	pair := append(append([]byte{}, chain.Bytes()...), keyPEM...)
+	defer clear(pair)
+	if err := replace(m.path("certificate.pem"), pair); err != nil {
+		return errors.New("store certificate")
 	}
 	m.current.Store(&cert)
 	return nil

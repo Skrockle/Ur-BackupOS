@@ -15,7 +15,7 @@
 
 - Eingabe nur `csr_pem`. Nur Rolle Agent; statische Bootstrap-Bindungen sind ausgeschlossen. Frühestens nach einem Drittel der Laufzeit (sonst 425).
 - Der Server prüft die CSR-Signatur und den Schlüsseltyp, signiert mit der Zwischen-CA ein 24-Stunden-Blatt (keine Namen oder Erweiterungen aus der CSR), prüft es gegen die Wurzeln und ruft `BeginRotation` auf. Antwort: Kette, einmaliges Token (5 Minuten), Ablauf.
-- Der Agent schreibt die Kette exklusiv nach `<certificate_file>.next`, meldet sich mit dem neuen Zertifikat bei `/api/v1/identities/enroll` an (das widerruft das alte atomar) und ersetzt danach die Zertifikatsdatei per `rename` und die laufende TLS-Identität. Geht die Antwort verloren, findet der nächste Lauf die `.next`-Datei, prüft sie mit einer harmlosen Abfrage und übernimmt sie; nimmt der Server sie nicht an, wird sie gelöscht und das alte Zertifikat bleibt.
+- Der Agent schreibt die Kette exklusiv nach `<certificate_file>.next`, meldet sich mit dem neuen Zertifikat bei `/api/v1/identities/enroll` an (das widerruft das alte atomar) und ersetzt danach die Zertifikatsdatei per `rename` und die laufende TLS-Identität. Geht die Antwort verloren, findet der nächste Lauf die `.next`-Datei, prüft sie mit einer harmlosen Abfrage und übernimmt sie. Gelöscht wird sie nur, wenn der Server sie eindeutig ablehnt (401/403) oder sie unbrauchbar ist; bei Netz-, Zeit- oder Serverfehlern bleibt sie für den nächsten Versuch (Befund aus dem Review auf der .68).
 - Pro Identität ist höchstens eine Rotation offen; eine zweite wird bis zum Ablauf des Tokens abgelehnt.
 - Der Schlüssel bleibt derselbe (CSR aus dem vorhandenen Anforderungsbündel). Schlüsselwechsel oder ein kompromittierter Schlüssel laufen über eine neue Einladung.
 - Agent: `certificate_renewal: true` startet eine Prüfung alle 10 Minuten; Erneuerung ab zwei Dritteln der Laufzeit; Warnung im Log, solange weniger als zwei Stunden bleiben. Server: Hinweis auf der Übersicht, wenn ein aktiver Agent in weniger als zwei Stunden abläuft oder schon abgelaufen ist.
@@ -29,7 +29,7 @@
 5. Datenerhalt: keine Auswirkung auf Backups.
 6. Wiederherstellung: Ein Agent, der länger als 24 Stunden offline war, braucht eine neue Einladung über die Agentenseite.
 7. Gegenmaßnahmen und Alternativen: siehe oben; die Drittelsperre verhindert eine Kette frisch erneuerter Zertifikate unmittelbar nach Ausstellung.
-8. Restrisiken: Ein Angreifer mit Agentenschlüssel bleibt bis zur Entdeckung handlungsfähig, wie bisher bis zum Ablauf. Signierte, aber nie gebundene Blätter (abgelehnte zweite Rotation) sind wirkungslos, weil Rechte nur aus dem Zustand kommen.
+8. Restrisiken: Ein Angreifer mit Zertifikat und Schlüssel eines Agenten kann ab einem Drittel der Laufzeit mit eigener CSR erneuern und so den Zugang bis zum Widerruf der Identität verlängern; Gegenmaßnahme ist der Widerruf. Ein Agent oder Server, der im Fenster zwischen 16 und 24 Stunden nicht erreichbar ist, verliert das Zertifikat und braucht eine neue Einladung (Laptops, Nachtruhe). Signierte, aber nie gebundene Blätter (abgelehnte zweite Rotation) sind wirkungslos, weil Rechte nur aus dem Zustand kommen.
 
 ## Nachweis und Freigabe
 
