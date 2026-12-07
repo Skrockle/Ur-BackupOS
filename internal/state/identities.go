@@ -469,3 +469,18 @@ func (s *Store) CheckBootstrapBindings(ctx context.Context, bindings map[string]
 		return nil
 	})
 }
+
+// AgentCredentialsExpiring counts active agent identities whose newest
+// unrevoked credential ends before now+within, including already expired
+// ones (#105, stage 4: expiry warning). It reveals no fingerprints.
+func (s *Store) AgentCredentialsExpiring(ctx context.Context, now time.Time, within time.Duration) (int, error) {
+	if !validTime(now) || within < 0 {
+		return 0, errIdentity
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM identities i WHERE i.state='active' AND i.role='agent' AND coalesce((SELECT max(not_after) FROM identity_credentials c WHERE c.identity_id=i.id AND c.revoked_at=0),0) < ?", now.Add(within).Unix()).Scan(&n)
+	if err != nil {
+		return 0, errIdentity
+	}
+	return n, nil
+}

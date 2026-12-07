@@ -459,6 +459,14 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			serveRevocation(w, r, persistent, principal, fp, principals[fp].ID != "")
 			return
 		}
+		if issuer != nil && r.URL.Path == "/api/v1/agent/renew" {
+			if principal.Role != access.Agent {
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			}
+			serveRenewal(w, r, persistent, roots, issuer, principals)
+			return
+		}
 		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/rotate" {
 			if principal.Role != access.Agent {
 				http.Error(w, "access denied", http.StatusForbidden)

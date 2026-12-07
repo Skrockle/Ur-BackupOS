@@ -657,5 +657,6 @@
   "Anmeldung abgelehnt. Angaben prüfen oder nach mehreren Fehlversuchen fünf Minuten warten.": "Sign-in rejected. Check your details, or wait five minutes after several failed attempts.",
   "Code ungültig. Neuen Code aus der App eingeben.": "Invalid code. Enter a new code from the app.",
   "Zweiter Faktor eingerichtet. Bitte mit Passwort und Code neu anmelden.": "Second factor set up. Please sign in again with password and code.",
-  "Einrichtung nicht möglich. Erneut anmelden.": "Setup not possible. Please sign in again."
+  "Einrichtung nicht möglich. Erneut anmelden.": "Setup not possible. Please sign in again.",
+  "Mindestens ein Agentenzertifikat läuft in weniger als zwei Stunden ab oder ist abgelaufen. Automatische Erneuerung prüfen.": "At least one agent certificate expires in less than two hours or has expired. Check automatic renewal."
 }
