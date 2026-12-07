@@ -354,6 +354,11 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 			return errVaultRecovery
 		}
 	}
+	if manifest.Schema <= 20 {
+		if err = migrateConsoleAccountsTx(ctx, tx); err != nil {
+			return errVaultRecovery
+		}
+	}
 	result, err := tx.ExecContext(ctx, "UPDATE vault_config SET recovery_pending=1 WHERE id=1")
 	if err != nil {
 		return errVaultRecovery

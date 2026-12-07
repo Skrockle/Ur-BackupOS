@@ -39,6 +39,40 @@ type Sessions struct {
 	// labCredential is the TEST-ONLY certificate-less credential (see
 	// EnableLabPassword); empty means every session needs a verified certificate.
 	labCredential string
+	// accounts lets sessions of console accounts (#105) bind to a connection
+	// without a client certificate: the session cookie is then the bearer of
+	// the console credential, which every request re-authenticates freshly.
+	accounts bool
+}
+
+// EnableAccounts allows console account sessions on the separate web
+// listener. The caller authenticates password and second factor itself and
+// must recheck the credential against the store on every request.
+func (s *Sessions) EnableAccounts() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.accounts = true
+}
+
+// SessionCredential returns the credential of the request's live session
+// without touching its idle clock. Only a certificate-less connection on the
+// configured host can use it; certificate sessions bind through the peer.
+func (s *Sessions) SessionCredential(r *http.Request) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	if !s.accounts || r.TLS == nil || len(r.TLS.PeerCertificates) != 0 || r.Host != s.host {
+		return "", false
+	}
+	id, ok := requestSession(r)
+	if !ok {
+		return "", false
+	}
+	v, ok := s.sessions[id]
+	if !ok || v.expired(now) {
+		return "", false
+	}
+	return v.credential, true
 }
 
 // EnableLabPassword lets sessions for exactly this credential bind to a TLS
@@ -77,6 +111,9 @@ func validToken(value string) bool {
 
 func (s *Sessions) binding(r *http.Request, credential string, now time.Time) bool {
 	if s.labCredential != "" && credential == s.labCredential && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && r.Host == s.host && !now.IsZero() {
+		return true
+	}
+	if s.accounts && credential != "" && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && r.Host == s.host && !now.IsZero() {
 		return true
 	}
 	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || r.Host != s.host || now.IsZero() {

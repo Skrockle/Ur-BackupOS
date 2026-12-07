@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 20
+const SchemaVersion = 21
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -275,7 +275,26 @@ var tablesV20 = func() map[string]string {
 	r["restore_abandons"] = restoreAbandonTable
 	return r
 }()
-var tables = tablesV20
+var tablesV21 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV20 {
+		r[k] = v
+	}
+	r["console_accounts"] = consoleAccountTable
+	return r
+}()
+var tables = tablesV21
+
+// migrateConsoleAccountsTx adds console accounts (#105). No account exists
+// after the migration; the first one is created with the local CLI.
+func migrateConsoleAccountsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{consoleAccountTable, "PRAGMA user_version=21"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // migrateJobFailuresTx adds the failure-cause and restore-abandon tables.
 // Existing executions keep no cause: the migration never invents one.
@@ -422,6 +441,9 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 	if _, err = tx.ExecContext(ctx, "INSERT INTO identity_denials VALUES(1,0,0)"); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, consoleAccountTable); err != nil {
+		return err
+	}
 	for _, name := range poolTables {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
@@ -507,6 +529,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV18
 	} else if expected == 19 {
 		definitions = tablesV19
+	} else if expected == 20 {
+		definitions = tablesV20
 	}
 	var app, version int
 	var pageSize int
@@ -616,6 +640,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 20 {
 		if err = validateJobFailures(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 21 {
+		if err = validateConsoleAccounts(ctx, db); err != nil {
 			return err
 		}
 	}

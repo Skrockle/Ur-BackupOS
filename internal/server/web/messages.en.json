@@ -643,5 +643,19 @@
   "Identität passt nicht": "Identity mismatch",
   "Gesperrt bis zum Neustart mit Abgleich": "Blocked until restart with reconciliation",
   "Abgebrochen oder Zeit überschritten": "Canceled or timed out",
-  "Sonstiger Fehler": "Other error"
+  "Sonstiger Fehler": "Other error",
+  "Konsolenkonto: Passwort und, sobald eingerichtet, der Code aus der Authenticator-App.": "Console account: password and, once set up, the code from the authenticator app.",
+  "Code aus der Authenticator-App": "Code from the authenticator app",
+  "Beim ersten Anmelden leer lassen: danach wird die App eingerichtet.": "Leave empty on first sign-in: the app is set up afterwards.",
+  "Zweiter Faktor": "Second factor",
+  "Authenticator-App einrichten": "Set up authenticator app",
+  "Ohne zweiten Faktor ist die Verwaltung gesperrt. Tragen Sie den Schlüssel in eine Authenticator-App ein (TOTP, 6 Stellen, 30 Sekunden) und bestätigen Sie mit dem angezeigten Code. Danach melden Sie sich neu an.": "Administration stays locked without a second factor. Add the key to an authenticator app (TOTP, 6 digits, 30 seconds) and confirm with the code it shows. Then sign in again.",
+  "Konto": "Account",
+  "Schlüssel": "Key",
+  "Einrichtungslink": "Setup link",
+  "Faktor bestätigen": "Confirm factor",
+  "Anmeldung abgelehnt. Angaben prüfen oder nach mehreren Fehlversuchen fünf Minuten warten.": "Sign-in rejected. Check your details, or wait five minutes after several failed attempts.",
+  "Code ungültig. Neuen Code aus der App eingeben.": "Invalid code. Enter a new code from the app.",
+  "Zweiter Faktor eingerichtet. Bitte mit Passwort und Code neu anmelden.": "Second factor set up. Please sign in again with password and code.",
+  "Einrichtung nicht möglich. Erneut anmelden.": "Setup not possible. Please sign in again."
 }

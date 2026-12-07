@@ -66,6 +66,10 @@ type Config struct {
 	// mTLS listener, which keeps serving agents and the API. BrowserOrigin must
 	// name this address. Same address rules as Listen, another port.
 	WebListen string `json:"web_listen,omitempty"`
+	// ConsoleAccounts turns on console accounts (password plus TOTP) on the
+	// web listener (#105, stage 2). It needs WebListen, managed identities and
+	// excludes the lab password login.
+	ConsoleAccounts bool `json:"console_accounts,omitempty"`
 	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
 	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
 	// StorageDiskObservation lets the console read the block device tree
@@ -129,11 +133,14 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	var webAddr netip.AddrPort
 	if cfg.WebListen != "" {
 		webAddr, err = netip.ParseAddrPort(cfg.WebListen)
-		if err != nil || !(webAddr.Addr().IsLoopback() || (cfg.AllowPrivateListen && webAddr.Addr().IsPrivate())) || webAddr.Port() == 0 || webAddr == addr || cfg.BrowserOrigin != "https://"+cfg.WebListen || cfg.TestPasswordLogin == nil {
-			// Until accounts exist (stage 2), the separate console needs the
-			// lab password login: there is no other certificate-less login.
+		if err != nil || !(webAddr.Addr().IsLoopback() || (cfg.AllowPrivateListen && webAddr.Addr().IsPrivate())) || webAddr.Port() == 0 || webAddr == addr || cfg.BrowserOrigin != "https://"+cfg.WebListen || (cfg.TestPasswordLogin == nil) == !cfg.ConsoleAccounts {
+			// The separate console needs exactly one certificate-less login:
+			// console accounts, or the lab password login.
 			return nil, errors.New("invalid web listener configuration")
 		}
+	}
+	if cfg.ConsoleAccounts && (cfg.WebListen == "" || !cfg.ManagedIdentities) {
+		return nil, errors.New("console accounts require the web listener and managed identities")
 	}
 	principals, err := cfg.BootstrapBindings()
 	if err != nil {
@@ -322,6 +329,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.TestPasswordLogin != nil {
 			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)
+		}
+		if cfg.ConsoleAccounts {
+			browser.sessions.EnableAccounts()
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
 		if cfg.PoolSpoolDir != "" {
@@ -624,6 +634,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/admin/") {
 				http.Error(w, "route not found", http.StatusNotFound)
+				return
+			}
+			if cfg.ConsoleAccounts {
+				browser.serveAccounts(w, r)
 				return
 			}
 			browser.serveMode(w, r, testCaller, testGate)
