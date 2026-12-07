@@ -38,25 +38,38 @@ func (s *Store) RecordBrowserEvent(ctx context.Context, c VaultCaller, action st
 // process lock. A committed preparation precedes key access/signing. A missing
 // completion after process loss is deliberately never inferred as success.
 func (s *Store) AuditedPKI(ctx context.Context, kind, authority, identity, request, destination, recipient string) error {
-	if kind != "ca" && kind != "issue" {
+	// root and intermediate (#105, stage 3) reuse the audited event kinds of
+	// creating a CA and issuing a certificate; the subject is the new
+	// certificate's digest either way.
+	audit, name := kind, "certificate.pem"
+	switch kind {
+	case "ca":
+		name = "ca.pem"
+	case "issue":
+	case "root":
+		audit, name = "ca", "ca.pem"
+	case "intermediate":
+		audit, name = "issue", "intermediate.pem"
+	default:
 		return errVault
 	}
-	return s.auditedPKI(ctx, kind, func() (string, error) {
+	return s.auditedPKI(ctx, audit, func() (string, error) {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		var err error
-		if kind == "ca" {
+		switch kind {
+		case "ca":
 			err = pki.InitializeAuthority(destination, recipient)
-		} else {
+		case "issue":
 			err = pki.Issue(authority, identity, request, destination)
+		case "root":
+			err = pki.InitializeRoot(destination, recipient)
+		case "intermediate":
+			err = pki.IssueIntermediate(authority, identity, request, destination)
 		}
 		if err != nil {
 			return "", err
-		}
-		name := "certificate.pem"
-		if kind == "ca" {
-			name = "ca.pem"
 		}
 		raw, err := privatefs.ReadPrivate(filepath.Join(destination, name), 64<<10)
 		block, rest := pem.Decode(raw)

@@ -43,7 +43,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "identity-invite" || args[0] == "identity-revoke" || args[0] == "identity-audit") {
 		return runIdentity(ctx, args, out)
 	}
-	if len(args) > 0 && (args[0] == "secret-key-init" || args[0] == "pki-ca-init" || args[0] == "pki-request" || args[0] == "pki-issue") {
+	if len(args) > 0 && (args[0] == "secret-key-init" || args[0] == "pki-ca-init" || args[0] == "pki-request" || args[0] == "pki-issue" || args[0] == "pki-root-init" || args[0] == "pki-intermediate-request" || args[0] == "pki-intermediate-issue") {
 		return runPKI(ctx, args, out)
 	}
 	if len(args) > 0 && args[0] == "local-jobs-init" {

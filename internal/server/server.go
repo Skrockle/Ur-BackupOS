@@ -27,6 +27,7 @@ import (
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
 	"ur-backupos/internal/netguard"
+	"ur-backupos/internal/pki"
 	"ur-backupos/internal/restgateway"
 	"ur-backupos/internal/restreceiver"
 	"ur-backupos/internal/state"
@@ -70,6 +71,10 @@ type Config struct {
 	// web listener (#105, stage 2). It needs WebListen, managed identities and
 	// excludes the lab password login.
 	ConsoleAccounts bool `json:"console_accounts,omitempty"`
+	// ClientIssuer loads the appliance intermediate CA of the two-tier client
+	// PKI (#105, stage 3). It must chain to ClientCAFile; the offline root key
+	// never comes here. Without it the server issues no client certificates.
+	ClientIssuer *ClientIssuer `json:"client_issuer,omitempty"`
 	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
 	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
 	// StorageDiskObservation lets the console read the block device tree
@@ -100,6 +105,15 @@ type Server struct {
 	dispatch      *agentDispatchService
 	browser       *browserUI
 	jobMetrics    *monitoring.Store
+	issuer        *pki.Intermediate
+}
+
+// ClientIssuer names the appliance intermediate: the request bundle holding
+// its sealed key, the service's age identity and the issued certificate.
+type ClientIssuer struct {
+	RequestDir      string `json:"request_dir"`
+	IdentityFile    string `json:"identity_file"`
+	CertificateFile string `json:"certificate_file"`
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -189,6 +203,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("invalid server client CA")
+	}
+	var issuer *pki.Intermediate
+	if c := cfg.ClientIssuer; c != nil {
+		if !filepath.IsAbs(c.RequestDir) || !filepath.IsAbs(c.IdentityFile) || !filepath.IsAbs(c.CertificateFile) || !cfg.ManagedIdentities {
+			return nil, errors.New("invalid client issuer configuration")
+		}
+		if issuer, err = pki.LoadIntermediate(c.RequestDir, c.IdentityFile, c.CertificateFile, roots, time.Now().UTC()); err != nil {
+			return nil, errors.New("client issuer rejected")
+		}
 	}
 	var persistent *state.Store
 	if cfg.StateDir != "" {
@@ -645,7 +668,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		webTLS := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
 		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
-	return &Server{web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	return &Server{issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
