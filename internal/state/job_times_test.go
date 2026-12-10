@@ -45,7 +45,7 @@ func TestJobTimesSchemaEighteenMigrationKeepsJobsWithoutInventingTimes(t *testin
 		t.Fatal(err)
 	}
 	before, _ := s.Snapshot(ctx)
-	for _, q := range []string{"DROP TABLE job_times", "PRAGMA user_version=18"} {
+	for _, q := range []string{"DROP TABLE job_failures", "DROP TABLE restore_abandons", "DROP TABLE job_times", "PRAGMA user_version=18"} {
 		if _, err := s.db.Exec(q); err != nil {
 			t.Fatal(err)
 		}

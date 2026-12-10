@@ -408,6 +408,17 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					detail.Kind = row.Cells[1]
 					detail.Description = "Auftragszustand aus der dauerhaften Steuerung. Ein wartender Auftrag ist keine abgeschlossene Sicherung."
 					detail.Facts = []browserFact{{Label: "Art", Value: row.Cells[1]}, {Label: "Zustand", Value: row.Cells[2]}, {Label: "Quelle", Value: row.Cells[3], Href: "/admin/sources/detail?id=" + row.Cells[3]}, {Label: "Repository", Value: row.Cells[4]}}
+					for _, j := range snapshot.Jobs {
+						if j.ID != id {
+							continue
+						}
+						if j.FailureStage != "" {
+							detail.Facts = append(detail.Facts, browserFact{Label: "Fehlgeschlagener Schritt", Value: failureStageLabel(j.FailureStage)}, browserFact{Label: "Fehlerart", Value: failureClassLabel(j.FailureClass)})
+						}
+						if j.Abandoned {
+							detail.Facts = append(detail.Facts, browserFact{Label: "Vom Betrieb geschlossen", Value: "Mit restore-abandon geschlossen; Journal und Zielbox liegen beiseite"})
+						}
+					}
 					if row.Cells[1] == "restore" {
 						intent, err := b.store.RestoreRequest(r.Context(), c, id)
 						if err != nil {
@@ -466,4 +477,44 @@ func browserScheduleDescriptions(policy string, schedules []state.Schedule) []st
 		}
 	}
 	return labels
+}
+
+// failureStageLabel and failureClassLabel translate the bounded failure
+// cause of a job (#104). Unknown codes stay visible as they are.
+func failureStageLabel(stage string) string {
+	switch stage {
+	case "execute":
+		return "Ausführung"
+	case "inspect":
+		return "Abgleich"
+	case "destination":
+		return "Restoreziel prüfen"
+	case "process":
+		return "Restoreprozess"
+	case "root-check":
+		return "Zielwurzel prüfen"
+	case "verification":
+		return "Inhalt und Metadaten prüfen"
+	case "evidence":
+		return "Belege nach Abbruch prüfen"
+	}
+	return stage
+}
+
+func failureClassLabel(class string) string {
+	switch class {
+	case "uncertain":
+		return "Zustand unklar, Abgleich nötig"
+	case "unavailable":
+		return "Vorübergehend nicht verfügbar"
+	case "identity":
+		return "Identität passt nicht"
+	case "fenced":
+		return "Gesperrt bis zum Neustart mit Abgleich"
+	case "canceled":
+		return "Abgebrochen oder Zeit überschritten"
+	case "other":
+		return "Sonstiger Fehler"
+	}
+	return class
 }

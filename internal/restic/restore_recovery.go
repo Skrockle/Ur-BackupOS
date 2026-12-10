@@ -301,13 +301,13 @@ func (a *Adapter) inspectRestore(ctx context.Context, claim state.Claim) (outcom
 	proof, e, err := a.restoreEvidence(ctx, current)
 	if err != nil {
 		a.fenceRestore(current.ExecutionID)
-		return outcome, jobs.ErrAdapterFenced
+		return outcome, atStage("evidence", jobs.ErrAdapterFenced)
 	}
 	defer e.Close()
 	outcome, err = a.completeRestore(ctx, current, proof.destination, e, true)
 	if err != nil {
 		a.fenceRestore(current.ExecutionID)
-		return outcome, jobs.ErrAdapterFenced
+		return outcome, atStage("verification", jobs.ErrAdapterFenced)
 	}
 	return outcome, nil
 }
@@ -318,18 +318,18 @@ func (a *Adapter) executeRestore(ctx context.Context, c state.Claim) error {
 	}
 	_, destination, err := a.restoreDestination(ctx, current)
 	if err != nil {
-		return err
+		return atStage("destination", err)
 	}
 	e, err := a.ExecuteRestoreProcess(ctx, current, destination)
 	if e != nil {
 		defer e.Close()
 	}
 	if err != nil {
-		return err
+		return atStage("process", err)
 	}
 	if _, err := a.VerifyRestoreRootMetadata(ctx, current, destination, e); err != nil {
-		return err
+		return atStage("root-check", err)
 	}
 	_, err = a.CompleteRestore(ctx, current, destination, e)
-	return err
+	return atStage("verification", err)
 }

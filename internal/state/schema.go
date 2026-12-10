@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 19
+const SchemaVersion = 20
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -245,7 +245,48 @@ var tablesV19 = func() map[string]string {
 	r["job_times"] = jobTimesTable
 	return r
 }()
-var tables = tablesV19
+
+// jobFailureTable keeps the bounded cause of the latest failed or uncertain
+// step of an execution: a fixed stage and error class, never free text or a
+// path. It is display evidence only, never an execution permission.
+var jobFailureTable = `CREATE TABLE job_failures (
+ job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT,
+ execution_id TEXT NOT NULL CHECK(length(execution_id)=32 AND execution_id NOT GLOB '*[^0-9a-f]*'),
+ stage TEXT NOT NULL CHECK(stage IN ('execute','inspect','destination','process','root-check','verification','evidence')),
+ class TEXT NOT NULL CHECK(class IN ('uncertain','unavailable','identity','fenced','canceled','other')),
+ recorded INTEGER NOT NULL CHECK(recorded>0)
+) STRICT`
+
+// restoreAbandonTable records the operator decision that closed a hanging
+// restore execution. The row is the audit evidence of restore-abandon.
+var restoreAbandonTable = `CREATE TABLE restore_abandons (
+ job_id TEXT PRIMARY KEY NOT NULL REFERENCES job_runs(job_id) ON DELETE RESTRICT,
+ execution_id TEXT NOT NULL CHECK(length(execution_id)=32 AND execution_id NOT GLOB '*[^0-9a-f]*'),
+ reason TEXT NOT NULL CHECK(length(reason) BETWEEN 1 AND 200),
+ recorded INTEGER NOT NULL CHECK(recorded>0)
+) STRICT`
+
+var tablesV20 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV19 {
+		r[k] = v
+	}
+	r["job_failures"] = jobFailureTable
+	r["restore_abandons"] = restoreAbandonTable
+	return r
+}()
+var tables = tablesV20
+
+// migrateJobFailuresTx adds the failure-cause and restore-abandon tables.
+// Existing executions keep no cause: the migration never invents one.
+func migrateJobFailuresTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{jobFailureTable, restoreAbandonTable, "PRAGMA user_version=20"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // migrateJobTimesTx adds the terminal-time table. Existing jobs keep no
 // time: the migration never invents one.
@@ -368,7 +409,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection", "job_times"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection", "job_times", "job_failures", "restore_abandons"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -464,6 +505,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV17
 	} else if expected == 18 {
 		definitions = tablesV18
+	} else if expected == 19 {
+		definitions = tablesV19
 	}
 	var app, version int
 	var pageSize int
@@ -568,6 +611,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 13 {
 		if err = validateCatalogRequests(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 20 {
+		if err = validateJobFailures(ctx, db); err != nil {
 			return err
 		}
 	}

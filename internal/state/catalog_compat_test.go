@@ -50,6 +50,12 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 	if _, err := tx.Exec("DROP TABLE prune_requests"); err != nil {
 		t.Fatal(err)
 	}
+	// Schema 20 adds failure causes and restore abandons.
+	for _, q := range []string{"DROP TABLE job_failures", "DROP TABLE restore_abandons"} {
+		if _, err := tx.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Schema 19 adds job terminal times; every historical schema predates them.
 	if _, err := tx.Exec("DROP TABLE job_times"); err != nil {
 		t.Fatal(err)

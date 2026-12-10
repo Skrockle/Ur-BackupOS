@@ -185,6 +185,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("job times schema migration rejected")
 		}
 	}
+	if s.schema <= 19 {
+		if err = migrateJobFailuresTx(ctx, tx); err != nil {
+			return errors.New("job failure schema migration rejected")
+		}
+	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
 	}
