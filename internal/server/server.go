@@ -12,21 +12,26 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/acmecert"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
 	"ur-backupos/internal/netguard"
+	"ur-backupos/internal/pki"
 	"ur-backupos/internal/restgateway"
 	"ur-backupos/internal/restreceiver"
 	"ur-backupos/internal/state"
@@ -60,6 +65,24 @@ type Config struct {
 	// (RFC 1918/ULA) listen IP. Default stays loopback only. Client
 	// certificates remain mandatory; wildcard and public addresses stay refused.
 	AllowPrivateListen bool `json:"allow_private_listen,omitempty"`
+	// WebListen gives the browser console its own listener (#105, stage 1 of
+	// docs/architecture/2026-12-06-certificates-and-login.md). It uses server
+	// TLS only, without client certificates; the console routes then leave the
+	// mTLS listener, which keeps serving agents and the API. BrowserOrigin must
+	// name this address. Same address rules as Listen, another port.
+	WebListen string `json:"web_listen,omitempty"`
+	// ConsoleAccounts turns on console accounts (password plus TOTP) on the
+	// web listener (#105, stage 2). It needs WebListen, managed identities and
+	// excludes the lab password login.
+	ConsoleAccounts bool `json:"console_accounts,omitempty"`
+	// ClientIssuer loads the appliance intermediate CA of the two-tier client
+	// PKI (#105, stage 3). It must chain to ClientCAFile; the offline root key
+	// never comes here. Without it the server issues no client certificates.
+	ClientIssuer *ClientIssuer `json:"client_issuer,omitempty"`
+	// WebACME obtains the web listener's certificate over ACME DNS-01 (#105,
+	// stage 5). BrowserOrigin is then https://<domain>:<web port>. Until the
+	// first certificate exists, the web listener uses CertificateFile.
+	WebACME *acmecert.Config `json:"web_acme,omitempty"`
 	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
 	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
 	// StorageDiskObservation lets the console read the block device tree
@@ -78,6 +101,7 @@ type Config struct {
 }
 
 type Server struct {
+	web           *http.Server
 	receiver      *restreceiver.Receiver
 	repositories  *restgateway.Gateway
 	http          *http.Server
@@ -89,6 +113,28 @@ type Server struct {
 	dispatch      *agentDispatchService
 	browser       *browserUI
 	jobMetrics    *monitoring.Store
+	issuer        *pki.Intermediate
+	acme          *acmecert.Manager
+}
+
+// webOrigin is the browser origin the web listener serves: its address, or
+// with ACME the certificate's domain on the same port.
+func webOrigin(cfg Config, web netip.AddrPort) string {
+	if cfg.WebACME == nil {
+		return "https://" + cfg.WebListen
+	}
+	if web.Port() == 443 {
+		return "https://" + cfg.WebACME.Domain
+	}
+	return "https://" + cfg.WebACME.Domain + ":" + strconv.Itoa(int(web.Port()))
+}
+
+// ClientIssuer names the appliance intermediate: the request bundle holding
+// its sealed key, the service's age identity and the issued certificate.
+type ClientIssuer struct {
+	RequestDir      string `json:"request_dir"`
+	IdentityFile    string `json:"identity_file"`
+	CertificateFile string `json:"certificate_file"`
 }
 
 // New validates all trust inputs before opening any socket. The initial
@@ -118,6 +164,31 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !(addr.Addr().IsLoopback() || (cfg.AllowPrivateListen && addr.Addr().IsPrivate())) || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
 		return nil, errors.New("invalid development server configuration")
+	}
+	var webAddr netip.AddrPort
+	if cfg.WebListen != "" {
+		webAddr, err = netip.ParseAddrPort(cfg.WebListen)
+		if err != nil || !(webAddr.Addr().IsLoopback() || (cfg.AllowPrivateListen && webAddr.Addr().IsPrivate())) || webAddr.Port() == 0 || webAddr == addr || cfg.BrowserOrigin != webOrigin(cfg, webAddr) || (cfg.TestPasswordLogin == nil) == !cfg.ConsoleAccounts {
+			// The separate console needs exactly one certificate-less login:
+			// console accounts, or the lab password login.
+			return nil, errors.New("invalid web listener configuration")
+		}
+	}
+	var acmeManager *acmecert.Manager
+	if a := cfg.WebACME; a != nil {
+		if cfg.WebListen == "" || a.Validate() != nil {
+			return nil, errors.New("invalid web ACME configuration")
+		}
+		provider, err := acmecert.NewCloudflare(a.DNS)
+		if err != nil {
+			return nil, err
+		}
+		if acmeManager, err = acmecert.New(*a, provider); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.ConsoleAccounts && (cfg.WebListen == "" || !cfg.ManagedIdentities) {
+		return nil, errors.New("console accounts require the web listener and managed identities")
 	}
 	principals, err := cfg.BootstrapBindings()
 	if err != nil {
@@ -156,7 +227,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		return nil, errors.New("invalid server TLS key pair")
 	}
 	leaf, err := x509.ParseCertificate(cert.Certificate[0])
-	if err != nil || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) || leaf.VerifyHostname(addr.Addr().String()) != nil {
+	if err != nil || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) || leaf.VerifyHostname(addr.Addr().String()) != nil || (cfg.WebListen != "" && leaf.VerifyHostname(webAddr.Addr().String()) != nil) {
 		return nil, errors.New("server certificate must be current and cover the listen IP")
 	}
 	caPEM, err := read(cfg.ClientCAFile, false)
@@ -166,6 +237,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	roots := x509.NewCertPool()
 	if !roots.AppendCertsFromPEM(caPEM) {
 		return nil, errors.New("invalid server client CA")
+	}
+	var issuer *pki.Intermediate
+	if c := cfg.ClientIssuer; c != nil {
+		if !filepath.IsAbs(c.RequestDir) || !filepath.IsAbs(c.IdentityFile) || !filepath.IsAbs(c.CertificateFile) || !cfg.ManagedIdentities {
+			return nil, errors.New("invalid client issuer configuration")
+		}
+		if issuer, err = pki.LoadIntermediate(c.RequestDir, c.IdentityFile, c.CertificateFile, roots, time.Now().UTC()); err != nil {
+			return nil, errors.New("client issuer rejected")
+		}
 	}
 	var persistent *state.Store
 	if cfg.StateDir != "" {
@@ -293,7 +373,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	}
 	var browser *browserUI
 	if cfg.BrowserOrigin != "" {
-		if cfg.BrowserOrigin != "https://"+cfg.Listen || persistent == nil || addr.Port() == 0 {
+		if (cfg.WebListen == "" && cfg.BrowserOrigin != "https://"+cfg.Listen) || persistent == nil || addr.Port() == 0 || (cfg.WebListen != "" && recoveryAdmin) {
 			return nil, errors.New("browser requires explicit listen origin and persistent state")
 		}
 		browser, err = newBrowserUI(cfg.BrowserOrigin, persistent, recoveryAdmin, cfg.ManagedIdentities)
@@ -306,6 +386,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.TestPasswordLogin != nil {
 			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)
+		}
+		if cfg.ConsoleAccounts {
+			browser.sessions.EnableAccounts()
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
 		if cfg.PoolSpoolDir != "" {
@@ -367,7 +450,12 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			serveEnrollment(w, r, persistent, roots)
 			return
 		}
-		if testGate != nil && (r.TLS == nil || len(r.TLS.PeerCertificates) == 0) {
+		if cfg.WebListen != "" && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/admin/")) {
+			// The console lives on its own listener.
+			http.Error(w, "route not found", http.StatusNotFound)
+			return
+		}
+		if testGate != nil && cfg.WebListen == "" && (r.TLS == nil || len(r.TLS.PeerCertificates) == 0) {
 			// Certificate-less lab access reaches only the console.
 			if browser != nil && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/admin/")) {
 				browser.serveMode(w, r, testCaller, testGate)
@@ -403,6 +491,14 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			fp, _ := verifyPeer(r.TLS)
 			serveRevocation(w, r, persistent, principal, fp, principals[fp].ID != "")
+			return
+		}
+		if issuer != nil && r.URL.Path == "/api/v1/agent/renew" {
+			if principal.Role != access.Agent {
+				http.Error(w, "access denied", http.StatusForbidden)
+				return
+			}
+			serveRenewal(w, r, persistent, roots, issuer, principals)
 			return
 		}
 		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/rotate" {
@@ -536,12 +632,12 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 	})
 	clientAuth := tls.RequireAndVerifyClientCert
-	if testGate != nil {
+	if testGate != nil && cfg.WebListen == "" {
 		clientAuth = tls.VerifyClientCertIfGiven
 	}
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, ClientCAs: roots, ClientAuth: clientAuth, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true,
 		VerifyConnection: func(peer tls.ConnectionState) error {
-			if testGate != nil && len(peer.PeerCertificates) == 0 {
+			if testGate != nil && cfg.WebListen == "" && len(peer.PeerCertificates) == 0 {
 				return nil
 			}
 			if recoveryAdmin {
@@ -588,7 +684,44 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	if browser != nil {
 		browser.jobs = jobService
 	}
-	return &Server{browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	var web *http.Server
+	if cfg.WebListen != "" {
+		// The console has its own small budget: password checks (argon2id)
+		// must never take the agents' and API's request slots.
+		webInflight := make(chan struct{}, 4)
+		webHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			select {
+			case webInflight <- struct{}{}:
+				defer func() { <-webInflight }()
+			default:
+				http.Error(w, "server busy", http.StatusServiceUnavailable)
+				return
+			}
+			if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/admin/") {
+				http.Error(w, "route not found", http.StatusNotFound)
+				return
+			}
+			if cfg.ConsoleAccounts {
+				browser.serveAccounts(w, r)
+				return
+			}
+			browser.serveMode(w, r, testCaller, testGate)
+		})
+		fallback := cert
+		webTLS := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			if acmeManager != nil {
+				if current := acmeManager.Current(); current != nil {
+					return current, nil
+				}
+			}
+			return &fallback, nil
+		}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
+		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+	}
+	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -653,6 +786,9 @@ type auditProgress struct {
 
 func (s *Server) Close() error {
 	err := s.http.Close()
+	if s.web != nil {
+		err = errors.Join(err, s.web.Close())
+	}
 	if s.dispatch != nil {
 		err = errors.Join(err, s.dispatch.Close())
 	}
@@ -713,6 +849,15 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		}()
 		defer func() { cancel(); <-done }()
 	}
+	if s.acme != nil {
+		acmeCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.acme.Run(acmeCtx, func(message string) { fmt.Fprintln(os.Stderr, "server:", message) })
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	if s.browser != nil && s.browser.hostMetrics.Load() != nil {
 		metricsCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
@@ -768,6 +913,25 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	if s.receiver != nil {
 		receiverDone = s.receiver.Done()
 	}
+	webDone := make(chan error, 1)
+	if s.web != nil {
+		webListener, err := net.Listen("tcp", s.web.Addr)
+		if err != nil {
+			_ = listener.Close()
+			return errors.New("web listener unavailable")
+		}
+		go func() {
+			bounded := &limitedListener{Listener: webListener, Slots: make(chan struct{}, 64)}
+			webDone <- s.web.Serve(tls.NewListener(bounded, s.web.TLSConfig))
+		}()
+		defer func() {
+			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if s.web.Shutdown(limit) != nil {
+				_ = s.web.Close()
+			}
+		}()
+	}
 	stopped := make(chan struct{})
 	shutdown := make(chan error, 1)
 	go func() {
@@ -822,6 +986,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			}
 			if ctx.Err() == nil {
 				e = errors.Join(e, errors.New("agent completion owner stopped unexpectedly"))
+			}
+			shutdown <- e
+		case <-webDone:
+			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e := s.http.Shutdown(limit)
+			if e != nil {
+				_ = s.http.Close()
+			}
+			if ctx.Err() == nil {
+				e = errors.Join(e, errors.New("web listener stopped unexpectedly"))
 			}
 			shutdown <- e
 		case <-stopped:

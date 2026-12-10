@@ -59,8 +59,11 @@ type agentConfig struct {
 	PollMillis         int64             `json:"poll_millis"`
 	// Manifest runs the launcher manifest mode before every data backup. It
 	// stays off until the server-side completion owner expects manifests.
-	Manifest bool           `json:"manifest,omitempty"`
-	Launcher launcherConfig `json:"launcher"`
+	Manifest bool `json:"manifest,omitempty"`
+	// CertificateRenewal renews the client certificate through the server's
+	// appliance intermediate (#105, stage 4). It needs client_issuer there.
+	CertificateRenewal bool           `json:"certificate_renewal,omitempty"`
+	Launcher           launcherConfig `json:"launcher"`
 }
 
 func main() {
@@ -138,7 +141,36 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if e != nil {
 		return errors.New("agent run configuration rejected")
 	}
+	if cfg.CertificateRenewal {
+		go renewLoop(ctx, client, os.Stderr)
+	}
 	return runner.Loop(ctx, time.Duration(cfg.PollMillis)*time.Millisecond)
+}
+
+// renewLoop checks every ten minutes whether the client certificate is due
+// and warns while less than two hours remain. Messages carry no secrets.
+func renewLoop(ctx context.Context, client *agentclient.Client, log io.Writer) {
+	ticker := time.NewTicker(10 * time.Minute)
+	defer ticker.Stop()
+	for {
+		operation, cancel := context.WithTimeout(ctx, 30*time.Second)
+		state, err := client.Renew(operation, time.Now().UTC())
+		cancel()
+		switch {
+		case err != nil:
+			fmt.Fprintln(log, "agent: certificate renewal failed; retrying")
+		case state != agentclient.RenewNotDue:
+			fmt.Fprintln(log, "agent: certificate", state, "valid until", client.NotAfter().UTC().Format(time.RFC3339))
+		}
+		if left := time.Until(client.NotAfter()); left < 2*time.Hour {
+			fmt.Fprintln(log, "agent: client certificate expires in", left.Round(time.Minute))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 func readAgentConfig(path string) (agentConfig, error) {

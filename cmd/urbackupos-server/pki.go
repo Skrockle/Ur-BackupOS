@@ -21,13 +21,13 @@ func runPKI(ctx context.Context, args []string, out io.Writer) error {
 	flags.SetOutput(io.Discard)
 	destination := flags.String("out", "", "new absolute private bundle directory")
 	var recipient, authority, identity, request, auditDir string
-	if args[0] == "pki-ca-init" || args[0] == "pki-issue" {
+	if args[0] == "pki-ca-init" || args[0] == "pki-issue" || args[0] == "pki-root-init" || args[0] == "pki-intermediate-issue" {
 		flags.StringVar(&auditDir, "audit-dir", "", "absolute initialized issuer audit state directory")
 	}
-	if args[0] == "pki-ca-init" || args[0] == "pki-request" {
+	if args[0] == "pki-ca-init" || args[0] == "pki-request" || args[0] == "pki-root-init" || args[0] == "pki-intermediate-request" {
 		flags.StringVar(&recipient, "recipient", "", "absolute X25519 recipient file")
 	}
-	if args[0] == "pki-issue" {
+	if args[0] == "pki-issue" || args[0] == "pki-intermediate-issue" {
 		flags.StringVar(&authority, "authority", "", "absolute private authority bundle directory")
 		flags.StringVar(&identity, "identity", "", "absolute offline age identity file")
 		flags.StringVar(&request, "request", "", "absolute public CSR file")
@@ -39,20 +39,30 @@ func runPKI(ctx context.Context, args []string, out io.Writer) error {
 	switch args[0] {
 	case "secret-key-init":
 		err = secrets.InitializeIdentity(*destination)
-	case "pki-ca-init", "pki-request":
+	case "pki-ca-init", "pki-request", "pki-root-init", "pki-intermediate-request":
 		if !filepath.IsAbs(recipient) {
 			return errors.New("recipient file must be absolute")
 		}
-		if args[0] == "pki-ca-init" {
+		switch args[0] {
+		case "pki-ca-init":
 			err = auditedPKI(ctx, auditDir, "ca", authority, identity, request, *destination, recipient)
-		} else {
+		case "pki-root-init":
+			err = auditedPKI(ctx, auditDir, "root", authority, identity, request, *destination, recipient)
+		case "pki-intermediate-request":
+			// Runs on the appliance; the key is sealed to the appliance's recipient.
+			err = pki.CreateIntermediateRequest(*destination, recipient)
+		default:
 			err = pki.CreateRequest(*destination, recipient)
 		}
-	case "pki-issue":
+	case "pki-issue", "pki-intermediate-issue":
 		if !filepath.IsAbs(authority) || !filepath.IsAbs(identity) || !filepath.IsAbs(request) {
 			return errors.New("offline issuance paths must be absolute")
 		}
-		err = auditedPKI(ctx, auditDir, "issue", authority, identity, request, *destination, recipient)
+		kind := "issue"
+		if args[0] == "pki-intermediate-issue" {
+			kind = "intermediate"
+		}
+		err = auditedPKI(ctx, auditDir, kind, authority, identity, request, *destination, recipient)
 	default:
 		return errors.New("invalid offline key command")
 	}

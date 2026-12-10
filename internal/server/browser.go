@@ -52,7 +52,8 @@ type browserRow struct {
 type browserView struct {
 	Title, Section, CSRF, Error, Notice, Query, Previous, Next string
 	Principal                                                  access.Principal
-	PasswordLogin                                              bool
+	PasswordLogin, AccountLogin                                bool
+	Factor                                                     *browserFactorView
 	Login, Recovery, CanManage, CanAudit, Overview, AuditBound bool
 	Columns                                                    []string
 	Rows                                                       []browserRow
@@ -149,6 +150,57 @@ func contains(v []string, s string) bool {
 	return false
 }
 
+func browserHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	// Native POST navigations serialize Origin as null under no-referrer.
+	// strict-origin preserves CSRF origin proof without disclosing paths/query.
+	w.Header().Set("Referrer-Policy", "strict-origin")
+	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+}
+
+func browserAsset(path string) bool { return path == "/admin/app.css" || path == "/admin/app.js" }
+
+// serveBrowserAsset writes a static asset; false means the request is invalid.
+func serveBrowserAsset(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != "GET" || r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+		return false
+	}
+	name := "app.css"
+	kind := "text/css; charset=utf-8"
+	if r.URL.Path == "/admin/app.js" {
+		name = "app.js"
+		kind = "text/javascript; charset=utf-8"
+	}
+	data, _ := browserAssets.ReadFile("web/" + name)
+	w.Header().Set("Content-Type", kind)
+	_, _ = w.Write(data)
+	return true
+}
+
+// openSession issues the session cookies for an authenticated caller and
+// records the login; a non-zero status reports why no session was opened.
+func (b *browserUI) openSession(w http.ResponseWriter, r *http.Request, c state.VaultCaller) (int, string) {
+	cookie, csrf, err := b.sessions.Issue(r, c.Fingerprint)
+	if err != nil {
+		return 403, "Anmeldung nicht möglich. Ursprung, Zertifikat oder Sitzungslimit prüfen."
+	}
+	if !b.recovery && b.store.RecordBrowserEvent(r.Context(), c, "browser.login") != nil {
+		// Roll back the provisional session when durable login evidence fails.
+		rollback := r.Clone(r.Context())
+		rollback.Header = r.Header.Clone()
+		rollback.Header.Del("Cookie")
+		rollback.AddCookie(&cookie)
+		rollback.Header.Set("X-CSRF-Token", csrf)
+		_, _ = b.sessions.End(rollback, c.Fingerprint)
+		return 503, "Anmeldung konnte nicht dauerhaft protokolliert werden. Erneut versuchen."
+	}
+	http.SetCookie(w, &cookie)
+	cookie.Name = csrfCookieName
+	cookie.Value = csrf
+	http.SetCookie(w, &cookie)
+	return 0, ""
+}
+
 func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultCaller) {
 	b.serveMode(w, r, c, nil)
 }
@@ -156,11 +208,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 // serveMode serves the console; a non-nil gate is the TEST-ONLY password login
 // for a connection without client certificate (see TestPasswordLogin).
 func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.VaultCaller, gate *passwordGate) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	// Native POST navigations serialize Origin as null under no-referrer.
-	// strict-origin preserves CSRF origin proof without disclosing paths/query.
-	w.Header().Set("Referrer-Policy", "strict-origin")
-	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	browserHeaders(w)
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), Palette: browserPalette(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanConnect = b.agentConnectable(v)
@@ -195,20 +243,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		fail(405, "Diese Methode ist nicht verfügbar.")
 		return
 	}
-	if r.URL.Path == "/admin/app.css" || r.URL.Path == "/admin/app.js" {
-		if r.Method != "GET" || r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+	if browserAsset(r.URL.Path) {
+		if !serveBrowserAsset(w, r) {
 			fail(400, "Ungültiger Assetaufruf.")
-			return
 		}
-		name := "app.css"
-		kind := "text/css; charset=utf-8"
-		if r.URL.Path == "/admin/app.js" {
-			name = "app.js"
-			kind = "text/javascript; charset=utf-8"
-		}
-		data, _ := browserAssets.ReadFile("web/" + name)
-		w.Header().Set("Content-Type", kind)
-		_, _ = w.Write(data)
 		return
 	}
 	if r.Method == "GET" && (r.ContentLength != 0 || len(r.TransferEncoding) != 0) {
@@ -248,26 +286,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 				return
 			}
 		}
-		cookie, csrf, err := b.sessions.Issue(r, c.Fingerprint)
-		if err != nil {
-			fail(403, "Anmeldung nicht möglich. Ursprung, Zertifikat oder Sitzungslimit prüfen.")
+		if status, message := b.openSession(w, r, c); status != 0 {
+			fail(status, message)
 			return
 		}
-		if !b.recovery && b.store.RecordBrowserEvent(r.Context(), c, "browser.login") != nil {
-			// Roll back the provisional session when durable login evidence fails.
-			rollback := r.Clone(r.Context())
-			rollback.Header = r.Header.Clone()
-			rollback.Header.Del("Cookie")
-			rollback.AddCookie(&cookie)
-			rollback.Header.Set("X-CSRF-Token", csrf)
-			_, _ = b.sessions.End(rollback, c.Fingerprint)
-			fail(503, "Anmeldung konnte nicht dauerhaft protokolliert werden. Erneut versuchen.")
-			return
-		}
-		http.SetCookie(w, &cookie)
-		cookie.Name = csrfCookieName
-		cookie.Value = csrf
-		http.SetCookie(w, &cookie)
 		http.Redirect(w, r, "/admin/overview", 303)
 		return
 	}

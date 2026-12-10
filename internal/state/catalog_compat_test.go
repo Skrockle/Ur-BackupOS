@@ -51,7 +51,7 @@ func dropCatalogForLegacy(t *testing.T, db *sql.DB) {
 		t.Fatal(err)
 	}
 	// Schema 20 adds failure causes and restore abandons.
-	for _, q := range []string{"DROP TABLE job_failures", "DROP TABLE restore_abandons"} {
+	for _, q := range []string{"DROP TABLE console_accounts", "DROP TABLE job_failures", "DROP TABLE restore_abandons"} {
 		if _, err := tx.Exec(q); err != nil {
 			t.Fatal(err)
 		}

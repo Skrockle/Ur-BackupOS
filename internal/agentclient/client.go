@@ -34,6 +34,12 @@ type Client struct {
 	lifetime  context.Context
 	cancel    context.CancelFunc
 	watches   atomic.Int32
+	// Renewal (#105, stage 4): the live client certificate is swapped
+	// atomically; new connections present the renewed one.
+	current     atomic.Pointer[tls.Certificate]
+	clientRoots *x509.CertPool
+	config      Config
+	renewing    atomic.Bool
 }
 
 func readRoots(path string) (*x509.CertPool, error) {
@@ -64,13 +70,16 @@ func New(cfg Config) (*Client, error) {
 	if e != nil {
 		return nil, ErrTransport
 	}
-	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: serverRoots, Certificates: []tls.Certificate{certificate}, NextProtos: []string{"http/1.1"}}, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 8 << 10, MaxConnsPerHost: 2, MaxIdleConns: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, DisableCompression: true}
+	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: serverRoots, NextProtos: []string{"http/1.1"}}, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 8 << 10, MaxConnsPerHost: 2, MaxIdleConns: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, DisableCompression: true}
 	u.Path = ""
 	u.RawPath = ""
 	lifetime, cancel := context.WithCancel(context.Background())
 	binding := cfg.Binding
 	binding.PolicyIDs = append([]string(nil), binding.PolicyIDs...)
-	return &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTransport }}, transport: transport, origin: u.String(), binding: binding, lifetime: lifetime, cancel: cancel}, nil
+	c := &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTransport }}, transport: transport, origin: u.String(), binding: binding, lifetime: lifetime, cancel: cancel, clientRoots: clientRoots, config: cfg}
+	c.current.Store(&certificate)
+	transport.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return c.current.Load(), nil }
+	return c, nil
 }
 func (c *Client) Close() { c.cancel(); c.transport.CloseIdleConnections() }
 func (c *Client) exchange(ctx context.Context, path string, body []byte, want, limit int) ([]byte, error) {

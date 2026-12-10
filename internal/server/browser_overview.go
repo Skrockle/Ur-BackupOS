@@ -136,6 +136,11 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 			}
 		}
 	}
+	if v.Summary.AgentsKnown && v.Notice == "" {
+		if n, err := b.store.AgentCredentialsExpiring(ctx, time.Now(), 2*time.Hour); err == nil && n > 0 {
+			v.Notice = "Mindestens ein Agentenzertifikat läuft in weniger als zwei Stunden ab oder ist abgelaufen. Automatische Erneuerung prüfen."
+		}
+	}
 	v.Summary.Steps = b.setupSteps(*v)
 	v.Pools, err = b.store.JobPools(ctx)
 	if err != nil {

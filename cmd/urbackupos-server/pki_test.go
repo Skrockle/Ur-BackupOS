@@ -99,3 +99,58 @@ func TestOfflinePKICommands(t *testing.T) {
 		t.Fatal("cancelled output created")
 	}
 }
+
+func TestTwoTierPKICommands(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("native private file protection unqualified")
+	}
+	root := t.TempDir()
+	auditDir := filepath.Join(root, "issuer-state")
+	st, e := state.Initialize(context.Background(), auditDir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	st.Close()
+	offline, appliance := filepath.Join(root, "offline-keys"), filepath.Join(root, "appliance-keys")
+	rootCA, request, issued := filepath.Join(root, "root"), filepath.Join(root, "intermediate-request"), filepath.Join(root, "intermediate")
+	commands := [][]string{
+		{"secret-key-init", "--out", offline},
+		{"secret-key-init", "--out", appliance},
+		{"pki-root-init", "--audit-dir", auditDir, "--recipient", filepath.Join(offline, "recipient.txt"), "--out", rootCA},
+		{"pki-intermediate-request", "--recipient", filepath.Join(appliance, "recipient.txt"), "--out", request},
+		{"pki-intermediate-issue", "--audit-dir", auditDir, "--authority", rootCA, "--identity", filepath.Join(offline, "identity.txt"), "--request", filepath.Join(request, "request.pem"), "--out", issued},
+	}
+	var output bytes.Buffer
+	for _, args := range commands {
+		if err := run(context.Background(), args, &output); err != nil {
+			t.Fatal(args[0], err)
+		}
+	}
+	if strings.Contains(output.String(), "PRIVATE KEY") || strings.Contains(output.String(), "AGE-SECRET-KEY") {
+		t.Fatal("secret in command output")
+	}
+	st, e = state.Open(context.Background(), auditDir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	events, e := st.VaultAudit(context.Background(), state.LocalVaultCaller())
+	st.Close()
+	if e != nil || len(events) != 4 {
+		t.Fatal("two-tier issuer audit incomplete", e)
+	}
+	for i, certificatePath := range []string{filepath.Join(rootCA, "ca.pem"), filepath.Join(issued, "intermediate.pem")} {
+		data, e := os.ReadFile(certificatePath)
+		if e != nil {
+			t.Fatal(e)
+		}
+		block, _ := pem.Decode(data)
+		sum := sha256.Sum256(block.Bytes)
+		if completed := events[i*2+1]; !completed.Accepted || completed.Subject != hex.EncodeToString(sum[:]) {
+			t.Fatal("two-tier audit not linked to the certificate")
+		}
+	}
+	// Without an audit state the root is never created.
+	if err := run(context.Background(), []string{"pki-root-init", "--recipient", filepath.Join(offline, "recipient.txt"), "--out", filepath.Join(root, "unaudited")}, &output); err == nil {
+		t.Fatal("unaudited root permitted")
+	}
+}

@@ -1,5 +1,7 @@
-// Package pki provides offline client-CA issuance. The network server never
-// imports or loads the private issuer. Signing keys use standard PKCS#8 in age.
+// Package pki provides client-CA issuance. The offline root (and the legacy
+// single-tier CA) never reach the network server; only the narrow appliance
+// intermediate of the two-tier profile is loaded there (see intermediate.go).
+// Signing keys use standard PKCS#8 in age.
 package pki
 
 import (

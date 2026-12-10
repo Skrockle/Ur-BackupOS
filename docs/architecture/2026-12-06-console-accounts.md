@@ -1,0 +1,49 @@
+# Konsolenkonten mit Passwort und zweitem Faktor (#105, Stufe 2)
+
+## Kontext und Status
+
+- 6. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Unabhängige Sicherheitsabnahme bleibt Folgegate.
+- Status: vorläufig entschieden. Stufe 2 des [Zertifikats- und Anmeldeplans](2026-12-06-certificates-and-login.md). Betroffen: `internal/state` (Schema 21), `internal/access` (Sitzungen), `internal/server` (Web-Listener), `urbackupos-server`.
+- Problem: Die Konsole verlangte bisher ein Clientzertifikat im Browser oder die Labor-Passwortanmeldung (`test_password_login`), die nie auf einer echten Appliance laufen darf. Seit Stufe 1 hat die Konsole einen eigenen Listener ohne Clientzertifikat; dort fehlte eine produktfähige Anmeldung.
+- Bisher: Jede Browsersitzung war an einen verifizierten Zertifikatsfingerabdruck gebunden. Das bleibt für den mTLS-Weg unverändert.
+
+## Optionen und Entscheidung
+
+1. Labor-Passwortanmeldung behalten: verworfen, ein gemeinsames Passwort ohne Identität, Widerruf und zweiten Faktor.
+2. Nur Passkeys/WebAuthn: sicherer, braucht aber eine eigene CBOR-/COSE-Prüfung oder neue Abhängigkeiten und eine Wiederherstellung bei Geräteverlust. Für später vorgesehen.
+3. **Gewählt:** Konten mit argon2id-Passwort und TOTP (RFC 6238) als Pflichtfaktor, gebunden an die vorhandenen verwalteten Identitäten.
+
+Ablauf:
+
+- `urbackupos-server console-account-create --config C --id I --role R [--sources …] [--repos …]` liest das Passwort von der Standardeingabe (nie aus Argumenten, nie in der Ausgabe). Es legt eine aktive Identität mit Rolle Administrator, Backupoperator oder Auditor an und ein Konsolen-Credential, das wie ein Zertifikatsfingerabdruck in `identity_credentials` steht. Agentenrollen sind ausgeschlossen. Ereignis `identity.enrolled`.
+- `console-account-reset` setzt ein neues Passwort, entfernt den Faktor und hebt eine Sperre auf (`credential.rotated`).
+- Konfiguration: `console_accounts: true` verlangt `web_listen` und `managed_identities` und schließt `test_password_login` aus.
+- Erste Anmeldung: Passwort ohne Code öffnet eine Sitzung, die nur `/admin/factor` und Abmelden erreicht. Die Seite zeigt den Schlüssel als Text (die CSP erlaubt keine Bilder). Nach Bestätigung mit einem gültigen Code endet die Sitzung; danach gilt nur Passwort und Code.
+- Jede Anfrage liest das Sitzungs-Credential und prüft es frisch mit `AuthenticateIdentity` (Widerruf, Gültigkeit, genau ein aktives Credential). Ein widerrufenes Konto verliert den Zugang mit der nächsten Anfrage.
+- Sitzungen, CSRF, 30 Minuten Laufzeit und 5 Minuten Leerlauf kommen aus dem gemeinsamen `access.Sessions`; neu ist nur die Bindung an eine Verbindung ohne Zertifikat auf dem konfigurierten Host.
+
+## Verpflichtende Sicherheitsbewertung
+
+1. Schutzgüter: Steuerzustand und Rechte der Konsole; über sie Restore- und Löschaufträge. Keine Backupschlüssel werden ausgegeben.
+2. Vertrauensgrenzen: Browser zu Web-Listener (Server-TLS, HSTS). Der Web-Listener bedient nur `/` und `/admin/`; API und Agenten bleiben auf dem mTLS-Listener.
+3. Angreifer/Fehler: Passwortraten (fünf Fehlversuche sperren das Konto fünf Minuten, unbekannte Konten kosten dieselbe argon2id-Arbeit, eine einzige Fehlermeldung für alle Ablehnungen); Codewiederholung (verwendeter Zeitschritt wird gespeichert und nie wieder angenommen); gestohlener Sitzungscookie (`__Host-`, HttpOnly, SameSite=Strict, kurze Laufzeit, frische Identitätsprüfung); CSRF (gemeinsamer Origin-/Token-Schutz); Widerruf (sofort wirksam).
+4. Rechte und Secrets: argon2id m=64 MiB, t=3, p=2; nur genau diese Parameter werden akzeptiert. Das TOTP-Geheimnis liegt im Klartext in der Zustandsdatenbank, weil der Server es zur Prüfung braucht; die Datenbank liegt im verschlüsselten Dienstbereich und ist root-/dienstexklusiv. Passwörter nie in Argumenten, Logs oder Ausgaben.
+5. Datenerhalt: Keine Auswirkung auf Backups, Sperren oder Jobzustand. Schema 21 ergänzt nur `console_accounts`; Migration aus 20 verifiziert.
+6. Wiederherstellung: Bei Faktorverlust setzt ein Operator mit Shellzugang `console-account-reset`. Der mTLS-Weg mit Zertifikat bleibt als zweiter Zugang.
+7. Gegenmaßnahmen und Alternativen: siehe 3. WebAuthn ist sicherer gegen Phishing und folgt später auf denselben Konten.
+8. Restrisiken:
+   - Erstanmeldung vertraut dem Passwortinhaber (wer das Startpasswort kennt, richtet den Faktor ein). Startpasswort deshalb über einen sicheren Kanal übergeben und sofort anmelden.
+   - TOTP ist nicht phishingresistent.
+   - Ein Angreifer mit Lesezugriff auf die Zustandsdatenbank kann TOTP-Codes erzeugen; er bräuchte zusätzlich das Passwort.
+   - Die Sperre gilt pro Konto, nicht pro Quelladresse: Ein Angreifer kann ein bekanntes Konto wiederholt für fünf Minuten sperren. Der mTLS-Weg bleibt davon unberührt. Eine Drosselung pro Quelladresse ist ein Folgepunkt.
+   - Das TOTP-Geheimnis liegt auch in jeder Sicherung des Zustandsverzeichnisses.
+   - Ein Code des nächsten Zeitschritts sperrt den aktuellen Code bis zu 30 Sekunden (Wiederholungsschutz), nur ein Komfortnachteil.
+
+Nachbesserungen aus dem Review auf der .68: Das Anmeldeformular verlangt den eigenen `Origin`, damit fremde Seiten kein Fehlversuchsbudget verbrauchen. Der Web-Listener hat ein eigenes Limit von 4 gleichzeitigen Anfragen, damit argon2id-Prüfungen nie die Plätze von Agenten und API belegen.
+
+## Nachweis und Freigabe
+
+- `internal/state`: `TestConsoleAccountPasswordFactorLockoutAndRevocation` (Passwort, Faktor, Sperre, Wiederholung, Widerruf).
+- `internal/server`: `TestConsoleAccountLoginNeedsOwnOrigin`, `TestConsoleAccountLoginNeedsFactorAndFreshIdentity` (echter TLS-Web-Listener: ohne Sitzung zur Anmeldung, falsches Passwort und unbekanntes Konto 401, erst Faktor, CSRF-Schutz, Sitzungsende nach Einrichtung, Code nötig, Codewiederholung abgelehnt, Widerruf wirkt sofort); `TestConsoleAccountsConfigurationIsStrict`.
+- `urbackupos-server`: `TestConsoleAccountCommandsKeepPasswordOutOfOutput`.
+- Offen: Lauf auf der .68 (`make ci-local`), Browserprobe der neuen Seiten in Deutsch/Englisch und Dark/Light, Laborlauf auf der .173. Keine Produktfreigabe aus diesen Tests.
