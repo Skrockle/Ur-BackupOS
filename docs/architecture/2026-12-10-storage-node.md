@@ -25,7 +25,7 @@ Folgen:
 - **Systemplatte:** Ein kleiner USB-3-Stick oder besser eine USB-SSD am hinteren Port (A11: wenig Schreiblast; Journal im RAM/begrenzt). So bleiben alle sechs Schächte für Daten frei.
 - **RAM auf 8 GB aufrüsten** (2 × 4 GB DDR3L-1333 SO-DIMM, wenige Euro). 2 GB reichen für Betriebssystem + XFS, aber nicht mit Reserve für RustFS mit Erasure Coding über sechs Platten (RustFS nennt 1 GB als Testminimum).
 - **Kein AES-NI:** Deshalb liegt **keine Plattenverschlüsselung (LUKS) auf dem Node** (§3.4); alle Verschlüsselung der Daten geschieht vor dem Versand. Übrig bleibt TLS für den Transport: TLS 1.3 mit ChaCha20-Poly1305 (läuft ohne AES-Befehle schnell) und Durchsatz messen (§6).
-- **Vier Netzports** werden nicht gebündelt, sondern einzeln mit eigener IP betrieben (§3.3).
+- **Vier Netzports** werden nicht gebündelt, sondern einzeln mit eigener IP im selben Netz betrieben (§3.3).
 
 ## 2. XFS und RustFS auf dem Node: ja, aber als eigener Speicherort
 
@@ -85,16 +85,31 @@ restic arbeitet bereits so, wie es hier gewünscht ist: Es zerlegt, dedupliziert
 
 ### 3.3 Mehrere Netzports statt LACP
 
-Statt die vier 1-GbE-Ports zu bündeln, verteilt der Hauptserver die Arbeit selbst auf mehrere Verbindungen:
+Statt Ports zu bündeln, verteilt der Hauptserver die Arbeit selbst auf mehrere Verbindungen. Grundannahme (Justus, 10.12.): **alle Ports beider Seiten liegen im selben Netz** (ein gemeinsames /24 am Switch), jeder Port mit eigener IP. Der Node hat 4 × 1 GbE, der Hauptserver entweder ebenfalls 4 × 1 GbE oder 2 × 10 GbE. **Adressen und Portzahl sind Konfiguration**, nichts davon ist im Code fest; Beispiele unten sind nur Beispiele.
 
-- **Jeder Port eine eigene IP.** Am einfachsten je Port ein eigenes kleines Netz (vier /30- oder /29-Netze bzw. VLANs). Der Hauptserver braucht entsprechend genug Bandbreite zum Switch (2,5 oder 10 GbE) oder eigene Ports.
-- **RustFS lauscht auf allen vier Adressen.** Jede Adresse ist ein gleichwertiger Zugang zur selben Instanz; RustFS selbst merkt davon nichts.
-- **Das Gateway der Appliance hält eine Liste von Endpunkten** (die vier IPs mit demselben Zertifikat, alle IPs als SAN) und einen Pool von Verbindungen je Endpunkt. Jede S3-Anfrage (ein Pack = ein PUT) geht über die nächste freie Verbindung, reihum über die Ports. Ein Pack wird nie aufgeteilt; Parallelität entsteht durch mehrere Packs gleichzeitig (restic `-o s3.connections`, Vorschlag 8).
-- **Ausfall eines Ports:** Der Endpunkt wird nach Fehlern für eine Weile gesperrt, die Anfrage auf einem anderen Port wiederholt (S3-PUTs eines Packs sind wiederholbar, Erfolg erst nach bestätigtem Abschluss, SEC-012). Das ersetzt die Failover-Funktion von LACP ohne Switch-Konfiguration.
-- **Rückweg (Restore, Lesen):** Liegen mehrere IPs im selben Netz, braucht der Node Policy-Routing je Quell-IP und `arp_ignore=1`/`arp_announce=2`, damit Antworten über denselben Port zurückgehen. Getrennte Netze je Port vermeiden das; deshalb sind sie die Empfehlung.
-- Restore liest ebenfalls parallel über alle Ports; der Gewinn hängt dort vor allem an der Plattenleistung.
+**Pfade als Paare.** Die Konfiguration nennt eine Liste von Pfaden, jeder Pfad ein Paar *(lokale IP des Hauptservers → IP eines Node-Ports)*:
 
-**Erwartung, ehrlich:** 4 × 1 GbE sind rund 450 MB/s. Ob der J1900 TLS, Erasure Coding (4+2 → 1,5-fache Schreibmenge) und Bitrot-Hashes in dieser Höhe schafft, ist ungewiss; realistisch ist ein Ziel von 200–300 MB/s. Der Messplan in §6 klärt, ob zwei oder vier Ports sinnvoll sind.
+| Hauptserver | Pfade (Beispiel: Node-Ports `.10`, `.11`, `.13`, `.14`, Hauptserver-Ports nach gleichem Muster) |
+| --- | --- |
+| 4 × 1 GbE | je ein Hauptserver-Port zu je einem Node-Port: 4 getrennte Wege, keiner teilt sich einen Port |
+| 2 × 10 GbE | jeder 10-GbE-Port bedient zwei Node-Ports: 4 Pfade, Engpass bleibt das 1 GbE je Node-Port |
+
+**Wie die Verbindung wirklich über den gewünschten Port läuft.** Liegen mehrere Schnittstellen im selben Netz, schickt Linux ohne Zusatzregeln alles über *eine* Schnittstelle (die erste passende Route) und beantwortet ARP-Anfragen für jede IP auf jeder Schnittstelle („ARP flux“). Dann liefen alle Pfade faktisch über einen Port. Deshalb auf **beiden** Seiten:
+
+1. **Quell-IP je Verbindung festlegen:** Das Gateway (Go) öffnet jede Verbindung mit `net.Dialer{LocalAddr: <lokale IP des Pfads>}` zur Ziel-IP des Pfads.
+2. **Policy-Routing je IP:** pro Schnittstelle eine eigene Routingtabelle mit der Netzroute über genau diese Schnittstelle und eine Regel „von dieser IP → diese Tabelle“ (`ip rule add from <IP> table <N>`; unter Rocky dauerhaft über NetworkManager `ipv4.routing-rules`/`ipv4.route-table`). So verlässt ein Paket mit Quell-IP X immer die Schnittstelle von X, auch die Antworten des Nodes beim Restore.
+3. **ARP sauber halten:** `net.ipv4.conf.all.arp_ignore=1` und `arp_announce=2`, damit jede IP nur über ihre eigene Schnittstelle (eigene MAC) beantwortet wird; der Switch lernt so je IP den richtigen Port. `rp_filter` auf 2 (lose), damit Policy-Routing nicht von der Rückwegprüfung verworfen wird.
+4. **Selbstprüfung beim Start:** Das Gateway prüft je Pfad mit einer Routenabfrage (Äquivalent zu `ip route get <Ziel> from <Quelle>`), dass die erwartete Schnittstelle herauskommt, und meldet einen falsch eingerichteten Pfad als Fehler statt still über einen anderen Port zu laufen. Der Node-Helfer `urbackupos-node` richtet seine Seite (Regeln, sysctl) aus derselben Pfadliste ein.
+
+**Verteilung und Ausfall.**
+
+- **RustFS lauscht auf allen Node-Adressen.** Jede Adresse ist ein gleichwertiger Zugang zur selben Instanz; RustFS merkt davon nichts. Das TLS-Zertifikat des Nodes trägt alle konfigurierten IPs als SAN.
+- **Das Gateway hält je Pfad einen Pool von Verbindungen.** Jede S3-Anfrage (ein Pack = ein PUT) geht über die nächste freie Verbindung, reihum über die Pfade. Ein Pack wird nie aufgeteilt; Parallelität entsteht durch mehrere Packs gleichzeitig (restic `-o s3.connections`, Vorschlag 8, also 2 je Pfad).
+- **Ausfall eines Ports oder Kabels:** Der Pfad wird nach Fehlern für eine Weile gesperrt, die Anfrage auf einem anderen Pfad wiederholt (PUTs eines Packs sind wiederholbar, Erfolg erst nach bestätigtem Abschluss, SEC-012). Das ersetzt die Failover-Funktion von LACP ohne Switch-Konfiguration.
+- Restore liest ebenfalls parallel über alle Pfade; der Gewinn hängt dort vor allem an der Plattenleistung des Nodes.
+- Der übrige Verkehr des Hauptservers (Agenten, Weboberfläche) bleibt unberührt: Die Regeln greifen nur für Pakete mit den Pfad-Quell-IPs.
+
+**Erwartung, ehrlich:** 4 × 1 GbE am Node sind rund 450 MB/s, gleich ob der Hauptserver 4 × 1 GbE oder 2 × 10 GbE hat. Ob der J1900 TLS, Erasure Coding (4+2 → 1,5-fache Schreibmenge) und Bitrot-Hashes in dieser Höhe schafft, ist ungewiss; realistisch ist ein Ziel von 200–300 MB/s. Der Messplan in §6 klärt, ob zwei oder vier Ports sinnvoll sind.
 
 ### 3.3a Anmeldung mit Zertifikaten (#105)
 
@@ -168,18 +183,18 @@ Der Node darf nach dem [Energievertrag](2026-10-28-energy-policy.md) schlafen. D
 
 1. Betriebssystem: Rocky 9 (empfohlen) oder AlmaLinux 10 v2.
 2. Laufzeit des Node-Zertifikats (Vorschlag 7 Tage, aktive Erneuerung durch den Hauptserver).
-3. Netzaufbau für die vier Ports: getrennte Netze je Port (empfohlen) oder ein Netz mit Policy-Routing; und ob der Hauptserver dafür genug Bandbreite zum Switch hat.
+3. ~~Netzaufbau~~ entschieden (10.12.): alle Ports im selben Netz, Policy-Routing und ARP-Einstellungen nach §3.3; Hauptserver 4 × 1 GbE oder 2 × 10 GbE. Konkrete Adressen sind Konfiguration.
 4. Ob der Node von Anfang an schlafen darf oder zuerst dauerhaft läuft (empfohlen: zuerst dauerhaft).
 
 ## 6. Nachweisplan (vor jeder Implementierung)
 
 1. **Hardware-Probe:** RAM auf 8 GB, Rocky 9 Minimal von USB-SSD booten, BIOS-Bootreihenfolge und DOM-Rückweg prüfen, `lscpu` (Flags).
 2. **CPU-Grenzen einzeln:** `openssl speed -evp chacha20-poly1305` und `aes-256-gcm` (TLS je Kern), Plattendurchsatz je HDD mit `fio` (sequentiell, 64-MiB-Blöcke), RustFS-EC-Kodierung über die Admin-Metriken.
-3. **Netz einzeln und parallel:** `iperf3` je Port, dann alle vier Ports gleichzeitig (vier Server-Instanzen auf dem Node). Erwartung ~110 MB/s je Port.
+3. **Netz einzeln und parallel:** `iperf3` je Pfad mit fester Quell-IP (`-B`), dann alle vier Pfade gleichzeitig (vier Server-Instanzen auf dem Node). Erwartung ~110 MB/s je Pfad. Mit `ip -s link` bzw. `/sys/class/net/*/statistics` auf **beiden** Seiten belegen, dass jeder Pfad wirklich über seinen eigenen Port läuft (kein ARP flux, keine Sammelroute). Für beide Hauptserver-Varianten: 4 × 1 GbE (ein Port je Pfad) und 2 × 10 GbE (zwei Pfade je Port).
 4. **RustFS-Probe:** gepinntes Binary startet auf EL9/J1900 (keine illegal instruction, glibc passt), EC:2 über die Node-Platten, Leerlauf-RSS < 1 GiB.
-5. **Ende-zu-Ende-Durchsatz** mit restic (`--pack-size 64`) über TLS: 1, 2 und 4 Ports, jeweils 4/8/16 Verbindungen. Ziel: ≥ 200 MB/s schreibend mit 4 Ports; notiert werden MB/s, CPU-Last des Nodes je Kern und welcher Teil (TLS, EC, Platten) zuerst sättigt.
+5. **Ende-zu-Ende-Durchsatz** mit restic (`--pack-size 64`) über TLS: 1, 2 und 4 Pfade, jeweils 4/8/16 Verbindungen, für beide Hauptserver-Varianten. Ziel: ≥ 200 MB/s schreibend mit 4 Ports; notiert werden MB/s, CPU-Last des Nodes je Kern und welcher Teil (TLS, EC, Platten) zuerst sättigt.
 6. **Funktion:** restic-Backup und Restore über den Hauptserver auf den Node; Object Lock / per-Source-IAM wie auf dem Hauptpool.
-7. **Ausfälle:** Kabel eines Ports ziehen während eines Backups (Weiterlauf ohne Fehler), Node aus während Backup und Restore, Plattenersatz mit Heal, Neustart von Node und Hauptserver.
+7. **Ausfälle:** Kabel eines Ports ziehen während eines Backups, auf Node- und auf Hauptserver-Seite (Weiterlauf ohne Fehler, Pfad wird gesperrt und nach Rückkehr wieder genutzt), absichtlich falsch eingerichteter Pfad (Selbstprüfung meldet ihn), Node aus während Backup und Restore, Plattenersatz mit Heal, Neustart von Node und Hauptserver.
 8. Ergebnis: Werte in ein Laborprotokoll unter `docs/development/`; reißt Schritt 4 oder 5 die Grenzen, Wechsel auf Option C prüfen.
 
 ## Quellen
