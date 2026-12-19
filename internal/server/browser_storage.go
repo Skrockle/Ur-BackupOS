@@ -18,6 +18,74 @@ type browserStoragePool struct {
 	Engine, Status, ReadQuorum, WriteQuorum, Missing, Unavailable string
 	Buckets, Objects, DataSize, Usable                            string
 	Sets                                                          []browserStorageSet
+	Recovery                                                      *browserRecovery
+}
+
+// browserRecovery is the replacement recovery panel. Attention marks any
+// state that needs an operator: a blocked, failed or unknown generation, or a
+// drive online without an engine identity.
+type browserRecovery struct {
+	Summary      string
+	Attention    bool
+	Definitive   string
+	Unidentified string
+	Records      []browserRecoveryRecord
+	Blocked      []browserRecoveryBlock
+}
+
+type browserRecoveryRecord struct{ State, Targets, Reason string }
+type browserRecoveryBlock struct{ Reason, Since, Reserves string }
+
+var recoveryStateLabels = map[string]string{
+	"waiting_for_replacement": "Wartet auf Ersatz",
+	"running":                 "Läuft",
+	"incomplete":              "Unvollständig",
+	"unrecoverable":           "Nicht wiederherstellbar",
+	"cleanup_pending":         "Aufräumen ausstehend",
+	"completed":               "Abgeschlossen",
+	"unknown":                 "Unbekannt",
+}
+
+func recoveryView(v browserView, r *storageRecovery) *browserRecovery {
+	out := &browserRecovery{Definitive: v.Text("Nein"), Unidentified: v.Text("Unbekannt")}
+	if r.Definitive {
+		out.Definitive = v.Text("Ja")
+	}
+	open := 0
+	for _, rec := range r.Records {
+		out.Records = append(out.Records, browserRecoveryRecord{State: v.Text(recoveryStateLabels[rec.State]), Targets: v.Number(rec.Targets), Reason: rec.Reason})
+		switch rec.State {
+		case "completed":
+		case "unrecoverable", "incomplete", "unknown":
+			out.Attention = true
+			open++
+		default:
+			open++
+		}
+	}
+	for _, b := range r.Blocked {
+		reserves := v.Text("Nein")
+		if b.ReservesTargets {
+			reserves = v.Text("Ja")
+		}
+		out.Blocked = append(out.Blocked, browserRecoveryBlock{Reason: b.Reason, Since: v.Date(b.Since), Reserves: reserves})
+		out.Attention = true
+	}
+	if r.UnidentifiedDrives != nil {
+		out.Unidentified = v.Number(*r.UnidentifiedDrives)
+		out.Attention = out.Attention || *r.UnidentifiedDrives > 0
+	}
+	switch {
+	case out.Attention:
+		out.Summary = v.Text("Braucht Aufmerksamkeit")
+	case open > 0:
+		out.Summary = v.Text("Ersatz läuft")
+	case !r.Definitive:
+		out.Summary = v.Text("Nicht bestätigt")
+	default:
+		out.Summary = v.Text("Kein Ersatz offen")
+	}
+	return out
 }
 
 type browserStorageSet struct {
@@ -153,6 +221,9 @@ func poolView(v browserView, obs storageObservation) *browserStoragePool {
 	out := &browserStoragePool{Engine: p.Engine, ReadQuorum: yesNo(v, p.ReadQuorum), WriteQuorum: yesNo(v, p.WriteQuorum), Missing: countText(v, p.MissingDrives), Unavailable: countText(v, p.UnavailableDrives)}
 	if p.Version != "" {
 		out.Engine += " " + p.Version
+	}
+	if p.Recovery != nil {
+		out.Recovery = recoveryView(v, p.Recovery)
 	}
 	out.Buckets, out.Objects, out.DataSize, out.Usable = countText(v, intPtr(p.Buckets)), countText(v, intPtr(p.Objects)), v.Text("Unbekannt"), v.Text("Unbekannt")
 	if p.DataBytes != nil {

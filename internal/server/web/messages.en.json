@@ -674,5 +674,22 @@
   "Übernommen": "Applied",
   "Speicherlimits benötigen Administratorrechte im Normalbetrieb.": "Storage limits require administrator rights in normal operation.",
   "Speicherlimit zwischen 1 GB und 1 PB angeben, 0 entfernt das Limit.": "Enter a storage limit between 1 GB and 1 PB; 0 removes the limit.",
-  "Sicherungsziel im RustFS-Pool der Appliance.": "Backup target in the appliance's RustFS pool."
+  "Sicherungsziel im RustFS-Pool der Appliance.": "Backup target in the appliance's RustFS pool.",
+  "Braucht Aufmerksamkeit": "Needs attention",
+  "Ersatz läuft": "Replacement running",
+  "Kein Ersatz offen": "No open replacement",
+  "Blockiert seit": "Blocked since",
+  "Blockierte Wiederherstellungen": "Blocked recoveries",
+  "Clusterweit bestätigt": "Confirmed cluster-wide",
+  "Datenträger ohne Speicherkennung": "Drives without storage identity",
+  "Ersatzvorgänge": "Replacement operations",
+  "Grund": "Reason",
+  "Hält Zielplätze": "Holds target slots",
+  "Plattenersatz": "Disk replacement",
+  "Stand der Wiederherstellung nach einem Plattentausch, wie der Speicher ihn meldet. Online-Zähler zeigen nur die Verbindung, nicht den Abschluss.": "Recovery after a disk swap as the storage reports it. Online counts show connectivity, not completion.",
+  "Zielplätze": "Target slots",
+  "Wartet auf Ersatz": "Waiting for replacement",
+  "Unvollständig": "Incomplete",
+  "Nicht wiederherstellbar": "Unrecoverable",
+  "Aufräumen ausstehend": "Cleanup pending"
 }
