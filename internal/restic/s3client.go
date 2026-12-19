@@ -3,107 +3,30 @@ package restic
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"ur-backupos/internal/s3sign"
 )
 
-// s3QueryPair is one canonicalized query parameter: the value may be empty and
-// the '=' is kept (the MinIO-compatible form).
-type s3QueryPair struct {
-	Key   string
-	Value string
-}
+// s3QueryPair is one canonicalized query parameter (see s3sign.Pair).
+type s3QueryPair = s3sign.Pair
 
-// s3URIEncode encodes one query component per the AWS form: unreserved
-// characters stay, everything else becomes %XX.
-func s3URIEncode(value string) string {
-	var b strings.Builder
-	for _, r := range []byte(value) {
-		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_' || r == '~' {
-			b.WriteByte(r)
-			continue
-		}
-		fmt.Fprintf(&b, "%%%02X", r)
-	}
-	return b.String()
-}
+func s3URIEncode(value string) string { return s3sign.URIEncode(value) }
 
-type s3SignedRequestResult struct {
-	CanonicalQuery string
-	Headers        map[string]string
-}
+type s3SignedRequestResult = s3sign.Result
 
-// s3SignedRequest builds the SigV4 signature for one request: every query pair
-// is canonicalized as k=v (an empty value keeps the '='), sorted, URI-encoded,
-// and the SAME canonical query is used in the URL (the MinIO-compatible form —
-// the SigV4-spec form without '=' fails against the pinned backend with 403).
-// The returned headers carry x-amz-date, x-amz-content-sha256, the lowercased
-// extra headers and the Authorization; the host is set on the request itself.
+// s3SignedRequest builds the SigV4 signature for one request (see s3sign.Sign).
 func s3SignedRequest(method, host, path string, query []s3QueryPair, extra map[string]string, payload []byte, access, secret string, now time.Time) s3SignedRequestResult {
-	pairs := make([][2]string, 0, len(query))
-	for _, q := range query {
-		pairs = append(pairs, [2]string{s3URIEncode(q.Key), s3URIEncode(q.Value)})
-	}
-	sort.Slice(pairs, func(i, j int) bool {
-		if pairs[i][0] != pairs[j][0] {
-			return pairs[i][0] < pairs[j][0]
-		}
-		return pairs[i][1] < pairs[j][1]
-	})
-	parts := make([]string, 0, len(pairs))
-	for _, p := range pairs {
-		parts = append(parts, p[0]+"="+p[1])
-	}
-	canonicalQuery := strings.Join(parts, "&")
-	amzDate := now.UTC().Format("20060102T150405Z")
-	datestamp := now.UTC().Format("20060102")
-	payloadSum := sha256.Sum256(payload)
-	payloadHash := hex.EncodeToString(payloadSum[:])
-	headers := map[string]string{
-		"x-amz-content-sha256": payloadHash,
-		"x-amz-date":           amzDate,
-	}
-	for k, v := range extra {
-		headers[strings.ToLower(k)] = v
-	}
-	names := make([]string, 0, len(headers))
-	for n := range headers {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	canonicalHeaders := ""
-	for _, n := range names {
-		canonicalHeaders += n + ":" + headers[n] + "\n"
-	}
-	signedHeaders := strings.Join(names, ";")
-	canonicalRequest := strings.Join([]string{method, path, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash}, "\n")
-	sum := sha256.Sum256([]byte(canonicalRequest))
-	scope := datestamp + "/us-east-1/s3/aws4_request"
-	stringToSign := strings.Join([]string{"AWS4-HMAC-SHA256", amzDate, scope, hex.EncodeToString(sum[:])}, "\n")
-	hmacFn := func(key, data []byte) []byte {
-		mac := hmac.New(sha256.New, key)
-		mac.Write(data)
-		return mac.Sum(nil)
-	}
-	kDate := hmacFn([]byte("AWS4"+secret), []byte(datestamp))
-	kRegion := hmacFn(kDate, []byte("us-east-1"))
-	kService := hmacFn(kRegion, []byte("s3"))
-	kSigning := hmacFn(kService, []byte("aws4_request"))
-	signature := hex.EncodeToString(hmacFn(kSigning, []byte(stringToSign)))
-	headers["Authorization"] = "AWS4-HMAC-SHA256 Credential=" + access + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature
-	return s3SignedRequestResult{CanonicalQuery: canonicalQuery, Headers: headers}
+	return s3sign.Sign(method, host, path, query, extra, payload, access, secret, now)
 }
 
 // s3ObjectLockConfigXML carries the proven form (RustFS 1.0.5): without xmlns,
@@ -242,7 +165,7 @@ func (p *s3Provisioner) provision(ctx context.Context, bucket string, contract *
 		if status != 200 {
 			return fmt.Errorf("bucket create with lock header: HTTP %d: %s", status, s3Truncate(body))
 		}
-		status, body, err = p.request(ctx, "PUT", "/"+bucket, []s3QueryPair{{"object-lock", ""}}, nil,
+		status, body, err = p.request(ctx, "PUT", "/"+bucket, []s3QueryPair{{Key: "object-lock"}}, nil,
 			s3ObjectLockConfigXML(contract.Mode, contract.Days))
 		if err != nil {
 			return err
@@ -256,7 +179,7 @@ func (p *s3Provisioner) provision(ctx context.Context, bucket string, contract *
 
 // verifyLock reads the object-lock configuration and enforces the contract.
 func (p *s3Provisioner) verifyLock(ctx context.Context, bucket string, contract *S3ObjectLockContract) error {
-	status, body, err := p.request(ctx, "GET", "/"+bucket, []s3QueryPair{{"object-lock", ""}}, nil, nil)
+	status, body, err := p.request(ctx, "GET", "/"+bucket, []s3QueryPair{{Key: "object-lock"}}, nil, nil)
 	if err != nil {
 		return err
 	}
@@ -273,4 +196,16 @@ func (p *s3Provisioner) verifyLock(ctx context.Context, bucket string, contract 
 		return fmt.Errorf("object lock mismatch for %s: Days=%q, want %d", bucket, daysText, contract.Days)
 	}
 	return nil
+}
+
+// ProvisionS3Bucket creates or verifies one per-source bucket with the
+// contracted object lock under the maintenance identity. It is the same
+// fail-closed path the adapter owner runs at initialization: a missing bucket
+// is created with the lock, an existing one must already carry the contract.
+func ProvisionS3Bucket(ctx context.Context, endpoint, caPath string, access, secret []byte, bucket string, contract S3ObjectLockContract) error {
+	if !s3EndpointValid(endpoint) || !s3BucketValid(bucket) || !s3ObjectLockContractValid(contract) || len(access) < 1 || len(secret) < 1 {
+		return ErrUnavailable
+	}
+	p := &s3Provisioner{endpoint: endpoint, caPath: caPath, access: string(access), secret: string(secret)}
+	return p.provision(ctx, bucket, &contract)
 }

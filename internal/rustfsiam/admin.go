@@ -1,0 +1,194 @@
+// Package rustfsiam manages the per-source RustFS identities of the S3
+// backend: one user with one append-only policy per source (SEC-007). It
+// talks only to the documented RustFS admin path /rustfs/admin/v3 with the
+// maintenance identity and never prints or logs a key.
+package rustfsiam
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"ur-backupos/internal/s3sign"
+)
+
+const adminPrefix = "/rustfs/admin/v3"
+
+// ErrAdmin is the fail-closed answer for any unexpected admin response. The
+// message carries the HTTP status and a short engine reason, never a key.
+var ErrAdmin = errors.New("rustfs admin request rejected")
+
+// Admin is a client for the RustFS admin API under one maintenance identity.
+type Admin struct {
+	endpoint, host string
+	access, secret string
+	client         *http.Client
+}
+
+// NewAdmin binds the client to the pinned TLS endpoint (https://host[:port])
+// and trusts only the CA in caPath. httpClient replaces the transport in tests.
+func NewAdmin(endpoint, caPath string, access, secret []byte, httpClient *http.Client) (*Admin, error) {
+	host, ok := strings.CutPrefix(endpoint, "https://")
+	if !ok || host == "" || strings.ContainsAny(host, "@/ \t\r\n\x00") || len(access) < 1 || len(secret) < 1 {
+		return nil, ErrAdmin
+	}
+	if httpClient == nil {
+		pem, err := os.ReadFile(caPath)
+		if err != nil {
+			return nil, err
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, ErrAdmin
+		}
+		httpClient = &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}, Timeout: 30 * time.Second}
+	}
+	return &Admin{endpoint: endpoint, host: host, access: string(access), secret: string(secret), client: httpClient}, nil
+}
+
+func (a *Admin) do(ctx context.Context, method, op string, query []s3sign.Pair, payload []byte) (int, []byte, error) {
+	path := adminPrefix + "/" + op
+	signed := s3sign.Sign(method, a.host, path, query, nil, payload, a.access, a.secret, time.Now().UTC())
+	target := a.endpoint + path
+	if signed.CanonicalQuery != "" {
+		target += "?" + signed.CanonicalQuery
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Host = a.host
+	for k, v := range signed.Headers {
+		req.Header.Set(http.CanonicalHeaderKey(k), v)
+	}
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp.StatusCode, body, err
+}
+
+// expectOK maps anything but 200 to ErrAdmin with the status and a bounded,
+// printable engine reason.
+func expectOK(op string, status int, body []byte, err error) error {
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrAdmin, op, err)
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("%w: %s: HTTP %d: %s", ErrAdmin, op, status, reason(body))
+	}
+	return nil
+}
+
+func reason(body []byte) string {
+	if len(body) > 160 {
+		body = body[:160]
+	}
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e {
+			return ' '
+		}
+		return r
+	}, string(body))
+}
+
+// PolicyExists reports whether a canned policy with this name exists.
+func (a *Admin) PolicyExists(ctx context.Context, name string) (bool, error) {
+	status, body, err := a.do(ctx, http.MethodGet, "list-canned-policies", nil, nil)
+	if err = expectOK("list-canned-policies", status, body, err); err != nil {
+		return false, err
+	}
+	var policies map[string]json.RawMessage
+	if json.Unmarshal(body, &policies) != nil {
+		return false, fmt.Errorf("%w: list-canned-policies: unreadable answer", ErrAdmin)
+	}
+	_, ok := policies[name]
+	return ok, nil
+}
+
+// AddPolicy stores a canned policy document under name.
+func (a *Admin) AddPolicy(ctx context.Context, name string, document []byte) error {
+	status, body, err := a.do(ctx, http.MethodPut, "add-canned-policy", []s3sign.Pair{{Key: "name", Value: name}}, document)
+	return expectOK("add-canned-policy", status, body, err)
+}
+
+// RemovePolicy deletes the canned policy name.
+func (a *Admin) RemovePolicy(ctx context.Context, name string) error {
+	status, body, err := a.do(ctx, http.MethodDelete, "remove-canned-policy", []s3sign.Pair{{Key: "name", Value: name}}, nil)
+	return expectOK("remove-canned-policy", status, body, err)
+}
+
+// UserExists reports whether a user with this access key exists, from the
+// engine's user list.
+func (a *Admin) UserExists(ctx context.Context, accessKey string) (bool, error) {
+	status, body, err := a.do(ctx, http.MethodGet, "list-users", nil, nil)
+	if err = expectOK("list-users", status, body, err); err != nil {
+		return false, err
+	}
+	var users map[string]json.RawMessage
+	if json.Unmarshal(body, &users) != nil {
+		return false, fmt.Errorf("%w: list-users: unreadable answer", ErrAdmin)
+	}
+	_, ok := users[accessKey]
+	return ok, nil
+}
+
+// AddUser creates an enabled user. On the /rustfs admin path the body is
+// plain JSON; only the MinIO-compatible path expects an encrypted payload.
+func (a *Admin) AddUser(ctx context.Context, accessKey string, secretKey []byte) error {
+	payload, err := json.Marshal(struct {
+		SecretKey string `json:"secretKey"`
+		Status    string `json:"status"`
+	}{string(secretKey), "enabled"})
+	if err != nil {
+		return err
+	}
+	defer clear(payload)
+	status, body, err := a.do(ctx, http.MethodPut, "add-user", []s3sign.Pair{{Key: "accessKey", Value: accessKey}}, payload)
+	return expectOK("add-user", status, body, err)
+}
+
+// RemoveUser deletes the user with this access key.
+func (a *Admin) RemoveUser(ctx context.Context, accessKey string) error {
+	status, body, err := a.do(ctx, http.MethodDelete, "remove-user", []s3sign.Pair{{Key: "accessKey", Value: accessKey}}, nil)
+	return expectOK("remove-user", status, body, err)
+}
+
+// AttachPolicy binds the canned policy to the user.
+func (a *Admin) AttachPolicy(ctx context.Context, accessKey, policy string) error {
+	status, body, err := a.do(ctx, http.MethodPut, "set-user-or-group-policy", []s3sign.Pair{{Key: "policyName", Value: policy}, {Key: "userOrGroup", Value: accessKey}, {Key: "isGroup", Value: "false"}}, nil)
+	return expectOK("set-user-or-group-policy", status, body, err)
+}
+
+// UserPolicy reads the policy the engine reports for the user.
+func (a *Admin) UserPolicy(ctx context.Context, accessKey string) (string, error) {
+	status, body, err := a.do(ctx, http.MethodGet, "user-info", []s3sign.Pair{{Key: "accessKey", Value: accessKey}}, nil)
+	if err = expectOK("user-info", status, body, err); err != nil {
+		return "", err
+	}
+	var info struct {
+		PolicyName string `json:"policyName"`
+		Status     string `json:"status"`
+	}
+	if json.Unmarshal(body, &info) != nil {
+		return "", fmt.Errorf("%w: user-info: unreadable answer", ErrAdmin)
+	}
+	if info.Status != "enabled" {
+		return "", fmt.Errorf("%w: user-info: user not enabled", ErrAdmin)
+	}
+	return info.PolicyName, nil
+}
