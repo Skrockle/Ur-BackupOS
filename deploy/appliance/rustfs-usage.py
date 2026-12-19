@@ -90,6 +90,40 @@ def bucket_details(use, ak, sk):
     return out
 
 
+STATES = {"waiting_for_replacement", "running", "incomplete", "unrecoverable", "cleanup_pending", "completed", "unknown"}
+
+
+def short(text):
+    text = "".join(c if " " <= c <= "~" else " " for c in str(text or ""))
+    return text[:160]
+
+
+def recovery(info, ak, sk):
+    """Replacement recovery view (observation v3 pool.recovery). The engine
+    asks admin:Heal for this read; without it the block is left out."""
+    rec = optional(lambda: get("/rustfs/admin/v4/heal/replacement-recovery", ak, sk))
+    if not isinstance(rec, dict):
+        return None
+    cluster = rec.get("cluster") or {}
+    out = {"definitive": cluster.get("definitive") is True, "records": [], "blocked": []}
+    for r in (cluster.get("records") or [])[:16]:
+        state = r.get("state")
+        out["records"].append({"state": state if state in STATES else "unknown",
+                               "targets": min(len(r.get("targetSlots") or []), 25),
+                               "reason": short(r.get("reason"))})
+    for b in (rec.get("localBlocked") or [])[:16]:
+        since = b.get("blockedSince")
+        if not isinstance(since, int) or since <= 0:
+            continue
+        out["blocked"].append({"reason": short(b.get("reason")) or "unknown",
+                               "since": datetime.datetime.fromtimestamp(since, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                               "reserves_targets": b.get("reservesTargets") is True})
+    drives = [d for s in (info.get("servers") or []) for d in (s.get("drives") or [])]
+    if drives:
+        out["unidentified_drives"] = sum(1 for d in drives if d.get("state") == "ok" and not d.get("uuid"))
+    return out
+
+
 def main():
     try:
         vals = [l.split("=", 1)[-1].strip() for l in open(KEYFILE).read().split("\n") if l.strip()]
@@ -105,6 +139,9 @@ def main():
                          ("used_raw_bytes", use.get("total_used_capacity"))):
             if isinstance(val, int) and val >= 0:
                 out[key] = val
+        rec = recovery(info, ak, sk)
+        if rec is not None:
+            out["recovery"] = rec
         details = bucket_details(use, ak, sk)
         if details:
             out["bucket_details"] = details
