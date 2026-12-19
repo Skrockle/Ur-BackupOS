@@ -192,3 +192,40 @@ func (a *Admin) UserPolicy(ctx context.Context, accessKey string) (string, error
 	}
 	return info.PolicyName, nil
 }
+
+// SetBucketQuota sets a hard quota in bytes on the bucket.
+func (a *Admin) SetBucketQuota(ctx context.Context, bucket string, bytes uint64) error {
+	payload, err := json.Marshal(struct {
+		Quota     uint64 `json:"quota"`
+		QuotaType string `json:"quota_type"`
+	}{bytes, "HARD"})
+	if err != nil {
+		return err
+	}
+	status, body, err := a.do(ctx, http.MethodPut, "quota/"+bucket, nil, payload)
+	return expectOK("set quota", status, body, err)
+}
+
+// ClearBucketQuota removes the bucket quota.
+func (a *Admin) ClearBucketQuota(ctx context.Context, bucket string) error {
+	status, body, err := a.do(ctx, http.MethodDelete, "quota/"+bucket, nil, nil)
+	return expectOK("clear quota", status, body, err)
+}
+
+// BucketQuota reads the hard quota in bytes; zero means no quota.
+func (a *Admin) BucketQuota(ctx context.Context, bucket string) (uint64, error) {
+	status, body, err := a.do(ctx, http.MethodGet, "quota/"+bucket, nil, nil)
+	if err = expectOK("get quota", status, body, err); err != nil {
+		return 0, err
+	}
+	var q struct {
+		Quota *uint64 `json:"quota"`
+	}
+	if json.Unmarshal(body, &q) != nil {
+		return 0, fmt.Errorf("%w: get quota: unreadable answer", ErrAdmin)
+	}
+	if q.Quota == nil {
+		return 0, nil
+	}
+	return *q.Quota, nil
+}

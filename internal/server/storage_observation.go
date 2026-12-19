@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/restic"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -48,7 +49,23 @@ type storagePool struct {
 	DataBytes    *uint64 `json:"data_bytes,omitempty"`
 	UsableBytes  *uint64 `json:"usable_bytes,omitempty"`
 	UsedRawBytes *uint64 `json:"used_raw_bytes,omitempty"`
+	// Buckets carries per-bucket engine facts, only what the read-only
+	// account could read. An absent field is unknown, never zero.
+	BucketDetails []storageBucket `json:"bucket_details,omitempty"`
 }
+
+// storageBucket is one bucket as the engine reported it.
+type storageBucket struct {
+	Name       string  `json:"name"`
+	SizeBytes  *uint64 `json:"size_bytes,omitempty"`
+	Objects    *uint64 `json:"objects,omitempty"`
+	QuotaBytes *uint64 `json:"quota_bytes,omitempty"`
+	LockMode   string  `json:"lock_mode,omitempty"`
+	LockDays   *int    `json:"lock_days,omitempty"`
+	Versioning string  `json:"versioning,omitempty"`
+}
+
+const maxStorageBuckets = 64
 
 // storageSet is one erasure set: its member slots and, only when confirmed
 // live by the engine, its parity count.
@@ -85,7 +102,7 @@ func readStorageObservation(path string) (storageObservation, error) {
 	if err != nil || !info.IsDir() || !privatefs.PrivateOwned(info) {
 		return obs, reject
 	}
-	data, err := privatefs.ReadPrivate(path, 8<<10)
+	data, err := privatefs.ReadPrivate(path, 32<<10)
 	if err != nil || strictjson.Decode(data, &obs) != nil || (obs.Version < 1 || obs.Version > 3) || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
 		return storageObservation{}, reject
 	}
@@ -154,6 +171,17 @@ func validStoragePool(obs storageObservation) bool {
 		if c != nil && (*c < 0 || *c > maxStorageSlots) {
 			return false
 		}
+	}
+	if len(p.BucketDetails) > maxStorageBuckets {
+		return false
+	}
+	names := map[string]bool{}
+	for _, b := range p.BucketDetails {
+		if !restic.S3BucketValid(b.Name) || names[b.Name] || (b.LockMode != "" && b.LockMode != "COMPLIANCE" && b.LockMode != "GOVERNANCE") ||
+			(b.LockDays != nil && (*b.LockDays < 1 || *b.LockDays > 36500)) || (b.Versioning != "" && b.Versioning != "Enabled" && b.Versioning != "Suspended") {
+			return false
+		}
+		names[b.Name] = true
 	}
 	known := map[int]bool{}
 	for _, d := range obs.Devices {

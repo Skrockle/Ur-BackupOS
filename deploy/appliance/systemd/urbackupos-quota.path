@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS bucket quota request from the console
+
+[Path]
+PathChanged=/var/lib/urbackupos-quota/request.json
+Unit=urbackupos-quota.service
+
+[Install]
+WantedBy=multi-user.target
