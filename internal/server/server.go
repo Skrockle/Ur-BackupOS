@@ -98,6 +98,10 @@ type Config struct {
 	// urbackupos-pool, and the directory below which the slots are mounted.
 	PoolSpoolDir  string `json:"pool_spool_dir,omitempty"`
 	PoolMountRoot string `json:"pool_mount_root,omitempty"`
+	// QuotaSpoolDir enables the bucket limit on S3 targets: a private spool
+	// directory shared with the root helper urbackupos-quota, which alone
+	// holds the engine key that may change a bucket quota.
+	QuotaSpoolDir string `json:"quota_spool_dir,omitempty"`
 }
 
 type Server struct {
@@ -394,6 +398,19 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if cfg.PoolSpoolDir != "" {
 			if browser.poolSpool, err = newPoolHandoff(cfg.PoolSpoolDir, cfg.PoolMountRoot); err != nil {
 				return nil, err
+			}
+		}
+		if cfg.QuotaSpoolDir != "" {
+			if browser.quota, err = newQuotaHandoff(cfg.QuotaSpoolDir); err != nil {
+				return nil, err
+			}
+		}
+		if cfg.LocalJobs != nil && cfg.LocalJobs.S3 != nil {
+			browser.targetBuckets = map[string][]string{}
+			for _, binding := range cfg.LocalJobs.S3.Bindings {
+				if !contains(browser.targetBuckets[binding.RepositoryID], binding.Bucket) {
+					browser.targetBuckets[binding.RepositoryID] = append(browser.targetBuckets[binding.RepositoryID], binding.Bucket)
+				}
 			}
 		}
 		if cfg.FirewallSpoolDir != "" {
