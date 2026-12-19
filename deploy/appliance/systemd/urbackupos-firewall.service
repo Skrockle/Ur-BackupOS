@@ -4,7 +4,7 @@ Description=UrBackupOS firewall helper (applies one validated request)
 [Service]
 Type=oneshot
 # The last argument is the console port; the helper refuses any other port.
-ExecStart=/usr/local/libexec/urbackupos/urbackupos-firewall handle /var/lib/urbackupos-firewall/request.json /var/lib/urbackupos-firewall/status.json /run/urbackupos-firewall/trial.json 9301
+ExecStart=/usr/libexec/urbackupos/urbackupos-firewall handle /var/lib/urbackupos-firewall/request.json /var/lib/urbackupos-firewall/status.json /run/urbackupos-firewall/trial.json 9301
 RuntimeDirectory=urbackupos-firewall
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
