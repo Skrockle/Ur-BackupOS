@@ -58,6 +58,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "agent-provision" {
 		return runAgentProvision(ctx, args[1:], out)
 	}
+	if len(args) > 0 && args[0] == "s3-source-provision" {
+		return runS3SourceProvision(ctx, args[1:], out)
+	}
 	if len(args) > 0 && isPruneCommand(args[0]) {
 		return runPruneRequest(ctx, args, out)
 	}

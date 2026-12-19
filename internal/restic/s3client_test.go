@@ -11,7 +11,7 @@ import (
 // SigV4-spec form without '=' fails against the pinned backend with 403.
 func TestS3SignerCanonicalQueryUsesMinioForm(t *testing.T) {
 	result := s3SignedRequest("GET", "127.0.0.1:9110", "/b",
-		[]s3QueryPair{{"object-lock", ""}, {"list-type", "2"}},
+		[]s3QueryPair{{Key: "object-lock"}, {Key: "list-type", Value: "2"}},
 		nil, nil, "synthetic-access", "synthetic-secret", time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC))
 	if result.CanonicalQuery != "list-type=2&object-lock=" {
 		t.Fatalf("canonical query %q, want list-type=2&object-lock=", result.CanonicalQuery)

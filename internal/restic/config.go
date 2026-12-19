@@ -447,3 +447,10 @@ func openRuntime(c Config, manifest runtimeManifest, create bool) (*os.Root, *os
 	}
 	return root, guard, nil
 }
+
+// Exported forms of the S3 binding checks for the provisioning path, so a
+// provisioned identity always fits a binding the adapter accepts.
+func S3EndpointValid(endpoint string) bool                  { return s3EndpointValid(endpoint) }
+func S3BucketValid(bucket string) bool                      { return s3BucketValid(bucket) }
+func S3PrefixValid(prefix string) bool                      { return s3PrefixValid(prefix) }
+func S3ObjectLockContractValid(c S3ObjectLockContract) bool { return s3ObjectLockContractValid(c) }
