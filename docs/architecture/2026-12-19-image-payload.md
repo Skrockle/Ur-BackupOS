@@ -21,6 +21,8 @@ Im Image:
 - Dienstbenutzer `urbackupos` (sysusers.d), private Verzeichnisse per tmpfiles.d: Serverzustand `/srv/ubos/server` (Dienstebereich, überlebt einen Slotwechsel), Spools der Root-Helfer `/var/lib/urbackupos-firewall` und `-pool` (0700, Serverbenutzer, wie `server.go` verlangt).
 - `urbackupos-server.service`: läuft als `urbackupos`, `ProtectSystem=strict` mit genau diesen Schreibpfaden, `NoNewPrivileges`, `UMask=0077`. Aktiviert, startet aber nur mit `/srv/ubos/server/server.json` (`ConditionPathExists`), sonst still übersprungen.
 - Helfer-Units für Firewall und Pool liegen bei, ihre Pfad-Units bleiben aus (bewusste Aktivierung). Ihr Programmpfad ist jetzt `/usr/libexec/urbackupos/` statt `/usr/local/libexec/urbackupos/`; vorhandene Laborkopien auf der .173 sind davon nicht betroffen.
+- Dienstname der Speicher-Engine: Der Pool-Helfer erwartet `rustfs.service`; auf der .173 heißt der Labordienst `ubos-lab-rustfs.service`. Festlegung: Im Produkt heißt die Unit `rustfs.service` (folgt mit dem RustFS-Dienst im Image); das Labor setzt den Namen per Drop-in für `urbackupos-pool.service`, wie es die Unit vorsieht.
+- Das Zustandsverzeichnis `/srv/ubos/server` legt der Imagebau direkt auf dem Dienste-Dateisystem an. Zur Bootzeit läuft `systemd-tmpfiles-setup` schon vor dem Einhängen von `/srv/ubos` (der Mount ist `nofail`, darauf wartet `local-fs.target` nicht) und würde das Verzeichnis nur unter dem Mountpunkt anlegen.
 - Dritte Bootmarke `UBOS-IMAGE-PAYLOAD` auf der seriellen Konsole: läuft als Dienstbenutzer und meldet Benutzer, SELinux-Typ, Anzahl Programme, `urbackupos-server --version`, Besitz/Modus des Zustandsverzeichnisses, Aktivierung und Bedingungsergebnis der Server-Unit sowie den Zustand der Pfad-Units.
 
 ## Verpflichtende Sicherheitsbewertung
@@ -37,9 +39,17 @@ Im Image:
 ## Nachweis und Freigabe
 
 - `scripts/test_appliance_payload.py` (in `make ci-local`): Bau nur Komponenten und mit Engines, kanonisches und wiederholbares Manifest, Ablehnung bei falschem Engine-Digest, falscher Größe, Symlink, schmutzigem Checkout, vorhandenem Ausgabeverzeichnis; `verify` lehnt zusätzliche, fehlende, geänderte und verlinkte Dateien, nicht kanonisches Manifest, fehlende Komponente, unbekannte Namen und relative Pfade ab.
-- Laborlauf auf der .68 (Image mit Nutzlast, qemu/OVMF): Ergebnis wird im Abschnitt unten und in #33 nachgetragen.
+- Laborlauf auf der .68 (Image mit Nutzlast, qemu/OVMF): siehe unten; der Lauf am finalen Stand steht in #33.
 - Offen für Kriterium 3 und die Beta: **Ersteinrichtung** (Serverkonfiguration, Zustand, TLS, Client-CA/Zwischen-CA, erstes Konsolenkonto, Listen-Adresse bei DHCP), RustFS-Dienst und Datenpool im Image, Neustart/Persistenz, SSD-Profil, echte Hardware, Referenzstick.
 
 ## Laborlauf
 
-Noch nicht ausgeführt.
+19. Dezember 2026, Bauhost .68 (Rocky 10, Go aus ~/sdk/go), Stand cb38aab:
+
+- `make ci-local` grün (frischer Klon, 6 min 24 s).
+- Nutzlast mit beiden Engines (restic `restic-0.19.1-ubos.1`, RustFS `rustfs-1.0.7-ubos.2`, Größe und SHA-256 gleich dem Pin), 9 Dateien, 636 MB, Bau 20 s. `verify` bestätigt; nach Änderung eines Bytes in `urbackupos-check` lehnt `verify` mit „SHA-256 passt nicht“ ab.
+- Image aus dem gesperrten Rocky-10.3-Satz (194 Pakete) mit Nutzlast: Bau 37 s, 1,7 GB belegt, Kernel 6.12.0-264.22.1.el10_3.
+- qemu/OVMF (q35, ohne Netz, ohne Secure Boot, 90 s): `UBOS-IMAGE-BOOT-OK`, `UBOS-IMAGE-HARDENING selinux=Enforcing rootpw=L nft_input_drop=1 sshd=inactive …` und `UBOS-IMAGE-PAYLOAD user=urbackupos … files=9 server={"component":"urbackupos-server","commit":"cb38aab…","modified":false} … server_unit=enabled/no paths=disabled,disabled`. Kein `[FAILED]`, keine `avc: denied`.
+- Befund: `statedir=` war leer, weil `/srv/ubos/server` nur unter dem Mountpunkt entstand (siehe oben). Behoben durch Anlage beim Imagebau; die Marke meldet jetzt zusätzlich den Mountpunkt des Verzeichnisses.
+- `ctx=initrc_t` gilt für die Marke selbst (Shell-Skript); der Server-Prozess läuft erst nach der Ersteinrichtung und ist dann gesondert zu prüfen.
+- `server_unit=enabled/no` ist gewollt: Ohne `server.json` startet der Server nicht.

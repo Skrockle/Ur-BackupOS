@@ -292,7 +292,7 @@ Type=oneshot
 User=urbackupos
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a /srv/ubos/server) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -)"'
 [Install]
 WantedBy=multi-user.target
 UNIT
@@ -304,6 +304,12 @@ fi
 # dafuer eingehaengt und eigens genannt sein (setfiles steigt von "/" nicht in
 # andere Dateisysteme ab), sonst bleibt es unlabeled_t.
 mount "${loop}p4" "$root/srv/ubos"
+# Das Zustandsverzeichnis muss auf dem Dienste-Dateisystem selbst liegen. Zur
+# Bootzeit laeuft systemd-tmpfiles-setup schon vor dem Einhaengen (nofail-Mounts
+# haelt local-fs.target nicht auf) und legte es sonst nur unter dem Mountpunkt an.
+if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
+  chroot "$root" systemd-tmpfiles --create /usr/lib/tmpfiles.d/urbackupos.conf
+fi
 printf 'SELINUX=enforcing\nSELINUXTYPE=targeted\n' > "$root/etc/selinux/config"
 chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
