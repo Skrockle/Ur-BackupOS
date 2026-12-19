@@ -52,6 +52,64 @@ type storagePool struct {
 	// Buckets carries per-bucket engine facts, only what the read-only
 	// account could read. An absent field is unknown, never zero.
 	BucketDetails []storageBucket `json:"bucket_details,omitempty"`
+	// Recovery is the engine's replacement recovery view
+	// (/rustfs/admin/v4/heal/replacement-recovery) plus drives that report
+	// online without an engine identity. Absent means not read.
+	Recovery *storageRecovery `json:"recovery,omitempty"`
+}
+
+type storageRecovery struct {
+	Definitive         bool                    `json:"definitive"`
+	Records            []storageRecoveryRecord `json:"records"`
+	Blocked            []storageRecoveryBlock  `json:"blocked"`
+	UnidentifiedDrives *int                    `json:"unidentified_drives,omitempty"`
+}
+
+// storageRecoveryRecord is one durable replacement generation.
+type storageRecoveryRecord struct {
+	State   string `json:"state"`
+	Targets int    `json:"targets"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// storageRecoveryBlock is one generation the engine could not verify.
+type storageRecoveryBlock struct {
+	Reason          string    `json:"reason"`
+	Since           time.Time `json:"since"`
+	ReservesTargets bool      `json:"reserves_targets"`
+}
+
+var recoveryStates = []string{"waiting_for_replacement", "running", "incomplete", "unrecoverable", "cleanup_pending", "completed", "unknown"}
+
+// validRecoveryReason allows a short printable engine reason; the page
+// escapes it, the bound keeps a hostile engine from filling the page.
+func validRecoveryReason(r string) bool {
+	if len(r) > 160 {
+		return false
+	}
+	for _, c := range r {
+		if c < 0x20 || c > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func validRecovery(r *storageRecovery, observed time.Time) bool {
+	if len(r.Records) > 16 || len(r.Blocked) > 16 || (r.UnidentifiedDrives != nil && (*r.UnidentifiedDrives < 0 || *r.UnidentifiedDrives > maxStorageSlots)) {
+		return false
+	}
+	for _, rec := range r.Records {
+		if !slices.Contains(recoveryStates, rec.State) || rec.Targets < 0 || rec.Targets > maxStorageSlots || !validRecoveryReason(rec.Reason) {
+			return false
+		}
+	}
+	for _, b := range r.Blocked {
+		if b.Reason == "" || !validRecoveryReason(b.Reason) || !validStorageTime(b.Since, observed) {
+			return false
+		}
+	}
+	return true
 }
 
 // storageBucket is one bucket as the engine reported it.
@@ -173,6 +231,9 @@ func validStoragePool(obs storageObservation) bool {
 		}
 	}
 	if len(p.BucketDetails) > maxStorageBuckets {
+		return false
+	}
+	if p.Recovery != nil && !validRecovery(p.Recovery, obs.ObservedAt) {
 		return false
 	}
 	names := map[string]bool{}
