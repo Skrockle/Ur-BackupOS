@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"ur-backupos/internal/rustfsiam"
 )
 
 func TestMaintenanceKeyFileForms(t *testing.T) {
@@ -19,14 +21,14 @@ func TestMaintenanceKeyFileForms(t *testing.T) {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		access, secret, err := readMaintenanceKey(path)
+		access, secret, err := rustfsiam.ReadKeyFile(path)
 		if err != nil || string(access) != "rootuser" || string(secret) != "rootsecret1" {
 			t.Fatalf("%s: %q %q %v", name, access, secret, err)
 		}
 	}
 	bad := filepath.Join(dir, "bad")
 	os.WriteFile(bad, []byte("onlyone\n"), 0o600)
-	if _, _, err := readMaintenanceKey(bad); err == nil {
+	if _, _, err := rustfsiam.ReadKeyFile(bad); err == nil {
 		t.Fatal("single line accepted")
 	}
 }

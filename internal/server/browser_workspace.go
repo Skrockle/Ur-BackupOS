@@ -18,6 +18,7 @@ type browserWorkspace struct {
 	Related                                []browserFact
 	Selection                              []string
 	RunPath                                string
+	Quota                                  *browserQuotaForm
 }
 type browserOption struct{ Value, Label string }
 type browserField struct {
@@ -75,6 +76,8 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "source", "target", "certificate"}
 	case "/admin/setup/firewall/confirm":
 		return []string{"csrf"}
+	case "/admin/targets/quota":
+		return []string{"csrf", "id", "limit", "unit"}
 	case "/admin/storage/pool/plan":
 		return []string{"csrf", "serial"}
 	case "/admin/sources/new", "/admin/targets/new":
@@ -374,7 +377,14 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					found = true
 					detail.Kind = t.Kind
 					detail.Description = "Registriertes Sicherungsziel. Backend und Verschlüsselung müssen vor der ersten Sicherung eingerichtet und geprüft werden."
-					detail.Facts = []browserFact{{Label: "Zieltyp", Value: v.Text(targetKindLabel(t.Kind))}, {Label: "Backend", Value: "Noch nicht eingerichtet"}, {Label: "Kapazität", Value: "Nicht gemessen"}}
+					buckets := b.targetBuckets[t.ID]
+					observed, at := b.observedBuckets()
+					detail.Facts = []browserFact{{Label: "Zieltyp", Value: v.Text(targetKindLabel(t.Kind))}, {Label: "Backend", Value: targetBackend(*v, buckets)}, {Label: "Kapazität", Value: targetCapacity(*v, buckets, observed)}}
+					if len(buckets) > 0 {
+						detail.Description = "Sicherungsziel im RustFS-Pool der Appliance."
+						detail.Facts = append(detail.Facts, targetBucketFacts(*v, buckets, observed, at)...)
+						detail.Quota = b.quotaForm(*v, t.ID, buckets, observed)
+					}
 				}
 			}
 		case "plans":

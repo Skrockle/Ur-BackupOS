@@ -39,6 +39,8 @@ type browserUI struct {
 	diskObserver           storageprov.Runner
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
+	quota                  *quotaHandoff
+	targetBuckets          map[string][]string
 	roots                  *x509.CertPool
 	bindings               map[string]access.Principal
 }
@@ -328,6 +330,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.firewallPage(w, r, v, fail)
 		return
 	}
+	if r.URL.Path == "/admin/targets/quota" {
+		b.targetQuotaPage(w, r, v, fail)
+		return
+	}
 	if r.URL.Path == "/admin/plans/run" {
 		b.runNowPage(w, r, v, fail)
 		return
@@ -589,8 +595,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			}
 		case "targets":
 			v.Columns = []string{"Sicherungsziel", "Zieltyp", "Backend", "Kapazität"}
+			observed, _ := b.observedBuckets()
 			for _, t := range inventory.Targets {
-				v.Rows = append(v.Rows, browserRow{ID: t.ID, Href: v.ListPath + "/detail?id=" + t.ID, Cells: []string{t.ID, t.Kind, v.Text("Noch nicht eingerichtet"), v.Text("Nicht gemessen")}})
+				buckets := b.targetBuckets[t.ID]
+				v.Rows = append(v.Rows, browserRow{ID: t.ID, Href: v.ListPath + "/detail?id=" + t.ID, Cells: []string{t.ID, t.Kind, targetBackend(v, buckets), targetCapacity(v, buckets, observed)}})
 			}
 		case "plans":
 			v.Columns = []string{"Backupplan", "Quelle", "Sicherungsziel", "Zeitplan", "Ausführung"}

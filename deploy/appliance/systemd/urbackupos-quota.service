@@ -1,0 +1,21 @@
+[Unit]
+Description=UrBackupOS bucket quota helper (applies one validated request)
+
+[Service]
+Type=oneshot
+# Arguments: request, status, engine endpoint, engine CA, maintenance key file
+# (two lines, root only). Override the last three in a drop-in where the
+# layout differs. The console never reads the key file.
+ExecStart=/usr/local/libexec/urbackupos/urbackupos-quota handle /var/lib/urbackupos-quota/request.json /var/lib/urbackupos-quota/status.json https://127.0.0.1:9120 /etc/urbackupos/rustfs-ca.pem /var/lib/ubos-keys/rustfs-maintenance.key
+TimeoutStartSec=3min
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-quota
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+InaccessiblePaths=-/mnt
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

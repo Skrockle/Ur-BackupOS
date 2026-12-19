@@ -131,7 +131,7 @@ func TestBrowserStorageObservation(t *testing.T) {
 		"future observation":        storageFixtureJSON(now.Add(time.Hour), allOnline, ""),
 		"heal later than inventory": storageFixtureJSON(now, allOnline, heal(now.Add(time.Second), "verified")),
 		"backend-reported result":   storageFixtureJSON(now, allOnline, heal(now, "completed")),
-		"oversize":                  strings.Repeat(" ", 8<<10) + data,
+		"oversize":                  strings.Repeat(" ", 32<<10) + data,
 		"trailing value":            data + `{}`,
 	} {
 		t.Run(name, func(t *testing.T) {
