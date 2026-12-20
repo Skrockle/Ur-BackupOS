@@ -13,6 +13,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -158,4 +159,53 @@ func loopbackTLS(now time.Time) (caPEM, certPEM, keyPEM []byte, err error) {
 	}
 	enc := func(kind string, der []byte) []byte { return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der}) }
 	return enc("CERTIFICATE", caDER), enc("CERTIFICATE", leafDER), enc("PRIVATE KEY", keyDER), nil
+}
+
+// RustFSCredentials reads the maintenance identity of a complete RustFS
+// directory for the service start. systemd itself must not read the files
+// (EnvironmentFile): under SELinux, init_t may not read var_t on the services
+// partition, and a silently skipped file would start RustFS with its built-in
+// default credentials. A missing or malformed file is an error, never a default.
+func RustFSCredentials(dir string) (access, secret string, err error) {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return "", "", errors.New("path must be clean and absolute")
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return "", "", errors.New("RustFS directory must be a private directory")
+	}
+	if _, err := os.Lstat(filepath.Join(dir, rustfsComplete)); err != nil {
+		return "", "", errors.New("RustFS directory is not complete")
+	}
+	keyFile := filepath.Join(dir, "maintenance.key")
+	if info, err := os.Lstat(keyFile); err != nil || !info.Mode().IsRegular() {
+		return "", "", errors.New("maintenance key must be a private regular file")
+	}
+	f, err := os.Open(keyFile)
+	if err != nil {
+		return "", "", errors.New("maintenance key unreadable")
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > 512 {
+		return "", "", errors.New("maintenance key must be a private regular file")
+	}
+	buf := make([]byte, 513)
+	n, _ := f.Read(buf)
+	lines := strings.Split(string(buf[:n]), "\n")
+	if len(lines) != 3 || lines[2] != "" || !validRustFSKey(lines[0], 3, 128) || !validRustFSKey(lines[1], 8, 128) {
+		return "", "", errors.New("maintenance key is malformed")
+	}
+	return lines[0], lines[1], nil
+}
+
+func validRustFSKey(s string, min, max int) bool {
+	if len(s) < min || len(s) > max {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			return false
+		}
+	}
+	return true
 }

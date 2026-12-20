@@ -11,6 +11,7 @@
 //	urbackupos-storage bundle-verify request.json
 //	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
 //	urbackupos-storage rustfs-init DIR CA-OUT (loopback credentials + TLS for rustfs.service, once)
+//	urbackupos-storage rustfs-run DIR ARGS... (exec the pinned engine with the credentials from DIR)
 package main
 
 import (
@@ -22,6 +23,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"ur-backupos/internal/secrets"
@@ -75,6 +77,9 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) >= 2 && args[0] == "rustfs-run" {
+		return rustfsRun(args[1], args[2:], stderr)
+	}
 	if len(args) == 3 && args[0] == "rustfs-init" {
 		created, err := storageprov.InitRustFS(args[1], args[2], time.Now())
 		if err != nil {
@@ -85,7 +90,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "rotate" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT")
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR ARGS...")
 		return 2
 	}
 	info, err := os.Stat(args[1])
@@ -170,4 +175,36 @@ func run(args []string, stdout, stderr io.Writer) int {
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(result)
 	return 0
+}
+
+// rustfsEngine is the only program rustfs-run starts (from the image payload).
+const rustfsEngine = "/usr/libexec/urbackupos/rustfs"
+
+// rustfsRun replaces itself with the engine and hands it the maintenance
+// identity in its environment. It refuses to start without valid credentials,
+// so RustFS never falls back to its built-in defaults.
+func rustfsRun(dir string, engineArgs []string, stderr io.Writer) int {
+	env, err := rustfsEnv(dir, os.Environ())
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	err = execEngine(rustfsEngine, append([]string{"rustfs"}, engineArgs...), env)
+	fmt.Fprintln(stderr, "error: cannot start the engine:", err)
+	return 1
+}
+
+func rustfsEnv(dir string, base []string) ([]string, error) {
+	access, secret, err := storageprov.RustFSCredentials(dir)
+	if err != nil {
+		return nil, err
+	}
+	env := make([]string, 0, len(base)+2)
+	for _, kv := range base {
+		if strings.HasPrefix(kv, "RUSTFS_ACCESS_KEY=") || strings.HasPrefix(kv, "RUSTFS_SECRET_KEY=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "RUSTFS_ACCESS_KEY="+access, "RUSTFS_SECRET_KEY="+secret), nil
 }

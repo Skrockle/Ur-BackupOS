@@ -87,3 +87,43 @@ func TestInitRustFSRefusesPartialOrUnsafeDirectories(t *testing.T) {
 		t.Fatal("relative path accepted")
 	}
 }
+
+func TestRustFSCredentialsNeverFallBack(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "rustfs")
+	if _, _, err := RustFSCredentials(dir); err == nil {
+		t.Fatal("missing directory accepted")
+	}
+	if _, err := InitRustFS(dir, filepath.Join(root, "ca.pem"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	access, secret, err := RustFSCredentials(dir)
+	if err != nil || !strings.HasPrefix(access, "ubosadmin") || len(secret) != 40 {
+		t.Fatalf("credentials %q/%d %v", access, len(secret), err)
+	}
+	env, err := os.ReadFile(filepath.Join(dir, "credentials.env"))
+	if err != nil || !strings.Contains(string(env), "RUSTFS_ACCESS_KEY="+access+"\n") || !strings.Contains(string(env), "RUSTFS_SECRET_KEY="+secret+"\n") {
+		t.Fatal("maintenance key and credentials.env disagree")
+	}
+	key := filepath.Join(dir, "maintenance.key")
+	for name, mutate := range map[string]func() error{
+		"wide mode":  func() error { return os.Chmod(key, 0o644) },
+		"one line":   func() error { return os.WriteFile(key, []byte(access+"\n"), 0o600) },
+		"bad chars":  func() error { return os.WriteFile(key, []byte(access+"\nab cd efgh\n"), 0o600) },
+		"symlink":    func() error { _ = os.Remove(key); return os.Symlink(filepath.Join(root, "ca.pem"), key) },
+		"incomplete": func() error { return os.Remove(filepath.Join(dir, rustfsComplete)) },
+	} {
+		original, _ := os.ReadFile(key)
+		if err := mutate(); err != nil {
+			t.Fatal(name, err)
+		}
+		if _, _, err := RustFSCredentials(dir); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+		_ = os.Remove(key)
+		if err := os.WriteFile(key, original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.WriteFile(filepath.Join(dir, rustfsComplete), []byte("rustfs-service-v1\n"), 0o600)
+	}
+}
