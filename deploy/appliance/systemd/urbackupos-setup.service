@@ -1,0 +1,41 @@
+[Unit]
+Description=Ur-BackupOS first start (configuration, keys, first console account)
+After=network-online.target local-fs.target systemd-tmpfiles-setup.service
+Wants=network-online.target
+Before=urbackupos-server.service
+RequiresMountsFor=/srv/ubos
+# Nur solange keine Konfiguration existiert. Ein abgebrochener frueherer Versuch
+# wird nicht aufgeraeumt: appliance-init verweigert dann mit einer Meldung.
+ConditionPathExists=!/srv/ubos/server/server.json
+
+[Service]
+Type=oneshot
+User=urbackupos
+Group=urbackupos
+UMask=0077
+# Arbeitsbereich fuer den Wurzelschluessel und die Anzeige, nur im RAM; er
+# verschwindet, sobald der Dienst endet.
+RuntimeDirectory=urbackupos-setup
+RuntimeDirectoryMode=0700
+ExecStart=/usr/libexec/urbackupos/urbackupos-server appliance-init --dir /srv/ubos/server --scratch /run/urbackupos-setup --notice /run/urbackupos-setup/notice
+# Die Anzeige mit Einmalpasswort und Wiederherstellungsschluessel geht nur auf
+# die lokalen Konsolen und vor die Anmeldeaufforderung (/run, bis zum Neustart),
+# nie ins Journal.
+ExecStartPost=+/bin/sh -c 'install -D -m 0600 /run/urbackupos-setup/notice /run/issue.d/50-urbackupos.issue; for t in /dev/tty1 /dev/console; do cat /run/urbackupos-setup/notice > "$t" || true; done'
+# Der Server wartete beim Start nur auf den ersten Versuch; nach einem
+# spaeteren Erfolg hier anstossen.
+ExecStartPost=+/usr/bin/systemctl --no-block start urbackupos-server.service
+# Ohne Netzadresse scheitert die Einrichtung; sie versucht es erneut.
+Restart=on-failure
+RestartSec=20s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/ubos/server
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target
