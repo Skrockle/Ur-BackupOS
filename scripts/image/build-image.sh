@@ -5,6 +5,10 @@
 #
 #   build-image.sh <rpm-verzeichnis> <image.raw> [groesse, Standard 12G]
 #
+# Mit UBOS_IMAGE_PAYLOAD=<verzeichnis> kommt das Produkt hinein: die mit
+# scripts/appliance_payload.py gebaute und gepruefte Nutzlast (Komponenten,
+# optional Engines), Dienstbenutzer, Server-Unit und Helfer-Units (#33).
+#
 # Das Verzeichnis muss exakt den Satz aus deploy/appliance/bundle-lock-*.json
 # enthalten (vorher mit rocky_bundle_fetch.py --closure geholt und geprueft).
 set -euo pipefail
@@ -26,6 +30,13 @@ if [ -n "${UBOS_IMAGE_SSH_KEY:-}" ]; then
   grep -qE '^(ssh-(ed25519|rsa)|ecdsa-sha2-|sk-)[^ ]* AAAA' "$UBOS_IMAGE_SSH_KEY" \
     && ! grep -q 'PRIVATE KEY' "$UBOS_IMAGE_SSH_KEY" \
     || { echo "kein oeffentlicher SSH-Schluessel: $UBOS_IMAGE_SSH_KEY" >&2; exit 1; }
+fi
+
+# Nutzlast gleich pruefen (exakter Dateisatz, Groesse, SHA-256 gegen payload.json).
+repo=$(cd "$(dirname -- "$0")/../.." && pwd)
+if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
+  case "$UBOS_IMAGE_PAYLOAD" in /*) ;; *) echo "UBOS_IMAGE_PAYLOAD muss absolut sein" >&2; exit 1;; esac
+  python3 -I "$repo/scripts/appliance_payload.py" verify "$UBOS_IMAGE_PAYLOAD"
 fi
 
 # Der Satz muss exakt der Lockdatei entsprechen (Namen, Groesse, SHA-256, nichts dazu).
@@ -90,6 +101,23 @@ mkdir -p "$root/usr/lib/sysimage/rpm"
 mkdir -p "$root"/usr/{bin,sbin,lib,lib64}
 for d in bin sbin lib lib64; do ln -s "usr/$d" "$root/$d"; done
 rpm --root "$root" -i --noscripts --notriggers "$rpms"/*.rpm
+
+# Produktnutzlast vor systemd-sysusers einbauen, damit der Dienstbenutzer entsteht.
+# Programme nach /usr/libexec/urbackupos (dort erwarten Server und Agentenvorlage
+# Launcher und Engine), Manifest zur spaeteren Identifikation nach /usr/share.
+if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
+  install -d -m 0755 "$root/usr/libexec/urbackupos" "$root/usr/share/urbackupos"
+  python3 -I -c 'import json, sys; print("\n".join(e["name"] for e in json.load(open(sys.argv[1]))["files"]))' \
+    "$UBOS_IMAGE_PAYLOAD/payload.json" | while read -r name; do
+    install -m 0755 "$UBOS_IMAGE_PAYLOAD/$name" "$root/usr/libexec/urbackupos/$name"
+  done
+  install -m 0644 "$UBOS_IMAGE_PAYLOAD/payload.json" "$root/usr/share/urbackupos/payload.json"
+  install -m 0644 "$repo/deploy/appliance/sysusers.d/urbackupos.conf" "$root/usr/lib/sysusers.d/urbackupos.conf"
+  install -m 0644 "$repo/deploy/appliance/tmpfiles.d/urbackupos.conf" "$root/usr/lib/tmpfiles.d/urbackupos.conf"
+  for unit in "$repo"/deploy/appliance/systemd/urbackupos-*; do
+    install -m 0644 "$unit" "$root/usr/lib/systemd/system/$(basename "$unit")"
+  done
+fi
 
 mount -t proc proc "$root/proc"; mount -t sysfs sys "$root/sys"
 mount --bind /dev "$root/dev"; mount -t devpts devpts "$root/dev/pts"
@@ -249,11 +277,39 @@ WantedBy=multi-user.target
 UNIT
 chroot "$root" systemctl enable ubos-hardening-marker.service
 
+# Produkt: Server-Unit aktivieren (startet erst mit eingerichteter Konfiguration).
+# Die Pfad-Units der Root-Helfer bleiben aus; sie werden bewusst eingeschaltet.
+# Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
+if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
+  chroot "$root" systemctl enable urbackupos-server.service
+  cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
+[Unit]
+Description=UrBackupOS Nutzlastmarke
+After=multi-user.target systemd-tmpfiles-setup.service
+RequiresMountsFor=/srv/ubos
+[Service]
+Type=oneshot
+User=urbackupos
+Group=urbackupos
+StandardOutput=file:/dev/ttyS0
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -)"'
+[Install]
+WantedBy=multi-user.target
+UNIT
+  chroot "$root" systemctl enable ubos-payload-marker.service
+fi
+
 # SELinux: Policy ist im Satz, Modus erzwingend; alle Dateien nach der Policy etikettieren
 # (ESP ist vfat ohne xattr und bleibt aussen vor). Das Dienste-Dateisystem muss
 # dafuer eingehaengt und eigens genannt sein (setfiles steigt von "/" nicht in
 # andere Dateisysteme ab), sonst bleibt es unlabeled_t.
 mount "${loop}p4" "$root/srv/ubos"
+# Das Zustandsverzeichnis muss auf dem Dienste-Dateisystem selbst liegen. Zur
+# Bootzeit laeuft systemd-tmpfiles-setup schon vor dem Einhaengen (nofail-Mounts
+# haelt local-fs.target nicht auf) und legte es sonst nur unter dem Mountpunkt an.
+if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
+  chroot "$root" systemd-tmpfiles --create /usr/lib/tmpfiles.d/urbackupos.conf
+fi
 printf 'SELINUX=enforcing\nSELINUXTYPE=targeted\n' > "$root/etc/selinux/config"
 chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
