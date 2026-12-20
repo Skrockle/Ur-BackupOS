@@ -64,6 +64,8 @@ type ResetRequest struct {
 	KeyDir    string `json:"key_dir"`
 	Crypttab  string `json:"crypttab"`
 	Fstab     string `json:"fstab"`
+	// PoolFile replaces Crypttab/Fstab when set (appliance, services partition).
+	PoolFile string `json:"pool_file,omitempty"`
 	// Recipient (age public key) and BundleOut, both optional and only
 	// together: a rescue bundle for the new keys is written when the pool is
 	// ready, so the operator is not left with a pool nobody can recover.
@@ -145,7 +147,7 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 		return res, err
 	}
 	res.Step, res.Slots = "provisioned", plan.Slots
-	if err := PersistBoot(ctx, r, targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir}); err != nil {
+	if err := PersistBoot(ctx, r, targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir, PoolFile: req.PoolFile}); err != nil {
 		return res, err
 	}
 	res.Step = "persisted"

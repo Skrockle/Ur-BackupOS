@@ -5,9 +5,10 @@ RequiresMountsFor=/srv/ubos
 [Service]
 Type=oneshot
 # Arguments: request, status, storage service, mount root, key directory,
-# recovery recipient (age public key, root-owned copy) and bundle directory.
+# recovery recipient (age public key, root-owned copy), bundle directory and
+# pool file (slots on the services partition instead of /etc/crypttab+fstab).
 # Override them in a drop-in where the layout differs.
-ExecStart=/usr/libexec/urbackupos/urbackupos-pool handle /var/lib/urbackupos-pool/request.json /var/lib/urbackupos-pool/status.json rustfs.service /mnt/ubos-pool /srv/ubos/keys /srv/ubos/rescue/recipient.txt /srv/ubos/rescue
+ExecStart=/usr/libexec/urbackupos/urbackupos-pool handle /var/lib/urbackupos-pool/request.json /var/lib/urbackupos-pool/status.json rustfs.service /mnt/ubos-pool /srv/ubos/keys /srv/ubos/rescue/recipient.txt /srv/ubos/rescue /srv/ubos/pool/pool.json
 TimeoutStartSec=30min
 NoNewPrivileges=true
 # No mount namespace options (PrivateTmp, ProtectHome, ProtectSystem, ...):

@@ -289,7 +289,7 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # eingehaengt sind). Die Firewall-Pfad-Unit bleibt aus.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-pool.path rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-pool.path urbackupos-pool-open.service rustfs.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke
@@ -301,7 +301,7 @@ User=urbackupos
 ExecStartPre=/bin/sleep 5
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
 [Install]
 WantedBy=multi-user.target
 UNIT

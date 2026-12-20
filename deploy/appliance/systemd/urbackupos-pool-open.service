@@ -1,0 +1,28 @@
+[Unit]
+StartLimitIntervalSec=0
+Description=Ur-BackupOS data pool: open and mount the slots
+# The pool definition and the keys live on the services partition, not in
+# /etc/crypttab of the running system slot, so an A/B update needs no copy
+# (docs/architecture/2026-12-20-pool-file-ab.md). Slots open one after the
+# other: eight parallel Argon2 unlocks took up to 44 s on 2 vCPUs in the lab.
+RequiresMountsFor=/srv/ubos
+After=local-fs.target
+Before=rustfs.service
+ConditionPathExists=/srv/ubos/pool/pool.json
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-storage pool-open /srv/ubos/pool/pool.json /srv/ubos/keys /mnt/ubos-pool
+# A slot that is missing or fails is reported (journal) and retried; the
+# storage engine starts only once all slots are mounted (its conditions).
+ExecStartPost=/usr/bin/systemctl --no-block start rustfs.service
+TimeoutStartSec=15min
+Restart=on-failure
+RestartSec=30s
+NoNewPrivileges=true
+# No mount namespace options (PrivateTmp, ProtectHome, ProtectSystem, ...):
+# the slots are mounted for the whole system.
+
+[Install]
+WantedBy=multi-user.target

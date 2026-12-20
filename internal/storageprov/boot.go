@@ -21,6 +21,10 @@ type BootConfig struct {
 	Fstab     string
 	MountRoot string
 	KeyDir    string
+	// PoolFile, when set, replaces crypttab/fstab: the slots are written to
+	// this file on the services partition (see poolfile.go) and Crypttab and
+	// Fstab are not touched.
+	PoolFile string
 }
 
 // PersistBoot writes one crypttab and one fstab line per slot inside a
@@ -30,7 +34,11 @@ type BootConfig struct {
 // is touched. Entries use nofail so a missing disk cannot block the boot;
 // the storage service must require all mounts before it starts.
 func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) error {
-	for _, p := range []string{c.Crypttab, c.Fstab, c.MountRoot, c.KeyDir} {
+	paths := []string{c.Crypttab, c.Fstab, c.MountRoot, c.KeyDir}
+	if c.PoolFile != "" {
+		paths = []string{c.PoolFile, c.MountRoot, c.KeyDir}
+	}
+	for _, p := range paths {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			return errors.New("boot paths must be clean absolute paths")
 		}
@@ -40,6 +48,7 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 		return err
 	}
 	var crypt, fstab []string
+	var pool []PoolSlot
 	seen := map[string]bool{}
 	for _, t := range targets {
 		if !slotName.MatchString(t.Slot) || !serialName.MatchString(t.Serial) || seen[t.Slot] {
@@ -64,12 +73,16 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 		if m.Type != "crypt" || m.Name != mapper || m.FSType != "xfs" || len(m.Mounts) != 1 || m.Mounts[0] != mount {
 			return fmt.Errorf("slot %s is not mounted as expected", t.Slot)
 		}
+		pool = append(pool, PoolSlot{Slot: t.Slot, Serial: t.Serial, LUKSUUID: disk.UUID})
 		crypt = append(crypt, fmt.Sprintf("%s UUID=%s %s luks,nofail,x-systemd.device-timeout=30s", mapper, disk.UUID, filepath.Join(c.KeyDir, mapper+".key")))
 		// The mapper device appears only after unlocking. All slots unlock in
 		// parallel at boot (Argon2): in the lab 8 slots on 2 vCPUs took up to
 		// 44 s, so 30 s dropped mounts and kept rustfs.service from starting.
 		// nofail keeps boot independent of the pool; only rustfs.service waits.
 		fstab = append(fstab, fmt.Sprintf("/dev/mapper/%s %s xfs defaults,nofail,x-systemd.device-timeout=5min 0 0", mapper, mount))
+	}
+	if c.PoolFile != "" {
+		return writePoolFile(c.PoolFile, pool)
 	}
 	if err := replaceBlock(c.Crypttab, crypt); err != nil {
 		return err

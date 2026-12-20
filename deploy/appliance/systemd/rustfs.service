@@ -2,9 +2,14 @@
 Description=Ur-BackupOS storage engine (RustFS, loopback only)
 # Name rustfs.service: the pool helper stops and starts exactly this unit.
 After=network.target local-fs.target urbackupos-setup.service
-RequiresMountsFor=/srv/ubos /mnt/ubos-pool/s0 /mnt/ubos-pool/s1 /mnt/ubos-pool/s2 /mnt/ubos-pool/s3 /mnt/ubos-pool/s4 /mnt/ubos-pool/s5 /mnt/ubos-pool/s6 /mnt/ubos-pool/s7
+RequiresMountsFor=/srv/ubos
+# The slots are opened from the pool file on the services partition by
+# urbackupos-pool-open.service, not from /etc/crypttab.
+Wants=urbackupos-pool-open.service
+After=urbackupos-pool-open.service
 # Before the pool is created there are no slot mounts: the unit is skipped,
-# not failed. The pool helper starts it after "Pool anlegen".
+# not failed. The pool helper starts it after "Pool anlegen", the pool
+# opener after a late retry.
 ConditionPathIsMountPoint=/mnt/ubos-pool/s0
 ConditionPathIsMountPoint=/mnt/ubos-pool/s1
 ConditionPathIsMountPoint=/mnt/ubos-pool/s2

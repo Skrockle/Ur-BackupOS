@@ -17,6 +17,8 @@ type CreateRequest struct {
 	KeyDir    string   `json:"key_dir"`
 	Crypttab  string   `json:"crypttab"`
 	Fstab     string   `json:"fstab"`
+	// PoolFile replaces Crypttab/Fstab when set (appliance, services partition).
+	PoolFile string `json:"pool_file,omitempty"`
 	// Recipient and BundleOut as in ResetRequest.
 	Recipient string `json:"recipient,omitempty"`
 	BundleOut string `json:"bundle_out,omitempty"`
@@ -72,7 +74,7 @@ func Create(ctx context.Context, r Runner, req CreateRequest) (ResetResult, erro
 		return res, err
 	}
 	res.Step, res.Slots = "provisioned", plan.Slots
-	if err := PersistBoot(ctx, r, req.Targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir}); err != nil {
+	if err := PersistBoot(ctx, r, req.Targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir, PoolFile: req.PoolFile}); err != nil {
 		return res, err
 	}
 	res.Step = "persisted"

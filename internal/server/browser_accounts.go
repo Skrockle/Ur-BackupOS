@@ -158,7 +158,7 @@ func (b *browserUI) accountFactor(w http.ResponseWriter, r *http.Request, c stat
 		b.render(w, 200, v)
 		return
 	}
-	if !browserForm(w, r, "csrf", "code") {
+	if !browserForm(w, r, "csrf", "code", "password", "password2") {
 		fail(400, "Ungültiges Verwaltungsformular.")
 		return
 	}
@@ -172,9 +172,19 @@ func (b *browserUI) accountFactor(w http.ResponseWriter, r *http.Request, c stat
 		fail(403, "Sitzung oder Formularschutz ungültig. Erneut anmelden.")
 		return
 	}
-	if err := b.store.ConfirmConsoleFactor(r.Context(), c.Fingerprint, r.PostForm.Get("code"), time.Now()); err != nil {
+	// The start password was shown on a console or passed on: enrollment
+	// replaces it, so it never opens the console again.
+	if r.PostForm.Get("password") != r.PostForm.Get("password2") {
+		fail(400, "Die neuen Passwörter stimmen nicht überein.")
+		return
+	}
+	if err := b.store.ConfirmConsoleFactor(r.Context(), c.Fingerprint, r.PostForm.Get("code"), r.PostForm.Get("password"), time.Now()); err != nil {
 		if errors.Is(err, state.ErrConsoleLogin) {
 			fail(401, "Code ungültig. Neuen Code aus der App eingeben.")
+			return
+		}
+		if errors.Is(err, state.ErrConsolePassword) {
+			fail(400, "Neues Passwort ungültig: 12 bis 256 Zeichen und anders als das bisherige.")
 			return
 		}
 		fail(409, "Einrichtung nicht möglich. Erneut anmelden.")
@@ -189,6 +199,6 @@ func (b *browserUI) accountFactor(w http.ResponseWriter, r *http.Request, c stat
 	v.CSRF = ""
 	v.Title = "Verwaltung öffnen"
 	v.Login, v.PasswordLogin, v.AccountLogin = true, true, true
-	v.Notice = "Zweiter Faktor eingerichtet. Bitte mit Passwort und Code neu anmelden."
+	v.Notice = "Zweiter Faktor und neues Passwort eingerichtet. Bitte mit dem neuen Passwort und Code neu anmelden."
 	b.render(w, 200, v)
 }
