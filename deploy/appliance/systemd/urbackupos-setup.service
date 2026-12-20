@@ -22,6 +22,10 @@ ExecStart=/usr/libexec/urbackupos/urbackupos-server appliance-init --dir /srv/ub
 # die lokalen Konsolen und vor die Anmeldeaufforderung (/run, bis zum Neustart),
 # nie ins Journal.
 ExecStartPost=+/bin/sh -c 'install -D -m 0600 /run/urbackupos-setup/notice /run/issue.d/50-urbackupos.issue; for t in /dev/tty1 /dev/console; do cat /run/urbackupos-setup/notice > "$t" || true; done'
+# Oeffentlicher Teil des Wiederherstellungsschluessels als root-eigene Kopie:
+# an ihn verschluesselt der Pool-Helfer das Rettungsbuendel (LUKS-Header und
+# -Schluessel). Der Serverbenutzer kann diese Kopie nicht austauschen.
+ExecStartPost=+/usr/bin/install -D -m 0644 -o root -g root /srv/ubos/server/recovery-recipient.txt /srv/ubos/rescue/recipient.txt
 # Der Server wartete beim Start nur auf den ersten Versuch; nach einem
 # spaeteren Erfolg hier anstossen.
 ExecStartPost=+/usr/bin/systemctl --no-block start urbackupos-server.service

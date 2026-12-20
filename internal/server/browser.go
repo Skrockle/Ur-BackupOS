@@ -136,7 +136,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	for k, v := range r.PostForm {
-		multiple := (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || (r.URL.Path == "/admin/storage/pool/plan" && k == "serial" && len(v) >= 1 && len(v) <= 32)
+		multiple := (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || ((r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/create") && k == "serial" && len(v) >= 1 && len(v) <= 32)
 		if (len(v) != 1 && !multiple) || !contains(allowed, k) {
 			return false
 		}
@@ -322,7 +322,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.storagePage(w, r, v, fail)
 		return
 	}
-	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/reset" {
+	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/reset" || r.URL.Path == "/admin/storage/pool/create" {
 		b.poolPage(w, r, v, fail)
 		return
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -15,6 +16,9 @@ import (
 // poolResetPhrase must be typed by the administrator; the helper checks it
 // again. The console never runs disk commands itself.
 const poolResetPhrase = "POOL LOESCHEN"
+
+// poolCreatePhrase confirms building the first pool on eight empty disks.
+const poolCreatePhrase = "POOL ANLEGEN"
 
 // poolHandoff is the link to the root helper urbackupos-pool: a private spool
 // directory with request.json (written here) and status.json (written there).
@@ -42,10 +46,12 @@ type browserPoolResetView struct {
 	BundleRequired bool
 }
 
+var errPoolConfig = errors.New("invalid pool spool directory or mount root")
+
 func newPoolHandoff(dir, mountRoot string) (*poolHandoff, error) {
 	info, err := os.Lstat(dir)
 	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !info.IsDir() || info.Mode().Perm()&0o077 != 0 || !filepath.IsAbs(mountRoot) || filepath.Clean(mountRoot) != mountRoot {
-		return nil, errFirewallConfig
+		return nil, errPoolConfig
 	}
 	return &poolHandoff{dir: dir, mountRoot: mountRoot}, nil
 }
@@ -70,6 +76,20 @@ func (h *poolHandoff) readStatus() (poolStatus, bool) {
 
 func (h *poolHandoff) writeRequest(digest string) error {
 	data, _ := json.Marshal(map[string]string{"action": "reset", "digest": digest, "confirm": poolResetPhrase})
+	return h.publish(data)
+}
+
+func (h *poolHandoff) writeCreate(digest string, targets []storageprov.Target) error {
+	data, _ := json.Marshal(struct {
+		Action  string               `json:"action"`
+		Digest  string               `json:"digest"`
+		Confirm string               `json:"confirm"`
+		Targets []storageprov.Target `json:"targets"`
+	}{"create", digest, poolCreatePhrase, targets})
+	return h.publish(data)
+}
+
+func (h *poolHandoff) publish(data []byte) error {
 	tmp := filepath.Join(h.dir, "request.json.tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err

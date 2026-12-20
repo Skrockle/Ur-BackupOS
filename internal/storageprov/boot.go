@@ -65,7 +65,11 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 			return fmt.Errorf("slot %s is not mounted as expected", t.Slot)
 		}
 		crypt = append(crypt, fmt.Sprintf("%s UUID=%s %s luks,nofail,x-systemd.device-timeout=30s", mapper, disk.UUID, filepath.Join(c.KeyDir, mapper+".key")))
-		fstab = append(fstab, fmt.Sprintf("/dev/mapper/%s %s xfs defaults,nofail,x-systemd.device-timeout=30s 0 0", mapper, mount))
+		// The mapper device appears only after unlocking. All slots unlock in
+		// parallel at boot (Argon2): in the lab 8 slots on 2 vCPUs took up to
+		// 44 s, so 30 s dropped mounts and kept rustfs.service from starting.
+		// nofail keeps boot independent of the pool; only rustfs.service waits.
+		fstab = append(fstab, fmt.Sprintf("/dev/mapper/%s %s xfs defaults,nofail,x-systemd.device-timeout=5min 0 0", mapper, mount))
 	}
 	if err := replaceBlock(c.Crypttab, crypt); err != nil {
 		return err

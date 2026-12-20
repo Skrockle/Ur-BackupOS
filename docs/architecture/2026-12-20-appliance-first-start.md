@@ -41,4 +41,4 @@ Das Image öffnet zusätzlich TCP 9300 und 9301 in der nftables-Grundregel.
 
 - `cmd/urbackupos-server/applianceinit_test.go`: Adresswahl (genau eine private IPv4); vollständiger Lauf erzeugt eine Konfiguration, die `server.New` annimmt; Anzeige enthält Passwort und Wiederherstellungsschlüssel, die JSON-Ausgabe nicht; Arbeitsbereich danach leer; nur der Wiederherstellungsschlüssel öffnet den Wurzelschlüssel, der Appliance-Schlüssel nicht; zweiter Lauf und teilweise Einrichtung werden verweigert, ohne etwas zu ändern oder zu löschen; ungültige Argumente.
 - Laborlauf (qemu auf der .68 mit Netz und Portweiterleitung, Anmeldeseite per HTTPS): in #33.
-- Offen: Neustart/Persistenz, Browseranmeldung mit TOTP im Image, IP-Wechsel, Rücksetzweg ohne Shell, LUKS für den Dienstbereich, RustFS-Dienst und Pool.
+- Offen: Neustart/Persistenz, Browseranmeldung mit TOTP im Image, IP-Wechsel, Rücksetzweg ohne Shell, LUKS für den Dienstbereich. RustFS-Dienst und Pool: [eigene Entscheidung](2026-12-20-pool-create-rustfs.md).

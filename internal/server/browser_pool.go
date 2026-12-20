@@ -57,6 +57,20 @@ type browserPoolView struct {
 	Detail     string
 	Required   int
 	Reset      *browserPoolResetView
+	Create     *browserPoolCreateView
+}
+
+// browserPoolCreateView offers building the first pool from a plan of eight
+// empty disks. The serials are posted again in slot order; the server plans
+// anew and compares the digest before anything is handed to the helper.
+type browserPoolCreateView struct {
+	Serials       []string
+	Digest        string
+	Phrase        string
+	State         string
+	Running, Done bool
+	Failed        bool
+	Error         string
 }
 
 func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
@@ -65,9 +79,11 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 		return
 	}
 	resetting := r.URL.Path == "/admin/storage/pool/reset"
-	planning := r.URL.Path == "/admin/storage/pool/plan"
-	if ((!planning && !resetting) && r.Method != http.MethodGet) || ((planning || resetting) && r.Method != http.MethodPost) {
-		w.Header().Set("Allow", map[bool]string{true: "POST", false: "GET"}[planning || resetting])
+	creating := r.URL.Path == "/admin/storage/pool/create"
+	planning := r.URL.Path == "/admin/storage/pool/plan" || creating
+	posting := planning || resetting
+	if (!posting && r.Method != http.MethodGet) || (posting && r.Method != http.MethodPost) {
+		w.Header().Set("Allow", map[bool]string{true: "POST", false: "GET"}[posting])
 		fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
 		return
 	}
@@ -116,6 +132,9 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 		b.buildPoolPlan(v, devices, chosen, view)
 	}
 	code := b.poolReset(r, &v, view, devices)
+	if c := b.poolCreate(r, &v, view, devices, chosen, creating); c != http.StatusOK {
+		code = c
+	}
 	b.render(w, code, v)
 }
 

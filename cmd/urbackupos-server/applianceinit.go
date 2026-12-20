@@ -41,11 +41,13 @@ import (
 // configuration file is written last; a directory with anything in it but no
 // configuration is a broken earlier attempt and is refused, never cleaned up.
 const (
-	applianceAPIPort   = 9300
-	applianceWebPort   = 9301
-	applianceAdminID   = "admin"
-	applianceConfig    = "server.json"
-	serverCertLifetime = 2 * 365 * 24 * time.Hour
+	applianceAPIPort = 9300
+	applianceWebPort = 9301
+	applianceAdminID = "admin"
+	applianceConfig  = "server.json"
+	// applianceRecoveryRecipient holds the age public key of the recovery key.
+	applianceRecoveryRecipient = "recovery-recipient.txt"
+	serverCertLifetime         = 2 * 365 * 24 * time.Hour
 )
 
 // interfaceAddrs lists the candidate addresses; tests replace it.
@@ -185,6 +187,12 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	if err != nil {
 		return report, "", err
 	}
+	// The public half of the recovery key: the pool helper encrypts the LUKS
+	// rescue bundle to it. urbackupos-setup.service copies it to a root-owned
+	// place, so the server user cannot swap it later.
+	if err = writeNewPrivateFile(path(applianceRecoveryRecipient), []byte(recipient+"\n")); err != nil {
+		return report, "", errors.New("write recovery recipient")
+	}
 	if err = store.AuditedPKI(ctx, "root", "", "", "", path("root-ca"), filepath.Join(recovery, "recipient.txt")); err != nil {
 		return report, "", errors.New("create root CA")
 	}
@@ -263,6 +271,11 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		StateDir:           stateDir,
 		ManagedIdentities:  true,
 		ConsoleAccounts:    true,
+		// Pool page: plan from lsblk, create/rebuild through the root helper
+		// urbackupos-pool (spool from tmpfiles.d, slots below /mnt/ubos-pool).
+		StorageDiskObservation: true,
+		PoolSpoolDir:           "/var/lib/urbackupos-pool",
+		PoolMountRoot:          "/mnt/ubos-pool",
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),

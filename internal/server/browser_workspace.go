@@ -80,6 +80,8 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "id", "limit", "unit"}
 	case "/admin/storage/pool/plan":
 		return []string{"csrf", "serial"}
+	case "/admin/storage/pool/create":
+		return []string{"csrf", "serial", "digest", "confirm"}
 	case "/admin/sources/new", "/admin/targets/new":
 		return []string{"csrf", "id", "kind"}
 	case "/admin/plans/new":
