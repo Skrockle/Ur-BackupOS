@@ -1,0 +1,42 @@
+[Unit]
+Description=Ur-BackupOS storage engine (RustFS, loopback only)
+# Name rustfs.service: the pool helper stops and starts exactly this unit.
+After=network.target local-fs.target urbackupos-setup.service
+RequiresMountsFor=/srv/ubos /mnt/ubos-pool/s0 /mnt/ubos-pool/s1 /mnt/ubos-pool/s2 /mnt/ubos-pool/s3 /mnt/ubos-pool/s4 /mnt/ubos-pool/s5 /mnt/ubos-pool/s6 /mnt/ubos-pool/s7
+# Before the pool is created there are no slot mounts: the unit is skipped,
+# not failed. The pool helper starts it after "Pool anlegen".
+ConditionPathIsMountPoint=/mnt/ubos-pool/s0
+ConditionPathIsMountPoint=/mnt/ubos-pool/s1
+ConditionPathIsMountPoint=/mnt/ubos-pool/s2
+ConditionPathIsMountPoint=/mnt/ubos-pool/s3
+ConditionPathIsMountPoint=/mnt/ubos-pool/s4
+ConditionPathIsMountPoint=/mnt/ubos-pool/s5
+ConditionPathIsMountPoint=/mnt/ubos-pool/s6
+ConditionPathIsMountPoint=/mnt/ubos-pool/s7
+
+[Service]
+Type=simple
+UMask=0077
+# Credentials and the loopback TLS certificate are created once on the
+# services partition (#33, docs/architecture/2026-12-20-pool-create-rustfs.md).
+ExecStartPre=/usr/libexec/urbackupos/urbackupos-storage rustfs-init /srv/ubos/rustfs /srv/ubos/rustfs-ca.pem
+EnvironmentFile=-/srv/ubos/rustfs/credentials.env
+Environment=RUSTFS_TLS_PATH=/srv/ubos/rustfs/tls
+Environment=RUSTFS_CONSOLE_ENABLE=false
+Environment=RUSTFS_STORAGE_CLASS_STANDARD=EC:2
+Environment=RUSTFS_ERASURE_SET_DRIVE_COUNT=8
+ExecStart=/usr/libexec/urbackupos/rustfs server --address 127.0.0.1:9120 /mnt/ubos-pool/s0 /mnt/ubos-pool/s1 /mnt/ubos-pool/s2 /mnt/ubos-pool/s3 /mnt/ubos-pool/s4 /mnt/ubos-pool/s5 /mnt/ubos-pool/s6 /mnt/ubos-pool/s7
+Restart=on-failure
+RestartSec=10s
+LimitNOFILE=1048576
+# Runs as root for now (slot directories are root-owned XFS); see the decision
+# document for the remaining risk. No network beyond loopback is needed.
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+
+[Install]
+WantedBy=multi-user.target

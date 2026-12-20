@@ -72,3 +72,39 @@ func TestStatusWriteDoesNotFollowPlantedSymlinks(t *testing.T) {
 		t.Fatal("followed a symlink")
 	}
 }
+
+func createBody(action, confirm string, n int) string {
+	var targets []string
+	for i := 0; i < n; i++ {
+		targets = append(targets, `{"slot":"s`+string(rune('0'+i))+`","serial":"LAB000`+string(rune('0'+i))+`"}`)
+	}
+	return `{"action":"` + action + `","digest":"` + strings.Repeat("a", 64) + `","confirm":"` + confirm + `","targets":[` + strings.Join(targets, ",") + `]}`
+}
+
+func TestCreateNeedsItsOwnPhraseAndEightTargets(t *testing.T) {
+	dir := t.TempDir()
+	r := &recorder{}
+	for name, body := range map[string]string{
+		"reset phrase":       createBody("create", "POOL LOESCHEN", 8),
+		"seven targets":      createBody("create", "POOL ANLEGEN", 7),
+		"reset with targets": createBody("reset", "POOL LOESCHEN", 8),
+		"lower case":         createBody("create", "pool anlegen", 8),
+	} {
+		if code, st := call(t, dir, body, r); code == 0 || !strings.Contains(st, `"failed"`) {
+			t.Fatal("accepted", name, st)
+		}
+	}
+	if len(r.calls) != 0 {
+		t.Fatal("ran commands", r.calls)
+	}
+	// A valid request on a host without those disks only observes.
+	code, st := call(t, dir, createBody("create", "POOL ANLEGEN", 8), r)
+	if code == 0 || !strings.Contains(st, `"failed"`) {
+		t.Fatal(st)
+	}
+	for _, c := range r.calls {
+		if !strings.HasPrefix(c, "lsblk") {
+			t.Fatal("changed something", c)
+		}
+	}
+}

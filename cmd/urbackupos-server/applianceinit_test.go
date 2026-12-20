@@ -86,6 +86,17 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" {
+		t.Fatalf("pool page not configured: %+v", cfg)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, applianceRecoveryRecipient)); err != nil || !strings.HasPrefix(string(got), "age1") {
+		t.Fatalf("recovery recipient missing: %v", err)
+	}
+	// The spool comes from tmpfiles.d on the appliance; here a private stand-in.
+	cfg.PoolSpoolDir = t.TempDir()
+	if err := os.Chmod(cfg.PoolSpoolDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	s, err := server.New(cfg)
 	if err != nil {
 		t.Fatalf("server rejects the generated configuration: %v", err)

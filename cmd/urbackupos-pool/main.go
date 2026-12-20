@@ -1,13 +1,14 @@
-// urbackupos-pool is the narrow privileged helper that rebuilds the running
-// data pool on its current eight disks. It runs only fixed commands with
-// fixed absolute paths.
+// urbackupos-pool is the narrow privileged helper that creates the first data
+// pool on eight empty disks or rebuilds the running pool on its current eight
+// disks. It runs only fixed commands with fixed absolute paths.
 //
 //	urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir]
 //
 // The request is written by the unprivileged server into a private spool
 // directory. This helper reads it without following symlinks, observes the
 // pool itself, requires the approved digest and the confirmation phrase, and
-// writes the status after every step. Rationale: docs/architecture/2026-12-05-pool-reset.md.
+// writes the status after every step. Rationale: docs/architecture/2026-12-05-pool-reset.md
+// and docs/architecture/2026-12-20-pool-create-rustfs.md.
 package main
 
 import (
@@ -29,13 +30,18 @@ import (
 	"ur-backupos/internal/strictjson"
 )
 
-// ConfirmPhrase must be typed by the operator; it is checked here again.
-const ConfirmPhrase = "POOL LOESCHEN"
+// ConfirmPhrase and CreatePhrase must be typed by the operator; they are
+// checked here again.
+const (
+	ConfirmPhrase = "POOL LOESCHEN"
+	CreatePhrase  = "POOL ANLEGEN"
+)
 
 type request struct {
-	Action  string `json:"action"` // reset
-	Digest  string `json:"digest"`
-	Confirm string `json:"confirm"`
+	Action  string               `json:"action"` // reset | create
+	Digest  string               `json:"digest"`
+	Confirm string               `json:"confirm"`
+	Targets []storageprov.Target `json:"targets,omitempty"` // create only: s0..s7 by serial
 }
 
 type status struct {
@@ -144,20 +150,27 @@ func run(args []string, r storageprov.Runner, stderr io.Writer) int {
 	if err != nil {
 		return fail("none", "", err)
 	}
-	if req.Action != "reset" || req.Confirm != ConfirmPhrase {
-		return fail("none", req.Digest, errors.New("request is not an approved reset"))
+	reset := req.Action == "reset" && req.Confirm == ConfirmPhrase && len(req.Targets) == 0
+	create := req.Action == "create" && req.Confirm == CreatePhrase && len(req.Targets) == storageprov.PoolSlots
+	if !reset && !create {
+		return fail("none", req.Digest, errors.New("request is not an approved reset or create"))
 	}
-	_ = writeStatus(statusPath, status{State: "running", Step: "start", Digest: req.Digest})
-	rr := storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab"}
+	var recipient, bundleOut string
 	if len(args) == 8 {
 		raw, err := os.ReadFile(args[6])
-		recipient := strings.TrimSpace(string(raw))
+		recipient = strings.TrimSpace(string(raw))
 		if err != nil || !strings.HasPrefix(recipient, "age1") || len(recipient) > 200 || strings.ContainsAny(recipient, " \n") {
 			return fail("none", req.Digest, errors.New("recipient file is not an age public key"))
 		}
-		rr.Recipient, rr.BundleOut = recipient, filepath.Join(args[7], "ubos-pool-bundle-"+time.Now().UTC().Format("20060102-150405")+".age")
+		bundleOut = filepath.Join(args[7], "ubos-pool-bundle-"+time.Now().UTC().Format("20060102-150405")+".age")
 	}
-	res, err := storageprov.Reset(context.Background(), r, rr)
+	_ = writeStatus(statusPath, status{State: "running", Step: "start", Digest: req.Digest})
+	var res storageprov.ResetResult
+	if create {
+		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", Recipient: recipient, BundleOut: bundleOut})
+	} else {
+		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", Recipient: recipient, BundleOut: bundleOut})
+	}
 	if err != nil {
 		return fail(res.Step, req.Digest, err)
 	}

@@ -114,7 +114,7 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
   install -m 0644 "$UBOS_IMAGE_PAYLOAD/payload.json" "$root/usr/share/urbackupos/payload.json"
   install -m 0644 "$repo/deploy/appliance/sysusers.d/urbackupos.conf" "$root/usr/lib/sysusers.d/urbackupos.conf"
   install -m 0644 "$repo/deploy/appliance/tmpfiles.d/urbackupos.conf" "$root/usr/lib/tmpfiles.d/urbackupos.conf"
-  for unit in "$repo"/deploy/appliance/systemd/urbackupos-*; do
+  for unit in "$repo"/deploy/appliance/systemd/urbackupos-* "$repo"/deploy/appliance/systemd/rustfs.service; do
     install -m 0644 "$unit" "$root/usr/lib/systemd/system/$(basename "$unit")"
   done
 fi
@@ -284,10 +284,12 @@ UNIT
 chroot "$root" systemctl enable ubos-hardening-marker.service
 
 # Produkt: Server-Unit aktivieren (startet erst mit eingerichteter Konfiguration).
-# Die Pfad-Units der Root-Helfer bleiben aus; sie werden bewusst eingeschaltet.
+# Datenpool: Pool-Pfad-Unit an (die Konsole legt den Pool an, Bestaetigung per
+# Phrase und Plan-Digest), RustFS an (startet erst, wenn alle acht Slots
+# eingehaengt sind). Die Firewall-Pfad-Unit bleibt aus.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-pool.path rustfs.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke
@@ -299,7 +301,7 @@ User=urbackupos
 ExecStartPre=/bin/sleep 5
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
 [Install]
 WantedBy=multi-user.target
 UNIT

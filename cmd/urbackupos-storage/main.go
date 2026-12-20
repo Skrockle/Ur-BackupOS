@@ -10,6 +10,7 @@
 //	urbackupos-storage bundle request.json  (encrypted LUKS header + key bundle for the slots)
 //	urbackupos-storage bundle-verify request.json
 //	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
+//	urbackupos-storage rustfs-init DIR CA-OUT (loopback credentials + TLS for rustfs.service, once)
 package main
 
 import (
@@ -74,8 +75,17 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 3 && args[0] == "rustfs-init" {
+		created, err := storageprov.InitRustFS(args[1], args[2], time.Now())
+		if err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "{\"created\": %t}\n", created)
+		return 0
+	}
 	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "rotate" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json")
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT")
 		return 2
 	}
 	info, err := os.Stat(args[1])

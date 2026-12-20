@@ -483,8 +483,6 @@
   "Alte LUKS-Daten": "Old LUKS data",
   "Geschützte Nutzkapazität (höchstens)": "Protected usable capacity (at most)",
   "Prüfsumme des Plans": "Plan digest",
-  "Die Ausführung ist in dieser Version noch nicht freigegeben. Sie braucht den getrennten, eng begrenzten Helfer und eine ausdrückliche Bestätigung. Dieser Plan formatiert nichts.": "Execution is not released in this version. It needs the separate, narrowly scoped helper and an explicit confirmation. This plan formats nothing.",
-  "Mindestens ein Datenträger enthält alte LUKS-Daten. Das Überschreiben würde zusätzlich die Bestätigung der jeweiligen LUKS-Kennung verlangen.": "At least one disk holds old LUKS data. Overwriting it would additionally require confirming its LUKS identifier.",
   "Keine verwendbare Seriennummer": "No usable serial number",
   "Schreibgeschützt oder Wechseldatenträger": "Read-only or removable",
   "In Benutzung (eingehängt oder geöffnet)": "In use (mounted or open)",
@@ -691,5 +689,12 @@
   "Wartet auf Ersatz": "Waiting for replacement",
   "Unvollständig": "Incomplete",
   "Nicht wiederherstellbar": "Unrecoverable",
-  "Aufräumen ausstehend": "Cleanup pending"
+  "Aufräumen ausstehend": "Cleanup pending",
+  "Dieser Plan formatiert nichts. Angelegt wird erst nach ausdrücklicher Bestätigung durch den getrennten Helfer.": "This plan formats nothing. The separate helper creates the pool only after an explicit confirmation.",
+  "Mindestens ein Datenträger enthält alte LUKS-Daten. Beim Anlegen eines Pools werden sie nie überschrieben; solche Datenträger zuerst außerhalb der Appliance leeren.": "At least one disk holds old LUKS data. Creating a pool never overwrites it; wipe such disks outside the appliance first.",
+  "Pool anlegen": "Create pool",
+  "Verschlüsselt und formatiert die acht leeren Datenträger dieses Plans und startet den Speicherdienst. Danach ein Rettungsbündel erzeugen.": "Encrypts and formats the eight empty disks of this plan and starts the storage service. Create a rescue bundle afterwards.",
+  "Datenträger formatieren und Pool anlegen": "Format disks and create pool",
+  "Ein Auftrag läuft bereits.": "A job is already running.",
+  "Die Bestätigung stimmt nicht oder die Datenträger haben sich geändert. Plan neu erstellen und erneut prüfen.": "The confirmation does not match or the disks changed. Create the plan again and check it."
 }
