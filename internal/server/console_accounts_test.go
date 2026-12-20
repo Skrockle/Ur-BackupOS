@@ -109,13 +109,23 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 		t.Fatal("enrollment page", status)
 	}
 	secret := m[1]
-	if status, _, _ := post("/admin/factor", url.Values{"csrf": {csrf()}, "code": {totpCode(t, secret, time.Now().Add(10*time.Minute))}}); status != 401 {
+	if status, _, _ := post("/admin/factor", url.Values{"csrf": {csrf()}, "code": {totpCode(t, secret, time.Now().Add(10*time.Minute))}, "password": {"a fresh console passphrase"}, "password2": {"a fresh console passphrase"}}); status != 401 {
 		t.Fatal("wrong enrollment code accepted", status)
 	}
-	if status, _, _ := post("/admin/factor", url.Values{"csrf": {"forged"}, "code": {totpCode(t, secret, time.Now())}}); status != 403 {
+	if status, _, _ := post("/admin/factor", url.Values{"csrf": {"forged"}, "code": {totpCode(t, secret, time.Now())}, "password": {"a fresh console passphrase"}, "password2": {"a fresh console passphrase"}}); status != 403 {
 		t.Fatal("enrollment without CSRF token", status)
 	}
-	if status, _, body := post("/admin/factor", url.Values{"csrf": {csrf()}, "code": {totpCode(t, secret, time.Now())}}); status != 200 || !strings.Contains(body, "neu anmelden") {
+	enroll := func(password, repeat string) (int, string) {
+		status, _, body := post("/admin/factor", url.Values{"csrf": {csrf()}, "code": {totpCode(t, secret, time.Now())}, "password": {password}, "password2": {repeat}})
+		return status, body
+	}
+	if status, _ := enroll("a fresh console passphrase", "a different passphrase"); status != 400 {
+		t.Fatal("mismatched new passwords accepted", status)
+	}
+	if status, _ := enroll("correct horse battery", "correct horse battery"); status != 400 {
+		t.Fatal("start password kept at enrollment", status)
+	}
+	if status, body := enroll("a fresh console passphrase", "a fresh console passphrase"); status != 200 || !strings.Contains(body, "neu anmelden") {
 		t.Fatal("enrollment", status)
 	}
 	// Enrollment ended the password-only session.
@@ -127,6 +137,10 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 	}
 	// The enrollment step is used; the next step is accepted within skew.
 	login.Set("code", totpCode(t, secret, time.Now().Add(30*time.Second)))
+	if status, _, _ := post("/admin/login", login); status != 401 {
+		t.Fatal("start password still opens the console", status)
+	}
+	login.Set("password", "a fresh console passphrase")
 	if status, loc, _ := post("/admin/login", login); status != 303 || loc != "/admin/overview" {
 		t.Fatal("login with password and code", status, loc)
 	}

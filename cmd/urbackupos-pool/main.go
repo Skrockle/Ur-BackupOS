@@ -2,7 +2,10 @@
 // pool on eight empty disks or rebuilds the running pool on its current eight
 // disks. It runs only fixed commands with fixed absolute paths.
 //
-//	urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir]
+//	urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir [pool-file]]
+//
+// With pool-file (appliance) the slots are recorded there instead of in
+// /etc/crypttab and /etc/fstab; urbackupos-pool-open.service opens them at boot.
 //
 // The request is written by the unprivileged server into a private spool
 // directory. This helper reads it without following symlinks, observes the
@@ -136,8 +139,8 @@ func writeStatus(path string, s status) error {
 }
 
 func run(args []string, r storageprov.Runner, stderr io.Writer) int {
-	if (len(args) != 6 && len(args) != 8) || args[0] != "handle" {
-		fmt.Fprintln(stderr, "usage: urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir]")
+	if (len(args) != 6 && len(args) != 8 && len(args) != 9) || args[0] != "handle" {
+		fmt.Fprintln(stderr, "usage: urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir [pool-file]]")
 		return 2
 	}
 	statusPath := args[2]
@@ -155,8 +158,14 @@ func run(args []string, r storageprov.Runner, stderr io.Writer) int {
 	if !reset && !create {
 		return fail("none", req.Digest, errors.New("request is not an approved reset or create"))
 	}
-	var recipient, bundleOut string
-	if len(args) == 8 {
+	var recipient, bundleOut, poolFile string
+	if len(args) == 9 {
+		poolFile = args[8]
+		if !filepath.IsAbs(poolFile) || filepath.Clean(poolFile) != poolFile {
+			return fail("none", req.Digest, errors.New("pool file path must be clean and absolute"))
+		}
+	}
+	if len(args) >= 8 {
 		raw, err := os.ReadFile(args[6])
 		recipient = strings.TrimSpace(string(raw))
 		if err != nil || !strings.HasPrefix(recipient, "age1") || len(recipient) > 200 || strings.ContainsAny(recipient, " \n") {
@@ -167,9 +176,9 @@ func run(args []string, r storageprov.Runner, stderr io.Writer) int {
 	_ = writeStatus(statusPath, status{State: "running", Step: "start", Digest: req.Digest})
 	var res storageprov.ResetResult
 	if create {
-		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", Recipient: recipient, BundleOut: bundleOut})
+		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut})
 	} else {
-		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", Recipient: recipient, BundleOut: bundleOut})
+		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut})
 	}
 	if err != nil {
 		return fail(res.Step, req.Digest, err)

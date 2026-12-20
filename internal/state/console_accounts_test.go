@@ -50,25 +50,38 @@ func TestConsoleAccountPasswordFactorLockoutAndRevocation(t *testing.T) {
 		t.Fatal("no secret in otpauth URI")
 	}
 	code, _ := totp.GenerateCode(secret, now)
-	if s.ConfirmConsoleFactor(ctx, first.Credential, "000000", now) == nil && code != "000000" {
+	if s.ConfirmConsoleFactor(ctx, first.Credential, "000000", "a new long passphrase", now) == nil && code != "000000" {
 		t.Fatal("wrong code confirmed")
 	}
-	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, now); err != nil {
+	// Enrollment replaces the start password: a weak one or the same one is refused.
+	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "short", now); !errors.Is(err, ErrConsolePassword) {
+		t.Fatal("weak new password accepted", err)
+	}
+	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "correct horse battery", now); !errors.Is(err, ErrConsolePassword) {
+		t.Fatal("start password kept", err)
+	}
+	if pending, err := s.ConsoleFactorPending(ctx, first.Credential); err != nil || !pending {
+		t.Fatal("rejected enrollment changed the account", pending, err)
+	}
+	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "a new long passphrase", now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.BeginConsoleFactor(ctx, first.Credential, now); err == nil {
 		t.Fatal("confirmed factor replaced without reset")
 	}
 	// The confirming code step is used: next login needs a later code.
-	if _, err := s.ConsoleLogin(ctx, "justus", "correct horse battery", code, now); err == nil {
+	if _, err := s.ConsoleLogin(ctx, "justus", "a new long passphrase", code, now); err == nil {
 		t.Fatal("code replay accepted")
 	}
 	later := now.Add(31 * time.Second)
 	next, _ := totp.GenerateCode(secret, later)
-	if _, err := s.ConsoleLogin(ctx, "justus", "correct horse battery", "", later); err == nil {
+	if _, err := s.ConsoleLogin(ctx, "justus", "a new long passphrase", "", later); err == nil {
 		t.Fatal("missing factor accepted")
 	}
-	ok, err := s.ConsoleLogin(ctx, "justus", "correct horse battery", next, later)
+	if _, err := s.ConsoleLogin(ctx, "justus", "correct horse battery", next, later); err == nil {
+		t.Fatal("start password still opens the account")
+	}
+	ok, err := s.ConsoleLogin(ctx, "justus", "a new long passphrase", next, later)
 	if err != nil || ok.NeedsFactor {
 		t.Fatal("full login", err)
 	}

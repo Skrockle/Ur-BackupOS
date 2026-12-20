@@ -30,6 +30,10 @@ import (
 
 var ErrConsoleLogin = errors.New("console login rejected")
 
+// ErrConsolePassword rejects a new password at factor enrollment: too short
+// or too long, blank, or equal to the password it replaces.
+var ErrConsolePassword = errors.New("console password rejected")
+
 const (
 	consoleFailuresMax = 5
 	consoleLockout     = 5 * time.Minute
@@ -308,26 +312,39 @@ func (s *Store) BeginConsoleFactor(ctx context.Context, credential string, now t
 	return uri, err
 }
 
-// ConfirmConsoleFactor activates the pending TOTP secret with a valid code.
-func (s *Store) ConfirmConsoleFactor(ctx context.Context, credential, code string, now time.Time) error {
+// ConfirmConsoleFactor activates the pending TOTP secret with a valid code
+// and replaces the password in the same step. Enrollment only follows a
+// password that someone else set (first start, local reset) and showed on a
+// console or passed on; it must not stay valid once the account is in use.
+func (s *Store) ConfirmConsoleFactor(ctx context.Context, credential, code, newPassword string, now time.Time) error {
 	if s.schema < 21 || !validFingerprint(credential) || !validTime(now) {
 		return errIdentity
+	}
+	if !validPassword(newPassword) {
+		return ErrConsolePassword
+	}
+	hash, err := hashPassword(newPassword)
+	if err != nil {
+		return err
 	}
 	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		p, err := authenticateIdentity(ctx, tx, credential, now)
 		if err != nil {
 			return err
 		}
-		var secret string
+		var secret, oldHash string
 		var confirmed int
-		if err := tx.QueryRowContext(ctx, "SELECT totp_secret,totp_confirmed FROM console_accounts WHERE identity_id=? AND credential=?", p.ID, credential).Scan(&secret, &confirmed); err != nil || confirmed != 0 || secret == "" {
+		if err := tx.QueryRowContext(ctx, "SELECT totp_secret,totp_confirmed,password_hash FROM console_accounts WHERE identity_id=? AND credential=?", p.ID, credential).Scan(&secret, &confirmed, &oldHash); err != nil || confirmed != 0 || secret == "" {
 			return errIdentity
 		}
 		step, ok := matchTOTP(secret, code, now)
 		if !ok {
 			return ErrConsoleLogin
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE console_accounts SET totp_confirmed=1,totp_last_step=? WHERE identity_id=?", int64(step), p.ID); err != nil {
+		if checkPassword(oldHash, newPassword) {
+			return ErrConsolePassword
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE console_accounts SET totp_confirmed=1,totp_last_step=?,password_hash=? WHERE identity_id=?", int64(step), hash, p.ID); err != nil {
 			return err
 		}
 		return addIdentityEvent(ctx, tx, p.ID, p.ID, "credential.rotated", now, false)
