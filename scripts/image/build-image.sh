@@ -240,6 +240,11 @@ else
   chroot "$root" systemctl disable sshd.service || true
 fi
 
+# Mit Produkt: Agenten/API (9300, mTLS) und Weboberflaeche (9301). Die Firewallseite
+# der Konsole kann das spaeter auf Netze begrenzen.
+ubos_rule=""
+[ -z "${UBOS_IMAGE_PAYLOAD:-}" ] || ubos_rule="tcp dport { 9300, 9301 } accept"
+
 # Firewall: alles Eingehende verboten, ausser Loopback, Antworten und (nur mit Labor-Schluessel) SSH.
 cat > "$root/etc/sysconfig/nftables.conf" <<NFT
 flush ruleset
@@ -253,6 +258,7 @@ table inet ubos_filter {
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, echo-request } accept
     udp dport 546 accept
     $ssh_rule
+    $ubos_rule
   }
   chain forward {
     type filter hook forward priority 0; policy drop;
@@ -281,18 +287,19 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Die Pfad-Units der Root-Helfer bleiben aus; sie werden bewusst eingeschaltet.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-server.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke
-After=multi-user.target systemd-tmpfiles-setup.service
+After=multi-user.target systemd-tmpfiles-setup.service urbackupos-setup.service urbackupos-server.service
 RequiresMountsFor=/srv/ubos
 [Service]
 Type=oneshot
 User=urbackupos
+ExecStartPre=/bin/sleep 5
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service)"'
 [Install]
 WantedBy=multi-user.target
 UNIT

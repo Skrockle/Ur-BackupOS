@@ -46,6 +46,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && (args[0] == "secret-key-init" || args[0] == "pki-ca-init" || args[0] == "pki-request" || args[0] == "pki-issue" || args[0] == "pki-root-init" || args[0] == "pki-intermediate-request" || args[0] == "pki-intermediate-issue") {
 		return runPKI(ctx, args, out)
 	}
+	if len(args) > 0 && args[0] == "appliance-init" {
+		return runApplianceInit(ctx, args[1:], out)
+	}
 	if len(args) > 0 && args[0] == "local-jobs-init" {
 		return runLocalJobsInit(ctx, args[1:], out)
 	}
