@@ -32,7 +32,13 @@ type RestorePlan struct {
 	SourceRoot         string          `json:"source_root"`
 	Paths              []string        `json:"paths"`
 	MaximumMillis      int64           `json:"maximum_millis"`
+	// Channel marks a network repository: the repository role then holds only
+	// the private read channel and an empty lock directory, no repository data.
+	Channel bool `json:"channel,omitempty"`
 }
+
+// RestoreChannelName is the fixed socket name inside the repository role.
+const RestoreChannelName = "native.sock"
 
 func restoreDigest(value string) bool {
 	decoded, err := hex.DecodeString(value)
@@ -83,7 +89,11 @@ func DecodeRestorePlan(data []byte, now time.Time) (RestorePlan, error) {
 	return p, nil
 }
 func restoreArguments(p RestorePlan) []string {
-	args := []string{"restic", "--repo", "/repository", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "restore", p.SnapshotID + ":" + p.SourceRoot, "--target", "/target", "--verify", "--overwrite", "never"}
+	repository := "/repository"
+	if p.Channel {
+		repository = "rest:http+unix:///repository/" + RestoreChannelName + ":/"
+	}
+	args := []string{"restic", "--repo", repository, "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "restore", p.SnapshotID + ":" + p.SourceRoot, "--target", "/target", "--verify", "--overwrite", "never"}
 	if p.Format == 2 && !(len(p.Paths) == 1 && p.Paths[0] == ".") {
 		for _, name := range p.Paths {
 			args = append(args, "--include", "/"+literalpaths.LiteralPattern(name))

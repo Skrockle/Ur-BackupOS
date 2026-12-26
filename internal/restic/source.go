@@ -216,6 +216,7 @@ func (s *sourceProcess) invoke(ctx context.Context, e *engine, store *state.Stor
 type ownedLaunch struct {
 	backup  *sourceexec.Plan
 	restore *sourceexec.RestorePlan
+	creds   *s3Credentials
 }
 
 func (s *sourceProcess) invokeOwned(ctx context.Context, e *engine, store *state.Store, b Binding, c state.Claim, password []byte, root *os.File, launch ownedLaunch) (nativeResult, error) {
@@ -223,7 +224,21 @@ func (s *sourceProcess) invokeOwned(ctx context.Context, e *engine, store *state
 	if s == nil || root == nil || (launch.backup == nil) == (launch.restore == nil) || nativeexec.VerifyBinary(s.binary, s.config.SHA256) != nil || nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil || !c.StartBeforeKnown || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") || verifyConfig(b) != nil {
 		return failed, ErrUnavailable
 	}
-	repository, err := os.Open(b.RepositoryPath)
+	repositoryPath := b.RepositoryPath
+	if networkRepository(b) {
+		// Only a restore reads a network repository through the owned process:
+		// it receives one private read channel instead of a repository copy.
+		if launch.restore == nil || !launch.restore.Channel {
+			return failed, ErrUnavailable
+		}
+		channel, err := openRestoreChannel(ctx, e.runtime, b, launch.creds)
+		if err != nil {
+			return failed, ErrUnavailable
+		}
+		defer channel.close()
+		repositoryPath = channel.directory
+	}
+	repository, err := os.Open(repositoryPath)
 	if err != nil {
 		return failed, ErrUnavailable
 	}

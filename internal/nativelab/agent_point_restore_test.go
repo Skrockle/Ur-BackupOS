@@ -42,9 +42,24 @@ import (
 // and a server started with a restore-only LocalJobs binding restores the point
 // through /api/v1/restores (preview + create). A queued backup job of the same
 // agent policy must stay unclaimed by the local runner.
-func TestNativeAgentPointProductRestore(t *testing.T) {
+func TestNativeAgentPointProductRestore(t *testing.T) { runAgentPointProductRestore(t, nil) }
+
+// TestNativeAgentPointProductRestoreAusRustFS moves the finished repository
+// into RustFS and removes the local one: the product restore then reads the
+// point only through the private read channel of the appliance.
+func TestNativeAgentPointProductRestoreAusRustFS(t *testing.T) {
+	env := newS3AdapterlaufEnv(t)
+	s3EnsureBucket(t, env)
+	runAgentPointProductRestore(t, &env)
+}
+
+func runAgentPointProductRestore(t *testing.T, pool *s3AdapterlaufEnv) {
 	f := newSourceLauncher(t)
 	metadata := newProductRestoreMetadata(t, f.plan.Profile.Root)
+	targetKind := "local"
+	if pool != nil {
+		targetKind = "s3"
+	}
 	ctx := context.Background()
 	markerControls(t, f.l.password)
 	must := func(e error) {
@@ -57,7 +72,7 @@ func TestNativeAgentPointProductRestore(t *testing.T) {
 	s, e := state.Initialize(ctx, controllerDir)
 	must(e)
 	defer func() { s.Close() }()
-	for _, e := range []error{s.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}), s.CreateTarget(ctx, state.Target{ID: "repo", Kind: "local"}), s.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}), s.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"})} {
+	for _, e := range []error{s.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}), s.CreateTarget(ctx, state.Target{ID: "repo", Kind: targetKind}), s.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}), s.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"})} {
 		must(e)
 	}
 	serverKeys := filepath.Join(f.l.root, "agent-restore-keys")
@@ -199,6 +214,19 @@ func TestNativeAgentPointProductRestore(t *testing.T) {
 	scratchDir := filepath.Join(f.l.root, "agent-restore-scratch")
 	launcherSHA := os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256")
 	restoreBinding := native.Binding{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest, SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}, RestoreOnly: true}
+	if pool != nil {
+		prefix := objectRepoPrefix(t)
+		uploadRepository(t, *pool, f.l.repo, prefix)
+		for id, secret := range map[string][2]string{"pool-access": {"s3-access-key", pool.access}, "pool-secret": {"s3-secret-key", pool.secret}} {
+			must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: id, SourceID: "source", RepositoryID: "repo", Purpose: secret[0]}, 0, []byte(secret[1])))
+		}
+		restoreBinding.RepositoryPath, restoreBinding.RepositoryKind = "", "s3"
+		restoreBinding.Endpoint, restoreBinding.CACertPath, restoreBinding.Bucket, restoreBinding.Prefix = pool.endpoint, pool.caPath, pool.bucket, prefix
+		restoreBinding.S3AccessKey = &state.VaultReference{ID: "pool-access", Version: 1}
+		restoreBinding.S3SecretKey = &state.VaultReference{ID: "pool-secret", Version: 1}
+		must(os.RemoveAll(f.l.repo))
+		must(os.Mkdir(f.l.repo, 0o700))
+	}
 	must(restorebinding.Initialize(restoreRegistry, []restorebinding.Registration{{ID: "restore-volume", PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Root: restoreParent}}, []string{controllerDir, filepath.Join(serverKeys, "identity.txt"), runtimeDir, f.l.repo, f.l.bin, os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), scratchDir}))
 	must(s.Close())
 	controller, e := state.Open(ctx, controllerDir)

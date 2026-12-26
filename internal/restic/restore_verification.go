@@ -164,7 +164,7 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		if err := normalizeRestoreTargetTimes(ctx, op.root, catalog, targetState); err != nil {
 			return err
 		}
-		actual, err := rawSnapshots(op.binding)
+		actual, err := a.rawDigestsFor(ctx, op.binding, password, creds)
 		if err != nil || actual[point.SnapshotID()] != point.digest || !nativeLocksAbsent(op.binding) {
 			return ErrUncertain
 		}

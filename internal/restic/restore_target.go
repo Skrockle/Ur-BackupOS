@@ -152,7 +152,9 @@ func validateRestoreDestinationRoots(c Config, destination restorebinding.Bindin
 		if !binding.RestoreOnly {
 			paths = append(paths, binding.SourcePath)
 		}
-		paths = append(paths, binding.RepositoryPath)
+		if !networkRepository(binding) {
+			paths = append(paths, binding.RepositoryPath)
+		}
 		if binding.SourceProfileDirectory != "" {
 			paths = append(paths, binding.SourceProfileDirectory)
 		}

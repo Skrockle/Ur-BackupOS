@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"golang.org/x/sys/unix"
 	"io"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,12 +65,47 @@ func restoreMatches(p RestorePlan, f inherited) bool {
 	if err != nil || identity != p.TargetIdentity {
 		return false
 	}
+	if p.Channel {
+		return channelMatches(p, f)
+	}
 	repository, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", f.at(7).Fd()))
 	if err != nil {
 		return false
 	}
 	defer repository.Close()
 	return heldDigest(repository, "config", 64<<10, p.NativeConfigSHA256) && heldDigest(repository, filepath.Join("snapshots", p.SnapshotID), 2<<20, p.SnapshotDigest)
+}
+
+// channelMatches reads the pinned configuration and snapshot through the same
+// channel the engine will use. A native object name is the SHA-256 of its
+// content; SnapshotDigest stays the controller's own metadata digest.
+func channelMatches(p RestorePlan, f inherited) bool {
+	path := fmt.Sprintf("/proc/self/fd/%d/%s", f.at(7).Fd(), RestoreChannelName)
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 || !privatefs.PrivateOwned(info) {
+		return false
+	}
+	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DisableCompression: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", path)
+	}}
+	client := &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrPlan }}
+	defer transport.CloseIdleConnections()
+	for _, object := range []struct {
+		path, digest string
+		maximum      int64
+	}{{"config", p.NativeConfigSHA256, 64 << 10}, {"snapshots/" + p.SnapshotID, p.SnapshotID, 2 << 20}} {
+		response, err := client.Get("http://native.invalid/" + object.path)
+		if err != nil {
+			return false
+		}
+		data, err := io.ReadAll(io.LimitReader(response.Body, object.maximum+1))
+		response.Body.Close()
+		sum := sha256.Sum256(data)
+		if err != nil || response.StatusCode != http.StatusOK || int64(len(data)) > object.maximum || hex.EncodeToString(sum[:]) != object.digest {
+			return false
+		}
+	}
+	return true
 }
 
 // RestoreWorker is only the supervisor's fixed namespace exec stage. It must

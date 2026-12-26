@@ -107,7 +107,7 @@ func (a *Adapter) rejectionEvidence(ctx context.Context, c state.Claim) (restore
 	if err != nil || digest != r.SnapshotDigest {
 		return proof, ErrUncertain
 	}
-	points, err := rawSnapshots(b)
+	points, err := a.rawDigests(ctx, b)
 	if err != nil || points[r.SnapshotID] != r.SnapshotDigest || verifyConfig(b) != nil || !nativeLocksAbsent(b) {
 		return proof, ErrUncertain
 	}
@@ -284,7 +284,7 @@ func (a *Adapter) PreflightRestoreSelection(ctx context.Context, claim state.Cla
 		if _, err := a.config.Store.InspectClaim(op.ctx, op.claim, time.Now().UTC()); err != nil || op.ctx.Err() != nil {
 			return ErrUnavailable
 		}
-		points, err := rawSnapshots(op.binding)
+		points, err := a.rawDigestsFor(op.ctx, op.binding, password, creds)
 		if err != nil || points[point.SnapshotID()] != point.digest || !nativeLocksAbsent(op.binding) {
 			return ErrUncertain
 		}
