@@ -32,6 +32,12 @@ func TestWebACMEOriginAndConfiguration(t *testing.T) {
 	if f.server.acme == nil || f.server.acme.Current() != nil {
 		t.Fatal("ACME manager not configured")
 	}
+	// The cleanup may otherwise stop a server that is still starting.
+	r, err := f.client(t, "admin").Get(f.URL + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
 	cfg, _, _, _ := fixture(t)
 	cfg.ManagedIdentities = true
 	cfg.StateDir = filepath.Join(testsupport.TempDir(t), "state")
