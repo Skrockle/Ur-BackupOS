@@ -36,7 +36,10 @@ type browserConfigCopies struct {
 	Choice            []browserConfigCopy
 }
 
-type browserConfigCopy struct{ Name, Text string }
+type browserConfigCopy struct {
+	Name, Text string
+	Chosen     bool
+}
 
 func (h *configHandoff) copies() (configbackup.CopyStatus, bool) {
 	var st configbackup.CopyStatus
@@ -220,13 +223,18 @@ func (b *browserUI) configCopiesView(v *browserView) {
 	if back := v.Config.Restore; back == nil || back.Offer != nil || back.Applying || back.Checking || back.Uploading {
 		return
 	}
+	first := newestCopy(all)
+	if r := v.Config.Release; r != nil && r.Newer != "" {
+		// The newest one here is of the empty device before the restore.
+		first = newestCopy(st.Pool)
+	}
 	for _, c := range all {
 		at, _ := configbackup.CopyTime(c.Name)
 		place := v.Text("Gerät")
 		if pool[c.Name] {
 			place = v.Text("Pool")
 		}
-		view.Choice = append(view.Choice, browserConfigCopy{c.Name, v.Date(at) + " · " + place + " · " + v.FileSize(uint64(max(c.Size, 0)))})
+		view.Choice = append(view.Choice, browserConfigCopy{Name: c.Name, Text: v.Date(at) + " · " + place + " · " + v.FileSize(uint64(max(c.Size, 0))), Chosen: at.Equal(first)})
 	}
 }
 

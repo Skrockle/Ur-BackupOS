@@ -178,6 +178,20 @@ func TestCopyIsChosenOnThePage(t *testing.T) {
 	}
 }
 
+// On a new system disk the newest copy is the one of the empty device.
+func TestNewerPoolCopyIsPreselected(t *testing.T) {
+	f, b, _, step, answer := copyServer(t)
+	admin := catalogBrowserLogin(t, f, "admin")
+	b.restored = &restoredGate{path: filepath.Join(testsupport.TempDir(t), "restored.json"), record: &RestoredConfig{At: time.Now(), Created: time.Now().Add(-72 * time.Hour)}}
+	step(0)
+	lost := configbackup.CopyName(time.Now().Add(-time.Hour))
+	answer(func(st *configbackup.CopyStatus) { st.Pool = []configbackup.Copy{{Name: lost, Size: 6_500_000}} })
+	_, body := catalogBrowserCall(t, f, admin, "GET", "/admin/system/config", nil)
+	if !strings.Contains(body, `value="`+lost+`" selected`) || strings.Count(body, " selected>") < 1 || !strings.Contains(body, "The pool holds a newer copy") {
+		t.Fatal(body)
+	}
+}
+
 func TestStoppedCopiesAreAnOpenPoint(t *testing.T) {
 	_, b, _, step, answer := copyServer(t)
 	v := browserView{Language: "en", Zone: time.UTC, CanManage: true}

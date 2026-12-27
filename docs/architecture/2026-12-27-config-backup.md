@@ -131,4 +131,9 @@ Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschl
 
 Geklärt mit Schritt 2: Die Freigabe der Rechner braucht keine Schemaänderung. Neuere Sicherungen, die der alte Stand nicht kennt, sind nicht auswählbar. Eine neuere Kopie aus dem Pool listet alles bis zu ihrem Zeitpunkt; was danach entstand, bleibt im Pool, fehlt aber in der Liste. Die Seite sagt das vor und nach dem Zurückspielen.
 
-@@COPYQEMU@@
+Nachweis zu Schritt 3 am 27. Dezember 2026:
+
+- Tests: Anzahl und Größe je Ort, zurückgestellte Uhr, fehlende Platte, nicht erreichbarer und fast voller Pool, Link statt Ordner, Kopie ohne ihren Pool, Pausen des Servers, Rechte und Formularschutz der Seite.
+- Browserprobe: 560 Ansichten ohne Befund, dazu Auswahl und Prüfung einer Kopie.
+- qemu, neue Systemplatte, acht alte Datenplatten: alte Datei zurückgespielt, freigegeben, neues Backup; die nächste Kopie lag 15 Minuten nach der ersten im Pool. Danach wieder eine neue Systemplatte mit derselben alten Datei: Die Seite nannte die neuere Kopie, sie ließ sich mit dem Papierschlüssel zurückspielen. Das Backup, das die Datei nicht kannte, stand wieder in der Liste und ließ sich wiederherstellen. LUKS-Kennungen aller Platten unverändert.
+- Nicht in qemu geprüft: fast voller Pool, fehlende Platte beim Anlegen des Buckets, Bereinigung nach 30 Tagen. Die Vorauswahl der Kopie aus dem Pool kam nach diesem Lauf dazu und ist nur getestet.
