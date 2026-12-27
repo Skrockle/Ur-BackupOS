@@ -40,4 +40,4 @@ Kein neues Schema: „Gesperrt“ nutzt das vorhandene Feld der Anmeldesperre mi
 
 - Tests im Zustandsspeicher: fremde Rolle, benutzter, leerer und falscher Code, Aufrufer ohne Konto, eigenes Konto, gegenseitige Herabstufung, alte Sitzungen nach Zurücksetzen und Sperren, belegter Name, Agentenrolle, unbekannte Quelle, Sperre nach Fehlversuchen, erneutes Öffnen des Zustands.
 - Test über die Weboberfläche: anlegen, Einmalpasswort nur einmal, erste Anmeldung, sperren mit sofortigem Sitzungsende, Nachweise ohne Passwort, eigenes Passwort ändern.
-QEMU_LINE
+- qemu mit dem gebauten Image, im Browser bedient: Bediener angelegt, mit Einmalpasswort angemeldet, zurückgesetzt und gesperrt. Die offene Sitzung endete sofort, die Anmeldung wurde danach abgelehnt, alle drei Änderungen stehen mit dem Handelnden im Auditbuch. Keine SELinux-Ablehnung.
