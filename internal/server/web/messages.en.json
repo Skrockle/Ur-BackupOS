@@ -651,7 +651,6 @@
   "Code ungültig. Neuen Code aus der App eingeben.": "Invalid code. Enter a new code from the app.",
   "Zweiter Faktor und neues Passwort eingerichtet. Bitte mit dem neuen Passwort und Code neu anmelden.": "Second factor and new password set up. Please sign in again with the new password and code.",
   "Einrichtung nicht möglich. Erneut anmelden.": "Setup not possible. Please sign in again.",
-  "Mindestens ein Agentenzertifikat läuft in weniger als zwei Stunden ab oder ist abgelaufen. Automatische Erneuerung prüfen.": "At least one agent certificate expires in less than two hours or has expired. Check automatic renewal.",
   "Speicherlimit": "Storage limit",
   "Hartes Limit für den Bucket dieses Ziels. Ist es erreicht, schlagen neue Sicherungen fehl, vorhandene Daten bleiben. 0 entfernt das Limit.": "Hard limit for this target's bucket. Once reached, new backups fail and existing data stays. 0 removes the limit.",
   "Aktuell": "Current",
@@ -1330,5 +1329,6 @@
   "Abgelehnt: keine Berechtigung": "Refused: not permitted",
   "Abgelehnt: ungültige Anfrage": "Refused: invalid request",
   "Abgelehnt: Sitzung beendet": "Refused: session ended",
-  "%s weitere: %s bis %s": "%s more: %s to %s"
+  "%s weitere: %s bis %s": "%s more: %s to %s",
+  "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten.": "The certificate of a computer expires soon or has expired. Switch the computer on."
 }

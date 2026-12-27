@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -70,6 +71,7 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	pending := map[string]string{} // token -> fingerprint
 	loseEnrollResponse := true
 	serverDown := false
+	oldServer := true
 	oldBlock, _ := pem.Decode(oldChain)
 	valid[fp(oldBlock.Bytes)] = true
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,9 +85,14 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/agent/renew":
 			var body struct {
-				CSR string `json:"csr_pem"`
+				CSR  string `json:"csr_pem"`
+				Long bool   `json:"long"`
 			}
 			data, _ := io.ReadAll(r.Body)
+			if oldServer && strings.Contains(string(data), `"long"`) {
+				w.WriteHeader(400)
+				return
+			}
 			if !valid[peer] || json.Unmarshal(data, &body) != nil {
 				w.WriteHeader(403)
 				return
@@ -97,6 +104,9 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 				return
 			}
 			chain, err := issuer.IssueClient(req.PublicKey, pki.MaxLeafLifetime, time.Now())
+			if body.Long {
+				chain, err = issuer.IssueAgent(req.PublicKey, time.Now())
+			}
 			if err != nil {
 				w.WriteHeader(503)
 				return
@@ -186,6 +196,12 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	if string(onDisk) == string(oldChain) || !client.NotAfter().After(oldAfter.Add(-time.Second)) {
 		t.Fatal("certificate file not replaced")
 	}
+	if left := time.Until(client.NotAfter()); left > 24*time.Hour {
+		t.Fatal("long certificate from an old server", left)
+	}
+	mu.Lock()
+	oldServer = false
+	mu.Unlock()
 	// A regular renewal later rotates again and leaves no ".next".
 	if state, err := client.Renew(ctx, time.Now().Add(20*time.Hour)); err != nil || state != RenewDone {
 		t.Fatal("second renewal", state, err)
@@ -195,6 +211,16 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	}
 	if _, err := client.Poll(ctx); err != nil {
 		t.Fatal("client unusable after renewal", err)
+	}
+	// From now on the certificate lasts 30 days and is renewed every day.
+	if left := time.Until(client.NotAfter()); left < 29*24*time.Hour || left > 30*24*time.Hour {
+		t.Fatal("computer may be off for", left)
+	}
+	if state, err := client.Renew(ctx, time.Now().Add(23*time.Hour)); err != nil || state != RenewNotDue {
+		t.Fatal("renewed twice a day", state, err)
+	}
+	if state, err := client.Renew(ctx, time.Now().Add(25*time.Hour)); err != nil || state != RenewDone {
+		t.Fatal("daily renewal", state, err)
 	}
 	// A stale ".next" the server does not accept is removed.
 	must(os.WriteFile(certFile+".next", oldChain, 0o600))

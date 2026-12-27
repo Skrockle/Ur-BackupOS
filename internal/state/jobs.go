@@ -85,6 +85,7 @@ func (s *Store) transaction(ctx context.Context, fn func(context.Context, *sql.T
 		return errors.New("begin job transaction")
 	}
 	defer tx.Rollback()
+	s.revoking = nil
 	if err = fn(ctx, tx); err != nil {
 		if errors.Is(err, ErrLedgerFull) {
 			s.markFull()
@@ -97,6 +98,7 @@ func (s *Store) transaction(ctx context.Context, fn func(context.Context, *sql.T
 	if err = tx.Commit(); err != nil {
 		return errors.New("job commit not confirmed")
 	}
+	s.endRevoked()
 	return nil
 }
 

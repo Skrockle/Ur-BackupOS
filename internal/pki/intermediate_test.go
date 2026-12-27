@@ -5,6 +5,8 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"path/filepath"
 	"testing"
 	"time"
@@ -98,4 +100,87 @@ func TestTwoTierRootSignsApplianceIntermediate(t *testing.T) {
 	if _, err := access.VerifyClientCertificate(leafCert, roots, intermediates, now); err == nil {
 		t.Fatal("pathlen 0 intermediate created a working sub-CA")
 	}
+}
+
+func TestAgentCertificateLifetime(t *testing.T) {
+	now := time.Now().UTC()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	root, rootKey := testRoot(t, now)
+	roots := x509.NewCertPool()
+	roots.AddCert(root)
+	issuer := func(end time.Time) *Intermediate { return testIssuer(t, root, rootKey, now, end) }
+	first, second := issuer(now.Add(300*24*time.Hour)), issuer(now.Add(365*24*time.Hour))
+	chain, err := first.IssueAgent(key.Public(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = access.VerifyClientPEM(chain, roots, now); err == nil {
+		t.Fatal("30 days accepted outside of the way for computers")
+	}
+	cert, err := access.VerifyAgentPEM(chain, roots, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left := cert.NotAfter().Sub(now); left > access.MaxAgentLifetime || left < 29*24*time.Hour {
+		t.Fatal("lifetime", left)
+	}
+	if !cert.Fits(access.Agent) || cert.Fits(access.Administrator) || cert.Fits(access.BackupOperator) || cert.Fits(access.Auditor) {
+		t.Fatal("long certificate fits a wrong role")
+	}
+	// The issuer was replaced while the computer was off. Its certificate brings
+	// the old issuer along and stays valid to its own end.
+	if _, err = access.VerifyAgentPEM(chain, roots, now.Add(29*24*time.Hour)); err != nil {
+		t.Fatal("computer locked out by a new issuer", err)
+	}
+	if next, err := second.IssueAgent(key.Public(), now.Add(29*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	} else if _, err = access.VerifyAgentPEM(next, roots, now.Add(29*24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// Never beyond the end of the issuer, and nothing after it.
+	end := now.Add(10 * 24 * time.Hour)
+	short := issuer(end)
+	if chain, err = short.IssueAgent(key.Public(), now); err != nil {
+		t.Fatal(err)
+	}
+	if cert, err = access.VerifyAgentPEM(chain, roots, now); err != nil || cert.NotAfter().After(end) {
+		t.Fatal("outlives its issuer", cert.NotAfter(), err)
+	}
+	if _, err = short.IssueAgent(key.Public(), end); err == nil {
+		t.Fatal("expired issuer signs")
+	}
+}
+
+func testRoot(t *testing.T, now time.Time) (*x509.Certificate, *ecdsa.PrivateKey) {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: rootName}, NotBefore: now.Add(-time.Minute), NotAfter: now.AddDate(rootLifetimeYears, 0, 0), IsCA: true, BasicConstraintsValid: true, MaxPathLen: 1, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert, key
+}
+
+func testIssuer(t *testing.T, root *x509.Certificate, rootKey *ecdsa.PrivateKey, now, end time.Time) *Intermediate {
+	t.Helper()
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	number, err := serial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: intermediateCN}, NotBefore: now.Add(-time.Minute), NotAfter: end, IsCA: true, BasicConstraintsValid: true, MaxPathLenZero: true, KeyUsage: x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, template, root, key.Public(), rootKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Intermediate{cert: cert, key: key, chain: encode("CERTIFICATE", cert.Raw)}
 }

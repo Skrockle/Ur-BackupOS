@@ -68,16 +68,18 @@ func denyIdentity(w http.ResponseWriter, r *http.Request, store *state.Store, st
 	http.Error(w, "identity request rejected", status)
 }
 
+// peerCertificate also accepts the longer lifetime of a computer. The store
+// compares it with the role of the identity before the certificate counts.
 func peerCertificate(peer *tls.ConnectionState, roots *x509.CertPool) (access.Certificate, error) {
 	intermediates := x509.NewCertPool()
 	if peer != nil && len(peer.PeerCertificates) > 0 {
 		for _, cert := range peer.PeerCertificates[1:] {
 			intermediates.AddCert(cert)
 		}
-		return access.VerifyClientCertificate(peer.PeerCertificates[0], roots, intermediates, time.Now())
+		return access.VerifyAgentCertificate(peer.PeerCertificates[0], roots, intermediates, time.Now())
 	}
-	// No client certificate: fail-closed (VerifyClientCertificate rejects nil).
-	return access.VerifyClientCertificate(nil, roots, intermediates, time.Now())
+	// No client certificate: fail-closed (nil is rejected).
+	return access.VerifyAgentCertificate(nil, roots, intermediates, time.Now())
 }
 
 func serveEnrollment(w http.ResponseWriter, r *http.Request, store *state.Store, roots *x509.CertPool) {
@@ -111,7 +113,7 @@ func serveRotation(w http.ResponseWriter, r *http.Request, store *state.Store, r
 	if !readAgentJSON(w, r, store, &request) {
 		return
 	}
-	cert, err := access.VerifyClientPEM([]byte(request.Certificate), roots, time.Now())
+	cert, err := access.VerifyAgentPEM([]byte(request.Certificate), roots, time.Now())
 	if err != nil {
 		denyIdentity(w, r, store, http.StatusForbidden)
 		return

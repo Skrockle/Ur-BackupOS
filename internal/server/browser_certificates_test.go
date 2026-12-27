@@ -205,6 +205,13 @@ func TestExpiringCertificateIsAnOpenPoint(t *testing.T) {
 	if _, ok := ui.certificatePoint(v, now); ok {
 		t.Fatal("too early")
 	}
+	// Computers that are off for 30 days need an issuer that outlasts them.
+	if _, ok := ui.certificatePoint(v, now.Add(300*24*time.Hour)); ok {
+		t.Fatal("too early")
+	}
+	if _, ok := ui.certificatePoint(v, now.Add(306*24*time.Hour)); !ok {
+		t.Fatal("too late for a computer that is switched off")
+	}
 	point, ok := ui.certificatePoint(v, now.Add(340*24*time.Hour))
 	if !ok || point.Href != certificatesPath || !strings.Contains(point.Text, "läuft ab") {
 		t.Fatal(point)

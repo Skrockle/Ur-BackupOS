@@ -429,7 +429,7 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 			continue
 		}
 		left := cert.NotAfter.Sub(now)
-		if left > 30*24*time.Hour {
+		if left > certificateNotice(c.key) {
 			continue
 		}
 		key := c.key + "-30"

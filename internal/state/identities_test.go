@@ -18,12 +18,16 @@ import (
 )
 
 func testCredential(t *testing.T, serial int64, now time.Time) access.Certificate {
+	return testCredentialFor(t, serial, now, time.Hour)
+}
+
+func testCredentialFor(t *testing.T, serial int64, now time.Time, lifetime time.Duration) access.Certificate {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ca := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(2 * time.Hour)}
+	ca := &x509.Certificate{SerialNumber: big.NewInt(1), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(2 * lifetime)}
 	der, err := x509.CreateCertificate(rand.Reader, ca, ca, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +40,7 @@ func testCredential(t *testing.T, serial int64, now time.Time) access.Certificat
 	if err != nil {
 		t.Fatal(err)
 	}
-	leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(time.Hour)}
+	leaf := &x509.Certificate{SerialNumber: big.NewInt(serial), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(lifetime)}
 	der, err = x509.CreateCertificate(rand.Reader, leaf, root, &clientKey.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +51,7 @@ func testCredential(t *testing.T, serial int64, now time.Time) access.Certificat
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(root)
-	v, err := access.VerifyClientCertificate(leaf, roots, nil, now)
+	v, err := access.VerifyAgentCertificate(leaf, roots, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}

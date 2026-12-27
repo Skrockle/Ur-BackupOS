@@ -127,7 +127,7 @@ func (s *Store) EnableRecoveryAdministration(ctx context.Context, authority, wri
 		}
 		now := time.Now().UTC()
 		for _, id := range ids {
-			if e = revokeIdentityTx(ctx, tx, id, "local-admin", now); e != nil {
+			if e = s.revokeIdentityTx(ctx, tx, id, "local-admin", now); e != nil {
 				return e
 			}
 		}

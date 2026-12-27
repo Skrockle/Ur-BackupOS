@@ -97,8 +97,8 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 		}
 	}
 	if v.Summary.AgentsKnown && v.Notice == "" {
-		if n, err := b.store.AgentCredentialsExpiring(ctx, now, 2*time.Hour); err == nil && n > 0 {
-			v.Notice = "Mindestens ein Agentenzertifikat läuft in weniger als zwei Stunden ab oder ist abgelaufen. Automatische Erneuerung prüfen."
+		if n, err := b.store.AgentCredentialsExpiring(ctx, now); err == nil && n > 0 {
+			v.Notice = "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten."
 		}
 	}
 	nights, machines := nightHistory(inventory.Sources, inventory.Policies, jobs, restored, scheduledPlans(schedules, v.Pools), now, v.Zone)

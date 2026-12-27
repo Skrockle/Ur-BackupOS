@@ -14,7 +14,7 @@ Menschen und Maschinen werden getrennt.
 2. **Anmeldung von Menschen:** Benutzerkonten im Zustand, Passwort (argon2id) plus zweiter Faktor (Passkey/WebAuthn, ersatzweise TOTP). Sitzung per Cookie über den vorhandenen Sitzungs-/CSRF-Owner. Rollen wie heute aus dem Zustand.
 3. **Maschinen (Agenten, API, Zeuge):** eigener Listener mit Pflicht-mTLS wie heute.
 4. **Zweistufige PKI:** Wurzel-CA bleibt offline (Rettungsbündel). Eine eng begrenzte Zwischen-CA auf der Appliance (nur ClientAuth-Blätter, pathlen 0, Laufzeit z. B. ein Jahr, Schlüssel verschlüsselt) stellt Agentenzertifikate aus.
-5. **Agentenerneuerung:** Nach etwa zwei Dritteln der Laufzeit holt der Agent über mTLS mit dem noch gültigen Zertifikat ein neues (`POST /api/v1/agent/renew`, nur CSR als Eingabe). Der Server prüft die Identität frisch im Zustand, stellt aus und rotiert den Fingerabdruck atomar über denselben Identitätsowner, mit Audit. Laufzeit 1 bis 7 Tage. Widerruf wirkt sofort, weil jede Anfrage gegen den Zustand geprüft wird.
+5. **Agentenerneuerung:** Täglich holt der Agent über mTLS mit dem noch gültigen Zertifikat ein neues (`POST /api/v1/agent/renew`, nur CSR als Eingabe). Der Server prüft die Identität frisch im Zustand, stellt aus und rotiert den Fingerabdruck atomar über denselben Identitätsowner, mit Audit. Laufzeit 30 Tage, nur für Rechner; alle anderen Clientzertifikate höchstens 24 Stunden ([Entscheidung vom 27. Dezember](2026-12-27-agent-certificate-lifetime.md)). Widerruf wirkt sofort, weil jede Anfrage gegen den Zustand geprüft wird.
 6. **Überwachung:** Ablaufwarnungen in Oberfläche und Metriken (#20). Ein Agent, der länger als die Laufzeit offline war, braucht eine neue Einladung.
 
 ## Stufen
