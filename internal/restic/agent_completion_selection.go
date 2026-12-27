@@ -110,7 +110,7 @@ func (v *AgentCompletion) VerifySelection(ctx context.Context, c state.Claim, ex
 	if !ok || binding.RepositoryKind != "" && !s3Repository(binding) || expected.PolicyID != binding.PolicyID || expected.SourceID != binding.SourceID || expected.RepositoryID != binding.RepositoryID || expected.NativeRepositoryID != binding.NativeRepositoryID {
 		return empty, ErrIdentity
 	}
-	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot) error {
+	verified, err := v.verify(ctx, c, false, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot) error {
 		return v.compareSelection(operation, c, b, password, creds, proof.SnapshotID, expected.Entries)
 	})
 	if err != nil {

@@ -488,6 +488,7 @@ func (out *planServices) assemble(cfg Config, store *state.Store, witness *audit
 	}
 	out.dispatch.presence = planPresence
 	out.dispatch.interrupts, out.gateway.Admit, out.completion.shutOut = true, out.dispatch.admit, out.dispatch.shutOut
+	out.completion.closeAccess = out.dispatch.closeAccess
 	limits := c.profile(cfg, plans[0].record).LocalJobs
 	service.adapter = newRoutedJobAdapter(router, owned...)
 	service.runner = &jobs.Runner{Store: store, Adapter: router, Workers: limits.Workers, OperationTimeout: time.Duration(limits.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(limits.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(limits.RecoveryMillis) * time.Millisecond}

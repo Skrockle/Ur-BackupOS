@@ -143,6 +143,42 @@ func TestRepositoryIsOpenOnlyForTheCurrentExecution(t *testing.T) {
 	}
 }
 
+// The check of a reported end starts with the closed access: only then do left
+// over locks not matter.
+func TestReportedEndClosesTheAccessBeforeTheCheck(t *testing.T) {
+	f, b := interruptFixture(t)
+	execution := f.offer.ExecutionID
+	done, ok := f.service.admit("agent", b, execution)
+	if !ok {
+		t.Fatal("current execution refused")
+	}
+	if f.service.closeAccess(execution) {
+		t.Fatal("closed while a request was running")
+	}
+	if _, ok := f.service.admit("agent", b, execution); ok {
+		t.Fatal("ended execution still reaches the repository")
+	}
+	done()
+	if !f.service.closeAccess(execution) || !f.service.closeAccess("0123456789abcdef0123456789abcdef") {
+		t.Fatal("access without requests is not closed")
+	}
+	time.Sleep(3 * f.service.poll)
+	if job := waitForState(t, f.store, "running"); job.ExecutionID != execution {
+		t.Fatal("closing the access ended the run", job)
+	}
+
+	for name, closeAccess := range map[string]func(string) bool{"no gate": nil, "open": func(string) bool { return false }, "closed": func(string) bool { return true }} {
+		store, claim, fingerprint := agentCompletionFixture(t)
+		recordTerminalEnded(t, store, fingerprint, claim, 1)
+		verifier := &fakeCompletionVerifier{err: native.ErrUncertain}
+		service := &agentCompletionService{verifier: verifier, store: store, operation: 2 * time.Second, lease: time.Second, closeAccess: closeAccess}
+		service.complete(context.Background(), state.AgentCompletionCandidate{Claim: claim, Identity: "agent"})
+		if verifier.closed != (name == "closed") {
+			t.Errorf("%s: check was told closed=%v", name, verifier.closed)
+		}
+	}
+}
+
 func TestReportedFailureAndSilenceEndTheRun(t *testing.T) {
 	for _, silent := range []bool{false, true} {
 		f, b := interruptFixture(t)

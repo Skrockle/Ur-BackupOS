@@ -316,10 +316,10 @@ func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Bin
 // Verify reads the server-owned repository and verifies snapshot identity only.
 // This does not verify expected contents or grant completion authority.
 func (v *AgentCompletion) Verify(ctx context.Context, c state.Claim) (VerifiedAgentSnapshot, error) {
-	return v.verify(ctx, c, nil)
+	return v.verify(ctx, c, false, nil)
 }
 
-func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(context.Context, Binding, []byte, *s3Credentials, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
+func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, closed bool, check func(context.Context, Binding, []byte, *s3Credentials, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
 	outcome := VerifiedAgentSnapshot{}
 	if c.Kind != "backup" || c.ArchiveTargetID != "" || !identifiers.Valid(c.ID) || !randomID(c.ExecutionID) {
 		return outcome, ErrProtocol
@@ -347,7 +347,7 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 		if e != nil {
 			return e
 		}
-		if !v.locksAbsent(ctx, b, password, creds) {
+		if !v.locksAbsent(ctx, b, password, creds, closed) {
 			return ErrUncertain
 		}
 		if check != nil {
@@ -355,7 +355,7 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 				return e
 			}
 			current, e := v.rawDigests(ctx, b, password, creds)
-			if e != nil || !maps.Equal(current, raw) || !v.locksAbsent(ctx, b, password, creds) {
+			if e != nil || !maps.Equal(current, raw) || !v.locksAbsent(ctx, b, password, creds, closed) {
 				return ErrUncertain
 			}
 			if _, e := v.store.InspectClaim(ctx, c, time.Now().UTC()); e != nil || ctx.Err() != nil {
@@ -382,7 +382,7 @@ const nativeLockWindow = 30 * time.Minute
 // locksAbsent reports whether no engine currently works on the repository. In
 // S3 a computer that lost power leaves its lock behind; such a stale lock must
 // not keep every later backup unconfirmed. It is never removed here.
-func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password []byte, creds *s3Credentials) bool {
+func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password []byte, creds *s3Credentials, closed bool) bool {
 	if !s3Repository(b) {
 		return nativeLocksAbsent(b)
 	}
@@ -399,17 +399,24 @@ func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password [
 			return false
 		}
 		content, err := v.engine.invoke(ctx, b, password, creds, time.Time{}, "cat", "lock", name, "--no-lock")
-		if err != nil || !staleLock(content.Stdout, time.Now()) {
+		if err != nil || !staleLock(content.Stdout, time.Now(), closed) {
 			return false
 		}
 	}
 	return true
 }
 
-// staleLock accepts only a readable lock that is older than the window.
-func staleLock(content []byte, now time.Time) bool {
+// staleLock accepts only a readable lock that is older than the window. Once
+// the access of the computer is closed, no shared lock belongs to a running
+// writer any more: earlier runs were shut out before, and the readers of this
+// server do not run beside the check.
+func staleLock(content []byte, now time.Time, closed bool) bool {
 	var lock struct {
-		Time time.Time `json:"time"`
+		Time      time.Time `json:"time"`
+		Exclusive bool      `json:"exclusive"`
 	}
-	return json.Unmarshal(content, &lock) == nil && !lock.Time.IsZero() && now.Sub(lock.Time) >= nativeLockWindow
+	if json.Unmarshal(content, &lock) != nil || lock.Time.IsZero() {
+		return false
+	}
+	return closed && !lock.Exclusive || now.Sub(lock.Time) >= nativeLockWindow
 }

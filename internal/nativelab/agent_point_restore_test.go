@@ -171,7 +171,7 @@ func runAgentPointProductRestore(t *testing.T, pool *s3AdapterlaufEnv, plans boo
 	must(os.Mkdir(filepath.Join(verifierRuntime, "tmp"), 0o700))
 	verifier, e := native.OpenAgentCompletion(ctx, native.Config{Store: s, Binary: f.l.bin, RuntimeDirectory: verifierRuntime, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest, SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
 	must(e)
-	manifested, e := verifier.VerifyCompletion(ctx, claim)
+	manifested, e := verifier.VerifyCompletion(ctx, claim, false)
 	must(e)
 	verified := manifested.Data
 	if verified.SnapshotID != points[0].ID {

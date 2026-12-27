@@ -59,7 +59,7 @@ func (v *AgentCompletion) VerifyManifest(ctx context.Context, c state.Claim, man
 	if !ok || binding.RepositoryKind != "" && !s3Repository(binding) || manifest.SourceID != binding.SourceID || manifest.RepositoryID != binding.RepositoryID || manifest.NativeRepositoryID != binding.NativeRepositoryID {
 		return empty, ErrIdentity
 	}
-	return v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot) error {
+	return v.verify(ctx, c, false, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot) error {
 		return v.compareManifest(operation, c, b, password, creds, proof, expected)
 	})
 }

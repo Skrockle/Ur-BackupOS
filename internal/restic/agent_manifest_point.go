@@ -113,9 +113,9 @@ func (v *AgentCompletion) readManifestPoint(ctx context.Context, b Binding, pass
 // manifest header is bound to this execution, the protected binding and the
 // native repository, and that the data point matches the manifest exactly. It
 // grants no commit authority: the resolving transaction admits the evidence.
-func (v *AgentCompletion) VerifyCompletion(ctx context.Context, c state.Claim) (VerifiedAgentManifest, error) {
+func (v *AgentCompletion) VerifyCompletion(ctx context.Context, c state.Claim, closed bool) (VerifiedAgentManifest, error) {
 	var result VerifiedAgentManifest
-	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, data VerifiedAgentSnapshot) error {
+	verified, err := v.verify(ctx, c, closed, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, data VerifiedAgentSnapshot) error {
 		points, e := v.engine.snapshots(operation, b, password, creds)
 		if e != nil {
 			return e

@@ -52,7 +52,7 @@ Entscheidung: Beleg 3 entscheidet, Beleg 1 bestimmt die Wartezeit, Beleg 2 ist n
 
 **Fertiger, unbestätigter Sicherungspunkt:** Er bleibt im Repository, erscheint aber nicht als Wiederherstellungspunkt. Die neue Ausführung hat eine andere Kennung und kann nicht mit ihm verwechselt werden. Nichts wird deswegen gelöscht.
 
-**restic-Lock:** Ein abgebrochener Lauf lässt seinen Lock liegen. Der blockiert keine neue Sicherung. Die Prüfung danach wartet, bis der Lock 30 Minuten alt ist; diese Regel gibt es schon. Der Server entfernt fremde Locks weiterhin nicht. Bereinigungen, die alleinigen Zugriff brauchen, sind hier nicht behandelt.
+**restic-Lock:** Ein abgebrochener Lauf lässt seinen Lock liegen. Der blockiert keine neue Sicherung. Auch eine beim Neustart abgebrochene Prüfung des Servers hinterlässt einen. Bisher wartete die nächste Prüfung, bis diese Locks 30 Minuten alt waren; im Labor stand der zweite Versuch deshalb weiter auf „Läuft“, obwohl er fertig war. Jetzt schließt der Server den Zugang schon, wenn der Rechner das Ende meldet, und wartet dessen Anfragen ab. Danach gehört kein geteilter Lock mehr zu einem laufenden Schreiber, und er hält die Prüfung nicht auf. Für exklusive oder unlesbare Locks und ohne geschlossenen Zugang bleibt es bei 30 Minuten. Der Server entfernt fremde Locks weiterhin nicht. Bereinigungen, die alleinigen Zugriff brauchen, sind hier nicht behandelt.
 
 **Endgültig ausgefallener Rechner:** Sein Auftrag endet nach etwa fünf Minuten statt nie. Der neue Versuch bleibt wartend, bis der Rechner wiederkommt oder der Plan entfernt wird. Er sperrt keine anderen Rechner.
 
@@ -87,6 +87,6 @@ Berührte festgeschriebene Regeln:
 ## Nachweis und Freigabe
 
 - Vorher rot: `TestInterruptedAgentBackupIsReleasedForANewAttempt`, `TestEndedAgentBackupIsCheckedAfterAServerRestart`.
-- `TestInterruptedAgentBackupTakesThreeAttempts`, `TestReportedEndIsReleasedOnlyAfterTheCheck`, `TestRepositoryIsOpenOnlyForTheCurrentExecution` (alte Ausführung neben der neuen, laufende Anfrage hält die Freigabe auf), `TestReportedFailureAndSilenceEndTheRun`, `TestSilenceAfterTheReportedEndKeepsTheClaimForTheCheck`, `TestIncompleteBackupIsRepeatedOnlyWhenShutOut`, `TestBackendsServeOnlyTheAdmittedExecution`, `TestLostTerminalReportIsRepeatedWhileStillOffered`.
+- `TestInterruptedAgentBackupTakesThreeAttempts`, `TestReportedEndIsReleasedOnlyAfterTheCheck`, `TestRepositoryIsOpenOnlyForTheCurrentExecution` (alte Ausführung neben der neuen, laufende Anfrage hält die Freigabe auf), `TestReportedFailureAndSilenceEndTheRun`, `TestSilenceAfterTheReportedEndKeepsTheClaimForTheCheck`, `TestIncompleteBackupIsRepeatedOnlyWhenShutOut`, `TestBackendsServeOnlyTheAdmittedExecution`, `TestLostTerminalReportIsRepeatedWhileStillOffered`, `TestReportedEndClosesTheAccessBeforeTheCheck`, `TestSharedLocksEndWithTheClosedAccess`.
 LABOR
 - Keine Betriebsfreigabe.

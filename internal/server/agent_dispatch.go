@@ -48,6 +48,8 @@ type agentDispatchRenewal struct {
 	grant  int
 	// stopped shuts the execution out of its repository for good.
 	stopped bool
+	// closed does the same after the reported end; the claim stays renewed.
+	closed bool
 }
 
 var errAgentGrant = errors.New("agent grant unavailable")

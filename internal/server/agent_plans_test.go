@@ -43,7 +43,7 @@ func (a *modelPlanAdapter) Recover(ctx context.Context, inventory []state.Claim)
 
 type modelVerifier struct{}
 
-func (modelVerifier) VerifyCompletion(context.Context, state.Claim) (native.VerifiedAgentManifest, error) {
+func (modelVerifier) VerifyCompletion(context.Context, state.Claim, bool) (native.VerifiedAgentManifest, error) {
 	return native.VerifiedAgentManifest{}, errors.New("no native model evidence")
 }
 func (modelVerifier) Close() error { return nil }

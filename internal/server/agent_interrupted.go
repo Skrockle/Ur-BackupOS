@@ -23,7 +23,7 @@ func (s *agentDispatchService) admit(agent string, b restgateway.Binding, execut
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.renew[execution]
-	if s.closed || r == nil || r.stopped || r.grant != grantDelivered {
+	if s.closed || r == nil || r.stopped || r.closed || r.grant != grantDelivered {
 		return nil, false
 	}
 	binding, ok := s.policies[r.claim.PolicyID]
@@ -41,6 +41,17 @@ func (s *agentDispatchService) admit(agent string, b restgateway.Binding, execut
 			delete(s.requests, execution)
 		}
 	}, true
+}
+
+// closeAccess closes the repository to an execution that reported its end and
+// reports whether none of its requests is still running.
+func (s *agentDispatchService) closeAccess(execution string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r := s.renew[execution]; r != nil {
+		r.closed = true
+	}
+	return s.requests[execution] == 0
 }
 
 // shutOut closes the repository to one execution for good and reports whether

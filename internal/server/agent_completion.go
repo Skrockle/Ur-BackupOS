@@ -30,7 +30,7 @@ type AgentCompletionJobs struct {
 // agentCompletionVerifier is the read-only native verification entry point.
 // It never imports an agent status report as an outcome.
 type agentCompletionVerifier interface {
-	VerifyCompletion(ctx context.Context, c state.Claim) (native.VerifiedAgentManifest, error)
+	VerifyCompletion(ctx context.Context, c state.Claim, closed bool) (native.VerifiedAgentManifest, error)
 	Close() error
 }
 
@@ -46,6 +46,8 @@ type agentCompletionService struct {
 	// shutOut closes the repository to an execution and reports whether none
 	// of its requests is running. Nil keeps an incomplete backup fenced.
 	shutOut func(execution string) bool
+	// closeAccess does the same but keeps the run renewed. Nil: no gate.
+	closeAccess func(execution string) bool
 }
 
 func validAgentCompletionLimits(c AgentCompletionJobs) bool {
@@ -151,7 +153,9 @@ func (s *agentCompletionService) complete(ctx context.Context, candidate state.A
 	operation, cancel := context.WithTimeout(ctx, s.operation)
 	defer cancel()
 	joinRenewal := s.renewWhile(operation, c, cancel)
-	verified, err := s.verifier.VerifyCompletion(operation, c)
+	// Candidates reported their end: their computer needs no access any more.
+	closed := s.closeAccess != nil && s.closeAccess(c.ExecutionID)
+	verified, err := s.verifier.VerifyCompletion(operation, c, closed)
 	joinRenewal()
 	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelPersist()
