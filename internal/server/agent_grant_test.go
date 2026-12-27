@@ -98,7 +98,12 @@ func (f agentGrantFixture) request() agentwire.GrantRequest {
 
 func (f agentGrantFixture) open(t *testing.T, sealed []byte) []byte {
 	t.Helper()
-	plain, err := agentgrant.Open(sealed, f.agentKey, f.offer, f.binding.AgentID(), f.binding.NativeRepositoryID(), f.binding.NativeConfigSHA256(), time.Now().UTC())
+	// The owner may have renewed the lease since the first observation.
+	offers, err := f.store.AgentOffers(context.Background(), f.fingerprint, time.Now().UTC())
+	if err != nil || len(offers) != 1 || !agentwire.SameExecution(offers[0], f.offer) {
+		t.Fatal("dispatch no longer observable", err)
+	}
+	plain, err := agentgrant.Open(sealed, f.agentKey, offers[0], f.binding.AgentID(), f.binding.NativeRepositoryID(), f.binding.NativeConfigSHA256(), time.Now().UTC())
 	if err != nil {
 		t.Fatal("bound agent could not open the delivered grant", err)
 	}
