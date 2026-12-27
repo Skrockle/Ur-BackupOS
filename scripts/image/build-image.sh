@@ -131,10 +131,20 @@ cat > "$root/etc/fstab" <<FSTAB
 UUID=$uuid_a / xfs defaults 0 1
 UUID=$uuid_esp /boot/efi vfat umask=0077,shortname=winnt 0 2
 UUID=$uuid_svc /srv/ubos xfs defaults,nofail 0 2
+/srv/ubos/journal /var/log/journal none bind,nofail 0 0
 FSTAB
-mkdir -p "$root/srv/ubos"
+mkdir -p "$root/srv/ubos" "$root/var/log/journal" "$root/etc/systemd/journald.conf.d"
+# Systemprotokoll: bleibt ueber Neustart und Slotwechsel, mit fester Obergrenze.
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSystemKeepFree=1G\nMaxRetentionSec=90day\n' \
+  > "$root/etc/systemd/journald.conf.d/00-ubos.conf"
 echo ubos-appliance > "$root/etc/hostname"
 echo 'LANG=C.UTF-8' > "$root/etc/locale.conf"
+# Zeitserver stehen nicht in chrony.conf, sondern in einer eigenen Quelldatei, die
+# urbackupos-host bei jedem Start aus der Einstellung der Konsole schreibt.
+sed -i '/^pool /d' "$root/etc/chrony.conf"
+echo 'sourcedir /etc/chrony.d' >> "$root/etc/chrony.conf"
+mkdir -p "$root/etc/chrony.d"
+echo 'pool 2.rocky.pool.ntp.org iburst' > "$root/etc/chrony.d/ubos.sources"
 
 # Skripte, die wir mit --noscripts uebersprungen haben, nur soweit noetig nachziehen.
 chroot "$root" systemd-machine-id-setup
@@ -165,6 +175,11 @@ cat > "$esp/grub.cfg" <<GRUB
 # ubos_next selbst und bootet ihn nur, wenn save_env gelungen ist; sonst droht auf einem
 # kranken Slot eine Schleife.
 set timeout=2
+# Mit superusers fragt GRUB vor dem Aendern der Startzeile und vor seiner
+# Befehlszeile nach einem Kennwort. Es gibt keines, also geht beides nicht. Die
+# Slots starten durch --unrestricted ohne Frage.
+set superusers="gesperrt"
+export superusers
 set ubos_default=A
 set ubos_next=
 search --no-floppy --fs-uuid --set=ubos_esp $uuid_esp
@@ -188,12 +203,12 @@ fi
 # auf den Standard-Slot zurueck.
 set fallback=slot\$ubos_default
 set default=slot\$ubos_choice
-menuentry --id slotA 'UrBackupOS slot A' {
+menuentry --unrestricted --id slotA 'UrBackupOS slot A' {
   search --no-floppy --fs-uuid --set=root $uuid_a
   linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
 }
-menuentry --id slotB 'UrBackupOS slot B' {
+menuentry --unrestricted --id slotB 'UrBackupOS slot B' {
   search --no-floppy --fs-uuid --set=root $uuid_b
   linux /boot/vmlinuz-$kver root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
@@ -240,10 +255,9 @@ else
   chroot "$root" systemctl disable sshd.service || true
 fi
 
-# Mit Produkt: Agenten/API (9300, mTLS) und Weboberflaeche (9301). Die Firewallseite
-# der Konsole kann das spaeter auf Netze begrenzen.
-ubos_rule=""
-[ -z "${UBOS_IMAGE_PAYLOAD:-}" ] || ubos_rule="tcp dport { 9300, 9301 } accept"
+# Agenten/API (9300, mTLS) und Weboberflaeche (9301) stehen in der Kette ubos_access.
+# Sie ist im Grundregelwerk leer; urbackupos-firewall fuellt sie beim Start aus der
+# gespeicherten Einstellung der Konsole, ohne Einstellung mit "alle Netze".
 
 # Firewall: alles Eingehende verboten, ausser Loopback, Antworten und (nur mit Labor-Schluessel) SSH.
 cat > "$root/etc/sysconfig/nftables.conf" <<NFT
@@ -258,7 +272,9 @@ table inet ubos_filter {
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, echo-request } accept
     udp dport 546 accept
     $ssh_rule
-    $ubos_rule
+    jump ubos_access
+  }
+  chain ubos_access {
   }
   chain forward {
     type filter hook forward priority 0; policy drop;
@@ -287,12 +303,18 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Datenpool: Pool-Pfad-Unit an (die Konsole legt den Pool an, Bestaetigung per
 # Phrase und Plan-Digest), RustFS an (startet erst, wenn alle acht Slots
 # eingehaengt sind). Die Pfad-Units fuer Quellen und Quota starten nur auf eine
-# Anfrage des Servers. Die Firewall-Pfad-Unit bleibt aus.
+# Anfrage des Servers, ebenso Firewall, Name und Zeit, Neustart.
 # Netzwerk: gespeicherte Adresse vor NetworkManager bereitlegen, Aenderungen der
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  # Notfallmenue statt Anmeldung auf Bildschirm und serieller Konsole. Niemand kann
+  # sich dort anmelden; logind oeffnet auch auf den anderen Konsolen keine Anmeldung.
+  chroot "$root" systemctl enable urbackupos-console@tty1.service urbackupos-console@ttyS0.service
+  chroot "$root" systemctl mask getty@tty1.service serial-getty@ttyS0.service autovt@.service
+  mkdir -p "$root/etc/systemd/logind.conf.d"
+  printf '[Login]\nNAutoVTs=0\nReserveVT=0\n' > "$root/etc/systemd/logind.conf.d/00-ubos.conf"
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke
@@ -304,7 +326,7 @@ User=urbackupos
 ExecStartPre=/bin/sleep 5
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path | paste -sd, -) firewall=$$(systemctl show -P Result urbackupos-firewall-restore.service) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
 [Install]
 WantedBy=multi-user.target
 UNIT
@@ -323,6 +345,9 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
   chroot "$root" systemd-tmpfiles --create /usr/lib/tmpfiles.d/urbackupos.conf
 fi
 printf 'SELINUX=enforcing\nSELINUXTYPE=targeted\n' > "$root/etc/selinux/config"
+# Das Journal liegt im Dienstebereich, braucht aber die Marke von /var/log/journal.
+echo '/srv/ubos/journal(/.*)? system_u:object_r:var_log_t:s0' \
+  >> "$root/etc/selinux/targeted/contexts/files/file_contexts.local"
 chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
 

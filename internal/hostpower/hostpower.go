@@ -4,6 +4,7 @@ package hostpower
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"ur-backupos/internal/identifiers"
@@ -50,4 +51,18 @@ func (r Request) Check(bootID string, now time.Time) error {
 		return errors.New("request is outdated")
 	}
 	return nil
+}
+
+// BusyUnits must be at rest before the system goes down: an interrupted run
+// would leave work half done.
+var BusyUnits = []string{"urbackupos-pool.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-network.service", "urbackupos-firewall.service", "urbackupos-host.service", "urbackupos-setup.service"}
+
+// Busy reads the answer of "systemctl is-active" for BusyUnits. It prints one
+// state per unit and fails when none is active, so only the answer counts.
+func Busy(answer string) (busy, known bool) {
+	states := strings.Fields(answer)
+	for _, s := range states {
+		busy = busy || (s != "inactive" && s != "failed")
+	}
+	return busy, len(states) == len(BusyUnits)
 }

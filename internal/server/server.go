@@ -113,6 +113,12 @@ type Config struct {
 	// PowerSpoolDir enables restart and power off: the private 0700 directory
 	// shared with the root helper urbackupos-power.
 	PowerSpoolDir string `json:"power_spool_dir,omitempty"`
+	// HostSpoolDir enables name, time zone and time servers: the private 0700
+	// directory shared with the root helper urbackupos-host.
+	HostSpoolDir string `json:"host_spool_dir,omitempty"`
+	// JournalSocket enables the system journal page: the socket of the reader
+	// urbackupos-journal, which alone may read the journal.
+	JournalSocket string `json:"journal_socket,omitempty"`
 }
 
 type Server struct {
@@ -432,12 +438,22 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 		}
 		if cfg.FirewallSpoolDir != "" {
-			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir, int(addr.Port())); err != nil {
+			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir); err != nil {
 				return nil, err
 			}
 		}
 		if cfg.NetworkSpoolDir != "" {
 			if browser.network, err = newNetworkHandoff(cfg.NetworkSpoolDir, addr.Addr(), cfg.ServerCAFile); err != nil {
+				return nil, err
+			}
+		}
+		if cfg.HostSpoolDir != "" {
+			if browser.hostSetup, err = newHostHandoff(cfg.HostSpoolDir); err != nil {
+				return nil, err
+			}
+		}
+		if cfg.JournalSocket != "" {
+			if browser.journal, err = newJournalReader(cfg.JournalSocket); err != nil {
 				return nil, err
 			}
 		}

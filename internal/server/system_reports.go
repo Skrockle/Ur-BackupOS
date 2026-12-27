@@ -27,6 +27,12 @@ func (b *browserUI) systemReporters() (out []systemReporter) {
 	if b.network != nil {
 		out = append(out, b.network)
 	}
+	if b.firewall != nil {
+		out = append(out, b.firewall)
+	}
+	if b.hostSetup != nil {
+		out = append(out, b.hostSetup)
+	}
 	return out
 }
 
@@ -104,9 +110,21 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 	case "user-password":
 		return v.Text("Benutzer: eigenes Passwort geändert")
 	case "firewall-apply":
-		return v.Text("Firewall: erproben")
-	case "firewall-confirm":
-		return v.Text("Firewall: dauerhaft übernehmen")
+		return v.Text("Firewall: ändern")
+	case "host-apply":
+		return v.Text("Name und Zeit: ändern")
+	case "host-saved":
+		return v.Text("Name und Zeit: übernommen")
+	case "host-failed":
+		return v.Text("Name und Zeit: fehlgeschlagen")
+	case "firewall-saved":
+		return v.Text("Firewall: übernommen")
+	case "firewall-default":
+		return v.Text("Firewall: Grundregel")
+	case "network-default":
+		return v.Text("Netzwerk: auf DHCP zurückgesetzt")
+	case "firewall-failed":
+		return v.Text("Firewall: fehlgeschlagen")
 	}
 	return e.Subject
 }

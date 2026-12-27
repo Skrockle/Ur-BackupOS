@@ -136,7 +136,19 @@ func (v browserView) Date(t time.Time) string {
 	if v.Language == "en" {
 		layout = "02 Jan 2006 15:04:05"
 	}
-	return t.UTC().Format(layout) + " UTC"
+	zone := v.Zone
+	if zone == nil {
+		zone = time.UTC
+	}
+	return t.In(zone).Format(layout + " MST")
+}
+
+// ZoneName names the zone of all dates for the footer.
+func (v browserView) ZoneName() string {
+	if v.Zone == nil {
+		return "UTC"
+	}
+	return v.Zone.String()
 }
 
 // UnixDate renders a stored UTC unix time; zero means the store never recorded

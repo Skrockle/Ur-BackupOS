@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,100 +9,108 @@ import (
 	"time"
 
 	"ur-backupos/internal/firewallprov"
+	"ur-backupos/internal/strictjson"
 )
 
-type fakeRunner struct{ calls []string }
-
-func (f *fakeRunner) Run(_ context.Context, _ []byte, name string, args ...string) ([]byte, error) {
-	f.calls = append(f.calls, name+" "+strings.Join(args, " "))
-	return nil, nil
+type lab struct {
+	t      *testing.T
+	l      layout
+	loaded []string
+	fail   bool
 }
 
-func TestHandleAppliesTrialAndWritesStatus(t *testing.T) {
-	dir := t.TempDir()
-	pol := firewallprov.Policy{Port: 9301, Scope: firewallprov.ScopeNetworks, Networks: []string{"192.168.1.0/24"}}
-	plan, _ := firewallprov.BuildPlan(pol)
-	req, _ := json.Marshal(request{Action: "apply", Policy: pol, Digest: plan.Digest})
-	rp, sp := filepath.Join(dir, "req.json"), filepath.Join(dir, "status.json")
-	if err := os.WriteFile(rp, req, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	f := &fakeRunner{}
-	if run([]string{"handle", rp, sp, filepath.Join(dir, "trial.json"), "9301"}, f, &bytes.Buffer{}) != 0 || len(f.calls) != 2 || !strings.Contains(f.calls[1], "--timeout=120") {
-		t.Fatal("apply failed", f.calls)
-	}
-	data, _ := os.ReadFile(sp)
-	if !strings.Contains(string(data), `"state":"trial"`) || !strings.Contains(string(data), "expires_at") {
-		t.Fatal(string(data))
-	}
+func newLab(t *testing.T) *lab {
+	return &lab{t: t, l: layout{spool: t.TempDir(), saved: filepath.Join(t.TempDir(), "firewall.json")}}
 }
 
-func TestHandleRefusesBadInputWithoutRunningAnything(t *testing.T) {
-	dir := t.TempDir()
-	sp := filepath.Join(dir, "status.json")
-	f := &fakeRunner{}
-	for name, body := range map[string]string{
-		"unknown field": `{"action":"apply","x":1}`,
-		"bad digest":    `{"action":"apply","policy":{"port":9301,"scope":"anywhere"},"digest":"nope"}`,
-		"bad action":    `{"action":"flush"}`,
-		"low port":      `{"action":"apply","policy":{"port":22,"scope":"anywhere"},"digest":"x"}`,
-	} {
-		rp := filepath.Join(dir, "r.json")
-		_ = os.WriteFile(rp, []byte(body), 0o600)
-		if run([]string{"handle", rp, sp, filepath.Join(dir, "trial.json"), "9301"}, f, &bytes.Buffer{}) == 0 {
-			t.Fatal("accepted", name)
+func (b *lab) load(rules []byte) error {
+	if b.fail {
+		return errors.New("exit 1")
+	}
+	b.loaded = append(b.loaded, string(rules))
+	return nil
+}
+
+func (b *lab) run(mode, request string) (int, status) {
+	b.t.Helper()
+	if request != "" {
+		if err := os.WriteFile(filepath.Join(b.l.spool, "request.json"), []byte(request), 0o600); err != nil {
+			b.t.Fatal(err)
 		}
 	}
-	if len(f.calls) != 0 {
-		t.Fatal("ran commands", f.calls)
+	code := run([]string{mode}, b.l, b.load, time.Now().UTC(), os.Stderr)
+	data, err := os.ReadFile(filepath.Join(b.l.spool, "status.json"))
+	var st status
+	if err != nil || strictjson.Decode(data, &st) != nil {
+		b.t.Fatal("no status", err)
 	}
-	link := filepath.Join(dir, "link.json")
-	_ = os.Symlink(filepath.Join(dir, "r.json"), link)
-	if run([]string{"handle", link, sp, filepath.Join(dir, "trial.json"), "9301"}, f, &bytes.Buffer{}) == 0 {
-		t.Fatal("followed symlink")
-	}
+	return code, st
 }
 
-func TestConfirmNeedsRunningTrialAndPortIsFixed(t *testing.T) {
-	dir := t.TempDir()
-	pol := firewallprov.Policy{Port: 9301, Scope: firewallprov.ScopeNetworks, Networks: []string{"192.168.1.0/24"}}
-	plan, _ := firewallprov.BuildPlan(pol)
-	rp, sp, tp := filepath.Join(dir, "req.json"), filepath.Join(dir, "status.json"), filepath.Join(dir, "trial.json")
-	send := func(action string, p firewallprov.Policy, digest, port string) int {
-		body, _ := json.Marshal(request{Action: action, Policy: p, Digest: digest})
-		_ = os.WriteFile(rp, body, 0o600)
-		return run([]string{"handle", rp, sp, tp, port}, &fakeRunner{}, &bytes.Buffer{})
-	}
-	if send("confirm", pol, plan.Digest, "9301") == 0 {
-		t.Fatal("confirmed without a trial")
-	}
-	if send("apply", pol, plan.Digest, "9302") == 0 {
-		t.Fatal("accepted a port that is not the console port")
-	}
-	if send("apply", pol, plan.Digest, "9301") != 0 || send("confirm", pol, "other", "9301") == 0 {
-		t.Fatal("trial flow or digest check")
-	}
-	if send("confirm", pol, plan.Digest, "9301") != 0 {
-		t.Fatal("confirm after trial refused")
-	}
-	if _, err := os.Stat(tp); err == nil {
-		t.Fatal("trial record kept after confirm")
-	}
-}
+const office = `{"actor":"admin","client":"192.168.1.9","policy":{"web":{"all":false,"networks":["192.168.1.0/24"]},"agents":{"all":true}}}`
 
-func TestStatusWriteDoesNotFollowPlantedSymlinks(t *testing.T) {
-	dir := t.TempDir()
-	victim := filepath.Join(dir, "victim")
-	_ = os.WriteFile(victim, []byte("keep"), 0o600)
-	sp := filepath.Join(dir, "status.json")
-	_ = os.Symlink(victim, sp)
-	if err := writeStatus(sp, status{State: "failed", At: time.Now()}); err != nil {
+func TestPolicySurvivesARestart(t *testing.T) {
+	b := newLab(t)
+	if code, st := b.run("restore", ""); code != 0 || st.State != "default" || !st.Policy.Web.All || b.loaded[0] != string(firewallprov.Ruleset(firewallprov.Default())) {
+		t.Fatal(code, st, b.loaded)
+	}
+	if code, st := b.run("handle", office); code != 0 || st.State != "saved" || st.Actor != "admin" || st.Policy.Web.All {
+		t.Fatal(code, st)
+	}
+	if code, st := b.run("restore", ""); code != 0 || st.State != "saved" || st.Actor != "" || b.loaded[2] != b.loaded[1] || !strings.Contains(b.loaded[2], "192.168.1.0/24") {
+		t.Fatal(code, st, b.loaded)
+	}
+	if err := os.WriteFile(b.l.saved, []byte(`{"web":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(victim); string(b) != "keep" {
-		t.Fatal("followed a symlink")
+	if code, st := b.run("restore", ""); code == 0 || st.State != "failed" || !st.Policy.Web.All || b.loaded[3] != b.loaded[0] {
+		t.Fatal("broken setup must lead to the default rule", code, st)
 	}
-	if info, err := os.Lstat(sp); err != nil || info.Mode()&os.ModeSymlink != 0 {
-		t.Fatal("symlink not replaced")
+}
+
+func TestRefusedRequestsChangeNothing(t *testing.T) {
+	b := newLab(t)
+	b.run("handle", office)
+	for name, request := range map[string]string{
+		"locks out":   strings.Replace(office, "192.168.1.9", "192.168.2.9", 1),
+		"no client":   strings.Replace(office, "192.168.1.9", "", 1),
+		"actor":       strings.Replace(office, `"admin"`, `"a b"`, 1),
+		"free text":   strings.Replace(office, "192.168.1.0/24", "192.168.1.0/24 accept", 1),
+		"extra field": strings.Replace(office, `"actor"`, `"port":22,"actor"`, 1),
+	} {
+		if code, st := b.run("handle", request); code == 0 || st.State != "failed" || st.Policy.Web.All || st.Policy.Web.Networks[0] != "192.168.1.0/24" || len(b.loaded) != 1 {
+			t.Fatal(name, code, st)
+		}
+	}
+	saved, _ := os.ReadFile(b.l.saved)
+	b.fail = true
+	if code, st := b.run("handle", strings.Replace(office, "192.168.1.0/24", "192.168.0.0/16", 1)); code == 0 || st.State != "failed" {
+		t.Fatal(code, st)
+	}
+	if after, _ := os.ReadFile(b.l.saved); string(after) != string(saved) {
+		t.Fatal("refused rules were saved")
+	}
+	b.fail, b.l.saved = false, filepath.Join(b.l.saved, "missing", "firewall.json")
+	if code, _ := b.run("handle", office); code == 0 || b.loaded[len(b.loaded)-1] != string(firewallprov.Ruleset(firewallprov.Default())) {
+		t.Fatal("unsaved rules stay active")
+	}
+	if run([]string{"handle", "x"}, b.l, b.load, time.Now(), os.Stderr) != 2 {
+		t.Fatal("arguments")
+	}
+}
+
+func TestResetOpensBothPortsAndKeepsTheOldSetup(t *testing.T) {
+	b := newLab(t)
+	b.run("handle", office)
+	for range 2 {
+		if code, st := b.run("reset", ""); code != 0 || st.State != "default" || st.Actor != "local-admin" || !st.Policy.Web.All || b.loaded[len(b.loaded)-1] != string(firewallprov.Ruleset(firewallprov.Default())) {
+			t.Fatal(code, st)
+		}
+	}
+	if _, saved, _ := readSaved(b.l.saved); saved {
+		t.Fatal("setup still saved")
+	}
+	if p, saved, err := readSaved(b.l.saved + ".old"); err != nil || !saved || p.Web.All {
+		t.Fatal("old setup lost", err)
 	}
 }

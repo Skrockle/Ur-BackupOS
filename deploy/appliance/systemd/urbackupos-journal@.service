@@ -1,0 +1,37 @@
+[Unit]
+Description=UrBackupOS journal reader (one question)
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/libexec/urbackupos/urbackupos-journal
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+# Eigener Benutzer ohne Rechte ausser dem Lesen des Journals.
+DynamicUser=true
+SupplementaryGroups=systemd-journal
+RuntimeMaxSec=20
+MemoryMax=128M
+TasksMax=16
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/mnt -/srv/ubos

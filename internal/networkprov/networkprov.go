@@ -305,6 +305,27 @@ func newAddress(ctx context.Context, r Runner, c Config) (netip.Prefix, error) {
 	}
 }
 
+// UseDHCP replaces the setup by DHCP at once, without a trial. Only the
+// emergency menu at the device uses it.
+func UseDHCP(ctx context.Context, r Runner, dir, name string) error {
+	c, err := Normalize(Config{Interface: name, Mode: ModeDHCP})
+	if err != nil {
+		return err
+	}
+	uuid, err := WriteProfile(dir, c)
+	if err != nil {
+		return err
+	}
+	// Reload also forgets the profiles whose files are gone.
+	if _, err = r.Run(ctx, "nmcli", "connection", "reload"); err != nil {
+		return errors.New("network profile refused")
+	}
+	if _, err = r.Run(ctx, "nmcli", "--wait", fmt.Sprint(activationSeconds-10), "connection", "up", "uuid", uuid, "ifname", c.Interface); err != nil {
+		return errors.New("no address from a DHCP server")
+	}
+	return nil
+}
+
 // Confirm ends the trial: NetworkManager drops the checkpoint and keeps the
 // new state. Without its checkpoint the change is already rolled back.
 func Confirm(ctx context.Context, r Runner, dir string, trial Trial) error {

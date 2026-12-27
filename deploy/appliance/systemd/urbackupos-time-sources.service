@@ -1,0 +1,20 @@
+[Unit]
+Description=UrBackupOS: chronyd reads its time servers again
+# Own unit, started by urbackupos-host: chronyd only answers a chronyc in its
+# own SELinux domain, which a child of the hardened helper does not get.
+After=chronyd.service
+Requisite=chronyd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/chronyc reload sources
+TimeoutStartSec=30s
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/run/chrony
+PrivateTmp=true
+PrivateNetwork=true
+ProtectClock=true
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/mnt -/srv/ubos
