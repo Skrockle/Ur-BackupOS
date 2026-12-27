@@ -35,4 +35,4 @@ Regeln:
 ## Nachweis und Freigabe
 
 - Tests: alte Datei bekommt alle fehlenden Einträge, vorhandene, leere und ausgeschaltete bleiben, die Datei bleibt bytegleich, ohne `--appliance` ändert sich nichts, beschädigte Dateien werden abgelehnt. Jeder Eintrag von `server.Config` ist eingeordnet. Jedes Schreibverzeichnis der Server-Unit wird angelegt.
-- Offen: qemu mit einer Appliance aus einem älteren Image, Wechsel auf die neue Version und zurück.
+- qemu, 27. Dezember: Eine Appliance aus einem älteren Image wurde über die Seite aktualisiert. Die Seite Konfiguration lief danach ohne Handgriff, die `server.json` blieb unverändert. In einem zweiten Lauf kehrte das Update zurück, und die alte Version lief mit ihrer Datei weiter.

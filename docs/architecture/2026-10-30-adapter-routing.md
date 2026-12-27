@@ -24,3 +24,25 @@ Vor irgendeinem Inspect/Execute muss eine vollständige Router-Recovery erfolgre
 ## Nachweise und Rückfall
 
 Tests zuerst: mehrfache Adapterzuordnung, kopierte Fähigkeiten, uneindeutige Konfiguration, vollständige Historie, fremde aktive Jobs, zweite Recovery, konkurrierender Aufruf während Recovery, Teilfehler und Cancellation. Anschließend gemeinsame Runnerintegration und vorhandene native Backup-/Restoreprobe über den Router, Go/Race/Vet. Kein Schema-/Formatwechsel und kein automatischer Betriebsschalter; Rückfall auf Einzeladapter bleibt möglich. Reale separate Labor-VM, plattformspezifische Abnahme und CI müssen getrennt belegt werden.
+
+## Nachtrag 27. Dezember 2026: Sperre eines einzelnen Plans (#33, #17)
+
+**Status: entschieden. Justus hat am 27. Dezember 2026 auf die Frage „Soll ein ungeklärter Auftrag nur noch den betroffenen Rechner sperren?“ „Nur den betroffenen Rechner“ gewählt. Der Nachtrag ändert dafür Punkt 3 der Sicherheitsbewertung und zwei Regeln in AGENTS.md. Beschädigte oder nicht zuordenbare Nachweise sperren weiterhin alles.**
+
+Anlass: Im Laborlauf der Appliance endete die Wiederherstellung eines Rechners ohne Ergebnis. Nach dem Neustart des Servers bekam auch jeder andere Rechner keine Sicherung mehr. Eine fehlgeschlagene Prüfung an einem Ziel nahm damit allen anderen Rechnern den Schutz.
+
+Neu: `Recover` eines Adapters darf `jobs.ErrPlanFenced` melden. Der Router hält dann nur die Policies dieses Adapters geschlossen; sie fehlen in seinem Claimbereich, `Inspect` und `Execute` verweigern sie. Der Auftrag bleibt „Abgleich erforderlich“ und behält Ziel und Sperren. Sind alle Adapter so gesperrt, startet kein Auftrag.
+
+Der native Adapter meldet das nur, wenn alles zugleich gilt:
+
+- Startbeleg gehört zu dieser Installation, diesem Auftrag, dieser Policy, diesem Versuch und diesem Ziel; der Auftrag ist noch aktiv und ohne Abschlussreferenz.
+- Der Prozessbeleg bestätigt Start und Ende des Prozesses.
+- Die Belege bilden eine lückenlose Kette in der Reihenfolge ihrer Entstehung, sind gültig und aufeinander gebunden; nichts anderes liegt im Journal. Mindestens der letzte Prüfbeleg fehlt.
+- Die Zielbox ist die reservierte.
+- Die übrige Inventur dieses Adapters (Vorgänge, Ablehnungen, Zielordner, Kataloge) ist vollständig und ohne Widerspruch.
+
+Alles andere sperrt weiter sämtliche Aufträge: beschädigte, fremde oder unbekannte Einträge, fehlender Prozessbeleg, nicht bestätigtes Prozessende, fehlende oder andere Zielbox, vollständige Belege ohne anerkanntes Ergebnis, nicht zugeordnete aktive Aufträge.
+
+Sicherheit: Jeder Plan der Appliance hat ein eigenes Laufzeitverzeichnis, ein eigenes Repository und ein eigenes Ziel. Ein beendeter Prozess kann in keinem davon noch schreiben. Der gesperrte Adapter gilt als nicht wiederhergestellt und führt nichts aus; der Auftrag wird weder wiederholt noch als Erfolg gewertet. Kein Zugriff auf Daten oder Schlüssel kommt hinzu. Unter Last, Startfenster und Ressourcensperren ändert sich nichts. Während des Betriebs beendet eine ungeklärte Ausführung weiterhin den Runner und damit den Server; die Begrenzung greift beim folgenden Start.
+
+Nachweise: `TestRunnerRouterFencesOnlyTheReportedPlan` (vorher rot), `TestRouterWithEveryPlanFencedStaysClosed`, `TestRestoreWithoutResultStopsOnlyItsPlan`, `TestEndedRestoreJournalIsNarrow` mit 11 Gegenproben. Rückfall: die Meldung im Adapter entfernen; Formate und Schema bleiben gleich.
