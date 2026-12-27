@@ -34,6 +34,7 @@ Außerdem schrieb jede abgelehnte Anfrage ein Tresorereignis. Fehlerhafte oder u
 3. **Kein Zugriff liest alles.** Die Zahl der Ereignisse folgt aus erster und letzter Nummer, weil die Folge lückenlos ist; das prüft der Start. Nachweisseiten lesen nur ihre 25 Zeilen. Drei Indizes beantworten die Fragen, die sonst das ganze Protokoll läsen. Suche und die eingeschränkte Sicht eines Prüfers gehen weiter durch das ganze Protokoll. Die Messung fand zwei Stellen, die mit der Zahl der Aufträge langsamer wurden:
    - Die Vergabe suchte mehrmals je Sekunde in allen Aufträgen nach offenen. Mit zehn Jahren Inhalt kostete das dauerhaft etwa ein Viertel eines Rechenkerns. Der Index `job_runs_state` beantwortet es ohne messbare Last.
    - Der Start las für jede fertige Wiederherstellung alle Aufträge, um einen zu finden. `Store.JobRecord` liest nur diesen einen; geprüft wird dasselbe.
+   - Das Lesen aller Aufträge fragte für jeden einzeln nach seiner Zulassung und hat dafür fünf Sekunden Zeit. Eine gemeinsame Abfrage braucht 0,1 statt 0,4 s und lässt langsamen Geräten Luft.
 4. **Der Start prüft jeden Eintrag einmal** statt zweimal und hat dafür zwei Minuten statt zehn Sekunden. Zwischen beiden Prüfungen lag die Sperre ohnehin beim selben Prozess. Eine Kopie des Zustands hält den Dienst nur noch während des Kopierens an, nicht während ihrer Prüfung.
 5. **Reserve für Menschen:** Die letzten 4096 Tresorereignisse und 8 MiB der Datei bekommen nur Anmeldung, Abmeldung und Verwaltung. Schlüsselausgabe, Wiederherstellungsaufträge und Ablehnungen enden vorher. Ist auch die Reserve verbraucht, nennt die Anmeldeseite den Grund. Das Notfallmenü am Bildschirm der Appliance zeigt „Protokoll voll“, sobald der erste Eintrag abgelehnt wurde. Es liest dafür nur, ob die leere Datei `ledger-full` im Zustandsordner liegt. Sie verschwindet mit der nächsten Änderung, sobald wieder Platz ist.
 6. **Ablehnungen:** Jede wird gezählt. Je Anfragendem und Grund bekommen höchstens vier je Stunde einen eigenen Eintrag.
@@ -60,7 +61,7 @@ Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ei
 
 ## Nachweis und Freigabe
 
-- `TestTenYearsOfEightComputersFit`: 29 200 Sicherungen und 262 800 Tresorereignisse öffnen, lesen, kopieren. Auf dem Entwicklungsrechner: Öffnen 2 s, neuer Eintrag 6 ms, Nachweisseite unter 1 ms, Suche 0,2 s, Kopie 3 s.
+- `TestTenYearsOfEightComputersFit`: 29 200 Sicherungen und 262 800 Tresorereignisse öffnen, lesen, kopieren (mit Race-Detektor nur ein Jahr). Auf dem Entwicklungsrechner: Öffnen 2 s, neuer Eintrag 6 ms, Nachweisseite unter 1 ms, Suche 0,2 s, Kopie 3 s.
 - `TestFullLedgerKeepsRoomForPeople`, `TestRejectedCallersCannotFillTheLedger`, `TestLoudRequesterHidesNobody`, `TestHeldDenialsSurviveARestart`, `TestManyRequestersShareEntries`, `TestScreenNamesAFullLog`, `TestAuditPagesReachEveryEntry`, `TestLedgerUsageWarnsAndEstimates`, `TestStateFileGrowsWithinItsLimit`, `TestRecentSchemasMigrateToCurrent` (jetzt mit 24), `TestSnapshotListOfTenYears`.
 - Die Zeilen sind nachgestellt, ihre Zahl je Sicherung stammt aus 97 Aufträgen im Labor (neun Ereignisse).
 - Virtuelle Appliance (zwei Kerne, 3 GB, acht Platten), echte Pläne und Wiederherstellungen, dazu zehn Jahre nachgestellter Inhalt:

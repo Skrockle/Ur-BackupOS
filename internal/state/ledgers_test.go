@@ -74,7 +74,7 @@ func fillYears(t testing.TB, s *Store, years int, now time.Time) {
 
 // The sizes named in the decision document.
 func TestStateFileGrowsWithinItsLimit(t *testing.T) {
-	for _, years := range []int{1, 5} {
+	for _, years := range []int{1, (volumeYears + 1) / 2} {
 		s, _ := testStore(t)
 		fillYears(t, s, years, time.Now().UTC())
 		size := stateFileSize(t, s)
@@ -102,7 +102,7 @@ func TestTenYearsOfEightComputersFit(t *testing.T) {
 	if err := s.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic")); err != nil {
 		t.Fatal(err)
 	}
-	fillYears(t, s, 10, now)
+	fillYears(t, s, volumeYears, now)
 	size := stateFileSize(t, s)
 	var steps []any
 	step := func(name string, from time.Time) {
@@ -132,7 +132,7 @@ func TestTenYearsOfEightComputersFit(t *testing.T) {
 	}
 	step("snapshot", from)
 	from = time.Now()
-	if all, err := s.Inventory(ctx); err != nil || len(all) != 29201 {
+	if all, err := s.Inventory(ctx); err != nil || len(all) != volumeYears*2920+1 {
 		t.Fatal("inventory cut off", len(all), err)
 	}
 	step("inventory", from)
