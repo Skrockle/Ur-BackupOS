@@ -19,6 +19,7 @@ import (
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/jobs"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
@@ -28,10 +29,17 @@ import (
 // modelPlanAdapter stands in for the restore runtime of one plan.
 type modelPlanAdapter struct {
 	modelJobOwner
-	scope state.ClaimScope
+	scope  state.ClaimScope
+	fenced bool
 }
 
 func (a *modelPlanAdapter) ClaimScope() state.ClaimScope { return a.scope }
+func (a *modelPlanAdapter) Recover(ctx context.Context, inventory []state.Claim) error {
+	if a.fenced {
+		return jobs.ErrPlanFenced
+	}
+	return a.modelJobOwner.Recover(ctx, inventory)
+}
 
 type modelVerifier struct{}
 
@@ -45,6 +53,7 @@ type planFixture struct {
 	store     *state.Store
 	recipient string
 	fail      map[string]bool // plans whose restore inventory is refused
+	fenced    map[string]bool // plans with an ended restore without a result
 }
 
 func newPlanFixture(t *testing.T, plans ...string) *planFixture {
@@ -77,7 +86,7 @@ func newPlanFixture(t *testing.T, plans ...string) *planFixture {
 	file("programs/" + launcherProgram)
 	c := AgentPlans{Directory: filepath.Join(base, "plans"), RuntimeDirectory: filepath.Join(base, "plan-runtime"), ProgramDirectory: filepath.Join(base, "programs"), VaultIdentity: filepath.Join(base, "vault-key", "identity.txt")}
 	must(InitializeAgentPlans(c))
-	f := &planFixture{store: store, recipient: recipient, fail: map[string]bool{}, cfg: Config{CertificateFile: file("cert"), KeyFile: file("key"), ClientCAFile: file("ca"), StateDir: store.Directory(), ManagedIdentities: true, AgentPlans: &c}}
+	f := &planFixture{store: store, recipient: recipient, fail: map[string]bool{}, fenced: map[string]bool{}, cfg: Config{CertificateFile: file("cert"), KeyFile: file("key"), ClientCAFile: file("ca"), StateDir: store.Directory(), ManagedIdentities: true, AgentPlans: &c}}
 	// The storage CA has to be a real certificate.
 	must(os.WriteFile(f.cfg.ClientCAFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issue(t, nil, 90, x509.ExtKeyUsageAny, false).der}), 0o600))
 	for _, plan := range plans {
@@ -133,7 +142,7 @@ func (f *planFixture) opener() planOpener {
 			}
 			b := c.Bindings[0]
 			d := c.RestoreDestinations[0]
-			return &modelPlanAdapter{modelJobOwner: modelJobOwner{done: make(chan struct{}), fail: f.fail[b.PolicyID]}, scope: state.ClaimScope{PolicyIDs: []string{b.PolicyID}, RestoreOnly: []string{b.PolicyID}, Kinds: []string{"restore"}, Restores: []state.RestoreClaimCapability{{PolicyID: b.PolicyID, DestinationID: d.ID(), DestinationDigest: d.Fingerprint(), Selection: state.RestoreLiteralV2}}}}, nil
+			return &modelPlanAdapter{modelJobOwner: modelJobOwner{done: make(chan struct{}), fail: f.fail[b.PolicyID]}, fenced: f.fenced[b.PolicyID], scope: state.ClaimScope{PolicyIDs: []string{b.PolicyID}, RestoreOnly: []string{b.PolicyID}, Kinds: []string{"restore"}, Restores: []state.RestoreClaimCapability{{PolicyID: b.PolicyID, DestinationID: d.ID(), DestinationDigest: d.Fingerprint(), Selection: state.RestoreLiteralV2}}}}, nil
 		},
 		completion: func(cfg Config, store *state.Store, _ *auditnet.Client) (*agentCompletionService, error) {
 			c := *cfg.AgentCompletion
@@ -394,6 +403,19 @@ func TestRefusedRestoreInventoryStopsAllJobsButNotTheServer(t *testing.T) {
 		if job.State != "queued" {
 			t.Fatal("job ran behind the barrier", job.State)
 		}
+	}
+}
+
+func TestRestoreWithoutResultStopsOnlyItsPlan(t *testing.T) {
+	f := newPlanFixture(t, "a", "b")
+	f.create(t, "a")
+	f.create(t, "b")
+	f.fenced["a"] = true
+	o := f.owner(t)
+	startPlans(t, o)
+	waitPhase(t, o, PlansActive)
+	if ids := o.services.jobs.runner.Adapter.(*jobs.Router).ClaimScope().PolicyIDs; !reflect.DeepEqual(ids, []string{"b"}) {
+		t.Fatal(ids)
 	}
 }
 

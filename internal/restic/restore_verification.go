@@ -217,15 +217,19 @@ func validRestoreVerificationCheck(r restoreVerificationCheck) bool {
 	return r.Format == 1 && digestID(r.StartDigest) && digestID(r.ProcessDigest) && digestID(r.RootDigest) && digestID(r.CatalogDigest) && r.Entries >= 0 && r.Entries <= maxRestoreEntries && r.Files >= 0 && r.Files <= r.Entries && r.Bytes <= maxRestoreBytes && (r.Files > 0 || r.Bytes == 0)
 }
 func readRestoreVerificationCheck(path string, expected restoreVerificationCheck) error {
-	raw, err := readRestoreBundle(path, "restic-restore-verify-check-v1", "check.json")
-	if err != nil {
-		return err
-	}
-	var actual restoreVerificationCheck
-	if decodeRestoreRecord(raw, &actual, 8) != nil || !validRestoreVerificationCheck(actual) || actual != expected {
+	actual, err := loadRestoreVerificationCheck(path)
+	if err != nil || actual != expected {
 		return ErrUncertain
 	}
 	return nil
+}
+func loadRestoreVerificationCheck(path string) (restoreVerificationCheck, error) {
+	var actual restoreVerificationCheck
+	raw, err := readRestoreBundle(path, "restic-restore-verify-check-v1", "check.json")
+	if err != nil || decodeRestoreRecord(raw, &actual, 8) != nil || !validRestoreVerificationCheck(actual) {
+		return restoreVerificationCheck{}, ErrUncertain
+	}
+	return actual, nil
 }
 func readRestoreVerificationResult(path string, check restoreVerificationCheck, expected restoreVerificationResult) error {
 	raw, err := readRestoreBundle(path, "restic-restore-verification-v1", "result.json")
