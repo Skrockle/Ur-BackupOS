@@ -54,6 +54,28 @@ func (s *agentDispatchService) closeAccess(execution string) bool {
 	return s.requests[execution] == 0
 }
 
+// limitReached notes that the storage refused data of the running backup of a
+// plan because the limit of the computer is reached. Trying again is useless
+// until the limit is raised, so the job ends with this cause.
+func (s *agentDispatchService) limitReached(policy string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for execution, r := range s.renew {
+		if r.claim.PolicyID == policy && r.grant == grantDelivered {
+			if s.full == nil {
+				s.full = map[string]bool{}
+			}
+			s.full[execution] = true
+		}
+	}
+}
+
+func (s *agentDispatchService) isFull(execution string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.full[execution]
+}
+
 // shutOut closes the repository to one execution for good and reports whether
 // none of its requests is still running. The claim is no longer renewed.
 func (s *agentDispatchService) shutOut(execution string) bool {
@@ -122,5 +144,11 @@ func (s *agentDispatchService) settle(ctx context.Context, c state.Claim) bool {
 	}
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	return s.store.ResolveAgentInterrupted(persist, c, at, false) == nil
+	if s.store.ResolveAgentInterrupted(persist, c, at, false, s.isFull(c.ExecutionID)) != nil {
+		return false
+	}
+	s.mu.Lock()
+	delete(s.full, c.ExecutionID)
+	s.mu.Unlock()
+	return true
 }

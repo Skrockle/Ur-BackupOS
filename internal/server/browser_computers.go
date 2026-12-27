@@ -25,6 +25,7 @@ type browserComputersView struct {
 type browserComputerRow struct {
 	Name, Path, State, Text, Reason, Fingerprint string
 	Resume, Rescue, Setup                        bool
+	Limit                                        string // target whose reached limit can be raised
 }
 
 func computerFields() []browserField {
@@ -184,6 +185,18 @@ func computerError(err error) (int, string) {
 	return http.StatusServiceUnavailable, "Vorgang fehlgeschlagen. Seite erneut öffnen."
 }
 
+// limitReached reports whether the backup of a plan that ended last failed
+// because the storage limit of the computer is reached.
+func limitReached(all []state.Job, policy string) bool {
+	var last state.Job
+	for _, j := range all {
+		if j.PolicyID == policy && j.Kind == "backup" && j.FinishedAt > last.FinishedAt {
+			last = j
+		}
+	}
+	return last.State == "failed" && last.FailureClass == "quota"
+}
+
 func computerRow(v browserView, s ComputerStatus, facts planRunFacts) browserComputerRow {
 	row := browserComputerRow{Name: s.Setup.Name, Path: s.Setup.SourcePath, State: "running", Reason: s.Reason}
 	if request, err := agentsetup.DecodeRequest(s.Setup.Request); err == nil {
@@ -206,6 +219,9 @@ func computerRow(v browserView, s ComputerStatus, facts planRunFacts) browserCom
 		}
 		if run.State != PlanMissing {
 			row.State = "succeeded"
+		}
+		if run.State != PlanRuns && limitReached(facts.Jobs, s.Setup.policy()) {
+			row.State, row.Text, row.Limit = "failed", v.Text("Speicherlimit erreicht"), s.Setup.repository()
 		}
 		return row
 	}

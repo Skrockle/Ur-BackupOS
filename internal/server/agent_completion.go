@@ -161,7 +161,7 @@ func (s *agentCompletionService) complete(ctx context.Context, candidate state.A
 	defer cancelPersist()
 	if errors.Is(err, native.ErrNotCompleted) && s.shutOut != nil && s.shutOut(c.ExecutionID) {
 		// Read completely and not the full backup: never a success, try again.
-		_ = s.store.ResolveAgentInterrupted(persist, c, time.Now().UTC(), true)
+		_ = s.store.ResolveAgentInterrupted(persist, c, time.Now().UTC(), true, false)
 		return
 	}
 	if err != nil {

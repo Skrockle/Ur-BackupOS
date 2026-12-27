@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/state"
 	"ur-backupos/internal/testsupport"
 )
 
@@ -131,5 +132,29 @@ func TestComputerPageNeedsPlansAndAdministrator(t *testing.T) {
 	}
 	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/identities", nil); strings.Contains(body, "<td>active</td>") {
 		t.Fatal("raw identity state")
+	}
+}
+
+// The computer names a reached limit until a later backup of its plan ends
+// otherwise.
+func TestComputerRowNamesTheReachedLimit(t *testing.T) {
+	failed := state.Job{ID: "b", PolicyID: "laptop", Kind: "backup", State: "failed", FailureClass: "quota", FinishedAt: 20}
+	earlier := state.Job{ID: "a", PolicyID: "laptop", Kind: "backup", State: "succeeded", FinishedAt: 10}
+	for name, c := range map[string]struct {
+		jobs []state.Job
+		want bool
+	}{
+		"no backup":        {nil, false},
+		"limit":            {[]state.Job{failed, earlier}, true},
+		"next is waiting":  {[]state.Job{failed, {ID: "c", PolicyID: "laptop", Kind: "backup", State: "queued"}}, true},
+		"later success":    {[]state.Job{failed, {ID: "c", PolicyID: "laptop", Kind: "backup", State: "succeeded", FinishedAt: 30}}, false},
+		"later failure":    {[]state.Job{failed, {ID: "c", PolicyID: "laptop", Kind: "backup", State: "failed", FailureClass: "canceled", FinishedAt: 30}}, false},
+		"restore between":  {[]state.Job{failed, {ID: "c", PolicyID: "laptop", Kind: "restore", State: "succeeded", FinishedAt: 30}}, true},
+		"another computer": {[]state.Job{{ID: "c", PolicyID: "desk", Kind: "backup", State: "failed", FailureClass: "quota", FinishedAt: 30}}, false},
+	} {
+		row := computerRow(browserView{Language: "en"}, ComputerStatus{Setup: ComputerSetup{Name: "laptop"}, Step: ComputerPrepared, Rescued: true}, planRunFacts{Jobs: c.jobs})
+		if (row.Limit == "pool-laptop") != c.want || (row.Text == "Storage limit reached") != c.want || c.want && row.State != "failed" {
+			t.Errorf("%s: %+v", name, row)
+		}
 	}
 }

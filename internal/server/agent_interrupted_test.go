@@ -238,3 +238,37 @@ func TestIncompleteBackupIsRepeatedOnlyWhenShutOut(t *testing.T) {
 		}
 	}
 }
+
+// A reached limit ends the backup at its first attempt with its own cause. It
+// only counts for the backup that is running for that plan with its key.
+func TestReachedLimitEndsTheRunWithoutRetry(t *testing.T) {
+	for _, policy := range []string{"daily", "other"} {
+		f, _ := interruptFixture(t)
+		f.service.limitReached(policy)
+		data, _ := json.Marshal(agentwire.Status{ProtocolVersion: agentwire.Version, JobID: "job", ExecutionID: f.offer.ExecutionID, Sequence: 1, Phase: "failed", ErrorCode: "native_failure"})
+		if err := f.store.RecordAgentStatus(context.Background(), f.fingerprint, data, time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		if policy == "other" {
+			if job := waitForState(t, f.store, "running"); job.ExecutionID == f.offer.ExecutionID {
+				for until := time.Now().Add(10 * time.Second); time.Now().Before(until) && job.ExecutionID == f.offer.ExecutionID; time.Sleep(20 * time.Millisecond) {
+					job = agentDispatchInventory(t, f.store)[0]
+				}
+				if job.ExecutionID == f.offer.ExecutionID || job.State == "failed" {
+					t.Fatalf("limit of another plan ended the job: %+v", job)
+				}
+			}
+			continue
+		}
+		if job := waitForState(t, f.store, "failed"); job.Attempt != 1 {
+			t.Fatalf("%+v", job)
+		}
+		snapshot, err := f.store.Snapshot(context.Background())
+		if err != nil || snapshot.Jobs[0].FailureStage != "execute" || snapshot.Jobs[0].FailureClass != "quota" {
+			t.Fatal(snapshot.Jobs, err)
+		}
+		if f.service.isFull(f.offer.ExecutionID) {
+			t.Fatal("finished execution is still remembered")
+		}
+	}
+}

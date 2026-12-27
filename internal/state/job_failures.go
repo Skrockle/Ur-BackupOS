@@ -12,7 +12,7 @@ import (
 // Failure stages and classes are a closed catalog: the cause shown to an
 // operator never carries free text, paths or backend output.
 var failureStages = map[string]bool{"execute": true, "inspect": true, "destination": true, "process": true, "root-check": true, "verification": true, "evidence": true}
-var failureClasses = map[string]bool{"uncertain": true, "unavailable": true, "identity": true, "fenced": true, "canceled": true, "other": true}
+var failureClasses = map[string]bool{"uncertain": true, "unavailable": true, "identity": true, "fenced": true, "canceled": true, "other": true, "quota": true}
 
 var errFailureRecord = errors.New("invalid failure cause")
 

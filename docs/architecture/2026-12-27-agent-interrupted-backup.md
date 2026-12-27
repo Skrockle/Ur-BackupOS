@@ -96,5 +96,5 @@ Berührte festgeschriebene Regeln:
 | Rechner dreimal hart aus | jedes Mal neuer Versuch nach der Rückkehr, nach dem dritten „Fehlgeschlagen“, kein vierter, nie „Erfolgreich“ |
 | Rechner eingefroren, nach der Freigabe aufgeweckt | nach fünf Minuten Schweigen freigegeben, zweiter Versuch mit neuer Ausführung. Er scheiterte nach 15 Minuten, siehe unten; der dritte war erfolgreich |
 
-- Der zweite Versuch nach dem Einfrieren scheiterte am vollen Speicherlimit von 2 GB, das im Labor gesetzt war. Der Server meldet restic dafür nur „nicht erreichbar“ (502), restic wiederholt deshalb 15 Minuten lang. Nach dem Anheben des Limits lief derselbe dritte Versuch durch. Ein volles Limit verbraucht also alle drei Versuche und wird nicht als Ursache angezeigt; das ist offen.
+- Der zweite Versuch nach dem Einfrieren scheiterte am vollen Speicherlimit von 2 GB, das im Labor gesetzt war. Der Server meldet restic dafür nur „nicht erreichbar“ (502), restic wiederholt deshalb 15 Minuten lang. Nach dem Anheben des Limits lief derselbe dritte Versuch durch. Seither endet ein volles Limit nach einem Versuch mit eigenem Grund, siehe [Volles Speicherlimit](2026-12-27-quota-full.md).
 - Keine Betriebsfreigabe.

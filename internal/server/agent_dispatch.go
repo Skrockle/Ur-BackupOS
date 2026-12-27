@@ -83,6 +83,9 @@ type agentDispatchService struct {
 	// repository gateway asks admit for every request.
 	interrupts bool
 	requests   map[string]int // running repository requests per execution
+	// full names executions whose storage limit was reached. Lost with a
+	// restart: then the next attempt meets the limit again.
+	full map[string]bool
 }
 
 func validAgentDispatchLimits(c AgentDispatch) bool {

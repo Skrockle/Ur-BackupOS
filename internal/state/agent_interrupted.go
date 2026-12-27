@@ -25,7 +25,10 @@ var errAgentInterrupted = errors.New("interrupted agent backup not releasable")
 // An execution whose computer reported the end of its backup is only released
 // with checked, meaning the completion owner compared the repository and found
 // that the backup is not the complete one. Without that check it stays.
-func (s *Store) ResolveAgentInterrupted(ctx context.Context, c Claim, now time.Time, checked bool) error {
+//
+// With full the storage limit of the computer was reached. That ends the job at
+// once: every further attempt would meet the same limit.
+func (s *Store) ResolveAgentInterrupted(ctx context.Context, c Claim, now time.Time, checked, full bool) error {
 	if c.Kind != "backup" {
 		return errAgentInterrupted
 	}
@@ -33,7 +36,11 @@ func (s *Store) ResolveAgentInterrupted(ctx context.Context, c Claim, now time.T
 	if checked {
 		stage, class = "verification", "other"
 	}
-	o := Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: Absent, Quiescent: true, lastAttempt: interruptedAttempts}
+	last := interruptedAttempts
+	if full {
+		class, last = "quota", 1
+	}
+	o := Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: Absent, Quiescent: true, lastAttempt: last}
 	return s.resolve(ctx, c, now, o, false, func(ctx context.Context, tx *sql.Tx, current Claim) error {
 		phase, err := agentPhase(ctx, tx, current)
 		if err != nil || (phase == "ended") != checked {

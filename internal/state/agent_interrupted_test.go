@@ -46,7 +46,7 @@ func TestInterruptedAgentBackupTakesThreeAttempts(t *testing.T) {
 			t.Fatalf("attempt %d: %+v", attempt, claim)
 		}
 		executions[claim.ExecutionID] = true
-		if err := s.ResolveAgentInterrupted(ctx, claim, now, false); err != nil {
+		if err := s.ResolveAgentInterrupted(ctx, claim, now, false, false); err != nil {
 			t.Fatal(err)
 		}
 		job := jobByID(t, s, claim.ID)
@@ -57,7 +57,7 @@ func TestInterruptedAgentBackupTakesThreeAttempts(t *testing.T) {
 		if job.State != want || want == "failed" && (job.FailureStage != "execute" || job.FailureClass != "canceled") {
 			t.Fatalf("attempt %d: %+v", attempt, job)
 		}
-		if err := s.ResolveAgentInterrupted(ctx, claim, now, false); err == nil {
+		if err := s.ResolveAgentInterrupted(ctx, claim, now, false, false); err == nil {
 			t.Fatal("released execution was released twice")
 		}
 		now = now.Add(time.Minute)
@@ -94,12 +94,33 @@ func TestReportedEndIsReleasedOnlyAfterTheCheck(t *testing.T) {
 		if c.phase != "" {
 			recordAgentStatus(t, s, fingerprint, claim, c.phase, c.code, 1, now)
 		}
-		if err := s.ResolveAgentInterrupted(context.Background(), claim, now, c.checked); (err == nil) != c.ok {
+		if err := s.ResolveAgentInterrupted(context.Background(), claim, now, c.checked, false); (err == nil) != c.ok {
 			t.Errorf("%q checked=%v: %v", c.phase, c.checked, err)
 		}
 		if state := jobByID(t, s, claim.ID).State; (state == "queued") != c.ok || state == "succeeded" {
 			t.Errorf("%q checked=%v: %s", c.phase, c.checked, state)
 		}
 		s.Close()
+	}
+}
+
+// A reached storage limit ends the job at the first attempt, and the next
+// backup of the plan starts normally.
+func TestReachedLimitEndsTheJobAtOnce(t *testing.T) {
+	s, _, claim, _ := agentCompletionFixture(t)
+	defer s.Close()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := s.ResolveAgentInterrupted(ctx, claim, now, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if job := jobByID(t, s, claim.ID); job.State != "failed" || job.FailureStage != "execute" || job.FailureClass != "quota" {
+		t.Fatalf("%+v", job)
+	}
+	if err := s.Enqueue(ctx, Job{ID: "next", PolicyID: claim.PolicyID}); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := s.ClaimNext(ctx, now, 1, time.Minute); err != nil || next.ID != "next" {
+		t.Fatal("reached limit blocks the next backup", next, err)
 	}
 }

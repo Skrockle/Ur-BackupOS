@@ -1187,5 +1187,6 @@
   "Webzertifikat": "Web certificate",
   "Pool wird angelegt": "Pool is being created",
   "Pool eingerichtet": "Pool set up",
-  "noch nicht eingerichtet": "not set up yet"
+  "noch nicht eingerichtet": "not set up yet",
+  "Speicherlimit erreicht": "Storage limit reached"
 }

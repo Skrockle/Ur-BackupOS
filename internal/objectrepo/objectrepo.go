@@ -56,12 +56,15 @@ type Repository struct {
 	endpoint, host, bucket, prefix string
 	access, secret                 string
 	client                         *http.Client
-	transport                      *http.Transport
-	ctx                            context.Context
-	cancel                         context.CancelFunc
-	inflight                       chan struct{}
-	mu                             sync.Mutex
-	writing                        map[string]bool
+	// Full is called when the storage refused an object because the limit of
+	// the bucket is reached. Set it before serving; nil ignores it.
+	Full      func()
+	transport *http.Transport
+	ctx       context.Context
+	cancel    context.CancelFunc
+	inflight  chan struct{}
+	mu        sync.Mutex
+	writing   map[string]bool
 }
 
 func Open(c Config) (*Repository, error) {
@@ -563,8 +566,29 @@ func (h *handler) write(ctx context.Context, w http.ResponseWriter, request *htt
 	case http.StatusPreconditionFailed, http.StatusConflict:
 		http.Error(w, "repository object protected", http.StatusForbidden)
 	default:
+		if response.StatusCode == http.StatusBadRequest && limitReached(response.Body) {
+			if r.Full != nil {
+				r.Full()
+			}
+			// restic gives up on 507 at once and removes its lock; it repeats
+			// a 502 for fifteen minutes.
+			http.Error(w, "repository storage limit reached", http.StatusInsufficientStorage)
+			return
+		}
 		unavailable(w)
 	}
+}
+
+// limitReached recognizes RustFS refusing an object because of the bucket
+// quota. RustFS has no code of its own for it, only this fixed message. A full
+// pool is a 503 like every other trouble of the storage and is not told apart.
+func limitReached(body io.Reader) bool {
+	var reply struct {
+		Code    string `xml:"Code"`
+		Message string `xml:"Message"`
+	}
+	data, err := io.ReadAll(io.LimitReader(body, 64<<10))
+	return err == nil && xml.Unmarshal(data, &reply) == nil && reply.Code == "InvalidRequest" && strings.HasPrefix(reply.Message, "Bucket quota exceeded.")
 }
 
 func (h *handler) stored(w http.ResponseWriter, kind, name string) {

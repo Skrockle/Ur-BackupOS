@@ -458,6 +458,7 @@ func (out *planServices) assemble(cfg Config, store *state.Store, witness *audit
 		bindings = append(bindings, p.record.binding())
 		registries = append(registries, p.registry)
 		backends = append(backends, restgateway.Backend{Binding: restgateway.Binding{SourceID: p.record.SourceID, RepositoryID: p.record.RepositoryID}, Handler: p.repository.Handler(objectrepo.Append)})
+		p.repository.Full = func() { out.dispatch.limitReached(p.record.PolicyID) }
 		adapters = append(adapters, p.restore)
 		owned = append(owned, p.restore)
 		service.restoreDestinations = append(service.restoreDestinations, p.destinations...)
