@@ -158,6 +158,10 @@ func (b *browserUI) accountFactor(w http.ResponseWriter, r *http.Request, c stat
 		b.render(w, 200, v)
 		return
 	}
+	if b.updates.trial() {
+		fail(409, trialLocked)
+		return
+	}
 	if !browserForm(w, r, "csrf", "code", "password", "password2") {
 		fail(400, "Ungültiges Verwaltungsformular.")
 		return

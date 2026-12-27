@@ -214,6 +214,10 @@ func TestUpdate(t *testing.T) {
 	if want = []string{tmpfiles, "state migrate", "state close", "state open"}; !slices.Equal(l.calls, want) || l.standard != slotswitch.SlotB || l.status().State != sysupdate.Done {
 		t.Fatal(l.calls, l.standard, l.status())
 	}
+	if _, err := os.Stat(filepath.Join(l.dir, "spool/package.ubos")); err == nil {
+		t.Fatal("the used package stays")
+	}
+	l.pack(l.release(), l.trust)
 	if st, err := l.ask(sysupdate.ActionPrepare); err == nil || st.Reason != "not-newer" {
 		t.Fatal("same version again:", st, err)
 	}
@@ -319,6 +323,29 @@ func TestOldRequestIsIgnored(t *testing.T) {
 	l.put("spool/request.json", sysupdate.Request{Action: sysupdate.ActionCheck, Actor: "admin", BootID: "earlier", At: time.Now()})
 	if h.handle(t.Context()) == nil || l.status().State != sysupdate.Failed {
 		t.Fatal(l.status())
+	}
+}
+
+// A power cut between two steps must not leave the console waiting.
+func TestStatusAfterPowerCut(t *testing.T) {
+	l := newLab(t)
+	for _, state := range []string{sysupdate.Working, sysupdate.Trying} {
+		l.put("spool/status.json", sysupdate.Status{Action: sysupdate.ActionStart, Actor: "admin", State: state, BootID: "earlier", At: time.Now()})
+		l.restart()
+		if err := l.helper().boot(t.Context()); err != nil || l.status().State != sysupdate.Failed || l.status().Actor != "admin" {
+			t.Fatal(state, l.status(), err)
+		}
+	}
+	l.switchOver()
+	trying := l.status()
+	l.restart()
+	if err := errors.Join(l.helper().boot(t.Context()), l.helper().settle(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	l.put("spool/status.json", trying) // the last write was lost
+	l.restart()
+	if err := l.helper().boot(t.Context()); err != nil || l.status().State != sysupdate.Done {
+		t.Fatal(l.status(), err)
 	}
 }
 

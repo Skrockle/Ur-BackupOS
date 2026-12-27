@@ -4,7 +4,7 @@
 
 - 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritte 1 und 2 des Entwurfs für Updates über zwei Systemslots.
 - REQ-OPS-001, REQ-OPS-002; SEC-018.
-- Auf dem Gerät nimmt der [Update-Helfer](2026-12-27-update-helper.md) Pakete an. Die Seite folgt.
+- Auf dem Gerät nimmt der [Update-Helfer](2026-12-27-update-helper.md) Pakete an. Hochgeladen werden sie über die [Seite „Updates“](2026-12-27-update-page.md).
 
 ## Entscheidung
 

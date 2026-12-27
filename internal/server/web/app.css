@@ -318,6 +318,11 @@ a.metric:hover>span{color:var(--color-text);text-decoration:underline}
 .setup-checklist small{color:var(--color-muted);font-size:14px}
 .check-step{display:grid;place-items:center;width:24px;height:24px;border:1px solid var(--color-muted);font-size:13px;font-weight:600}
 .check-step.done{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}
+.update-steps{max-width:46rem;padding:0;list-style:none}
+.update-steps li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:14px;min-height:46px;padding:9px 0;border-top:1px solid var(--color-border);color:var(--color-muted)}
+.update-steps .done,.update-steps [aria-current]{color:var(--color-text)}
+.update-steps [aria-current]{font-weight:600}
+.update-steps [aria-current] .check-step{border:2px solid var(--color-primary)}
 .chart{display:block;width:100%;height:9rem;margin-bottom:8px}
 .chart-grid{stroke:var(--color-border);stroke-width:1;vector-effect:non-scaling-stroke}
 .chart-bar{fill:var(--color-primary)}
@@ -335,6 +340,8 @@ label{margin-bottom:6px}
 input,select,textarea{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--color-muted);border-radius:var(--radius);background:var(--color-background);color:var(--color-text);font:inherit;font-size:16px}
 input::placeholder,textarea::placeholder{color:var(--color-muted);opacity:1}
 input[type=checkbox],input[type=radio]{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--color-primary)}
+input[type=file]{height:auto;padding:0 12px 0 0}
+input[type=file]::file-selector-button{min-height:44px;margin:0 12px 0 0;padding:0 16px;border:0;border-right:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text);font:inherit;font-weight:550;cursor:pointer}
 textarea{display:block;min-height:10rem;max-height:30rem;padding:10px 12px;resize:none;overflow:auto;font-family:var(--font-mono);font-size:14px;line-height:1.5}
 [aria-invalid=true]{border:2px solid var(--color-danger)}
 .field{margin-top:18px}
