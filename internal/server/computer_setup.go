@@ -279,7 +279,8 @@ func (o *computerSetupOwner) begin(ctx context.Context, caller state.VaultCaller
 	if o.active != "" {
 		return errComputerBusy
 	}
-	if known, err := o.status(); err != nil {
+	// Not status: it takes the lock itself.
+	if known, err := o.saved(); err != nil {
 		return err
 	} else if len(known) >= maxAgentPlans {
 		return errComputerLimit
@@ -474,19 +475,30 @@ func (o *computerSetupOwner) prepared(name string) bool {
 	return reason == ""
 }
 
-// status lists all saved setups. One without a running step and without a plan
-// was interrupted.
-func (o *computerSetupOwner) status() ([]ComputerStatus, error) {
+// saved lists the names of all saved setups.
+func (o *computerSetupOwner) saved() ([]string, error) {
 	entries, err := os.ReadDir(o.directory())
 	if err != nil && !os.IsNotExist(err) {
 		return nil, errors.New("computer setups unreadable")
 	}
-	var out []ComputerStatus
+	var out []string
 	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || strings.HasPrefix(name, ".") {
-			continue
+		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && !strings.HasPrefix(name, ".") {
+			out = append(out, name)
 		}
+	}
+	return out, nil
+}
+
+// status lists all saved setups. One without a running step and without a plan
+// was interrupted.
+func (o *computerSetupOwner) status() ([]ComputerStatus, error) {
+	names, err := o.saved()
+	if err != nil {
+		return nil, err
+	}
+	var out []ComputerStatus
+	for _, name := range names {
 		c, err := o.read(name)
 		if err != nil {
 			out = append(out, ComputerStatus{Setup: ComputerSetup{Name: name}, Failed: true})
