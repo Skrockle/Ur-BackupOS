@@ -62,4 +62,12 @@ Scheitert etwas vor dem letzten Schritt, kommt der bisherige Stand zurück und d
 - `internal/configbackup/replace_test.go`: Rückweg nach Abbruch an jeder Stelle, auch mit unterbrochenem Rückweg; fremde Pfade im Journal.
 - `cmd/urbackupos-config/restore_test.go`: Prüfen, Anwenden, falscher Schlüssel, beschädigte Datei, Link, neuere Version, fremder und gleicher Pool, laufende Aufgabe, Server startet nicht, Stromausfall, Verwerfen.
 - `internal/server/config_restored_test.go`: Pläne, Sperre bis zur Freigabe, beschädigter Vermerk, Seite mit Formularschutz, Rollen, laufendem Auftrag und Fehlern.
-@@QEMU@@
+- Browserproben: `tools/browser-accept.cjs` ohne Befund auf 560 Ansichten; `tools/browser-check.cjs` mit Hochladen, Ansicht, Bestätigen, Verwerfen und Freigabe.
+- qemu am 27. Dezember 2026 mit Images aus diesem Stand, acht Datenplatten und einem echten Rechner:
+  - Datei eines Geräts aus Hauptstand 40c7049 mit Schema 23, zurückgespielt auf eine nie benutzte Systemplatte mit Schema 24. Vom Bestätigen bis zur Anmeldung mit dem alten Konto unter einer Minute.
+  - Falscher Papierschlüssel und falscher Code abgelehnt. Der Rechner blieb bis zur Freigabe gesperrt, sein Zertifikat gilt weiter.
+  - Danach ein neues Backup und die Wiederherstellung eines Backups vom alten Gerät, beide abgeschlossen. Die wiederhergestellten Dateien wurden nur vom Server geprüft, nicht zusätzlich von Hand verglichen.
+  - LUKS-Kennungen und Kopfbereiche aller acht Platten vorher und nachher gleich.
+  - Strom weg eine und drei Sekunden nach dem Bestätigen: Beide Male gilt nach dem Start der Stand davor, die Seite sagt es. Ein neuer Versuch danach gelingt.
+  - Keine SELinux-Ablehnung durch die neuen Dienste.
+- Nicht geprüft: echte Hardware, sehr große Konfigurationsdateien, Stromausfall in den letzten Sekunden des Vorgangs (nur im Test mit nachgestelltem Abbruch).
