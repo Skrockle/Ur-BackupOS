@@ -41,7 +41,7 @@ type browserNight struct{ Label, Hide string }
 
 type browserNightCell struct {
 	State, Href, Text, Hide string
-	Restored                bool
+	Restored, Current       bool
 }
 
 type browserMachineRow struct {
@@ -251,6 +251,9 @@ func (s *browserSummary) nightRows(v browserView, nights []time.Time, machines [
 				cell.Text = m.ID + ", " + when + ": " + v.nightStatus(night.State)
 				if night.Cause != "" {
 					cell.Text += ", " + v.Text(failureClassLabel(night.Cause))
+				}
+				if night.State == "succeeded" {
+					cell.Text += ", " + v.backupStats(night.Stats).text(v)
 				}
 				if night.Restored {
 					cell.Text += ", " + v.Text("daraus wiederhergestellt")

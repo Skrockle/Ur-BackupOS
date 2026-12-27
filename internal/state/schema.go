@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 22
+const SchemaVersion = 23
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -292,7 +292,7 @@ var tablesV22 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV21["vault_events"], "'retention.requested'", "'retention.requested','system.requested','system.completed'", 1)
 	return r
 }()
-var tables = tablesV22
+var tables = tablesV23
 
 // migrateSystemEventsTx adds the two actions for changes to the system itself
 // (network, power and others). What changed is the subject, so a further
@@ -449,7 +449,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection", "job_times", "job_failures", "restore_abandons"} {
+	for _, name := range []string{"sources", "targets", "policies", "jobs", "job_runs", "job_locks", "schedules", "retention_pins", "prune_requests", "db_backups", "policy_selection", "job_times", "job_failures", "restore_abandons", "backup_stats"} {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -554,6 +554,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV20
 	} else if expected == 21 {
 		definitions = tablesV21
+	} else if expected == 22 {
+		definitions = tablesV22
 	}
 	var app, version int
 	var pageSize int

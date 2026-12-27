@@ -63,11 +63,19 @@ func TestBrowserRestorePreviewCreateScopeAndCSRF(t *testing.T) {
 		}
 		return res.StatusCode, string(raw), res.Header.Get("Location")
 	}
-	if code, _, _ := request(auditor, "GET", "/admin/restores/new", nil); code != 403 {
+	if code, body, _ := request(auditor, "GET", "/admin/restores/new", nil); code != 200 || !strings.Contains(body, "Administrator or backup operator required") || strings.Contains(body, "/admin/restores/preview") {
+		t.Fatal("auditor must see what is missing and no form", code)
+	}
+	if code, _, _ := request(auditor, "POST", "/admin/restores/preview", url.Values{"csrf": {auditor.csrf}}); code != 403 {
 		t.Fatal("auditor restore", code)
 	}
+	for path, want := range map[string]int{"?point=hidden": 404, "?source=hidden": 404, "?source=alpha&point=hidden": 404, "?point=alpha&x=1": 400, "?point=../x": 400, "?point=alpha": 200, "?source=alpha": 200} {
+		if code, _, _ := request(operator, "GET", "/admin/restores/new"+path, nil); code != want {
+			t.Fatal("restore link", path, code)
+		}
+	}
 	code, body, _ := request(operator, "GET", "/admin/restores/new", nil)
-	if code != 200 || !strings.Contains(body, "Prepare restore") || strings.Contains(body, `value="hidden"`) {
+	if code != 200 || !strings.Contains(body, "alpha, Point ") || !strings.Contains(body, `<option value="restore-volume" selected>`) || strings.Contains(body, `value="hidden"`) {
 		t.Fatal("scoped restore form", code)
 	}
 	match := regexp.MustCompile(`name="id" value="([^"]+)"`).FindStringSubmatch(body)
