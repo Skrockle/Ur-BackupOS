@@ -99,7 +99,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 
 | Funktion | Vorhanden | Fehlt |
 | --- | --- | --- |
-| Updates mit zwei Slots | Zustandsmaschine, GRUB, Prüfung signierter Quellen für Entwicklungsstände | Helfer, der Slot B schreibt; Seite; Nachweis in qemu |
+| Updates mit zwei Slots | Zustandsmaschine, GRUB, Prüfung signierter Quellen für Entwicklungsstände | Helfer, der Slot B schreibt; Seite; Nachweis in qemu ([Entwurf](2026-12-27-system-updates.md)) |
 | Konfiguration sichern und zurückspielen | geprüfte Zustandssicherung im Code | verschlüsseltes Paket mit `/srv/ubos/system`, Herunterladen, Zurückspielen auf Ersatzgerät |
 | Benachrichtigungen per Mail und Webhook | nichts | Ziele, Regeln, Testnachricht, Zugangsdaten im Tresor |
 | Dienste | feste Units | Zustand anzeigen, Neustart aus fester Liste |

@@ -104,6 +104,7 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	v.Headline = machineHeadline(*v, machines)
 	v.Summary.nightRows(*v, nights, machines)
 	v.Summary.Open = append(machinePoints(*v, machines), jobPoints(*v, jobs)...)
+	v.Summary.Open = append(v.Summary.Open, b.poolHealthPoint(ctx, *v)...)
 	v.Summary.Open = append(v.Summary.Open, b.openPoints(*v)...)
 	if point, ok := b.configPoint(ctx, *v); ok {
 		v.Summary.Open = append(v.Summary.Open, point)
@@ -380,10 +381,14 @@ func (b *browserUI) poolFree(v browserView, now time.Time) string {
 		return ""
 	}
 	obs, err := readStorageObservation(b.storageObservationFile)
-	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime || obs.Capacity == nil {
+	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime {
 		return ""
 	}
-	return v.size(float64(*obs.Capacity.Free))
+	free, _, ok := obs.capacity()
+	if !ok {
+		return ""
+	}
+	return v.size(free)
 }
 
 func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principal) browserSummary {
