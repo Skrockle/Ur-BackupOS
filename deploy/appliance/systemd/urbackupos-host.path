@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS name and time request from the console
+
+[Path]
+PathChanged=/var/lib/urbackupos-host/request.json
+Unit=urbackupos-host.service
+
+[Install]
+WantedBy=multi-user.target

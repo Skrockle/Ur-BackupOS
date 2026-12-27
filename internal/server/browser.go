@@ -48,6 +48,7 @@ type browserUI struct {
 	quota                  *quotaHandoff
 	network                *networkHandoff
 	power                  *powerHandoff
+	hostSetup              *hostHandoff
 	accounts               bool // console accounts are enabled
 	targetBuckets          map[string][]string
 	roots                  *x509.CertPool
@@ -87,6 +88,8 @@ type browserView struct {
 	Firewall                                                   *browserFirewallView
 	Network                                                    *browserNetworkView
 	Power                                                      *browserPowerView
+	Host                                                       *browserHostView
+	Zone                                                       *time.Location // of every date; nil is UTC
 	Users                                                      *browserUsersView
 	Accounts                                                   bool // signed in with a console account
 	Pool                                                       *browserPoolView
@@ -233,6 +236,7 @@ func (b *browserUI) serve(w http.ResponseWriter, r *http.Request, c state.VaultC
 func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.VaultCaller, gate *passwordGate) {
 	browserHeaders(w)
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), Palette: browserPalette(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
+	v.Zone = b.zone()
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanConnect = b.agentConnectable(v)
 	v.Accounts = b.accounts && !b.recovery && gate == nil && r.TLS != nil && len(r.TLS.PeerCertificates) == 0
@@ -324,6 +328,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			fields, known = firewallFields(r.URL.Path)
 		}
 		if !known {
+			fields, known = hostFields(r.URL.Path)
+		}
+		if !known {
 			fields = browserAllowedFields(r.URL.Path)
 		}
 		if !browserForm(w, r, fields...) {
@@ -361,6 +368,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/network" || strings.HasPrefix(r.URL.Path, "/admin/system/network/") {
 		b.networkPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/system/host" || strings.HasPrefix(r.URL.Path, "/admin/system/host/") {
+		b.hostPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system/power" || strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
@@ -703,7 +714,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.ListPath = "/admin/audit"
 		v.Title = "Sicherheitsnachweise"
 		v.Section = "audit"
-		v.Columns = []string{"Sequenz", "Zeit (UTC)", "Akteur", "Aktion", "Objekt", "Vorgang / Auftrag", "Ergebnis"}
+		v.Columns = []string{"Sequenz", "Zeit", "Akteur", "Aktion", "Objekt", "Vorgang / Auftrag", "Ergebnis"}
 		var events []state.VaultEvent
 		events, err = b.store.VaultAudit(r.Context(), c)
 		for i := len(events) - 1; i >= 0; i-- {
@@ -722,7 +733,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.ListPath = "/admin/identity-audit"
 		v.Title = "Identitätsnachweise"
 		v.Section = "audit"
-		v.Columns = []string{"Zeit (UTC)", "Akteur", "Aktion", "Identität"}
+		v.Columns = []string{"Zeit", "Akteur", "Aktion", "Identität"}
 		var audit state.IdentityAudit
 		audit, err = b.store.IdentityAudit(r.Context())
 		v.Denied = audit.Denied
