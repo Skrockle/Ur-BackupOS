@@ -268,11 +268,11 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 			return runtimeManifest{}, ErrUnavailable
 		}
 		// A restore-only binding contributes restore capability only: it needs
-		// the existing restore profile, keeps the local repository model (the
-		// agent backend is not qualified for the network/S3 restore path) and
-		// must not carry a source profile. Its SourcePath is the native restore
-		// prefix of the client source, never a local worker root.
-		if b.RestoreOnly && (b.RepositoryKind != "" || !c.RestoreTargets || !c.RestoreJobs || c.SourceProcess == nil || b.SourceProfileDirectory != "" || b.SourceProfileSHA256 != "") {
+		// the existing restore profile, a local or an S3 repository (the REST
+		// backend is not qualified for restores) and must not carry a source
+		// profile. Its SourcePath is the native restore prefix of the client
+		// source, never a local worker root.
+		if b.RestoreOnly && (restRepository(b) || !c.RestoreTargets || !c.RestoreJobs || c.SourceProcess == nil || b.SourceProfileDirectory != "" || b.SourceProfileSHA256 != "") {
 			return runtimeManifest{}, ErrUnavailable
 		}
 		if b.RestoreOnly {

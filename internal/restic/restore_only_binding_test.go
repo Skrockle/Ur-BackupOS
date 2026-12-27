@@ -150,7 +150,10 @@ func TestRestoreOnlyBindingContractFailsClosed(t *testing.T) {
 	}{
 		{"no restore profile", func(c *Config) { c.RestoreTargets, c.RestoreJobs = false, false }},
 		{"catalog capability", func(c *Config) { c.CatalogJobs = true }},
-		{"network repository", func(c *Config) { c.Bindings[0].RepositoryKind = "s3" }},
+		{"network repository", func(c *Config) {
+			c.Bindings[0].RepositoryKind, c.Bindings[0].RepositoryURL = "rest", "rest:https://127.0.0.1:1/"
+			c.Bindings[0].CACertPath = filepath.Join(filepath.Dir(cfg.VaultIdentity), "ca.pem")
+		}},
 		{"source profile", func(c *Config) {
 			c.Bindings[0].SourceProfileDirectory = filepath.Join(filepath.Dir(cfg.VaultIdentity), "profile")
 		}},

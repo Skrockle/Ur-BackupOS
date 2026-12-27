@@ -100,7 +100,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 	if err != nil {
 		return proof, nil, ErrUncertain
 	}
-	snapshots, err := rawSnapshots(b)
+	snapshots, err := a.rawDigests(ctx, b)
 	if err != nil || verifyConfig(b) != nil || !nativeLocksAbsent(b) || snapshots[request.PointReference] != digest {
 		return proof, nil, ErrUncertain
 	}

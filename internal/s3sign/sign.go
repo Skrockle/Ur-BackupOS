@@ -45,6 +45,13 @@ type Result struct {
 // The returned headers carry x-amz-date, x-amz-content-sha256, the lowercased
 // extra headers and the Authorization; the host is set on the request itself.
 func Sign(method, host, path string, query []Pair, extra map[string]string, payload []byte, access, secret string, now time.Time) Result {
+	payloadSum := sha256.Sum256(payload)
+	return SignDigest(method, host, path, query, extra, hex.EncodeToString(payloadSum[:]), access, secret, now)
+}
+
+// SignDigest is Sign for a streamed payload whose SHA-256 (lowercase hex) is
+// already known. The caller must send exactly that payload.
+func SignDigest(method, host, path string, query []Pair, extra map[string]string, payloadHash, access, secret string, now time.Time) Result {
 	pairs := make([][2]string, 0, len(query))
 	for _, q := range query {
 		pairs = append(pairs, [2]string{URIEncode(q.Key), URIEncode(q.Value)})
@@ -62,8 +69,6 @@ func Sign(method, host, path string, query []Pair, extra map[string]string, payl
 	canonicalQuery := strings.Join(parts, "&")
 	amzDate := now.UTC().Format("20060102T150405Z")
 	datestamp := now.UTC().Format("20060102")
-	payloadSum := sha256.Sum256(payload)
-	payloadHash := hex.EncodeToString(payloadSum[:])
 	headers := map[string]string{
 		"x-amz-content-sha256": payloadHash,
 		"x-amz-date":           amzDate,

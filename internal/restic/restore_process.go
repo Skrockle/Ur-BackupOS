@@ -178,12 +178,12 @@ func (a *Adapter) ExecuteRestoreProcess(ctx context.Context, claim state.Claim, 
 			return ErrIdentity
 		}
 		defer target.Close()
-		native, runErr := a.source.invokeOwned(ctx, a.engine, a.config.Store, b, current, password, target, ownedLaunch{restore: &plan})
+		native, runErr := a.source.invokeOwned(ctx, a.engine, a.config.Store, b, current, password, target, ownedLaunch{restore: &plan, creds: creds})
 		if !native.Quiet {
 			runErr = ErrUncertain
 		}
 		if runErr == nil {
-			actual, err := rawSnapshots(b)
+			actual, err := a.rawDigestsFor(ctx, b, password, creds)
 			if err != nil || actual[point.SnapshotID()] != point.digest || !nativeLocksAbsent(b) {
 				runErr = ErrUncertain
 			}
@@ -214,5 +214,5 @@ func (a *Adapter) restorePlan(b Binding, c state.Claim, request state.RestoreReq
 	if a.literalRestoreProfile() && !(len(request.Paths) == 1 && request.Paths[0] == ".") {
 		format = 2
 	}
-	return sourceexec.RestorePlan{Format: format, Instance: a.manifest.Instance, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "restore", LeaseUntil: c.LeaseUntil, StartBefore: c.StartBefore}, DestinationID: destination.ID(), DestinationDigest: destination.Fingerprint(), TargetIdentity: targetIdentity, IntentDigest: objectDigest(request), NativeConfigSHA256: b.NativeConfigSHA256, SnapshotID: snapshot, SnapshotDigest: digest, SourceRoot: b.SourcePath, Paths: append([]string(nil), request.Paths...), MaximumMillis: a.source.config.MaximumMillis}
+	return sourceexec.RestorePlan{Format: format, Instance: a.manifest.Instance, Offer: agentwire.Offer{ProtocolVersion: agentwire.OfferVersion, JobID: c.ID, ExecutionID: c.ExecutionID, PolicyID: c.PolicyID, SourceID: b.SourceID, RepositoryID: b.RepositoryID, Operation: "restore", LeaseUntil: c.LeaseUntil, StartBefore: c.StartBefore}, DestinationID: destination.ID(), DestinationDigest: destination.Fingerprint(), TargetIdentity: targetIdentity, IntentDigest: objectDigest(request), NativeConfigSHA256: b.NativeConfigSHA256, SnapshotID: snapshot, SnapshotDigest: digest, SourceRoot: b.SourcePath, Paths: append([]string(nil), request.Paths...), MaximumMillis: a.source.config.MaximumMillis, Channel: s3Repository(b)}
 }

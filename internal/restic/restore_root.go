@@ -87,7 +87,7 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 		if _, err := a.config.Store.InspectClaim(ctx, current, time.Now().UTC()); err != nil || destination.Check() != nil || ctx.Err() != nil {
 			return ErrUnavailable
 		}
-		actual, err := rawSnapshots(b)
+		actual, err := a.rawDigestsFor(ctx, b, password, creds)
 		if err != nil || actual[point.SnapshotID()] != point.digest || !nativeLocksAbsent(b) {
 			return ErrUncertain
 		}
