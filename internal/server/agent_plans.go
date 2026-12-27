@@ -168,7 +168,7 @@ func (c AgentPlans) launcherDigest() (string, error) {
 	}
 	defer f.Close()
 	sum := sha256.New()
-	if n, err := io.Copy(sum, io.LimitReader(f, 64<<20+1)); err != nil || n > 64<<20 {
+	if n, err := io.Copy(sum, io.LimitReader(f, nativeexec.MaxProgramBytes+1)); err != nil || n > nativeexec.MaxProgramBytes {
 		return "", errors.New("release program unavailable")
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil

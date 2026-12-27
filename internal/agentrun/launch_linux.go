@@ -104,7 +104,15 @@ func (l NativeLauncher) start(ctx context.Context, plan sourceexec.Plan, passwor
 		return fail()
 	}
 	execution.files = append(execution.files, launcherFile)
-	engine, e := nativeexec.OpenBinary(l.EnginePath, nativeexec.ResticLinuxAMD64Digest)
+	// A computer set up with an earlier release keeps its engine and launcher;
+	// the launcher itself runs only the engine it was built with.
+	var engine *os.File
+	e = nativeexec.ErrUnavailable
+	for _, known := range nativeexec.Restics() {
+		if engine, e = nativeexec.OpenBinary(l.EnginePath, known.Digest); e == nil {
+			break
+		}
+	}
 	if e != nil {
 		return fail()
 	}
