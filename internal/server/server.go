@@ -110,6 +110,9 @@ type Config struct {
 	// shared with the root helper urbackupos-network. The server then also
 	// ends when its address moves, so its next start takes the new one along.
 	NetworkSpoolDir string `json:"network_spool_dir,omitempty"`
+	// PowerSpoolDir enables restart and power off: the private 0700 directory
+	// shared with the root helper urbackupos-power.
+	PowerSpoolDir string `json:"power_spool_dir,omitempty"`
 }
 
 type Server struct {
@@ -434,6 +437,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.NetworkSpoolDir != "" {
 			if browser.network, err = newNetworkHandoff(cfg.NetworkSpoolDir, addr.Addr(), cfg.ServerCAFile); err != nil {
+				return nil, err
+			}
+		}
+		if cfg.PowerSpoolDir != "" {
+			if browser.power, err = newPowerHandoff(cfg.PowerSpoolDir, persistent); err != nil {
 				return nil, err
 			}
 		}
@@ -959,6 +967,16 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		systemCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); s.browser.watchSystem(systemCtx, 5*time.Second) }()
+		defer func() { cancel(); <-done }()
+	}
+	if s.browser != nil && !s.browser.recovery && s.browser.power != nil {
+		powerCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		recall := func(context.Context) {}
+		if s.dispatch != nil {
+			recall = s.dispatch.recallUnstarted
+		}
+		go func() { defer close(done); s.browser.power.watch(powerCtx, time.Second, recall) }()
 		defer func() { cancel(); <-done }()
 	}
 	if s.receiver != nil && !s.receiver.Available() {

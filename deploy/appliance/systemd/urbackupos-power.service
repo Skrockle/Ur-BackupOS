@@ -1,0 +1,20 @@
+[Unit]
+Description=UrBackupOS power helper (one request: restart or power off)
+After=dbus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-power handle
+TimeoutStartSec=1min
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-power
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/mnt -/srv/ubos

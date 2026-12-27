@@ -292,7 +292,7 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke

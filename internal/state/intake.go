@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // The intake gate is a private marker file in the state directory. It works
@@ -90,6 +91,22 @@ func (s *Store) ActiveExecutions(ctx context.Context) (int, error) {
 // PauseIntake stops handing out executions for the rest of this process. The
 // marker file above belongs to the updater and survives a crash; this does not.
 func (s *Store) PauseIntake() { s.paused.Store(true) }
+
+// HoldIntake stops handing out executions until ReleaseIntake. It is separate
+// from PauseIntake, so releasing it never undoes a pending plan takeover.
+func (s *Store) HoldIntake()      { s.held.Store(true) }
+func (s *Store) ReleaseIntake()   { s.held.Store(false) }
+func (s *Store) IntakeHeld() bool { return s.held.Load() }
+
+// Drained reports whether no execution holds a valid lease. An expired lease
+// belongs to nobody any more; it must not keep the system from going down.
+func (s *Store) Drained(ctx context.Context, now time.Time) (bool, error) {
+	n := 0
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!='' AND lease_until>?", now.UnixNano()).Scan(&n)
+	})
+	return err == nil && n == 0, err
+}
 
 // Idle reports whether no execution is claimed. It runs as a transaction of
 // its own, so a claim that passed the gate just before PauseIntake is counted.

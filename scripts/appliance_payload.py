@@ -34,6 +34,7 @@ COMPONENTS = (
     "urbackupos-network",
     "urbackupos-pool",
     "urbackupos-pool-source",
+    "urbackupos-power",
     "urbackupos-quota",
     "urbackupos-server",
     "urbackupos-source-exec",

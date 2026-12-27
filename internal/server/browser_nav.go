@@ -49,6 +49,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"system", v.CanManage, v.Text("Systemleistung"), "/admin/system"},
 			{"network", v.CanManage, v.Text("Netzwerk"), "/admin/system/network"},
 			{"firewall", v.CanManage, v.Text("Firewall"), "/admin/setup/firewall"},
+			{"power", v.CanManage, v.Text("Neustart"), "/admin/system/power"},
 			{"energy", v.CanManage, v.Text("Energie"), "/admin/energy"},
 			{"identities", v.CanManage, v.Text("Identitäten"), "/admin/identities"},
 			{"vault", true, v.Text("Schlüssel-Metadaten"), "/admin/vault"},

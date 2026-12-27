@@ -202,7 +202,13 @@ func TestBrowserLiveFixture(t *testing.T) {
 	if err := os.Chmod(network, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.StorageObservationFile, c.NetworkSpoolDir = path, network }, true)
+	power := t.TempDir()
+	if err := os.Chmod(power, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
+		c.StorageObservationFile, c.NetworkSpoolDir, c.PowerSpoolDir = path, network, power
+	}, true)
 	f.StorageFile = path
 	attachSyntheticHostMetrics(t, f)
 	writeLiveBrowserFixture(t, f, manifest)
