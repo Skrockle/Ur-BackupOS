@@ -1,0 +1,31 @@
+[Unit]
+Description=UrBackupOS configuration backup (one request: encrypted file for the recovery key)
+RequiresMountsFor=/srv/ubos
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-config handle
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ubos/config
+InaccessiblePaths=-/mnt
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true

@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, noch nichts gebaut. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritt 1 (Herunterladen) ist gebaut, Zurückspielen und automatische Kopien fehlen. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
 - REQ-SELF-001, REQ-SELF-002, REQ-CLIENT-001; SEC-003, SEC-008, SEC-010, SEC-016, SEC-019.
 - Problem: Geht die Systemplatte kaputt, sind die acht Datenplatten noch da, aber niemand kann sie öffnen. Schlüssel der Platten, Repository-Passwörter, Konten und Pläne liegen nur auf der Systemplatte. Das Rettungsbündel liegt ebenfalls dort und lässt sich nicht herunterladen.
 - `vault-export` und `vault-restore` sichern nur Zustand und Tresorschlüssel. Ein damit hergestellter Zustand bleibt gesperrt, bis ein Auditzeuge den Widerrufsstand bestätigt. Die Appliance hat keinen Zeugen und käme aus dieser Sperre nicht heraus.
@@ -29,10 +29,9 @@
 | Zugänge des Speicherdienstes | `/srv/ubos/rustfs`, `rustfs-ca.pem` |
 | Poolbeschreibung und Plattenschlüssel | `/srv/ubos/pool`, `/srv/ubos/keys` |
 | Manifest mit Version, Schema, Zeit, Größen und Prüfsummen | neu |
-
 | Rettungsbündel des Pools (LUKS-Header und Schlüssel) | neuestes aus `/srv/ubos/rescue`, unverändert |
 
-Damit gibt es nur eine Datei und einen Weg. Das Rettungsbündel ist schon an denselben Papierschlüssel verschlüsselt und wiegt bei acht Platten etwa 128 MiB; einen eigenen Knopf bekommt es nicht. Der Helfer prüft beim Erstellen, dass es zu Poolbeschreibung und Plattenschlüsseln passt. Automatische Kopien lassen es weg, weil es sich nur mit dem Pool ändert.
+Damit gibt es nur eine Datei und einen Weg. Das Rettungsbündel ist schon an denselben Papierschlüssel verschlüsselt und wiegt bei acht Platten etwa 128 MiB; einen eigenen Knopf bekommt es nicht. Ohne Rettungsbündel, Plattenschlüssel oder Zugänge des Speicherdienstes entsteht bei vorhandenem Pool keine Datei. In das Bündel hineinsehen kann der Helfer nicht. Automatische Kopien lassen es weg, weil es sich nur mit dem Pool ändert.
 
 Nicht enthalten: Sicherungen, Systemprotokoll, Updatepakete und der Updatestand unter `/srv/ubos/system/update`.
 
@@ -107,7 +106,18 @@ Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschl
 7. **Verworfen:** Passwort statt Papierschlüssel (schwächer, noch etwas zum Aufbewahren); automatische Freigabe der Rechner (nähme Sperren zurück).
 8. **Restrisiken:** Papierschlüssel verloren heißt Datei wertlos; darum die Prüfung auf der Seite. Der Papierschlüssel läuft beim Zurückspielen einmal durch den Browser. Zwei Geräte mit demselben Stand dürfen nicht gleichzeitig laufen; das kann das neue Gerät nicht erkennen und sagt es vor dem Bestätigen.
 
+## Umsetzung von Schritt 1
+
+- `internal/configbackup`: Format, feste Liste erlaubter Pfade für Schreiben und Lesen, Manifest mit Prüfsummen am Ende.
+- `urbackupos-config`: Root-Helfer ohne Netz, darf nur `/srv/ubos/config` beschreiben. Anfragen liegen unter `/var/lib/urbackupos-config`, weil systemd Dateien unter `/srv/ubos` nach der SELinux-Regel nicht lesen darf. Der Server legt dort eine geprüfte Kopie der Datenbank ab, der Helfer löscht sie danach. Verschlüsselt wird an die root-eigene Kopie des Papierschlüssels unter `/srv/ubos/rescue`.
+- Seite „Konfiguration“ und offener Punkt auf der Übersicht. Ob sich etwas geändert hat, zeigt ein Digest über Rechner, Ziele, Pläne, Identitäten, Konten und Schlüsselversionen (`Store.ConfigurationMark`) sowie der letzte Abschluss des Poolhelfers.
+
 ## Nachweis und Freigabe
+
+- Tests: vollständiger Hin- und Rückweg, fremder Schlüssel, abgeschnittene und veränderte Datei, untergeschobene Pfade und Rechte, fehlende Bestandteile, Links; Helfer mit fehlender, fremder und alter Anfrage; Seite mit Formularschutz, Rollen, Platzmangel, stummem Helfer und abgelaufener Datei.
+- Browserprobe 360 bis 1440 px, vier Farben, hell und dunkel, WCAG A/AA ohne Befund.
+- qemu mit dem Appliance-Image, SELinux ohne Meldungen: über die Seite erstellt (unter einer Sekunde, 19 KB ohne Pool), heruntergeladen und mit dem Papierschlüssel vom ersten Start geöffnet. Falscher App-Code und falscher Papierschlüssel werden abgelehnt.
+- Noch nicht geprüft: Datei eines Geräts mit echtem Pool.
 
 Offen, siehe Schritt 2. Vor dem Bau zu klären:
 

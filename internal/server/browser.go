@@ -50,6 +50,7 @@ type browserUI struct {
 	power                  *powerHandoff
 	hostSetup              *hostHandoff
 	updates                *updateHandoff
+	config                 *configHandoff
 	journal                journalReader
 	accounts               bool // console accounts are enabled
 	targetBuckets          map[string][]string
@@ -91,6 +92,7 @@ type browserView struct {
 	Network                                                                *browserNetworkView
 	Power                                                                  *browserPowerView
 	Update                                                                 *browserUpdateView
+	Config                                                                 *browserConfigView
 	Trial                                                                  bool // a new version runs on trial
 	Host                                                                   *browserHostView
 	Journal                                                                *browserJournalView
@@ -356,6 +358,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			fields, known = updateFields(r.URL.Path)
 		}
 		if !known {
+			fields, known = configFormFields(r.URL.Path)
+		}
+		if !known {
 			fields = browserAllowedFields(r.URL.Path)
 		}
 		if !browserForm(w, r, fields...) {
@@ -410,6 +415,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/updates" || strings.HasPrefix(r.URL.Path, "/admin/system/updates/") {
 		b.updatesPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == configPath || strings.HasPrefix(r.URL.Path, configPath+"/") {
+		b.configPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/users" || strings.HasPrefix(r.URL.Path, "/admin/users/") {
