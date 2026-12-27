@@ -175,6 +175,11 @@ func (r *restorer) handle(ctx context.Context) error {
 			st.Reason = "space"
 		}
 	}
+	if why := refusal(""); errors.As(err, &why) && why != "start" {
+		// The page explains it; to systemd this is no failure of the device.
+		fmt.Fprintln(r.log, err)
+		err = nil
+	}
 	return errors.Join(err, r.report(&st))
 }
 

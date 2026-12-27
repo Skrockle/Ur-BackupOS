@@ -97,7 +97,10 @@ func (l *restoreLab) ask(action, content string) configbackup.RestoreStatus {
 	}
 	err := l.handle(context.Background())
 	st := l.status()
-	if (err == nil) != (st.State == configbackup.Done) || !st.Asked.Equal(req.At) || st.Actor != "admin" {
+	// A refusal that the page explains is no failed unit.
+	explained := st.State == configbackup.Failed && slices.Contains([]string{"key", "newer", "pool", "request"}, st.Reason)
+	busy := st.State == configbackup.Failed && st.Reason == "busy" // an open restore is a failure, a running task is not
+	if !busy && (err == nil) != (st.State == configbackup.Done || explained) || !st.Asked.Equal(req.At) || st.Actor != "admin" {
 		l.t.Fatalf("%v %+v", err, st)
 	}
 	if _, err := os.Lstat(l.restorer.key); !os.IsNotExist(err) {
