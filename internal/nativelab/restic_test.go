@@ -131,9 +131,9 @@ func newLab(t *testing.T) nativeLab {
 		t.Fatal("native engine unavailable")
 	}
 	h := sha256.New()
-	n, e := io.Copy(h, io.LimitReader(f, 64<<20+1))
+	n, e := io.Copy(h, io.LimitReader(f, 128<<20+1))
 	f.Close()
-	if e != nil || n > 64<<20 || hex.EncodeToString(h.Sum(nil)) != resticDigest {
+	if e != nil || n > 128<<20 || hex.EncodeToString(h.Sum(nil)) != resticDigest {
 		t.Fatal("native binary digest rejected")
 	}
 	info, e := os.Lstat(parent)
@@ -412,7 +412,7 @@ func TestNativeResticBackupRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	report := nativeReport{Host: host, Kernel: strings.TrimSpace(string(kernel)), At: time.Now().UTC(), Engine: "restic 0.19.1 ubos.1 linux/amd64 (Go 1.27.3, pinned dependency profile)", EngineSHA256: resticDigest, Limits: []string{"local repository only; no rest-server/TLS/append-only qualification", "no source-read or network-byte measurement", "no LUKS, full-media or physical crash qualification", "no production adapter/agent or backup readiness"}}
+	report := nativeReport{Host: host, Kernel: strings.TrimSpace(string(kernel)), At: time.Now().UTC(), Engine: "restic " + native.Version + " ubos.1 linux/amd64 (pinned dependency profile)", EngineSHA256: resticDigest, Limits: []string{"local repository only; no rest-server/TLS/append-only qualification", "no source-read or network-byte measurement", "no LUKS, full-media or physical crash qualification", "no production adapter/agent or backup readiness"}}
 	source := filepath.Join(l.root, "source")
 	generateDataset(t, source)
 	initial, e := manifest(source)

@@ -170,7 +170,7 @@ func updateReason(reason string) string {
 	case "schema":
 		return "Diese Version kann die vorhandenen Verwaltungsdaten nicht lesen."
 	case "restic":
-		return "Dieses Update bringt eine andere restic-Version mit. Solche Updates sind noch nicht möglich, weil bestehende Pläne sonst gesperrt würden."
+		return "Dieses Update kennt die restic-Version der bestehenden Pläne nicht. Zuerst eine Zwischenversion einspielen."
 	case "rustfs":
 		return "Dieses Update bringt eine andere RustFS-Version mit. Solche Updates sind noch nicht möglich, weil ein Rückfall den Pool sonst vielleicht nicht mehr lesen könnte."
 	case "package":

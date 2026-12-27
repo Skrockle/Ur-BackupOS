@@ -150,3 +150,17 @@ func TestServerUnitMayLookUpOpenPoolDisksButNotReadThem(t *testing.T) {
 		}
 	}
 }
+
+// The service ends and starts again to take over new plans. Without these
+// lines a download or an agent in that moment gets a connection error.
+func TestServerUnitHoldsItsPortsOverARestart(t *testing.T) {
+	data, err := os.ReadFile("../../deploy/appliance/systemd/urbackupos-server.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"\nNotifyAccess=main\n", "\nFileDescriptorStoreMax=4\n", "\nRestartSec=3s\n", "\nStartLimitIntervalSec=0\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+}

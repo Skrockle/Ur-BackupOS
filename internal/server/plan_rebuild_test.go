@@ -202,7 +202,7 @@ func TestRebuildRefusesWhatDoesNotMatch(t *testing.T) {
 	}
 }
 
-func TestRebuildNeedsThePinnedLauncher(t *testing.T) {
+func TestRebuildNeedsTheLauncherOfThisRelease(t *testing.T) {
 	f := newPlanFixture(t, "a")
 	f.create(t, "a")
 	f.store.Close()

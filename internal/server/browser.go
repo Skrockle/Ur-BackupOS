@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/x509"
 	"embed"
 	"encoding/base64"
@@ -46,6 +47,7 @@ type browserUI struct {
 	poolHealth             *poolHealthWatch
 	diskHealthFile         string
 	notify                 *notifier
+	ledgerUse              func(context.Context, time.Time) ([]state.LedgerUse, error) // tests only
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
 	quota                  *quotaHandoff

@@ -161,6 +161,12 @@ type Config struct {
 	RestoreDestinations                     []restorebinding.Binding
 	SourceProcess                           *SourceProcessConfig
 }
+
+const (
+	runtimeKind = "restic-runtime-v1"
+	runtimeFile = "binding.json"
+)
+
 type runtimeManifest struct {
 	AuthorityEpoch      int64                   `json:"authority_epoch"`
 	EngineVersion       string                  `json:"engine_version"`
@@ -229,7 +235,7 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 	if err != nil {
 		return runtimeManifest{}, err
 	}
-	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: Version, EngineDigest: LinuxAMD64Digest, Format: 1, RestoreTargets: c.RestoreTargets, RestoreJobs: c.RestoreJobs, CatalogJobs: c.CatalogJobs, PruneJobs: c.PruneJobs, RestoreLiteralV2: c.RestoreLiteralV2, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
+	out := runtimeManifest{AuthorityEpoch: info.Epoch, EngineVersion: engines[0].Version, EngineDigest: engines[0].Digest, Format: 1, RestoreTargets: c.RestoreTargets, RestoreJobs: c.RestoreJobs, CatalogJobs: c.CatalogJobs, PruneJobs: c.PruneJobs, RestoreLiteralV2: c.RestoreLiteralV2, Instance: info.Instance, Bindings: append([]Binding(nil), c.Bindings...)}
 	if c.SourceProcess != nil {
 		copy := *c.SourceProcess
 		out.SourceProcess = &copy
@@ -422,7 +428,7 @@ func openRuntime(c Config, manifest runtimeManifest, create bool) (*os.Root, *os
 		if err != nil {
 			return nil, nil, err
 		}
-		if err = privatefs.CreateBundle(filepath.Join(path, "config"), "restic-runtime-v1", map[string][]byte{"binding.json": data}); err != nil {
+		if err = privatefs.CreateBundle(filepath.Join(path, "config"), runtimeKind, map[string][]byte{runtimeFile: data}); err != nil {
 			return nil, nil, err
 		}
 		for _, name := range []string{"operations", "tmp"} {
@@ -447,12 +453,12 @@ func openRuntime(c Config, manifest runtimeManifest, create bool) (*os.Root, *os
 	if err = privateDirectory(path); err != nil {
 		return nil, nil, err
 	}
-	bundle, err := privatefs.ReadBundle(filepath.Join(path, "config"), "restic-runtime-v1", []string{"binding.json"})
+	bundle, err := privatefs.ReadBundle(filepath.Join(path, "config"), runtimeKind, []string{runtimeFile})
 	if err != nil {
 		return nil, nil, err
 	}
 	expected, err := json.Marshal(manifest)
-	if err != nil || !reflect.DeepEqual(bundle["binding.json"], expected) {
+	if err != nil || !reflect.DeepEqual(bundle[runtimeFile], expected) {
 		return nil, nil, errors.New("native runtime binding changed")
 	}
 	for _, name := range []string{"operations", "tmp"} {

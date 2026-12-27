@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"time"
 
 	"ur-backupos/internal/agentclient"
 	"ur-backupos/internal/agentsetup"
@@ -129,8 +130,9 @@ func runInstall(ctx context.Context, args []string, out io.Writer) error {
 
 // installComputer writes everything the agent needs and enrolls last but one:
 // agent.json appears only after the server accepted this computer. A repeated
-// call continues, and a newer setup file for the same plan replaces only the
-// certificate.
+// call continues. A newer setup file for the same plan replaces the certificate
+// and moves the computer to the installed programs if they are the server's;
+// otherwise it keeps those it has.
 func installComputer(ctx context.Context, p setupPaths, programs, engineDigest string, s agentsetup.Setup) error {
 	request, err := readRequest(p)
 	if err != nil {
@@ -146,9 +148,19 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 	if err := os.Mkdir(p.at("tools"), 0o700); err != nil && !os.IsExist(err) {
 		return errors.New("agent directory cannot be created")
 	}
+	current, currentErr := readAgentConfig(p.config())
+	if currentErr != nil {
+		if _, err := os.Lstat(p.config()); !os.IsNotExist(err) {
+			return errors.New("existing agent configuration unreadable")
+		}
+	}
 	for _, tool := range []struct{ name, path, digest string }{{"restic", cfg.Launcher.EnginePath, engineDigest}, {"urbackupos-source-exec", cfg.Launcher.LauncherPath, s.LauncherSHA256}} {
 		if err := nativeexec.InstallCopy(filepath.Join(programs, tool.name), tool.path, tool.digest); err != nil {
-			return fmt.Errorf("%s is missing in %s or has another version than the server", tool.name, programs)
+			if currentErr != nil {
+				return fmt.Errorf("%s is missing in %s or has another version than the server", tool.name, programs)
+			}
+			cfg.Launcher.EnginePath, cfg.Launcher.LauncherPath, cfg.Launcher.LauncherSHA256 = current.Launcher.EnginePath, current.Launcher.LauncherPath, current.Launcher.LauncherSHA256
+			break
 		}
 	}
 	want, err := json.MarshalIndent(cfg, "", "  ")
@@ -156,14 +168,13 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 		return agentsetup.ErrSetup
 	}
 	want = append(want, '\n')
-	if current, err := readAgentConfig(p.config()); err == nil {
-		// Only the server's addresses may change; the plan stays.
+	if currentErr == nil {
+		// Only the server's addresses and the programs may change; the plan stays.
 		current.ControllerURL, current.ControllerURLs = "", cfg.ControllerURLs
+		current.Launcher.EnginePath, current.Launcher.LauncherPath, current.Launcher.LauncherSHA256 = cfg.Launcher.EnginePath, cfg.Launcher.LauncherPath, cfg.Launcher.LauncherSHA256
 		if !reflect.DeepEqual(current, cfg) {
 			return errors.New("this computer is already set up for another plan or server")
 		}
-	} else if _, statErr := os.Lstat(p.config()); !os.IsNotExist(statErr) {
-		return errors.New("existing agent configuration unreadable")
 	}
 	for _, name := range []string{"repository", "runtime", "runtime/tmp"} {
 		if err := os.Mkdir(p.at(name), 0o700); err != nil && !os.IsExist(err) {
@@ -209,11 +220,14 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 		return errors.New("certificate expired or not issued for this computer")
 	}
 	defer client.Close()
-	if client.Enroll(ctx, s.Token) != nil {
+	if client.Enroll(ctx, s.Token, connectPatience) != nil {
 		return errors.New("server not reachable or the setup file has expired")
 	}
 	return replacePrivate(p.config(), want)
 }
+
+// connectPatience covers the restart of the server and of its storage.
+var connectPatience = 45 * time.Second
 
 func computerConfig(p setupPaths, engineDigest string, s agentsetup.Setup) agentConfig {
 	launcher, engine := p.at("tools/urbackupos-source-exec-"+s.LauncherSHA256), p.at("tools/restic-"+engineDigest)
