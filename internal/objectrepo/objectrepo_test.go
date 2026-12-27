@@ -2,6 +2,7 @@ package objectrepo
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -369,6 +370,35 @@ func TestOpenRequiresPinnedEndpoint(t *testing.T) {
 		change(&c)
 		if _, err := Open(c); err == nil {
 			t.Error("invalid repository accepted", c.Endpoint, c.Bucket, c.Prefix)
+		}
+	}
+}
+
+func TestInspectTellsEmptyInterruptedAndInitializedApart(t *testing.T) {
+	fake, repository := fixture(t)
+	fake.objects["repo-other/config"] = []byte("foreign")
+	check := func(step, want string, wantUsed bool) {
+		t.Helper()
+		config, used, err := repository.Inspect(context.Background())
+		if err != nil || string(config) != want || used != wantUsed {
+			t.Fatal(step, string(config), used, err)
+		}
+	}
+	check("empty", "", false)
+	fake.objects["repo/keys/"+named("key")] = []byte("key")
+	check("interrupted", "", true)
+	fake.objects["repo/config"] = []byte("config")
+	check("initialized", "config", true)
+	for _, status := range []int{403, 500} {
+		fake.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if strings.HasSuffix(r.URL.Path, "/config") {
+				w.WriteHeader(status)
+				return true
+			}
+			return false
+		}
+		if _, _, err := repository.Inspect(context.Background()); err == nil {
+			t.Fatal("storage failure read as a missing repository", status)
 		}
 	}
 }

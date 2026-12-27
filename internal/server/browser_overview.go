@@ -148,7 +148,7 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	if err != nil {
 		return err
 	}
-	plans := browserPlanRows(inventory, schedules, *v)
+	plans := browserPlanRows(inventory, schedules, *v, b.planRunFacts(ctx, c, snapshot.Jobs, schedules, v.Pools))
 	v.Summary.Plans = plans[:min(4, len(plans))]
 	return nil
 }

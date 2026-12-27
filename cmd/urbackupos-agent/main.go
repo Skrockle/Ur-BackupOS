@@ -86,6 +86,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 1 && args[0] == "--version" {
 		return json.NewEncoder(out).Encode(buildinfo.Current("urbackupos-agent"))
 	}
+	if len(args) > 0 && args[0] == "prepare" {
+		return runPrepare(args[1:], out)
+	}
+	if len(args) > 0 && args[0] == "install" {
+		return runInstall(ctx, args[1:], out)
+	}
 	flags := flag.NewFlagSet("agent", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("config", "", "owner-only agent configuration")
