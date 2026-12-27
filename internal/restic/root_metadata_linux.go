@@ -62,12 +62,16 @@ func readBoundedXattrs(list func([]byte) (int, error), get func(string, []byte) 
 // Only a held descriptor inside a quiescent, newly reserved box reaches here.
 // Non-user attributes are never created, removed or modified by this profile.
 func applyRootMetadata(f *os.File, n rootMetadata) error {
+	return applyOwnedRootMetadata(f, n, false)
+}
+
+func applyOwnedRootMetadata(f *os.File, n rootMetadata, serviceOwner bool) error {
 	if f == nil || n.Mode & ^(os.ModeDir|os.ModePerm) != 0 || n.Mode&os.ModeDir == 0 || n.Mode.Perm()&0500 != 0500 {
 		return ErrUnavailable
 	}
 	fd := int(f.Fd())
 	var before unix.Stat_t
-	if unix.Fstat(fd, &before) != nil || before.Mode&unix.S_IFMT != unix.S_IFDIR || before.Uid != uint32(os.Geteuid()) || before.Uid != n.UID || before.Gid != n.GID {
+	if unix.Fstat(fd, &before) != nil || before.Mode&unix.S_IFMT != unix.S_IFDIR || !restoredOwner(before, n.UID, n.GID, serviceOwner) {
 		return ErrIdentity
 	}
 	actual, err := rootXattrs(fd)
@@ -111,7 +115,7 @@ func applyRootMetadata(f *os.File, n rootMetadata) error {
 		return ErrUnavailable
 	}
 	var after unix.Stat_t
-	if unix.Fstat(fd, &after) != nil || after.Dev != before.Dev || after.Ino != before.Ino || after.Uid != n.UID || after.Gid != n.GID || after.Mode&07777 != uint32(n.Mode.Perm()) || after.Atim != times[0] || after.Mtim != times[1] {
+	if unix.Fstat(fd, &after) != nil || after.Dev != before.Dev || after.Ino != before.Ino || after.Uid != before.Uid || after.Gid != before.Gid || after.Mode&07777 != uint32(n.Mode.Perm()) || after.Atim != times[0] || after.Mtim != times[1] {
 		return ErrIdentity
 	}
 	checked, err := rootXattrs(fd)
@@ -127,6 +131,19 @@ func applyRootMetadata(f *os.File, n rootMetadata) error {
 		}
 	}
 	return nil
+}
+
+// restoredOwner: the target belongs to the service user in any case. Only for
+// files of another computer may the saved owner differ from it; nobody else
+// is accepted as the owner of the target.
+func restoredOwner(st unix.Stat_t, uid, gid uint32, serviceOwner bool) bool {
+	if st.Uid != uint32(os.Geteuid()) {
+		return false
+	}
+	if serviceOwner {
+		return st.Gid == uint32(os.Getegid())
+	}
+	return st.Uid == uid && st.Gid == gid
 }
 
 func equalRootAttribute(attrs map[string][]byte, name string, value []byte) bool {

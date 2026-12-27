@@ -21,16 +21,36 @@ type restoreCompletionRecord struct {
 	TargetIdentity     string    `json:"target_identity"`
 	SourceTime         time.Time `json:"source_time"`
 	RestoreMillis      int64     `json:"restore_millis,omitempty"`
+	// ServiceOwner: the target belongs to the service user. OwnersChanged and
+	// ModesCleared count the entries, with the root, whose saved owner or
+	// setuid, setgid or sticky bits are therefore not in the target.
+	ServiceOwner  bool `json:"service_owner,omitempty"`
+	OwnersChanged int  `json:"owners_changed,omitempty"`
+	ModesCleared  int  `json:"modes_cleared,omitempty"`
+}
+
+func (r restoreCompletionRecord) ownerFields() int {
+	n := 0
+	for _, set := range []bool{r.ServiceOwner, r.OwnersChanged != 0, r.ModesCleared != 0} {
+		if set {
+			n++
+		}
+	}
+	return n
 }
 
 func validRestoreTime(t time.Time) bool { return t.Year() >= 2000 && t.Year() < 2200 }
 func decodeRestoreCompletion(raw []byte, s restoreStartRecord, p restoreProcessRecord, r restoreRootRecord, c restoreVerificationCheck, v restoreVerificationResult) (restoreCompletionRecord, error) {
 	var done restoreCompletionRecord
-	if decodeRestoreRecord(raw, &done, 10, 11) != nil {
+	if decodeRestoreRecord(raw, &done, 10, 11, 12, 13, 14) != nil {
+		return done, ErrUncertain
+	}
+	extra := done.ownerFields()
+	if decodeRestoreRecord(raw, &done, 10+extra, 11+extra) != nil || !done.ServiceOwner && extra != 0 || done.OwnersChanged < 0 || done.OwnersChanged > c.Entries+1 || done.ModesCleared < 0 || done.ModesCleared > c.Entries+1 {
 		return done, ErrUncertain
 	}
 	if done.Format == 1 {
-		if done.RestoreMillis != 0 || decodeRestoreRecord(raw, &done, 10) != nil {
+		if done.RestoreMillis != 0 || decodeRestoreRecord(raw, &done, 10+extra) != nil {
 			return done, ErrUncertain
 		}
 	} else if done.Format == 2 {
@@ -70,7 +90,7 @@ func (a *Adapter) CompleteRestore(ctx context.Context, claim state.Claim, destin
 func (a *Adapter) completeRestore(ctx context.Context, claim state.Claim, destination restorebinding.Binding, e *RestoreExecution, reconciliation bool) (outcome state.Outcome, resultErr error) {
 	outcome = state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Unknown}
 	var qualified restoreEvidence
-	_, resultErr = a.verifyRestoreContents(ctx, claim, destination, e, restoreVerificationMode{recheck: true, reconciliation: reconciliation, finish: func(op *restoreInspection, point QualifiedRestorePoint, c restoreVerificationCheck, v restoreVerificationResult) error {
+	_, resultErr = a.verifyRestoreContents(ctx, claim, destination, e, restoreVerificationMode{recheck: true, reconciliation: reconciliation, finish: func(op *restoreInspection, catalog *restoreCatalog, point QualifiedRestorePoint, c restoreVerificationCheck, v restoreVerificationResult) error {
 		r, err := loadRestoreRoot(filepath.Join(op.journal, "root-metadata"), "restic-restore-root-metadata-v1")
 		if err != nil || readRestoreRoot(filepath.Join(op.journal, "root-check"), "restic-restore-root-check-v1", r) != nil || readRestoreStart(filepath.Join(op.journal, "start"), op.start) != nil || readRestoreVerificationCheck(filepath.Join(op.journal, "verify-check"), c) != nil || readRestoreVerificationResult(filepath.Join(op.journal, "verification"), c, v) != nil {
 			return ErrUncertain
@@ -79,7 +99,7 @@ func (a *Adapter) completeRestore(ctx context.Context, claim state.Claim, destin
 		if err != nil || process != op.process {
 			return ErrUncertain
 		}
-		done := restoreCompletionRecord{1, objectDigest(op.start), objectDigest(process), objectDigest(r), objectDigest(c), objectDigest(v), point.SnapshotID(), point.digest, op.start.TargetIdentity, point.snapshot.Time.UTC(), 0}
+		done := restoreCompletionRecord{1, objectDigest(op.start), objectDigest(process), objectDigest(r), objectDigest(c), objectDigest(v), point.SnapshotID(), point.digest, op.start.TargetIdentity, point.snapshot.Time.UTC(), 0, catalog.ServiceOwner, catalog.ownersChanged(), len(catalog.Special)}
 		path := filepath.Join(op.journal, "completion")
 		published := false
 		if _, err := os.Lstat(path); os.IsNotExist(err) {

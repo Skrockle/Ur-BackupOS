@@ -13,6 +13,7 @@ import (
 	"time"
 	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/nativeexec"
+	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -107,6 +108,28 @@ type Snapshot struct {
 	Hostname       string    `json:"hostname"`
 	Tags           []string  `json:"tags"`
 	ProgramVersion string    `json:"program_version"`
+	// Summary is read by stats only; its content never rejects a point.
+	Summary json.RawMessage `json:"summary,omitempty"`
+}
+
+// stats reads what the engine measured for this point. Missing or implausible
+// values give the unknown zero value, never an error: they are shown only.
+func (s Snapshot) stats() state.BackupStats {
+	var m struct {
+		Start *time.Time `json:"backup_start"`
+		End   *time.Time `json:"backup_end"`
+		Total *int64     `json:"total_bytes_processed"`
+		Added *int64     `json:"data_added_packed"`
+		Files *int64     `json:"total_files_processed"`
+	}
+	if json.Unmarshal(s.Summary, &m) != nil || m.Start == nil || m.End == nil || m.Total == nil || m.Added == nil || m.Files == nil || m.End.Before(*m.Start) {
+		return state.BackupStats{}
+	}
+	stats := state.BackupStats{StartedAt: m.Start.Unix(), EndedAt: m.End.Unix(), TotalBytes: *m.Total, AddedBytes: *m.Added, Files: *m.Files}
+	if !stats.Known() {
+		return state.BackupStats{}
+	}
+	return stats
 }
 
 // isManifest reports whether the point carries the exact attribution of a
