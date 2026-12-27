@@ -176,7 +176,7 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	// (docs/architecture/2026-12-27-pool-plan-takeover.md).
 	plans := server.AgentPlans{Directory: path("plans"), RuntimeDirectory: path("plan-runtime"), ProgramDirectory: "/usr/libexec/urbackupos", VaultIdentity: path("vault-key/identity.txt"),
 		// Storage per computer through the root helper urbackupos-pool-source.
-		Setup: &server.PoolSetup{SpoolDirectory: "/var/lib/urbackupos-pool-source", Endpoint: "https://127.0.0.1:9120", CACertPath: "/srv/ubos/rustfs-ca.pem"}}
+		Setup: &server.PoolSetup{SpoolDirectory: "/var/lib/urbackupos-pool-source", Endpoint: "https://127.0.0.1:9120", CACertPath: "/srv/ubos/rustfs-ca.pem", RecoveryRecipient: path(applianceRecoveryRecipient)}}
 	if err = server.InitializeAgentPlans(plans); err != nil {
 		return report, "", err
 	}

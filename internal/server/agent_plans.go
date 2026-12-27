@@ -124,7 +124,7 @@ func validateAgentPlans(cfg Config) error {
 			return errors.New("agent plans require absolute private paths")
 		}
 	}
-	if s := c.Setup; s != nil && (!filepath.IsAbs(s.SpoolDirectory) || filepath.Clean(s.SpoolDirectory) != s.SpoolDirectory || !filepath.IsAbs(s.CACertPath) || filepath.Clean(s.CACertPath) != s.CACertPath || !strings.HasPrefix(s.Endpoint, "https://")) {
+	if s := c.Setup; s != nil && (!filepath.IsAbs(s.SpoolDirectory) || filepath.Clean(s.SpoolDirectory) != s.SpoolDirectory || !filepath.IsAbs(s.RecoveryRecipient) || filepath.Clean(s.RecoveryRecipient) != s.RecoveryRecipient || !filepath.IsAbs(s.CACertPath) || filepath.Clean(s.CACertPath) != s.CACertPath || !strings.HasPrefix(s.Endpoint, "https://")) {
 		return errors.New("computer setup requires private paths and a TLS endpoint")
 	}
 	return nil

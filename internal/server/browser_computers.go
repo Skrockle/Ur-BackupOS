@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/agentsetup"
@@ -23,7 +24,7 @@ type browserComputersView struct {
 
 type browserComputerRow struct {
 	Name, Path, State, Text, Reason, Fingerprint string
-	Resume                                       bool
+	Resume, Rescue, Setup                        bool
 }
 
 func computerFields() []browserField {
@@ -54,8 +55,8 @@ func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state
 		fail(http.StatusForbidden, "Rechner einrichten benötigt Administratorrechte und einen Speicherpool dieser Appliance.")
 		return
 	}
-	resuming := r.URL.Path == "/admin/agents/setup/resume"
-	if resuming && r.Method != http.MethodPost {
+	action := strings.TrimPrefix(r.URL.Path, "/admin/agents/setup")
+	if action != "" && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
 		return
@@ -66,11 +67,30 @@ func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state
 	v.Agents = &browserAgentsView{Computers: view}
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
-		if resuming {
-			err := b.computers.resume(c, r.PostForm.Get("id"))
-			status, v.Error = computerError(err)
-		} else {
+		var data []byte
+		var err error
+		id := r.PostForm.Get("id")
+		switch action {
+		case "":
 			status, v.Error = b.beginComputer(r, c, view)
+		case "/resume":
+			err = b.computers.resume(c, id)
+		case "/rescue":
+			data, err = b.computers.rescue(r.Context(), c, id)
+			id += "-rescue.age"
+		case "/file":
+			data, err = b.computers.setupFile(r.Context(), c, id, time.Now())
+			id += "-setup.json"
+		}
+		if err != nil {
+			status, v.Error = computerError(err)
+		}
+		if data != nil && err == nil {
+			// The identifier was checked with its saved setup.
+			w.Header().Set("Content-Type", "application/octet-stream")
+			w.Header().Set("Content-Disposition", `attachment; filename="`+id+`"`)
+			_, _ = w.Write(data)
+			return
 		}
 		if v.Error == "" {
 			http.Redirect(w, r, "/admin/agents/setup", http.StatusSeeOther)
@@ -150,10 +170,16 @@ func computerError(err error) (int, string) {
 		return http.StatusConflict, "Eingaben prüfen. Die Konfiguration wurde nicht gespeichert."
 	case errors.Is(err, errComputerLimit):
 		return http.StatusConflict, "Mehr als acht Rechner sind nicht möglich."
+	case errors.Is(err, errRescueMissing):
+		return http.StatusConflict, "Zuerst das Rettungsbündel herunterladen."
+	case errors.Is(err, errInvitationOpen):
+		return http.StatusConflict, "Die letzte Einrichtungsdatei gilt noch. Nach zehn Minuten eine neue herunterladen."
+	case errors.Is(err, errComputerConnected):
+		return http.StatusConflict, "Dieser Rechner ist bereits angebunden."
 	case errors.Is(err, errComputerUnknown):
 		return http.StatusNotFound, "Objekt nicht gefunden oder nicht für Ihren Bereich freigegeben."
 	}
-	return http.StatusServiceUnavailable, "Einrichtung konnte nicht gestartet werden. Seite erneut öffnen."
+	return http.StatusServiceUnavailable, "Vorgang fehlgeschlagen. Seite erneut öffnen."
 }
 
 func computerRow(v browserView, s ComputerStatus, facts planRunFacts) browserComputerRow {
@@ -171,6 +197,11 @@ func computerRow(v browserView, s ComputerStatus, facts planRunFacts) browserCom
 	case ComputerPrepared:
 		run := planRun(state.Policy{ID: s.Setup.policy(), SourceID: s.Setup.source(), TargetID: s.Setup.repository()}, facts)
 		row.Text, row.State = planRunText(v, run), "queued"
+		row.Rescue, row.Setup = true, s.Rescued && facts.Known && !facts.Agents[s.Setup.source()]
+		if !s.Rescued {
+			row.Text = v.Text("Rettungsbündel fehlt")
+			return row
+		}
 		if run.State != PlanMissing {
 			row.State = "succeeded"
 		}

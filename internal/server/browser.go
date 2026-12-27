@@ -352,7 +352,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.runNowPage(w, r, v, fail)
 		return
 	}
-	if r.URL.Path == "/admin/agents/setup" || r.URL.Path == "/admin/agents/setup/resume" {
+	if contains([]string{"/admin/agents/setup", "/admin/agents/setup/resume", "/admin/agents/setup/rescue", "/admin/agents/setup/file"}, r.URL.Path) {
 		b.computerPage(w, r, c, v, fail)
 		return
 	}

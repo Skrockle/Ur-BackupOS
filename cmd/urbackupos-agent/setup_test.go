@@ -107,7 +107,7 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	request, e := prepareComputer(f.paths)
 	must(e)
 	f.setup = agentsetup.Setup{
-		Format: 1, Fingerprint: request.Fingerprint(), ControllerURL: front.URL,
+		Format: 1, Fingerprint: request.Fingerprint(), ControllerURLs: []string{front.URL},
 		ServerCA: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: front.Certificate().Raw})), ClientCA: string(rootPEM),
 		Certificate: f.issue(request), Token: "one-time-token", AgentID: "agent-pc", Instance: strings.Repeat("a", 32),
 		Binding:            agentwire.Binding{SourceID: "pc", RepositoryID: "pool-pc", PolicyIDs: []string{"daily-pc"}},
@@ -182,6 +182,14 @@ func TestInstallConnectsAndMayBeRepeated(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(cfg.CertificateFile); !bytes.Equal(before, after) || f.enrolls != 1 {
 		t.Fatal("working certificate replaced")
+	}
+	// A new address of the same server is taken over without a new enrollment.
+	f.setup.ControllerURLs = append(f.setup.ControllerURLs, "https://127.0.0.1:1")
+	if err := f.install(t); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err := readAgentConfig(f.paths.config()); err != nil || len(cfg.ControllerURLs) != 2 || f.enrolls != 1 {
+		t.Fatal("new address not saved", err)
 	}
 	// After a long absence a new invitation replaces only the certificate.
 	clear(f.enrolled)

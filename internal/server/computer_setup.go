@@ -32,6 +32,8 @@ type PoolSetup struct {
 	SpoolDirectory string `json:"spool_directory"`
 	Endpoint       string `json:"endpoint"`
 	CACertPath     string `json:"ca_cert_path"`
+	// RecoveryRecipient is the public half of the recovery key on paper.
+	RecoveryRecipient string `json:"recovery_recipient"`
 }
 
 // ComputerSetup is what an administrator chose for one computer. All names
@@ -112,6 +114,7 @@ type ComputerStatus struct {
 	Setup           ComputerSetup
 	Step            ComputerStep
 	Running, Failed bool
+	Rescued         bool // the rescue bundle was downloaded
 	Reason          string
 }
 
@@ -496,7 +499,7 @@ func (o *computerSetupOwner) status() ([]ComputerStatus, error) {
 			st = ComputerStatus{Setup: c, Step: ComputerRegister, Failed: true}
 		}
 		if !st.Running && o.prepared(name) {
-			st = ComputerStatus{Setup: c, Step: ComputerPrepared}
+			st = ComputerStatus{Setup: c, Step: ComputerPrepared, Rescued: o.rescued(name)}
 		}
 		out = append(out, st)
 	}

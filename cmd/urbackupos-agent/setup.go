@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"ur-backupos/internal/agentclient"
 	"ur-backupos/internal/agentsetup"
@@ -149,8 +149,10 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 		return agentsetup.ErrSetup
 	}
 	want = append(want, '\n')
-	if current, err := updates.ReadLocal(p.config(), 16<<10, true); err == nil {
-		if !bytes.Equal(current, want) {
+	if current, err := readAgentConfig(p.config()); err == nil {
+		// Only the server's addresses may change; the plan stays.
+		current.ControllerURL, current.ControllerURLs = "", cfg.ControllerURLs
+		if !reflect.DeepEqual(current, cfg) {
 			return errors.New("this computer is already set up for another plan or server")
 		}
 	} else if _, statErr := os.Lstat(p.config()); !os.IsNotExist(statErr) {
@@ -177,7 +179,7 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 		return errors.New("source directory differs from the first setup")
 	}
 	connect := func() (*agentclient.Client, error) {
-		return agentclient.New(agentclient.Config{ControllerURL: cfg.ControllerURL, ServerCAFile: cfg.ServerCAFile, ClientCAFile: cfg.ClientCAFile, RequestDirectory: cfg.RequestDirectory, IdentityFile: cfg.IdentityFile, CertificateFile: cfg.CertificateFile, Binding: cfg.Binding})
+		return agentclient.New(agentclient.Config{ControllerURLs: cfg.ControllerURLs, ServerCAFile: cfg.ServerCAFile, ClientCAFile: cfg.ClientCAFile, RequestDirectory: cfg.RequestDirectory, IdentityFile: cfg.IdentityFile, CertificateFile: cfg.CertificateFile, Binding: cfg.Binding})
 	}
 	if _, err := os.Lstat(p.config()); err == nil {
 		// A working certificate may already be a renewed one: an old setup file
@@ -186,7 +188,7 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 			_, err = client.Poll(ctx)
 			client.Close()
 			if err == nil {
-				return nil
+				return replacePrivate(p.config(), want)
 			}
 		}
 	}
@@ -209,7 +211,7 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 func computerConfig(p setupPaths, programs string, s agentsetup.Setup) agentConfig {
 	launcher, engine := filepath.Join(programs, "urbackupos-source-exec"), filepath.Join(programs, "restic")
 	return agentConfig{
-		ControllerURL: s.ControllerURL, ServerCAFile: p.at("server-ca.pem"), ClientCAFile: p.at("client-ca.pem"),
+		ControllerURLs: s.ControllerURLs, ServerCAFile: p.at("server-ca.pem"), ClientCAFile: p.at("client-ca.pem"),
 		RequestDirectory: p.at("client-request"), IdentityFile: p.at("transport-identity/identity.txt"), CertificateFile: p.at("client.pem"),
 		GrantIdentityFile: p.at("grant-identity/identity.txt"), AgentID: s.AgentID, Instance: s.Instance, Binding: s.Binding,
 		NativeRepositoryID: s.NativeRepositoryID, NativeConfigSHA256: s.NativeConfigSHA256,

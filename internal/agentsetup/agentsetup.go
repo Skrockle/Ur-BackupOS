@@ -118,12 +118,15 @@ func (r Request) Fingerprint() string {
 	return strings.Join(groups, "-")
 }
 
+// maxControllers is the limit of agentclient, which checks the list again.
+const maxControllers = 4
+
 // Setup is the file for one computer. Token is the only confidential value: it
 // works once, for ten minutes and only with the private key of the computer.
 type Setup struct {
 	Format             int               `json:"format"`
 	Fingerprint        string            `json:"fingerprint"`
-	ControllerURL      string            `json:"controller_url"`
+	ControllerURLs     []string          `json:"controller_urls"`
 	ServerCA           string            `json:"server_ca_pem"`
 	ClientCA           string            `json:"client_ca_pem"`
 	Certificate        string            `json:"certificate_pem"`
@@ -145,9 +148,14 @@ func digest(value string) bool {
 // Validate checks the form only; trust comes from the certificate checks and
 // from the person who carries the file.
 func (s Setup) Validate() error {
-	u, err := url.Parse(s.ControllerURL)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" {
+	if len(s.ControllerURLs) == 0 || len(s.ControllerURLs) > maxControllers {
 		return ErrSetup
+	}
+	for _, address := range s.ControllerURLs {
+		u, err := url.Parse(address)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Path != "" {
+			return ErrSetup
+		}
 	}
 	if s.Format != 1 || s.Fingerprint == "" || s.Token == "" || len(s.Token) > 128 || !identifiers.Valid(s.AgentID) || !backuptags.ValidRandom(s.Instance) || !s.Binding.Valid() || len(s.Binding.PolicyIDs) != 1 || !digest(s.NativeRepositoryID) || !digest(s.NativeConfigSHA256) || !digest(s.LauncherSHA256) {
 		return ErrSetup

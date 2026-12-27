@@ -747,7 +747,6 @@
   "Dieser Name ist schon vergeben.": "This name is already in use.",
   "Es wird gerade ein anderer Rechner eingerichtet.": "Another computer is being set up.",
   "Mehr als acht Rechner sind nicht möglich.": "No more than eight computers are possible.",
-  "Einrichtung konnte nicht gestartet werden. Seite erneut öffnen.": "Setup could not be started. Open the page again.",
   "Plan wird angelegt": "Creating plan",
   "Speicher wird angelegt": "Creating storage",
   "Repository wird angelegt": "Creating repository",
@@ -755,5 +754,13 @@
   "Eingerichtete Rechner": "Computers set up",
   "Prüfsumme der Anfrage": "Request checksum",
   "Fortsetzen": "Continue",
-  "Neuer Rechner": "New computer"
+  "Neuer Rechner": "New computer",
+  "Vorgang fehlgeschlagen. Seite erneut öffnen.": "Operation failed. Open the page again.",
+  "Zuerst das Rettungsbündel herunterladen.": "Download the rescue bundle first.",
+  "Die letzte Einrichtungsdatei gilt noch. Nach zehn Minuten eine neue herunterladen.": "The last setup file is still valid. Download a new one after ten minutes.",
+  "Dieser Rechner ist bereits angebunden.": "This computer is already connected.",
+  "Rettungsbündel fehlt": "Rescue bundle missing",
+  "Rettungsbündel": "Rescue bundle",
+  "Einrichtungsdatei": "Setup file",
+  "Zuerst das Rettungsbündel herunterladen und getrennt aufbewahren. Dann die Einrichtungsdatei auf den Rechner kopieren und dort „urbackupos-agent install“ mit ihr aufrufen. Sie gilt zehn Minuten und nur für diesen Rechner.": "First download the rescue bundle and keep it separately. Then copy the setup file to the computer and run “urbackupos-agent install” with it there. It is valid for ten minutes and only for this computer."
 }
