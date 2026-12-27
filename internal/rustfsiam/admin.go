@@ -261,3 +261,25 @@ func (a *Admin) BucketQuota(ctx context.Context, bucket string) (uint64, error) 
 	}
 	return *q.Quota, nil
 }
+
+// DisksComplete reports whether the engine has every configured disk online.
+func (a *Admin) DisksComplete(ctx context.Context) (bool, error) {
+	status, body, err := a.do(ctx, http.MethodGet, "info", nil, nil)
+	if err = expectOK("info", status, body, err); err != nil {
+		return false, err
+	}
+	var answer struct {
+		Info struct {
+			Backend struct {
+				Online  *int `json:"onlineDisks"`
+				Offline *int `json:"offlineDisks"`
+				Unknown int  `json:"unknownDisks"`
+			} `json:"backend"`
+		} `json:"info"`
+	}
+	b := &answer.Info.Backend
+	if json.Unmarshal(body, &answer) != nil || b.Online == nil || b.Offline == nil {
+		return false, fmt.Errorf("%w: info: unreadable answer", ErrAdmin)
+	}
+	return *b.Online > 0 && *b.Offline == 0 && b.Unknown == 0, nil
+}
