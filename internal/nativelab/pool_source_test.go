@@ -182,7 +182,13 @@ func TestPoolSourceHelferGegenRustFS(t *testing.T) {
 	// The server creates the repositories with the source's own keys. The
 	// second bucket holds the key of an interrupted attempt, which stays.
 	left := "/" + b.bucket + "/r1/keys/" + strings.Repeat("a", 64)
-	if got := s3Status(t, b, "PUT", left, nil, nil, []byte("synthetic")); got != 200 {
+	// A bucket with a new quota answers 503 SlowDown for a few seconds; restic
+	// repeats such requests itself.
+	got := 503
+	for end := time.Now().Add(time.Minute); got == 503 && time.Now().Before(end); time.Sleep(time.Second) {
+		got = s3Status(t, b, "PUT", left, nil, nil, []byte("synthetic"))
+	}
+	if got != 200 {
 		t.Fatal("prepare interrupted repository: HTTP", got)
 	}
 	runtime := filepath.Join(root, "repository-runtime")
@@ -209,8 +215,8 @@ func TestPoolSourceHelferGegenRustFS(t *testing.T) {
 		if results[0] != results[1] {
 			t.Fatal("repeated call made another repository")
 		}
-		other := state.VaultReference{ID: "wrong-" + source, Version: 1}
-		if e := store.PutVaultSecret(ctx, caller, state.VaultSecret{ID: other.ID, SourceID: source, RepositoryID: "pool-" + source, Purpose: "restic-password"}, 0, []byte("another")); e != nil {
+		other := state.VaultReference{ID: password.ID, Version: 2}
+		if e := store.PutVaultSecret(ctx, caller, state.VaultSecret{ID: other.ID, SourceID: source, RepositoryID: "pool-" + source, Purpose: "restic-password"}, 1, []byte("another")); e != nil {
 			t.Fatal(e)
 		}
 		binding.Password = other
