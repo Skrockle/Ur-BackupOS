@@ -44,3 +44,6 @@ Ablauf:
 ## Nachweis
 
 - Tests: offene Aktionen nur mit Bestätigung, fremder und verstümmelter Schlüssel, deutsche Tastatur, laufende Systemaufgabe, fehlgeschlagenes Anhalten und Zurücksetzen, Optionen als Kontoname, fremde Rolle, alte Sitzung, gesperrtes Konto, kaputte Netzeinstellung, Adresswahl.
+- qemu mit dem Image aus diesem Stand, Bedienung über die serielle Leitung und den Bildschirm: Hinweis der Ersteinrichtung gelöscht, falscher Schlüssel abgelehnt, Schlüssel mit deutscher Tastatur angenommen, Firewall-Grundregel gesetzt, feste Adresse auf DHCP zurückgesetzt, Administrator zurückgesetzt. Danach gilt das alte Passwort nicht mehr, das neue Konto meldet sich an, und alle drei Änderungen stehen im Auditbuch. Strg-C, Strg-Z und Strg-\ verlassen das Menü nicht. Neustart aus dem Menü führt zu einem neuen Systemstart. Keine SELinux-Ablehnung, keine fehlgeschlagene Unit.
+- GRUB in derselben Maschine: „e“ und „c“ fragen nach einem Namen, jede Eingabe endet mit einem Anmeldefehler, danach startet der Slot normal.
+- Nicht geprüft: echte Hardware ohne seriellen Anschluss, die Adresswahl bei mehreren Netzkarten im Image (nur im Test) und eine laufende native Sicherung beim Zurücksetzen.
