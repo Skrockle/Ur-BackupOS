@@ -59,7 +59,7 @@ async function main() {
   };
   try {
     const { page, context } = await make('admin');
-    await expect(page.getByText('Keine Backupfreigabe', { exact: true })).toBeVisible();
+    await expect(page.getByText(/freigabe/i)).toHaveCount(0);
     const response = await page.goto(fixture.url + '/admin/overview');
     assert.equal(response.headers()['cache-control'], 'no-store');
     assert(response.headers()['content-security-policy'].includes("frame-ancestors 'none'"));

@@ -98,7 +98,7 @@ func TestBrowserRequiresExplicitOriginSessionAndCSRF(t *testing.T) {
 		}
 	}
 	body := check(request("GET", "/admin/overview", "", "", cookies), 200)
-	if !strings.Contains(body, "Keine Backupfreigabe") || !strings.Contains(body, "bootstrap-admin") || strings.Contains(body, "<script>") {
+	if !strings.Contains(body, "Zeitangaben in UTC") || !strings.Contains(body, "bootstrap-admin") || strings.Contains(body, "<script>") {
 		t.Fatal("missing trustworthy view")
 	}
 	setup := check(request("GET", "/admin/plans/new", "", "", cookies), 200)

@@ -87,3 +87,29 @@ func TestHistoryCountsOnlyTimedBackupsPerUTCDay(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewNoticeNamesOnlyWhatIsMissingOrStandsStill(t *testing.T) {
+	b := &browserUI{}
+	v := browserView{Language: "de", CanConnect: true}
+	v.Summary = browserSummary{SourceCount: 1, TargetCount: 1, PlanCount: 1, AgentCount: 1, AgentsKnown: true}
+	open := func() []browserSetupStep {
+		v.Summary.Steps = b.setupSteps(v)
+		return b.openPoints(v)
+	}
+	if got := open(); len(got) != 0 {
+		t.Fatalf("notice without a gap: %+v", got)
+	}
+	v.Summary.PlanCount, v.Summary.AgentCount = 0, 0
+	if got := open(); len(got) != 2 || got[0].Label != "Agenten" || got[0].Detail != "noch keine" || got[0].Href != "/admin/agents/connect" || got[1].Href != "/admin/plans" {
+		t.Fatalf("missing setup: %+v", got)
+	}
+	v.Summary.PlanCount, v.Summary.AgentCount = 2, 1
+	b.plans = &agentPlanOwner{phase: PlansActive, services: &planServices{records: []planRecord{{}}, blocked: []BlockedPlan{{ID: "p", Reason: PlanDamaged}}}}
+	if got := open(); len(got) != 1 || got[0].Detail != "1 angehalten" {
+		t.Fatalf("blocked plan: %+v", got)
+	}
+	v.CanConnect = false
+	if got := open(); len(got) != 0 {
+		t.Fatalf("plan state shown to other roles: %+v", got)
+	}
+}
