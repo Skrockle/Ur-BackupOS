@@ -7,6 +7,7 @@ import (
 	"time"
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/storageprov"
 )
 
 func TestOverviewCountsOnlyVisibleJobsAndArchiveResources(t *testing.T) {
@@ -166,5 +167,35 @@ func TestJobPointsForgetAFailureOnceTheSameWorkSucceeds(t *testing.T) {
 	got := jobPoints(v, jobs)
 	if len(got) != 2 || got[0].Text != "a: Kopie, Fehlgeschlagen" || got[1].Text != "a: Wartung, Abgleich erforderlich" {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestOverviewNamesAFullStorage(t *testing.T) {
+	now := time.Now()
+	used, state := 0, storageprov.PoolComplete
+	b := &browserUI{}
+	v := browserView{Language: "de", Zone: time.UTC, CanStorage: true}
+	members := poolHealthFixture(t, -1).health(context.Background())
+	for _, c := range []struct {
+		used int
+		want string
+	}{{79, ""}, {80, "attention Speicher: 80 % belegt"}, {94, "attention Speicher: 94 % belegt"}, {95, "failed Speicher: 95 % belegt"}} {
+		used = c.used
+		b.poolHealth = &poolHealthWatch{wait: time.Second, now: time.Now, observe: func(context.Context) storageprov.PoolHealth { h := members; h.State = state; return h }, use: func(string) (slotUse, error) { return slotUse{uint64(used), 100, ""}, nil }}
+		got := ""
+		for _, p := range b.storagePoint(context.Background(), v, now) {
+			got += p.State + " " + p.Text
+		}
+		if got != c.want {
+			t.Errorf("%d: %q", c.used, got)
+		}
+	}
+	if v.CanStorage = false; b.storagePoint(context.Background(), v, now) != nil {
+		t.Error("shown without the right")
+	}
+	v.CanStorage, state = true, storageprov.PoolUnknown
+	b.poolHealth = &poolHealthWatch{wait: time.Second, now: time.Now, observe: b.poolHealth.observe}
+	if b.storagePoint(context.Background(), v, now) != nil {
+		t.Error("unknown state reported")
 	}
 }

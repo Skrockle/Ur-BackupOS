@@ -110,6 +110,7 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	v.Summary.Open = append(v.Summary.Open, machinePoints(*v, machines)...)
 	v.Summary.Open = append(v.Summary.Open, jobPoints(*v, jobs)...)
 	v.Summary.Open = append(v.Summary.Open, b.poolHealthPoint(ctx, *v)...)
+	v.Summary.Open = append(v.Summary.Open, b.storagePoint(ctx, *v, now)...)
 	v.Summary.Open = append(v.Summary.Open, b.diskPoints(*v, now)...)
 	v.Summary.Open = append(v.Summary.Open, b.notifyPoint(*v)...)
 	v.Summary.Open = append(v.Summary.Open, b.openPoints(*v)...)
@@ -473,6 +474,23 @@ func (b *browserUI) setupSteps(ctx context.Context, v browserView) []browserSetu
 	}
 	add("Backuppläne", count(v.Summary.PlanCount, v.Text("angelegt")), "/admin/plans", v.Summary.PlanCount > 0)
 	return steps
+}
+
+// storagePoint says that the storage is filling up, at the same marks as the
+// notification. Unknown is no alarm.
+func (b *browserUI) storagePoint(ctx context.Context, v browserView, now time.Time) []browserOpenPoint {
+	if !v.CanStorage {
+		return nil
+	}
+	used, ok := b.storageUsed(ctx, now)
+	if !ok || used < 80 {
+		return nil
+	}
+	state := "attention"
+	if used >= 95 {
+		state = "failed"
+	}
+	return []browserOpenPoint{{state, v.Text("Speicher") + ": " + v.Number(used) + " % " + v.Text("belegt"), "", "/admin/storage"}}
 }
 
 // openPoints is what else stands still: the clock and plans the server refuses
