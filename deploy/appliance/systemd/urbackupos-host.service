@@ -1,0 +1,24 @@
+[Unit]
+Description=UrBackupOS host helper (one request: name, time zone, time servers)
+RequiresMountsFor=/srv/ubos
+After=dbus.service chronyd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-host handle
+TimeoutStartSec=3min
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
+ProtectHome=true
+ProtectSystem=strict
+# chronyc creates its reply socket next to that of chronyd.
+ReadWritePaths=/var/lib/urbackupos-host /srv/ubos/system /etc/chrony.d -/run/chrony
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+InaccessiblePaths=-/mnt -/srv/ubos/server -/srv/ubos/keys -/srv/ubos/rescue
