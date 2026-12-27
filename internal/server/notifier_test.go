@@ -239,7 +239,7 @@ func TestNotifierReportsDisksStorageAndCertificates(t *testing.T) {
 		}
 		return testCertificate(t, serial, n.now().Add(left))
 	}
-	n.addCertificate("web", "Webzertifikat", current)
+	n.certificates = append(n.certificates, certificateEntry{"web", "Webzertifikat", func() (*x509.Certificate, error) { return currentCertificate(current()) }})
 	none(t, tick(time.Minute))
 	left = 29 * 24 * time.Hour
 	one(t, tick(time.Minute), "Certificate expires soon: Web certificate", "Valid until", `"certificate"`)

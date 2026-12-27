@@ -232,6 +232,7 @@ func TestBrowserLiveFixture(t *testing.T) {
 	f.server.browser.notify = testNotifier(t, f.server.browser, nil)
 	f.server.browser.notify.sender.Loopback = false
 	f.server.browser.services = syntheticServices
+	attachSyntheticCertificates(t, f)
 	f.StorageFile = path
 	attachSyntheticHostMetrics(t, f)
 	writeLiveBrowserFixture(t, f, manifest)

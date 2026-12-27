@@ -112,6 +112,9 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	v.Summary.Open = append(v.Summary.Open, b.poolHealthPoint(ctx, *v)...)
 	v.Summary.Open = append(v.Summary.Open, b.notifyPoint(*v)...)
 	v.Summary.Open = append(v.Summary.Open, b.openPoints(*v)...)
+	if point, ok := b.certificatePoint(*v, now); ok {
+		v.Summary.Open = append(v.Summary.Open, point)
+	}
 	if point, ok := b.configPoint(ctx, *v); ok {
 		v.Summary.Open = append(v.Summary.Open, point)
 	}

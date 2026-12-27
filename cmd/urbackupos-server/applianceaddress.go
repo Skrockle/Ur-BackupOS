@@ -90,16 +90,21 @@ func applianceAddress(configPath string, addrs []netip.Addr, enable bool, now ti
 			return report, err
 		}
 	}
+	dir := filepath.Dir(configPath)
+	adoptIssuer(&cfg, configPath, now)
 	needed := !present || enable && cfg.ServerCAFile == ""
-	due := cfg.ServerCAFile != "" && !leafUsable(cfg, ip, now)
+	mark := filepath.Join(dir, server.RenewMark)
+	_, markErr := os.Lstat(mark)
+	due := cfg.ServerCAFile != "" && (markErr == nil || !leafUsable(cfg, ip, now))
 	if needed || due {
-		next, err := issueServerCertificate(cfg, filepath.Dir(configPath), listen, ip, now)
+		next, err := issueServerCertificate(cfg, dir, listen, ip, now)
 		if err == nil {
 			err = publishConfiguration(configPath, next)
 		}
 		if err == nil {
 			cfg, report.Changed = next, true
-			dropSupersededTLS(filepath.Dir(configPath), filepath.Base(filepath.Dir(cfg.CertificateFile)))
+			_ = os.Remove(mark)
+			dropSupersededTLS(dir, filepath.Base(filepath.Dir(cfg.CertificateFile)))
 		} else if needed {
 			return report, err
 		}
@@ -116,6 +121,37 @@ func applianceAddress(configPath string, addrs []netip.Addr, enable bool, now ti
 		}
 	}
 	return report, nil
+}
+
+// adoptIssuer takes over the issuer that the console had renewed with the key
+// on paper. One that does not fit is dropped; the old one stays in use.
+func adoptIssuer(cfg *server.Config, configPath string, now time.Time) {
+	dir := filepath.Dir(configPath)
+	next := filepath.Join(dir, server.NextIssuer)
+	if _, err := os.Lstat(next); err != nil || cfg.ClientIssuer == nil {
+		return
+	}
+	issuer, roots := *cfg.ClientIssuer, x509.NewCertPool()
+	ca, err := privatefs.ReadPrivate(cfg.ClientCAFile, 16<<10)
+	if err == nil && roots.AppendCertsFromPEM(ca) {
+		_, err = pki.LoadIntermediate(issuer.RequestDir, issuer.IdentityFile, filepath.Join(next, "intermediate.pem"), roots, now)
+	}
+	if err != nil {
+		_ = os.RemoveAll(next)
+		return
+	}
+	bundle := filepath.Join(dir, "intermediate-"+now.Format("20060102150405"))
+	if os.Rename(next, bundle) != nil {
+		return
+	}
+	issuer.CertificateFile = filepath.Join(bundle, "intermediate.pem")
+	changed := *cfg
+	changed.ClientIssuer = &issuer
+	if publishConfiguration(configPath, changed) != nil {
+		_ = os.Rename(bundle, next)
+		return
+	}
+	*cfg = changed
 }
 
 // issueServerCertificate returns the configuration for the address with a new

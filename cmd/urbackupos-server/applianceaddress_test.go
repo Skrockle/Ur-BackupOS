@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"net/netip"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"ur-backupos/internal/pki"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/server"
 )
@@ -216,5 +218,65 @@ func TestReplacePrivateFileLeavesNoCopies(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".server.json-*")); len(left) != 0 {
 		t.Fatal("temporary configuration left behind", left)
+	}
+}
+
+func TestApplianceAddressTakesRenewedCertificatesOver(t *testing.T) {
+	dir, scratch, _ := applianceInitFixture(t)
+	now := time.Now().UTC()
+	_, notice, err := applianceInit(context.Background(), dir, scratch, netip.MustParseAddr("192.168.1.20"), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, applianceConfig)
+	addrs := addressList("192.168.1.20")
+	old := mustConfig(t, path)
+	mark, next := filepath.Join(dir, server.RenewMark), filepath.Join(dir, server.NextIssuer)
+
+	if err = os.WriteFile(mark, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := applianceAddress(path, addrs, false, now)
+	cfg := mustConfig(t, path)
+	if _, markErr := os.Lstat(mark); err != nil || !report.Changed || cfg.CertificateFile == old.CertificateFile || cfg.ServerCAFile != old.ServerCAFile || markErr == nil {
+		t.Fatalf("server certificate not renewed: %+v %v", report, err)
+	}
+	if _, err = cfg.AgentEndpoint(now); err != nil {
+		t.Fatal(err)
+	}
+
+	key := filepath.Join(dir, "paper")
+	if err = os.WriteFile(key, []byte(noticeRecovery.FindStringSubmatch(notice)[1]+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = pki.IssueIntermediate(filepath.Join(dir, "root-ca"), key, filepath.Join(old.ClientIssuer.RequestDir, "request.pem"), next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = applianceAddress(path, addrs, false, now); err != nil {
+		t.Fatal(err)
+	}
+	renewed := mustConfig(t, path)
+	if renewed.ClientIssuer.CertificateFile == old.ClientIssuer.CertificateFile || renewed.ClientIssuer.RequestDir != old.ClientIssuer.RequestDir || renewed.CertificateFile != cfg.CertificateFile {
+		t.Fatal("issuer not taken over", renewed.ClientIssuer)
+	}
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(mustRead(t, renewed.ClientCAFile))
+	if _, err = pki.LoadIntermediate(renewed.ClientIssuer.RequestDir, renewed.ClientIssuer.IdentityFile, renewed.ClientIssuer.CertificateFile, roots, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// One that does not belong here changes nothing and does not stop the start.
+	before := mustRead(t, path)
+	if err = os.Mkdir(next, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(next, "intermediate.pem"), mustRead(t, renewed.ServerCAFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = applianceAddress(path, addrs, false, now); err != nil || !bytes.Equal(before, mustRead(t, path)) {
+		t.Fatal("foreign issuer", err)
+	}
+	if _, err = os.Lstat(next); err == nil {
+		t.Fatal("foreign issuer kept")
 	}
 }
