@@ -16,7 +16,7 @@
 Ablauf:
 
 - Die Seite „Name und Zeit“ setzt einen Namen (ein DNS-Label), eine Zeitzone aus der Liste des Systems und bis zu vier Zeitserver. Ohne Zeitserver gilt die Vorgabe von Rocky. Server aus DHCP gelten zusätzlich.
-- `urbackupos-host` prüft erneut, schreibt die Quelldatei `/etc/chrony.d/ubos.sources` und ruft `hostnamectl`, `timedatectl set-timezone` und `chronyc reload sources` mit festen Pfaden auf. Danach speichert er `/srv/ubos/system/host.json`. Misslingt ein Schritt, setzt er die vorherige Einstellung.
+- `urbackupos-host` prüft erneut, schreibt die Quelldatei `/etc/chrony.d/ubos.sources` und ruft `hostnamectl`, `timedatectl set-timezone` mit festen Pfaden auf. Die Unit `urbackupos-time-sources` lässt chronyd die Zeitserver neu lesen; als eigener Aufruf, weil SELinux chronyd keine Antwort an den Helfer erlaubt. Danach speichert er `/srv/ubos/system/host.json`. Misslingt ein Schritt, setzt er die vorherige Einstellung.
 - Beim Start setzt `urbackupos-host restore` die Einstellung vor chronyd und NetworkManager um. Fehlt die Datei oder ist sie kaputt, gilt die Vorgabe.
 - Alle Zeitangaben der Oberfläche folgen der Zeitzone und nennen sie. Gespeichert wird weiter in UTC. Backuppläne behalten ihre eigene Zeitzone.
 - Der Server liest den Zustand der Uhr beim Kernel. Ist sie nicht synchron, steht das auf der Übersicht als offener Punkt.

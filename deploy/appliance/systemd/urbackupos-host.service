@@ -8,11 +8,10 @@ Type=oneshot
 ExecStart=/usr/libexec/urbackupos/urbackupos-host handle
 TimeoutStartSec=3min
 NoNewPrivileges=true
-CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
 ProtectHome=true
 ProtectSystem=strict
-# chronyc creates its reply socket next to that of chronyd.
-ReadWritePaths=/var/lib/urbackupos-host /srv/ubos/system /etc/chrony.d -/run/chrony
+ReadWritePaths=/var/lib/urbackupos-host /srv/ubos/system /etc/chrony.d
 PrivateTmp=true
 PrivateDevices=true
 PrivateNetwork=true

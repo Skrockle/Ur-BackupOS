@@ -1,6 +1,6 @@
 // urbackupos-host is the narrow privileged helper for the name, time zone and
 // time servers of the appliance. It runs only hostnamectl, timedatectl and
-// chronyc with fixed paths and never sets the clock.
+// systemctl with fixed arguments and never sets the clock.
 //
 //	urbackupos-host handle   (one request of the server)
 //	urbackupos-host restore  (at system start, before chronyd)
@@ -47,7 +47,7 @@ type status struct {
 type runner func(name string, args ...string) error
 
 func command(name string, args ...string) error {
-	path, ok := map[string]string{"hostnamectl": "/usr/bin/hostnamectl", "timedatectl": "/usr/bin/timedatectl", "chronyc": "/usr/bin/chronyc"}[name]
+	path, ok := map[string]string{"hostnamectl": "/usr/bin/hostnamectl", "timedatectl": "/usr/bin/timedatectl", "systemctl": "/usr/bin/systemctl"}[name]
 	if !ok {
 		return errors.New("command not allowed")
 	}
@@ -144,14 +144,14 @@ func handle(l layout, r runner, stderr io.Writer) (st status, err error) {
 	if err != nil {
 		return st, err
 	}
-	if err = apply(setup, l, r); err == nil && r("chronyc", "reload", "sources") != nil {
+	if err = apply(setup, l, r); err == nil && r("systemctl", "start", "urbackupos-time-sources.service") != nil {
 		err = errors.New("time servers not loaded")
 	}
 	if err == nil && spool.Write(l.saved, setup, 0o600) != nil {
 		err = errors.New("setup not saved")
 	}
 	if err != nil {
-		if apply(before, l, r) != nil || r("chronyc", "reload", "sources") != nil {
+		if apply(before, l, r) != nil || r("systemctl", "start", "urbackupos-time-sources.service") != nil {
 			return st, fmt.Errorf("%w, setup before not restored", err)
 		}
 		return st, err

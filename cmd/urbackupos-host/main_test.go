@@ -61,7 +61,7 @@ func TestSetupSurvivesARestart(t *testing.T) {
 		t.Fatal(code, st)
 	}
 	want := "hostnamectl --no-ask-password hostname backup-01|timedatectl --no-ask-password set-timezone Europe/Berlin"
-	if code, st := b.run("handle", office); code != 0 || st.State != "saved" || st.Actor != "admin" || strings.Join(b.ran, "|") != want+"|chronyc reload sources" || b.sources() != "server 192.168.1.1 iburst\n" {
+	if code, st := b.run("handle", office); code != 0 || st.State != "saved" || st.Actor != "admin" || strings.Join(b.ran, "|") != want+"|systemctl start urbackupos-time-sources.service" || b.sources() != "server 192.168.1.1 iburst\n" {
 		t.Fatal(code, st, b.ran, b.sources())
 	}
 	if err := os.Remove(b.l.sources); err != nil { // the other system slot
@@ -92,7 +92,7 @@ func TestRefusedAndFailedRequestsKeepTheSetup(t *testing.T) {
 		}
 	}
 	next := strings.NewReplacer("backup-01", "backup-02", "192.168.1.1", "192.168.1.2").Replace(office)
-	for _, fail := range []string{"backup-02", "chronyc"} {
+	for _, fail := range []string{"backup-02", "systemctl"} {
 		b.fail = fail
 		code, st := b.run("handle", next)
 		if code == 0 || st.State != "failed" || st.Setup.Name != "backup-01" || b.sources() != "server 192.168.1.1 iburst\n" || !strings.Contains(strings.Join(b.ran, "|"), "hostname backup-01") {
