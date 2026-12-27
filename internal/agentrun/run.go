@@ -142,6 +142,7 @@ type Runner struct {
 	maximumMillis int64
 	watchMaximum  time.Duration
 	manifest      bool
+	reobserve     time.Duration
 	mu            sync.Mutex
 	seen          map[string]bool
 	order         []string
@@ -176,6 +177,7 @@ func New(cfg Config) (*Runner, error) {
 		maximumMillis: cfg.MaximumMillis,
 		watchMaximum:  cfg.WatchMaximum,
 		manifest:      cfg.Manifest,
+		reobserve:     5 * time.Second,
 		seen:          map[string]bool{},
 	}, nil
 }
@@ -273,6 +275,37 @@ func (r *Runner) expected(offer agentwire.Offer) bool {
 	return false
 }
 
+// open opens the one delivered grant against the observed offer. The controller
+// may have renewed the lease in between: a grant with a later lease is opened
+// only after the same execution was observed again with that lease.
+func (r *Runner) open(watch Observation, sealed []byte, expected agentwire.Offer) ([]byte, agentwire.Offer, error) {
+	limit := time.Now().Add(r.reobserve)
+	for {
+		password, e := agentgrant.Open(sealed, r.identity, expected, r.agentID, r.repositoryID, r.configDigest, time.Now().UTC())
+		if e == nil {
+			return password, expected, nil
+		}
+		for {
+			if !time.Now().Before(limit) {
+				return nil, expected, ErrRefused
+			}
+			select {
+			case <-watch.Context().Done():
+				return nil, expected, ErrRefused
+			case <-time.After(50 * time.Millisecond):
+			}
+			current, e := watch.CurrentOffer()
+			if e != nil || !agentwire.SameExecution(current, expected) {
+				return nil, expected, ErrRefused
+			}
+			if current.LeaseUntil.After(expected.LeaseUntil) {
+				expected = current
+				break
+			}
+		}
+	}
+}
+
 func (r *Runner) attempt(ctx context.Context, offer agentwire.Offer) error {
 	watch, e := r.watch(ctx, offer, r.watchMaximum)
 	if e != nil {
@@ -301,11 +334,12 @@ func (r *Runner) attempt(ctx context.Context, offer agentwire.Offer) error {
 	if e != nil {
 		return ErrDeferred
 	}
-	password, e := agentgrant.Open(sealed, r.identity, expected, r.agentID, r.repositoryID, r.configDigest, time.Now().UTC())
+	password, expected, e := r.open(watch, sealed, expected)
 	if e != nil {
 		return ErrRefused
 	}
 	defer clear(password)
+	plan.Offer = expected
 	// Status reports are unverifiable observations. The first profile
 	// invents no counters, no success phase and never state.Outcome; a lost
 	// response is retried once as the identical repeat, which stays a 204 on
