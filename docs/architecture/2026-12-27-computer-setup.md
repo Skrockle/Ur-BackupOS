@@ -35,4 +35,13 @@
 - `internal/server/plan_run_test.go`: jeder Zustand der Planliste.
 - `internal/nativelab/computer_setup_test.go` gegen eine eigene RustFS-Instanz: Formular, Anlage, Übernahme, `install`, zwei Sicherungen, Wiederherstellung mit Inhaltsvergleich, Öffnen mit dem Rettungsbündel. Einmalig auch mit den Einschränkungen der Dienstdatei als Benutzerdienst gelaufen.
 - Grenzen: nur Linux. Die erste Sicherung beginnt gleich nach der Verbindung. Neue Buckets antworten nach dem Setzen des Limits einige Sekunden mit 503; die Anlage wiederholt.
-- Offen: Lauf im Image mit eigenem Rechner, Neustart und Plattenausfall; Dienstdatei als Systemdienst; Paket für den Agenten. Keine Betriebsfreigabe.
+- Lauf im Image in qemu am 27. Dezember 2026 mit acht virtuellen Platten und eigenen Rechnern:
+  - Einrichten über die Konsole, sichern und wiederherstellen; Inhalt, Rechte, Zeiten und Links gleich (416 Vergleichszeilen).
+  - Zwei Platten im Betrieb entfernt: Sicherung und Wiederherstellung laufen weiter (420 Zeilen gleich). RustFS schreibt dabei laufend Fehlerzeilen über die fehlenden Platten.
+  - Neustart mit nur sechs Platten: RustFS startet nicht, weil die Unit alle acht Einhängepunkte verlangt. Der Server läuft, der Speicher fehlt. Mit allen acht Platten ist alles wieder da.
+  - Drei Fehler beim Einrichten gefunden und behoben (PR #139).
+- Bekannte Grenzen aus dem Lauf:
+  - Dateien eines anderen Benutzers als des Dienstbenutzers lassen sich noch nicht wiederherstellen; der Auftrag endet ohne Ergebnis.
+  - Eine Quelle mit setuid-, setgid- oder sticky-Rechten bleibt nach der Sicherung auf „Läuft“.
+  - Startet der Server ungeplant neu, während eine Rechnersicherung läuft oder nachgeprüft wird, bleibt sie auf „Abgleich erforderlich“ und sperrt den Rechner.
+- Offen: Neustart mit fehlender Platte, Dienstdatei als Systemdienst, Paket für den Agenten. Keine Betriebsfreigabe.

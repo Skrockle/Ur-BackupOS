@@ -160,6 +160,12 @@ func browserFixtureWithConfig(t *testing.T, restore, catalogs bool, setup func(*
 		}
 	}
 	t.Cleanup(f.stop)
+	// A test may otherwise stop a server that is still starting.
+	r, err := f.client(t, "admin").Get("https://" + cfg.Listen + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
 	write := func(name string, data []byte) string {
 		p := filepath.Join(root, name)
 		if err := os.WriteFile(p, data, 0600); err != nil {
