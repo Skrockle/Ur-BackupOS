@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**, noch nichts gebaut. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, noch nichts gebaut. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
 - REQ-SELF-001, REQ-SELF-002, REQ-CLIENT-001; SEC-003, SEC-008, SEC-010, SEC-016, SEC-019.
 - Problem: Geht die Systemplatte kaputt, sind die acht Datenplatten noch da, aber niemand kann sie öffnen. Schlüssel der Platten, Repository-Passwörter, Konten und Pläne liegen nur auf der Systemplatte. Das Rettungsbündel liegt ebenfalls dort und lässt sich nicht herunterladen.
 - `vault-export` und `vault-restore` sichern nur Zustand und Tresorschlüssel. Ein damit hergestellter Zustand bleibt gesperrt, bis ein Auditzeuge den Widerrufsstand bestätigt. Die Appliance hat keinen Zeugen und käme aus dieser Sperre nicht heraus.
@@ -11,7 +11,7 @@
 
 1. `vault-export` ins Web heben: Plattenschlüssel, RustFS-Zugänge, Zertifizierungsstellen und Pläne fehlen. Reicht nicht.
 2. Ganze Partition `/srv/ubos` kopieren: groß, laufende SQLite-Datei, enthält auch Systemprotokoll und Updatepakete. Verworfen.
-3. **Vorgeschlagen:** eine kleine verschlüsselte Datei mit fester Liste, erstellt von einem Root-Helfer.
+3. **Gewählt:** eine kleine verschlüsselte Datei mit fester Liste, erstellt von einem Root-Helfer.
 
 ## Vorschlag
 
@@ -28,12 +28,16 @@
 | Poolbeschreibung und Plattenschlüssel | `/srv/ubos/pool`, `/srv/ubos/keys` |
 | Manifest mit Version, Schema, Zeit, Größen und Prüfsummen | neu |
 
-Nicht enthalten: Sicherungen, Systemprotokoll, Updatepakete und die LUKS-Header. Header braucht nur, wer eine beschädigte Platte rettet. Sie wiegen 128 MiB und bekommen einen eigenen Knopf „Rettungsbündel herunterladen“.
+| Rettungsbündel des Pools (LUKS-Header und Schlüssel) | neuestes aus `/srv/ubos/rescue`, unverändert |
+
+Damit gibt es nur eine Datei und einen Weg. Das Rettungsbündel ist schon an denselben Papierschlüssel verschlüsselt und wiegt bei acht Platten etwa 128 MiB; einen eigenen Knopf bekommt es nicht. Der Helfer prüft beim Erstellen, dass es zu Poolbeschreibung und Plattenschlüsseln passt. Automatische Kopien lassen es weg, weil es sich nur mit dem Pool ändert.
+
+Nicht enthalten: Sicherungen, Systemprotokoll, Updatepakete und der Updatestand unter `/srv/ubos/system/update`.
 
 ### Seite „Konfiguration“
 
 - **Herunterladen** erstellt eine neue Datei. Verlangt einen neuen Code aus der App.
-- **Zuletzt heruntergeladen** mit Zeitpunkt. Die Übersicht warnt, wenn seitdem ein Rechner, ein Ziel, ein Plan, ein Konto oder der Pool dazukam.
+- **Zuletzt heruntergeladen** mit Zeitpunkt. Die Übersicht zeigt einen offenen Punkt mit Link, wenn es noch keine gibt oder sich Schlüssel, Rechner, Ziele, Konten oder der Pool seitdem geändert haben.
 - **Papierschlüssel prüfen** vergleicht den eingegebenen Schlüssel mit dem hinterlegten öffentlichen Teil. Er wird nicht gespeichert.
 - **Zurückspielen**: Datei hochladen, Papierschlüssel eingeben, Inhalt ansehen (Gerät, Zeitpunkt, Anzahl Rechner), mit Code bestätigen.
 
@@ -48,9 +52,17 @@ Nicht enthalten: Sicherungen, Systemprotokoll, Updatepakete und die LUKS-Header.
 
 ### Rechner nach dem Zurückspielen
 
-Ein alter Stand kennt Sperren nicht, die danach kamen. Deshalb nimmt der Server nach dem Zurückspielen von keinem Rechner etwas an, bis ein Administrator die Liste der Rechner gesehen und freigegeben hat. Einzelne lassen sich dabei sperren. Ebenso bleiben alle Löschläufe angehalten, bis neuere Sicherungen im Pool mit dem alten Stand abgeglichen sind.
+Ein alter Stand kennt Sperren nicht, die danach kamen. Deshalb nimmt der Server nach dem Zurückspielen von keinem Rechner etwas an, bis ein Administrator die Liste einmal freigibt (festgelegt am 27. Dezember 2026). Die Übersicht zeigt das als offenen Punkt mit Link. Die Liste nennt je Rechner Name, letztes Backup und Stand der Sicherung; einzelne Rechner bleiben auf Wunsch gesperrt. Zurückspielen und Freigabe stehen im Nachweis für Systemänderungen.
 
-Das weicht von der bisherigen Regel ab, nach der nur ein externer Zeuge eine Wiederherstellung freigibt. Für Geräte mit Zeugen bleibt sie bestehen.
+Alle Löschläufe bleiben angehalten, bis neuere Sicherungen im Pool mit dem alten Stand abgeglichen sind.
+
+### Alter Stand, Audit und Rückrollschutz
+
+- **Zeuge:** Bisher gibt nur ein externer Zeuge einen zurückgespielten Zustand frei. Für Geräte mit Zeugen bleibt es dabei; die Seite lehnt das Zurückspielen dort ab. Die Appliance hat keinen Zeugen. Dort ersetzt die Freigabe durch den Administrator diese Prüfung nicht gleichwertig, sondern macht den Verlust sichtbar.
+- **Lücke im Audit:** Ereignisse nach dem gesicherten Stand fehlen im zurückgespielten Audit. Der erste neue Eintrag nennt deshalb Zeitpunkt und Digest des Standes. Liegt auf dem Gerät noch ein bisheriger Zustand, bleibt er mit seinem Audit unter `/srv/ubos/replaced` erhalten.
+- **Updates:** Vertrauensanker und höchste angenommene Version bleiben vom laufenden Gerät. Ein alter Stand erlaubt kein älteres Paket.
+- **Schema:** Ein älteres Schema wird über die geprüfte Umstellung gehoben, ein neueres abgelehnt.
+- **Konten:** Passwörter und Konten gelten wie im alten Stand, auch später gelöschte. Die Seite zeigt nach dem Zurückspielen die Konten zur Prüfung. Sitzungen enden immer.
 
 ### Automatische Kopien
 
@@ -63,8 +75,8 @@ Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschl
 
 ## Schritte
 
-1. Format, Root-Helfer, Herunterladen, Papierschlüssel prüfen, Warnung auf der Übersicht, Rettungsbündel herunterladen.
-2. Zurückspielen mit Rückweg und Freigabe der Rechner. Nachweis in qemu: Gerät mit Pool und Agent, Systemplatte weg, neues Gerät mit denselben Datenplatten, Sicherung wiederhergestellt.
+1. Format, Root-Helfer, Herunterladen, Papierschlüssel prüfen, offener Punkt auf der Übersicht.
+2. Zurückspielen mit Rückweg und Freigabe der Rechner. Nachweis in qemu: Gerät mit acht Datenplatten und einem Backup, neue Systemplatte, nur Datei und Papierschlüssel, dieselben acht Platten öffnen, das Backup wiederherstellen. Vorher und nachher gleiche LUKS-Kennungen und Dateisystem-IDs belegen, dass nichts formatiert wurde.
 3. Automatische Kopien auf dem Gerät und im Pool.
 
 „Auf Werkszustand setzen“ aus dem Entwurf ist nicht enthalten. Kopie an einen zweiten Standort folgt mit dieser Funktion.
@@ -86,4 +98,5 @@ Offen, siehe Schritt 2. Vor dem Bau zu klären:
 
 - Wie der Abgleich neuere Sicherungen findet, die der alte Stand nicht kennt, und ob sie danach auswählbar sind.
 - Ob die Freigabe der Rechner eine Schemaänderung braucht. Falls ja, ist es Schema 25.
+- Was mit offenen Wiederherstellungen auf dem Server geschieht: Ihre Zielordner enthalten wiederhergestellte Dateien und kommen nicht in die Datei, der Abgleich beim Start verlangt sie aber.
 - `deploy/appliance/systemd/rustfs.service` und `urbackupos-pool-open.service` bleiben unverändert; der Helfer startet sie nur.
