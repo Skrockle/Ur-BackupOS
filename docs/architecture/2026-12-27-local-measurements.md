@@ -44,4 +44,4 @@ Der Eintrag `local_metrics` gehört zu den festen Einstellungen der Appliance. `
 - Tests: gleiche und ungleiche Platten, eine fehlende, eine unlesbare und zu viele fehlende Platten; Kernelwerte, Raten, zurückgesetzte Zähler und fehlende Dateien.
 - Appliance-Image in qemu mit acht Platten zu 8 GB: „Pool wird angelegt“ beim Anlegen, danach 49,9 GB von 51,0 GB frei, Seriennummern, Durchsatz und Systemleistung ohne Handarbeit. Nach einem Start ohne eine Platte steht dort „Eine Platte fehlt, Platz s3“.
 - Die Seriennummer einer fehlenden Platte erscheint erst, wenn die Platzliste des Pools sie liefert.
-- Offen: Temperatur und SMART.
+- Temperatur und SMART: [Zustand der Platten](2026-12-27-disk-health.md).

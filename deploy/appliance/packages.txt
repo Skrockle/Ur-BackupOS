@@ -15,6 +15,7 @@ policycoreutils
 rpm
 selinux-policy-targeted
 shim-x64
+smartmontools
 sudo
 systemd
 xfsprogs

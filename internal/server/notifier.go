@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/diskhealth"
 	"ur-backupos/internal/notify"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/spool"
@@ -39,6 +40,7 @@ const (
 	notifyQuota   notifyEvent = "storage-limit"
 	notifyOverdue notifyEvent = "backup-overdue"
 	notifyDisk    notifyEvent = "disk"
+	notifySmart   notifyEvent = "disk-health"
 	notifyStorage notifyEvent = "storage"
 	notifyCert    notifyEvent = "certificate"
 )
@@ -52,6 +54,7 @@ var notifyEvents = []struct {
 	{notifyQuota, "Speicherlimit erreicht"},
 	{notifyOverdue, "Backup überfällig"},
 	{notifyDisk, "Platte fehlt"},
+	{notifySmart, "Platte auffällig"},
 	{notifyStorage, "Speicher zu 80 % belegt"},
 	{notifyCert, "Zertifikat läuft in 30 Tagen ab"},
 }
@@ -317,7 +320,7 @@ func (n *notifier) storedPlans(ctx context.Context) ([]notifyPlan, error) {
 // now; what was reported about them stays as it is.
 func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func(string) bool, err error) {
 	now := n.now()
-	held := []string{}
+	held, silent := []string{}, []string{} // silent: every key of an event
 	plans, err := n.plans(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -377,6 +380,24 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 			}})
 		}
 	}
+	// Growing numbers are no news; a worse verdict of the same disk is.
+	if disks, _, ok := n.ui.disks(now); ok {
+		for _, d := range disks {
+			key := d.Serial
+			if key == "" {
+				key = d.place
+			}
+			if d.bad() {
+				found = append(found, notifyCondition{Event: notifySmart, Key: key, Token: string(d.Verdict()), Text: func(v browserView) (string, string) {
+					return d.title(v), d.detail(v)
+				}})
+			} else if d.Verdict() == diskhealth.Unknown {
+				held = append(held, string(notifySmart)+"/"+key)
+			}
+		}
+	} else {
+		silent = append(silent, string(notifySmart)+"/")
+	}
 	// 80 and 95 % are reported once each. A few percent below keep them, so a
 	// storage at the limit does not report itself again and again.
 	if used, ok := n.ui.storageUsed(ctx, now); !ok {
@@ -423,7 +444,9 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 			return title + ": " + v.Text(c.label), v.Text("Gültig bis") + " " + v.Date(cert.NotAfter)
 		}})
 	}
-	return found, func(key string) bool { return slices.Contains(held, key) }, nil
+	return found, func(key string) bool {
+		return slices.Contains(held, key) || slices.ContainsFunc(silent, func(event string) bool { return strings.HasPrefix(key, event) })
+	}, nil
 }
 
 func (c notifyCondition) id() string { return string(c.Event) + "/" + c.Key }

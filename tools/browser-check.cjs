@@ -83,7 +83,7 @@ async function main() {
     await expect(page.getByRole('heading', { name: 'Systemleistung', exact: true })).toBeVisible();
     await expect(page.locator('.metric').first()).toContainText('Prozessorlast');
     await expect(page.locator('svg.chart')).toHaveCount(2);
-    await expect(page.getByText('Temperaturen und SMART').first()).toBeVisible();
+    await expect(page.getByText('Wärmste Platte').first()).toBeVisible();
     await expect(page.locator('main form')).toHaveCount(0);
     await accessibility(page, 'German dark system performance');
     await page.screenshot({ path: path.join(output, 'system-performance-desktop.png'), fullPage: true });
@@ -224,6 +224,8 @@ async function main() {
     await expect(page.locator('.figures')).toContainText('1 von 2');
     await expect(page.getByRole('row', { name: /^Platte 1 Online, Ersatz/ })).toBeVisible();
     await expect(page.getByRole('row', { name: /^Platte 2 Fehlend/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /^Systemplatte In Ordnung/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /^LAB0001 Ausfall erwartet/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Poolprüfung', exact: true })).toContainText('Unabhängige Prüfung: Heal unvollständig');
     await expect(page.locator('main form')).toHaveCount(0);
     await accessibility(page, 'German dark storage');

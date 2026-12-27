@@ -43,6 +43,7 @@ type browserUI struct {
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 	diskObserver           storageprov.Runner
 	poolHealth             *poolHealthWatch
+	diskHealthFile         string
 	notify                 *notifier
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff

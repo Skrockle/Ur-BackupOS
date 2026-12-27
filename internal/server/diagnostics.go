@@ -34,6 +34,7 @@ type diagnostics struct {
 	System       *diagnosticsSystem       `json:"system,omitempty"`
 	Services     []diagnosticsService     `json:"services"`
 	Pool         *diagnosticsPool         `json:"pool,omitempty"`
+	Disks        []diagnosticsDisk        `json:"disks,omitempty"`
 	Jobs         map[string]int           `json:"jobs"` // kind/state
 	Failures     []diagnosticsFailure     `json:"failures"`
 	Certificates []diagnosticsCertificate `json:"certificates"`
@@ -72,6 +73,18 @@ type diagnosticsSlot struct {
 	Slot string `json:"slot"`
 	Size uint64 `json:"size,omitempty"`
 	Used uint64 `json:"used,omitempty"`
+}
+
+// diagnosticsDisk has no model and no serial number. Place is the slot in the
+// pool or "system".
+type diagnosticsDisk struct {
+	Place       string  `json:"place,omitempty"`
+	Verdict     string  `json:"verdict"`
+	Temperature *int    `json:"temperature,omitempty"`
+	Hours       *uint64 `json:"hours,omitempty"`
+	Replaced    *uint64 `json:"replaced,omitempty"`
+	Unreadable  *uint64 `json:"unreadable,omitempty"`
+	Worn        *int    `json:"worn,omitempty"`
 }
 
 type diagnosticsFailure struct {
@@ -236,6 +249,10 @@ func (b *browserUI) collectDiagnostics(ctx context.Context, c state.VaultCaller,
 		for _, m := range health.Members {
 			d.Pool.Slots = append(d.Pool.Slots, diagnosticsSlot{m.Slot, uses[m.Slot].size, uses[m.Slot].used})
 		}
+	}
+	disks, _, _ := b.disks(d.Created)
+	for _, s := range disks {
+		d.Disks = append(d.Disks, diagnosticsDisk{s.place, string(s.Verdict()), s.Temperature, s.Hours, s.Replaced, s.Unreadable, s.Worn})
 	}
 	if b.certificates != nil {
 		for _, e := range b.certificates.list {

@@ -136,6 +136,9 @@ type Config struct {
 	// HostSpoolDir enables name, time zone and time servers: the private 0700
 	// directory shared with the root helper urbackupos-host.
 	HostSpoolDir string `json:"host_spool_dir,omitempty"`
+	// DiskHealthFile is the status of the root helper urbackupos-disks: what the
+	// disks report about themselves (SMART). The server only reads it.
+	DiskHealthFile string `json:"disk_health_file,omitempty"`
 	// JournalSocket enables the system journal page: the socket of the reader
 	// urbackupos-journal, which alone may read the journal.
 	JournalSocket string `json:"journal_socket,omitempty"`
@@ -459,6 +462,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			browser.accounts = true
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
+		if cfg.DiskHealthFile != "" && !filepath.IsAbs(cfg.DiskHealthFile) {
+			return nil, errors.New("disk health file must be an absolute path")
+		}
+		browser.diskHealthFile = cfg.DiskHealthFile
 		if cfg.PoolSpoolDir != "" {
 			if browser.poolSpool, err = newPoolHandoff(cfg.PoolSpoolDir, cfg.PoolMountRoot); err != nil {
 				return nil, err
