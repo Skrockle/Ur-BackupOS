@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -536,4 +537,124 @@ func TestServerShowsPlansAndEndsForARestart(t *testing.T) {
 		t.Fatal("state still locked after the restart request", err)
 	}
 	again.Close()
+}
+
+// A computer that is switched off keeps its offer for up to a day. Without a
+// released key it cannot have started, so the offer must not delay a new plan.
+func TestOfferWithoutReleasedKeyReturnsToTheQueue(t *testing.T) {
+	store := agentDispatchEvidenceStore(t)
+	agentDispatchEnroll(t, store)
+	ctx := context.Background()
+	registry, _ := agentDispatchRegistry(t, agentDispatchDailyRegistration("agent"))
+	service := agentDispatchTestService(t, store, registry, 0)
+	if err := store.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	for until := time.Now().Add(10 * time.Second); agentDispatchInventory(t, store)[0].State != "running"; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(until) {
+			t.Fatal("backup not offered")
+		}
+	}
+	store.PauseIntake()
+	service.mu.Lock()
+	for _, renewal := range service.renew {
+		renewal.grant = grantDelivered
+	}
+	service.mu.Unlock()
+	service.recallUnstarted(ctx)
+	if idle, err := store.Idle(ctx); err != nil || idle {
+		t.Fatal("backup with a released key recalled", err)
+	}
+	service.mu.Lock()
+	for _, renewal := range service.renew {
+		renewal.grant = grantOpen
+	}
+	service.mu.Unlock()
+	service.recallUnstarted(ctx)
+	if idle, err := store.Idle(ctx); err != nil || !idle {
+		t.Fatal("offer without a released key still blocks the restart", err)
+	}
+	if job := agentDispatchInventory(t, store)[0]; job.State != "queued" || job.Attempt != 0 || job.ExecutionID != "" {
+		t.Fatal("recalled backup lost an attempt", job.State, job.Attempt)
+	}
+	dir := store.Directory()
+	if err := errors.Join(service.Close(), store.Close()); err != nil {
+		t.Fatal(err)
+	}
+	again, err := state.Open(ctx, dir)
+	if err != nil {
+		t.Fatal("state rejected after the recall", err)
+	}
+	again.Close()
+}
+
+// An offer holds the locks of its computer and its target. A computer that is
+// switched off must not get one: its restore and other computers would wait.
+func TestOnlyPresentComputersGetOffers(t *testing.T) {
+	store := agentDispatchEvidenceStore(t)
+	agentDispatchEnroll(t, store)
+	ctx := context.Background()
+	registry, _ := agentDispatchRegistry(t, agentDispatchDailyRegistration("agent"))
+	service := agentDispatchTestService(t, store, registry, 0)
+	clock := time.Now()
+	var mu sync.Mutex
+	service.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return clock }
+	service.presence = time.Minute
+	service.poll = time.Hour // passes run by hand below
+	if err := store.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close()
+	check := func(step, want string) {
+		t.Helper()
+		if err := service.pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if job := agentDispatchInventory(t, store)[0]; job.State != want {
+			t.Fatalf("%s: %s, want %s", step, job.State, want)
+		}
+	}
+	silent := func() {
+		mu.Lock()
+		clock = clock.Add(service.presence + time.Second)
+		mu.Unlock()
+	}
+	check("never seen", "queued")
+	service.present("other")
+	check("another computer seen", "queued")
+	service.present("agent")
+	check("seen", "running")
+	// The claim must still be valid when it goes back: renew it by hand,
+	// because the clock of this test jumps.
+	service.mu.Lock()
+	var held *agentDispatchRenewal
+	for _, renewal := range service.renew {
+		held = renewal
+	}
+	service.mu.Unlock()
+	if _, err := store.RenewClaim(ctx, held.claim, service.now().UTC(), 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	service.mu.Lock()
+	held.grant = grantDelivered
+	service.mu.Unlock()
+	silent()
+	check("silent with a released key", "running")
+	service.mu.Lock()
+	held.grant = grantOpen
+	service.mu.Unlock()
+	check("silent without a key", "queued")
+	mu.Lock()
+	clock = clock.Add(6 * time.Second) // pause of a returned job
+	mu.Unlock()
+	check("still silent", "queued")
+	service.present("agent")
+	check("back again", "running")
 }

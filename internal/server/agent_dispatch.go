@@ -37,6 +37,7 @@ const (
 	grantOpen = iota
 	grantInFlight
 	grantDelivered
+	grantRecalled
 )
 
 // agentDispatchRenewal is the in-memory record of one execution this owner
@@ -70,6 +71,10 @@ type agentDispatchService struct {
 	renewing sync.WaitGroup
 	// vaultIdentity is the controller vault key file; empty disables grants.
 	vaultIdentity string
+	// presence limits offers to agents that asked for work within this time;
+	// zero offers to every registered agent.
+	presence time.Duration
+	seen     map[string]time.Time
 }
 
 func validAgentDispatchLimits(c AgentDispatch) bool {
@@ -294,6 +299,19 @@ func (s *agentDispatchService) run(ctx context.Context) error {
 // owner keeps pools, resource locks, admission and the recovery barrier in
 // force. A corrupted state stops the owner instead of guessing.
 func (s *agentDispatchService) pass(ctx context.Context) error {
+	scope := s.scope
+	if s.presence > 0 {
+		s.recall(ctx, func(c state.Claim) bool { return !s.isPresent(c.PolicyID) })
+		scope.PolicyIDs = nil
+		for _, id := range s.scope.PolicyIDs {
+			if s.isPresent(id) {
+				scope.PolicyIDs = append(scope.PolicyIDs, id)
+			}
+		}
+		if len(scope.PolicyIDs) == 0 {
+			return nil
+		}
+	}
 	sample := load.Sample{}
 	if source := load.NewHostSource(); source != nil {
 		if measured, err := source.Sample(ctx); err == nil {
@@ -302,7 +320,7 @@ func (s *agentDispatchService) pass(ctx context.Context) error {
 	}
 	for n := 0; n < s.workers; n++ {
 		at := s.now().UTC()
-		claim, err := s.store.ClaimNextObservedScoped(ctx, at, s.workers, s.lease, sample, s.scope)
+		claim, err := s.store.ClaimNextObservedScoped(ctx, at, s.workers, s.lease, sample, scope)
 		if errors.Is(err, state.ErrNoJob) {
 			return nil
 		}
@@ -344,6 +362,67 @@ func (s *agentDispatchService) release(ctx context.Context, c state.Claim) {
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_ = s.store.Resolve(persist, c, s.now().UTC(), state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Absent, Quiescent: true, NotStarted: true})
+}
+
+// recallUnstarted returns every offer whose repository key was never released
+// to the queue. Without that key the agent cannot have started. The grant is
+// closed first, under the lock that a release takes as well.
+func (s *agentDispatchService) recallUnstarted(ctx context.Context) {
+	s.recall(ctx, func(state.Claim) bool { return true })
+}
+
+// present notes that an authenticated agent asked for work.
+func (s *agentDispatchService) present(agentID string) {
+	if s == nil || s.presence <= 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.policies {
+		if b.AgentID() == agentID {
+			if s.seen == nil {
+				s.seen = map[string]time.Time{}
+			}
+			s.seen[agentID] = s.now()
+			return
+		}
+	}
+}
+
+func (s *agentDispatchService) isPresent(policy string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.policies[policy]
+	at, ok := s.seen[b.AgentID()]
+	return ok && s.now().Sub(at) < s.presence
+}
+
+func (s *agentDispatchService) recall(ctx context.Context, selected func(state.Claim) bool) {
+	s.mu.Lock()
+	var candidates []*agentDispatchRenewal
+	for _, renewal := range s.renew {
+		candidates = append(candidates, renewal)
+	}
+	s.mu.Unlock()
+	chosen := map[*agentDispatchRenewal]bool{}
+	for _, renewal := range candidates {
+		chosen[renewal] = selected(renewal.claim)
+	}
+	s.mu.Lock()
+	var open []*agentDispatchRenewal
+	for _, renewal := range s.renew {
+		if chosen[renewal] && renewal.grant == grantOpen {
+			renewal.grant = grantRecalled
+			open = append(open, renewal)
+		}
+	}
+	s.mu.Unlock()
+	for _, renewal := range open {
+		renewal.cancel()
+		c := renewal.claim
+		// On an error the claim runs out with its lease and is reconciled.
+		_ = s.store.DeferUnstarted(ctx, c, s.now().UTC(), state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Absent, Quiescent: true, NotStarted: true})
+	}
 }
 
 // reconcile handles a reconciling execution. Without the explicitly configured

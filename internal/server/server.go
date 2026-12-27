@@ -547,6 +547,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				return
 			}
 			if r.URL.Path == "/api/v1/agent/offers" {
+				dispatch.present(principal.ID)
 				serveAgentOffers(w, r, persistent, fp)
 			} else if r.URL.Path == "/api/v1/agent/grant" {
 				serveAgentGrant(w, r, persistent, dispatch, fp)

@@ -123,6 +123,9 @@ func (o *agentPlanOwner) run(ctx context.Context) error {
 	ticker := time.NewTicker(o.poll)
 	defer ticker.Stop()
 	for {
+		if o.services.dispatch != nil {
+			o.services.dispatch.recallUnstarted(ctx)
+		}
 		if o.idle(ctx) {
 			return ErrRestart
 		}

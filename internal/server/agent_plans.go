@@ -54,6 +54,8 @@ const (
 	planMaxRun   = 24 * time.Hour
 	planVerify   = time.Hour
 	planRecovery = time.Minute
+	// planPresence is far above the poll interval of a set-up computer.
+	planPresence = 5 * time.Minute
 )
 
 // planRecord is the content of one bundle: identifiers, digests, the storage
@@ -503,6 +505,7 @@ func (out *planServices) assemble(cfg Config, store *state.Store, witness *audit
 	if out.dispatch, err = newAgentDispatchFrom(shared, store, registry); err != nil {
 		return err
 	}
+	out.dispatch.presence = planPresence
 	limits := c.profile(cfg, plans[0].record).LocalJobs
 	service.adapter = newRoutedJobAdapter(router, owned...)
 	service.runner = &jobs.Runner{Store: store, Adapter: router, Workers: limits.Workers, OperationTimeout: time.Duration(limits.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(limits.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(limits.RecoveryMillis) * time.Millisecond}
