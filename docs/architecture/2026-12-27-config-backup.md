@@ -98,5 +98,6 @@ Offen, siehe Schritt 2. Vor dem Bau zu klären:
 
 - Wie der Abgleich neuere Sicherungen findet, die der alte Stand nicht kennt, und ob sie danach auswählbar sind.
 - Ob die Freigabe der Rechner eine Schemaänderung braucht. Falls ja, ist es Schema 25.
-- Was mit offenen Wiederherstellungen auf dem Server geschieht: Ihre Zielordner enthalten wiederhergestellte Dateien und kommen nicht in die Datei, der Abgleich beim Start verlangt sie aber.
+- **Pläne lassen sich nicht einfach kopieren.** Das Wiederherstellungsziel jedes Plans ist an Gerätenummer und Inode seines Ordners gebunden (`privatefs.DirectoryIdentity`). Auf einer neuen Systemplatte stimmt beides nicht, der Plan wäre gesperrt. Die Datei enthält deshalb je Plan nur `plan` und `registry`; Ziel und Wiederherstellungslaufzeit legt das Zurückspielen neu an. Dafür braucht `internal/server/agent_plans.go` eine eigene Funktion.
+- Wiederherstellungen, die beim Sichern offen waren, gehören zum alten Ziel. Sie müssen nach dem Zurückspielen nachweisbar als nicht ausgeführt enden, statt alle Aufträge anzuhalten.
 - `deploy/appliance/systemd/rustfs.service` und `urbackupos-pool-open.service` bleiben unverändert; der Helfer startet sie nur.
