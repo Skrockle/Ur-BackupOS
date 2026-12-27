@@ -39,6 +39,7 @@ type setupFixture struct {
 	enrolled map[string]bool
 	loseNext bool
 	enrolls  int
+	away     int // requests that get no answer first
 }
 
 func newSetupFixture(t *testing.T) *setupFixture {
@@ -73,6 +74,10 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sum := sha256.Sum256(r.TLS.PeerCertificates[0].Raw)
 		peer := hex.EncodeToString(sum[:])
+		if f.away > 0 {
+			f.away--
+			panic(http.ErrAbortHandler)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/identities/enroll":
@@ -166,6 +171,23 @@ func TestPrepareKeepsKeysAndPrintsNoSecret(t *testing.T) {
 	}
 	if err := run(context.Background(), []string{"prepare", "--dir", dir}, io.Discard); err == nil {
 		t.Fatal("incomplete key bundle accepted")
+	}
+}
+
+// The server starts again when it takes over the plan of a new computer, which
+// is just when its setup file is used.
+func TestInstallWaitsForTheServerToComeBack(t *testing.T) {
+	f := newSetupFixture(t)
+	f.away = 4
+	if err := f.install(t); err != nil || f.enrolls != 1 || f.away != 0 {
+		t.Fatal(err, f.enrolls, f.away)
+	}
+	defer func(before time.Duration) { connectPatience = before }(connectPatience)
+	connectPatience = 0
+	f = newSetupFixture(t)
+	f.away = 1000
+	if err := f.install(t); err == nil {
+		t.Fatal("connected without a server")
 	}
 }
 

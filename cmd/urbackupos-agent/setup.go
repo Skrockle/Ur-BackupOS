@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"time"
 
 	"ur-backupos/internal/agentclient"
 	"ur-backupos/internal/agentsetup"
@@ -219,11 +220,14 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 		return errors.New("certificate expired or not issued for this computer")
 	}
 	defer client.Close()
-	if client.Enroll(ctx, s.Token) != nil {
+	if client.Enroll(ctx, s.Token, connectPatience) != nil {
 		return errors.New("server not reachable or the setup file has expired")
 	}
 	return replacePrivate(p.config(), want)
 }
+
+// connectPatience covers the restart of the server and of its storage.
+var connectPatience = 45 * time.Second
 
 func computerConfig(p setupPaths, engineDigest string, s agentsetup.Setup) agentConfig {
 	launcher, engine := p.at("tools/urbackupos-source-exec-"+s.LauncherSHA256), p.at("tools/restic-"+engineDigest)
