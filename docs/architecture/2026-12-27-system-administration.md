@@ -70,7 +70,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 3. Name, Zeitzone und Zeit
 
 - Name (ein DNS-Label), Zeitzone aus der Liste des Systems, bis zu vier Zeitserver oder die Vorgabe. chrony liest eigene Server aus einem [`sourcedir`](https://chrony-project.org/doc/4.8/chrony.conf.html).
-- Die Seite zeigt Abweichung und Zustand der Zeit. Das zählt, weil Anmeldung (TOTP), Zertifikate, Zeitpläne und Schutzfristen an der Uhr hängen. Die Uhr von Hand stellen gibt es nicht.
+- Die Seite zeigt Abweichung und Zustand der Zeit. Das zählt, weil Anmeldung (TOTP), Zertifikate, Zeitpläne und Schutzfristen an der Uhr hängen. Die Uhr von Hand stellen gibt es nicht. [Umgesetzt](2026-12-27-name-and-time.md).
 
 ### 4. Benutzer
 

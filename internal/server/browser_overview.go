@@ -291,6 +291,11 @@ func (b *browserUI) openPoints(v browserView) []browserSetupStep {
 			open = append(open, step)
 		}
 	}
+	if b.hostSetup != nil && v.CanManage {
+		if clock, ok := b.hostSetup.clock(); ok && !clock.Synchronized {
+			open = append(open, browserSetupStep{Label: v.Text("Uhr"), Detail: v.Text("Nicht synchron"), Href: "/admin/system/host"})
+		}
+	}
 	if b.plans == nil || !v.CanConnect {
 		return open
 	}

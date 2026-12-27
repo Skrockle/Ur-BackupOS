@@ -27,7 +27,7 @@ import (
 const spoolDir = "/var/lib/urbackupos-power"
 
 // busyUnits must be at rest: an interrupted run would leave work half done.
-var busyUnits = []string{"urbackupos-pool.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-network.service", "urbackupos-firewall.service", "urbackupos-setup.service"}
+var busyUnits = []string{"urbackupos-pool.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-network.service", "urbackupos-firewall.service", "urbackupos-host.service", "urbackupos-setup.service"}
 
 type host struct {
 	spool, bootID string

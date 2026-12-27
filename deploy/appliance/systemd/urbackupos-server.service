@@ -25,13 +25,17 @@ UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/ubos/server /var/lib/urbackupos-firewall /var/lib/urbackupos-network /var/lib/urbackupos-pool /var/lib/urbackupos-pool-source /var/lib/urbackupos-power /var/lib/urbackupos-quota
+ReadWritePaths=/srv/ubos/server /var/lib/urbackupos-firewall /var/lib/urbackupos-host /var/lib/urbackupos-network /var/lib/urbackupos-pool /var/lib/urbackupos-pool-source /var/lib/urbackupos-power /var/lib/urbackupos-quota
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true
 ProtectControlGroups=true
-ProtectClock=true
+# Statt ProtectClock: Das sperrt auch das Lesen des Zeitzustands (adjtimex). Ohne
+# CAP_SYS_TIME kann der Dienst die Uhr weiterhin nicht stellen.
+CapabilityBoundingSet=~CAP_SYS_TIME CAP_WAKE_ALARM
+DevicePolicy=closed
+DeviceAllow=char-rtc r
 ProtectHostname=true
 RestrictSUIDSGID=true
 RestrictRealtime=true
