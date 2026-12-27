@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 	"ur-backupos/internal/jobs"
-	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/restoretarget"
 	"ur-backupos/internal/state"
@@ -66,7 +65,7 @@ func (a *Adapter) restoreDestination(ctx context.Context, c state.Claim) (state.
 	}
 	return request, restorebinding.Binding{}, ErrIdentity
 }
-func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof restoreEvidence, e *RestoreExecution, resultErr error) {
+func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim, startup *startupPoints) (proof restoreEvidence, e *RestoreExecution, resultErr error) {
 	request, destination, err := a.restoreDestination(ctx, c)
 	if err != nil || !c.StartBeforeKnown || a.source == nil || !a.config.RestoreTargets || !a.manifest.RestoreTargets {
 		return proof, nil, ErrUncertain
@@ -96,11 +95,11 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 	if err != nil {
 		return proof, nil, err
 	}
-	digest, err := a.restorePointDigest(ctx, c, b, pointJob, request)
+	digest, err := a.restorePointDigest(ctx, c, b, pointJob, request, startup)
 	if err != nil {
 		return proof, nil, ErrUncertain
 	}
-	snapshots, err := a.rawDigests(ctx, b)
+	snapshots, err := a.evidenceDigests(ctx, c, b, startup)
 	if err != nil || verifyConfig(b) != nil || !nativeLocksAbsent(b) || snapshots[request.PointReference] != digest {
 		return proof, nil, ErrUncertain
 	}
@@ -132,16 +131,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 			box.Close()
 		}
 	}()
-	target, err := box.Root()
-	if err != nil {
-		return proof, nil, ErrUncertain
-	}
-	info, err := target.Stat(".")
-	if err != nil {
-		return proof, nil, ErrUncertain
-	}
-	identity, err := privatefs.DirectoryIdentity(info)
-	if err != nil || identity != start.TargetIdentity {
+	if !restoreBoxStarted(box, start) {
 		return proof, nil, ErrUncertain
 	}
 	e = &RestoreExecution{owner: a, start: start, plan: plan, target: box, observation: RestoreProcessObservation{ExecutionID: c.ExecutionID, Exit: 0, Started: true, Quiescent: true}}
@@ -171,21 +161,16 @@ func (p restoreEvidence) unchanged(journal string) bool {
 		return false
 	}
 	defer box.Close()
-	identity, err := restoreBoxIdentity(box)
-	return err == nil && identity == p.start.TargetIdentity
+	return restoreBoxStarted(box, p.start)
 }
-func restoreBoxIdentity(box *restoretarget.Box) (string, error) {
-	root, err := box.Root()
-	if err != nil {
-		return "", ErrUncertain
-	}
-	info, err := root.Stat(".")
-	if err != nil {
-		return "", ErrUncertain
-	}
-	return privatefs.DirectoryIdentity(info)
+
+// restoreBoxStarted reports whether the checked live box is the one the start
+// record names. The box recognizes its directory; the name binds the records.
+func restoreBoxStarted(box *restoretarget.Box, start restoreStartRecord) bool {
+	_, err := box.Root()
+	return err == nil && box.Identity() == start.TargetIdentity
 }
-func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]state.Claim) (map[string]restoreEvidence, error) {
+func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]state.Claim, startup *startupPoints) (map[string]restoreEvidence, error) {
 	accepted := map[string]restoreEvidence{}
 	observed := map[string]string{}
 	fenced := false
@@ -209,7 +194,7 @@ func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]st
 		if !ok || c.ExecutionID != execution {
 			return nil, ErrUncertain
 		}
-		proof, e, err := a.restoreEvidence(ctx, c)
+		proof, e, err := a.restoreEvidence(ctx, c, startup)
 		if err != nil {
 			destination, ended := a.endedRestorePrefix(ctx, c)
 			if !ended {
@@ -341,8 +326,7 @@ func endedRestoreJournal(journal string, destination restorebinding.Binding, sta
 		return false
 	}
 	defer box.Close()
-	identity, err := restoreBoxIdentity(box)
-	return err == nil && identity == start.TargetIdentity
+	return restoreBoxStarted(box, start)
 }
 
 func (a *Adapter) inspectRestore(ctx context.Context, claim state.Claim) (outcome state.Outcome, resultErr error) {
@@ -386,7 +370,7 @@ func (a *Adapter) inspectRestore(ctx context.Context, claim state.Claim) (outcom
 		outcome.NotStarted = true
 		return outcome, nil
 	}
-	proof, e, err := a.restoreEvidence(ctx, current)
+	proof, e, err := a.restoreEvidence(ctx, current, nil)
 	if err != nil {
 		a.fenceRestore(current.ExecutionID)
 		return outcome, atStage("evidence", jobs.ErrAdapterFenced)
