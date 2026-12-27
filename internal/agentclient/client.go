@@ -148,12 +148,19 @@ func (c *Client) Poll(ctx context.Context) ([]agentwire.Offer, error) {
 	}
 	return offers, nil
 }
+
+// Report sends one observation. The controller alone decides whether the
+// execution is still held: a run outlives the lease it was offered with, so the
+// lease of this offer says nothing about the end of the run.
 func (c *Client) Report(ctx context.Context, offer agentwire.Offer, status agentwire.Status) error {
-	encoded, e := json.Marshal([]agentwire.Offer{offer})
+	now := time.Now().UTC()
+	bound := offer
+	bound.LeaseUntil = now.Add(time.Minute)
+	encoded, e := json.Marshal([]agentwire.Offer{bound})
 	if e != nil {
 		return ErrTransport
 	}
-	if _, e = agentwire.DecodeOffers(encoded, c.binding, time.Now().UTC()); e != nil {
+	if _, e = agentwire.DecodeOffers(encoded, c.binding, now); e != nil {
 		return ErrTransport
 	}
 	data, e := json.Marshal(status)

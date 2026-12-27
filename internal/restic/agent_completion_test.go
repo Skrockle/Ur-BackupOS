@@ -115,6 +115,26 @@ func TestAgentCompletionBindsHostnameAndPath(t *testing.T) {
 	}
 }
 
+// An interrupted computer and a killed check of the server leave their locks
+// behind. Once no computer can write any more they hold nothing up; an
+// exclusive or unreadable lock still does.
+func TestSharedLocksEndWithTheClosedAccess(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	for content, want := range map[string]bool{
+		`{"time":"2026-12-27T11:59:00Z","exclusive":false}`:  true,
+		`{"time":"2026-12-27T13:00:00Z"}`:                    true,
+		`{"time":"2026-12-27T11:59:00Z","exclusive":true}`:   false,
+		`{"time":"2026-12-27T11:30:00Z","exclusive":true}`:   true,
+		`{"time":"2026-12-27T11:59:00Z","exclusive":"nope"}`: false,
+		`{"exclusive":false}`:                                false,
+		``:                                                   false,
+	} {
+		if staleLock([]byte(content), now, true) != want {
+			t.Errorf("lock %q: stale must be %v", content, want)
+		}
+	}
+}
+
 func TestOnlyAnExpiredLockIsStale(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	for content, want := range map[string]bool{
@@ -125,7 +145,7 @@ func TestOnlyAnExpiredLockIsStale(t *testing.T) {
 		`{"time":"yesterday"}`:            false,
 		``:                                false,
 	} {
-		if staleLock([]byte(content), now) != want {
+		if staleLock([]byte(content), now, false) != want {
 			t.Errorf("lock %q: stale must be %v", content, want)
 		}
 	}
