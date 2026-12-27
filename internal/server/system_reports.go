@@ -100,6 +100,10 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Neustart oder Ausschalten: abgebrochen")
 	case "power-failed":
 		return v.Text("Neustart oder Ausschalten: nicht ausgeführt")
+	case "certificate-server":
+		return v.Text("Serverzertifikat erneuern")
+	case "certificate-issuer":
+		return v.Text("Ausstellung für Rechner erneuern")
 	case "service-restart-server":
 		return v.Text("Dienst neu starten: Verwaltung und Aufträge")
 	case "service-restart-storage":

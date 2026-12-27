@@ -139,6 +139,10 @@ Quelle: [Benachrichtigungen](docs/architecture/2026-12-27-notifications.md). Nur
 
 Quelle: [Dienste](docs/architecture/2026-12-27-services-page.md). Nur Administratoren. Neustart nur für Verwaltung, Speicher und Uhrzeit. Bei Verwaltung und Speicher enden laufende Aufträge vorher; bis dahin lässt sich abbrechen. Es gibt immer nur einen offenen Neustart, egal ob Dienst, Update oder ganzes Gerät; die anderen Seiten verweisen darauf. Erfolg gilt erst, wenn der Dienst danach läuft.
 
+## Certificates contract
+
+Quelle: [Zertifikate](docs/architecture/2026-12-27-certificates-page.md). Nur Administratoren. Erneuern startet die Verwaltung nach laufenden Aufträgen neu; bis dahin gilt das alte Zertifikat, und die Seite sagt das. Die Ausstellung für Rechner braucht den Schlüssel vom Papier und einen App-Code; ein falscher Schlüssel ändert nichts. 30 Tage vor einem Ablauf führt die Übersicht einen offenen Punkt.
+
 ## Local measurement contract
 
 Quelle: [Kapazität und Systemleistung](docs/architecture/2026-12-27-local-measurements.md). „Frei“ ist, was Backups noch belegen können, nach Abzug der Parität. Die Zahl kommt aus den Dateisystemen der Datenplatten und sagt nichts darüber, ob der Speicherdienst läuft. Die Übersicht führt „Speicher“ als Einrichtungsschritt, bis es einen Pool gibt.

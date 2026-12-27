@@ -50,6 +50,7 @@ type browserUI struct {
 	network                *networkHandoff
 	power                  *powerHandoff
 	services               serviceReader
+	certificates           *certificateOwner
 	hostSetup              *hostHandoff
 	updates                *updateHandoff
 	restored               *restoredGate
@@ -95,6 +96,7 @@ type browserView struct {
 	Network                                                                *browserNetworkView
 	Power                                                                  *browserPowerView
 	Services                                                               *browserServicesView
+	Certificates                                                           *browserCertificatesView
 	Update                                                                 *browserUpdateView
 	Config                                                                 *browserConfigView
 	Notify                                                                 *browserNotifyView
@@ -271,7 +273,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Overview = false
 		v.Identity = nil
 		v.Restore = nil
-		v.Update, v.Power, v.Config, v.Services = nil, nil, nil, nil
+		v.Update, v.Power, v.Config, v.Services, v.Certificates = nil, nil, nil, nil, nil
 		v.Headline = ""
 		b.render(w, status, v)
 	}
@@ -371,6 +373,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			fields, known = configFormFields(r.URL.Path)
 		}
 		if !known {
+			fields, known = certificateFields(r.URL.Path)
+		}
+		if !known {
 			fields, known = notifyFields(r.URL.Path)
 		}
 		if !known {
@@ -424,6 +429,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/power" || strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
 		b.powerPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == certificatesPath || strings.HasPrefix(r.URL.Path, certificatesPath+"/") {
+		b.certificatesPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == servicesPath || strings.HasPrefix(r.URL.Path, servicesPath+"/") {

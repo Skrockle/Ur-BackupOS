@@ -290,7 +290,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if !filepath.IsAbs(c.RequestDir) || !filepath.IsAbs(c.IdentityFile) || !filepath.IsAbs(c.CertificateFile) || !cfg.ManagedIdentities {
 			return nil, errors.New("invalid client issuer configuration")
 		}
-		if issuer, err = pki.LoadIntermediate(c.RequestDir, c.IdentityFile, c.CertificateFile, roots, time.Now().UTC()); err != nil {
+		if issuer, err = loadIssuer(*c, roots, time.Now().UTC()); err != nil {
 			return nil, errors.New("client issuer rejected")
 		}
 	}
@@ -443,6 +443,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if err != nil {
 			return nil, err
 		}
+		browser.certificates = newCertificateOwner(cfg, acmeManager, roots)
 		browser.roots, browser.bindings, browser.agentEndpoint = roots, principals, cfg.AgentEndpoint
 		if cfg.StorageDiskObservation {
 			browser.diskObserver = lsblkRunner{}
@@ -523,15 +524,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			if browser.notify, err = newNotifier(cfg.NotifyDir, cfg.AgentPlans.VaultIdentity, browser); err != nil {
 				return nil, err
 			}
-			browser.notify.addCertificateFile("server", "Serverzertifikat", cfg.CertificateFile)
-			browser.notify.addCertificateFile("server-ca", "Zertifizierungsstelle der Appliance", cfg.ServerCAFile)
-			browser.notify.addCertificateFile("client-ca", "Zertifizierungsstelle der Rechner", cfg.ClientCAFile)
-			if cfg.ClientIssuer != nil {
-				browser.notify.addCertificateFile("issuer", "Ausstellung für Rechner", cfg.ClientIssuer.CertificateFile)
-			}
-			if acmeManager != nil {
-				browser.notify.addCertificate("web", "Webzertifikat", acmeManager.Current)
-			}
+			browser.notify.certificates = browser.certificates.list
 		}
 		if browser.config != nil {
 			browser.config.notify = browser.notify

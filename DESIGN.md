@@ -212,6 +212,10 @@ Die Seite „Updates“ zeigt immer nur den nächsten möglichen Schritt als Hau
 
 Eine Tabelle mit fester Reihenfolge: Dienst, Zustand als Wort, seit wann, Aktionen. Farbe trägt nur der Fehler. Automatische Neustarts stehen unter dem Zustand, sobald es welche gab. „Neu starten“ ist eine Nebenaktion je Zeile und führt immer über eine Rückfrage. Dienste ohne Neustart zeigen keinen gesperrten Knopf.
 
+## Zertifikate — 27 December 2026
+
+Eine Tabelle: Name, Zustand, gültig bis, Erneuerung, Aktionen. „Erneuern“ steht nur in der Zeile, die sich hier erneuern lässt; die Zertifizierungsstelle hat stattdessen „Herunterladen“. Wartet ein neues Zertifikat auf den Neustart, steht das als Hinweis darüber und in der Zeile. Das Formular mit dem Schlüssel vom Papier ist ein eigener Abschnitt am Ende.
+
 ## Konfiguration — 27 December 2026
 
 Die Seite „Konfiguration“ hat drei Bereiche: die Sicherungsdatei, die Prüfung des Papierschlüssels und das Zurückspielen. Liegt eine fertige Datei bereit, ist „Herunterladen“ mit Größe der Hauptknopf und „Neu erstellen“ tritt als `secondary` zurück. Während der Helfer arbeitet, steht dort nur der Zustand und „Aktualisieren“. Die Übersicht führt einen offenen Punkt mit Link, solange keine aktuelle Datei heruntergeladen wurde.

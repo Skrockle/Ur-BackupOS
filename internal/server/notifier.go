@@ -2,10 +2,7 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"os"
@@ -116,16 +113,11 @@ type notifyCondition struct {
 	Text       func(browserView) (title, detail string)
 }
 
-type notifyCertificate struct {
-	key, label string
-	read       func() (*x509.Certificate, error)
-}
-
 type notifier struct {
 	dir, identity string
 	ui            *browserUI
 	sender        notify.Sender
-	certificates  []notifyCertificate
+	certificates  []certificateEntry
 	now           func() time.Time
 	plans         func(context.Context) ([]notifyPlan, error)
 
@@ -147,33 +139,6 @@ func newNotifier(dir, identity string, ui *browserUI) (*notifier, error) {
 	n := &notifier{dir: dir, identity: identity, ui: ui, now: func() time.Time { return time.Now().UTC() }}
 	n.plans = n.storedPlans
 	return n, nil
-}
-
-func (n *notifier) addCertificateFile(key, label, path string) {
-	if path == "" {
-		return
-	}
-	n.certificates = append(n.certificates, notifyCertificate{key, label, func() (*x509.Certificate, error) {
-		data, err := spool.Read(path, 64<<10)
-		if err != nil {
-			return nil, err
-		}
-		block, _ := pem.Decode(data)
-		if block == nil || block.Type != "CERTIFICATE" {
-			return nil, errors.New("no certificate")
-		}
-		return x509.ParseCertificate(block.Bytes)
-	}})
-}
-
-func (n *notifier) addCertificate(key, label string, current func() *tls.Certificate) {
-	n.certificates = append(n.certificates, notifyCertificate{key, label, func() (*x509.Certificate, error) {
-		c := current()
-		if c == nil || len(c.Certificate) == 0 {
-			return nil, errors.New("no certificate")
-		}
-		return x509.ParseCertificate(c.Certificate[0])
-	}})
 }
 
 func (n *notifier) settings() (notifySettings, error) {
