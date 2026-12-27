@@ -60,7 +60,7 @@ Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ei
 
 ## Nachweis und Freigabe
 
-- `TestTenYearsOfEightComputersFit`: 29 200 Sicherungen und 262 800 Tresorereignisse öffnen, lesen, kopieren. Auf dem Entwicklungsrechner: Öffnen 2 s, neuer Eintrag 13 ms, Nachweisseite 1 ms, Suche 0,2 s, Kopie 3 s.
+- `TestTenYearsOfEightComputersFit`: 29 200 Sicherungen und 262 800 Tresorereignisse öffnen, lesen, kopieren. Auf dem Entwicklungsrechner: Öffnen 2 s, neuer Eintrag 6 ms, Nachweisseite unter 1 ms, Suche 0,2 s, Kopie 3 s.
 - `TestFullLedgerKeepsRoomForPeople`, `TestRejectedCallersCannotFillTheLedger`, `TestLoudRequesterHidesNobody`, `TestHeldDenialsSurviveARestart`, `TestManyRequestersShareEntries`, `TestScreenNamesAFullLog`, `TestAuditPagesReachEveryEntry`, `TestLedgerUsageWarnsAndEstimates`, `TestStateFileGrowsWithinItsLimit`, `TestRecentSchemasMigrateToCurrent` (jetzt mit 24), `TestSnapshotListOfTenYears`.
 - Die Zeilen sind nachgestellt, ihre Zahl je Sicherung stammt aus 97 Aufträgen im Labor (neun Ereignisse).
 - Virtuelle Appliance (zwei Kerne, 3 GB, acht Platten), echte Pläne und Wiederherstellungen, dazu zehn Jahre nachgestellter Inhalt:
@@ -71,6 +71,6 @@ Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ei
   | Start bis zum ersten Auftrag | 15 s | 20 s (vorher 30 s) |
   | Last im Leerlauf | nicht messbar | nicht messbar (vorher 24 %) |
 
-  Anmeldung mit Code 1,7 s, Übersicht 0,4 s, Aufträge 0,3 s, Protokollseite 0,05 s, Suche darin 0,3 s. Auf dem Entwicklungsrechner: Auftrag vergeben 20 ms, Schlüssel ausgeben 3 ms.
+  Anmeldung mit Code 1,7 s, Übersicht 0,4 s, Aufträge 0,3 s, Protokollseite 0,05 s, Suche darin 0,3 s. Auf dem Entwicklungsrechner: Auftrag vergeben 2 ms (vorher 20 ms), Schlüssel ausgeben 3 ms.
 - Dafür wurde nur das Serverprogramm in ein älteres Image gesetzt, kein neues Image gebaut. Keine Betriebsfreigabe.
 - Rückfall: nur mit der Kopie von vor der Umstellung.
