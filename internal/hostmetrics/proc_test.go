@@ -85,3 +85,12 @@ func TestLocalSamplerKeepsMissingValuesUnknown(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestIOWaitWithoutPressureAccounting(t *testing.T) {
+	dir := t.TempDir()
+	procFiles(t, dir, map[string]string{"stat": "cpu  0 0 0 0 600 0 0 0 0 0\ncpu0 0 0 0 0 300 0 0 0 0 0\ncpu1 0 0 0 0 300 0 0 0 0 0\n"})
+	r, err := Local{Proc: dir}.read(time.Unix(1000, 0))
+	if err != nil || r.IOWaitingSeconds == nil || *r.IOWaitingSeconds != 3 {
+		t.Fatalf("%v %v", r.IOWaitingSeconds, err)
+	}
+}

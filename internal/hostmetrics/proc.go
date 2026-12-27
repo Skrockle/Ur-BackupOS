@@ -58,6 +58,8 @@ func number(dst **float64, s string, unit float64) {
 
 func (l Local) read(at time.Time) (Raw, error) {
 	raw := Raw{At: at, Devices: map[string]DiskBytes{}}
+	var ioWait *float64
+	cpus := 0
 	for _, f := range l.lines("stat") {
 		switch {
 		case f[0] == "cpu" && len(f) >= 9:
@@ -69,6 +71,9 @@ func (l Local) read(at time.Time) (Raw, error) {
 					number(&raw.CPUIdle, s, 1.0/userHZ)
 				}
 			}
+			number(&ioWait, f[5], 1.0/userHZ)
+		case strings.HasPrefix(f[0], "cpu"):
+			cpus++
 		case f[0] == "btime" && len(f) == 2:
 			number(&raw.BootTime, f[1], 1)
 		}
@@ -114,6 +119,11 @@ func (l Local) read(at time.Time) (Raw, error) {
 		if total, ok := strings.CutPrefix(f[len(f)-1], "total="); ok && f[0] == "some" {
 			number(&raw.IOWaitingSeconds, total, 1e-6)
 		}
+	}
+	// Rocky's kernel starts without pressure accounting; the share of
+	// processor time spent waiting for disks says the same more coarsely.
+	if raw.IOWaitingSeconds == nil && ioWait != nil && cpus > 0 {
+		add(&raw.IOWaitingSeconds, *ioWait/float64(cpus))
 	}
 	if l.Root != nil {
 		if used, size, err := l.Root(); err == nil && size > 0 && used <= size {

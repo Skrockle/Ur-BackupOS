@@ -24,6 +24,8 @@ Systemleistung:
 1. node_exporter in das Image aufnehmen. Das Paket liegt nicht in Rocky BaseOS, bräuchte eigene Pflege und einen weiteren Dienst mit Netzanschluss. Verworfen.
 2. **Gewählt:** Der Server liest `/proc/stat`, `meminfo`, `loadavg`, `net/dev`, `diskstats` und `pressure/io` alle 30 Sekunden selbst. Das sind für jeden lesbare Dateien. Der Verlauf von 60 Minuten bleibt im Arbeitsspeicher.
 
+Der Kernel von Rocky startet ohne Druckmessung (`pressure/io`). Dann zeigt „I/O-Wartezeit“ den Anteil der Prozessorzeit, der auf Platten wartet.
+
 Der Eintrag `local_metrics` gehört zu den festen Einstellungen der Appliance. `host_metrics` für einen vorhandenen node_exporter bleibt möglich und hat Vorrang. Den Durchsatz je Datenplatte ordnet die Gerätenummer des eingehängten Dateisystems zu.
 
 ## Verpflichtende Sicherheitsbewertung
@@ -40,4 +42,6 @@ Der Eintrag `local_metrics` gehört zu den festen Einstellungen der Appliance. `
 ## Nachweis und Freigabe
 
 - Tests: gleiche und ungleiche Platten, eine fehlende, eine unlesbare und zu viele fehlende Platten; Kernelwerte, Raten, zurückgesetzte Zähler und fehlende Dateien.
+- Appliance-Image in qemu mit acht Platten zu 8 GB: „Pool wird angelegt“ beim Anlegen, danach 49,9 GB von 51,0 GB frei, Seriennummern, Durchsatz und Systemleistung ohne Handarbeit. Nach einem Start ohne eine Platte steht dort „Eine Platte fehlt, Platz s3“.
+- Die Seriennummer einer fehlenden Platte erscheint erst, wenn die Platzliste des Pools sie liefert.
 - Offen: Temperatur und SMART.
