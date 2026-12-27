@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS restart or power off request from the console
+
+[Path]
+PathChanged=/var/lib/urbackupos-power/request.json
+Unit=urbackupos-power.service
+
+[Install]
+WantedBy=multi-user.target

@@ -14,9 +14,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +24,7 @@ import (
 
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/networkprov"
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -51,7 +49,8 @@ type request struct {
 }
 
 type status struct {
-	State     string              `json:"state"` // default | saved | trial | reverted | failed
+	Actor     string              `json:"actor,omitempty"` // who asked for it
+	State     string              `json:"state"`           // default | saved | trial | reverted | failed
 	Config    networkprov.Config  `json:"config"`
 	Digest    string              `json:"digest"`
 	Address   string              `json:"address,omitempty"`
@@ -92,60 +91,9 @@ func (runner) Run(ctx context.Context, name string, args ...string) ([]byte, err
 
 func main() { os.Exit(run(os.Args[1:], appliance, runner{}, time.Now().UTC(), os.Stderr)) }
 
-func readFile(path string, limit int64) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return nil, errors.New("not a small regular file")
-	}
-	return io.ReadAll(io.LimitReader(f, limit))
-}
-
-// writeFile creates a new file exclusively under a random name and renames it
-// over the target, so a symlink at the target is replaced, not followed.
-func writeFile(path string, value any, mode os.FileMode) error {
-	data, err := json.Marshal(value)
-	if err != nil {
-		return err
-	}
-	suffix := make([]byte, 8)
-	if _, err = rand.Read(suffix); err != nil {
-		return err
-	}
-	tmp := path + "." + hex.EncodeToString(suffix) + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|oNoFollow, mode)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(append(data, '\n'))
-	if err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(tmp, path)
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	dir, err := os.Open(filepath.Dir(path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
-}
-
 // readSaved returns nil without a saved setup and an error for a broken one.
 func readSaved(path string) (*networkprov.Config, error) {
-	data, err := readFile(path, 4<<10)
+	data, err := spool.Read(path, 4<<10)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -179,7 +127,7 @@ func run(args []string, l layout, r networkprov.Runner, now time.Time, stderr io
 		st.State, st.ExpiresAt, st.Error = "failed", nil, err.Error()
 		fmt.Fprintln(stderr, "error:", err)
 	}
-	if writeErr := writeFile(filepath.Join(l.spool, "status.json"), st, 0o644); writeErr != nil {
+	if writeErr := spool.Write(filepath.Join(l.spool, "status.json"), st, 0o644); writeErr != nil {
 		fmt.Fprintln(stderr, "error: status not written")
 		return 1
 	}
@@ -208,10 +156,15 @@ func restore(l layout) (status, error) {
 	return status{State: "saved", Config: *saved, Digest: networkprov.Digest(*saved), Saved: saved}, nil
 }
 
-func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (status, error) {
+func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (st status, err error) {
 	ctx := context.Background()
-	data, err := readFile(filepath.Join(l.spool, "request.json"), 4<<10)
+	data, err := spool.Read(filepath.Join(l.spool, "request.json"), 4<<10)
 	var req request
+	defer func() {
+		if identifiers.Valid(req.Actor) {
+			st.Actor = req.Actor
+		}
+	}()
 	if err != nil || strictjson.Decode(data, &req) != nil || !identifiers.Valid(req.Actor) {
 		return status{}, errors.New("invalid request")
 	}
@@ -243,7 +196,7 @@ func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (st
 		}
 		// A little earlier than NetworkManager, whose clock already runs.
 		expires := time.Now().UTC().Add((networkprov.TrialSeconds - 3) * time.Second)
-		if err = writeFile(l.trial, trialRecord{Trial: trial, Digest: st.Digest, ExpiresAt: expires}, 0o600); err != nil {
+		if err = spool.Write(l.trial, trialRecord{Trial: trial, Digest: st.Digest, ExpiresAt: expires}, 0o600); err != nil {
 			_ = networkprov.Revert(ctx, r, l.profiles, trial)
 			return st, errors.New("trial record not written")
 		}
@@ -262,7 +215,7 @@ func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (st
 		if err = networkprov.Confirm(ctx, r, l.profiles, record.Trial); err != nil {
 			return st, err
 		}
-		if err = writeFile(l.saved, record.Trial.Config, 0o600); err != nil {
+		if err = spool.Write(l.saved, record.Trial.Config, 0o600); err != nil {
 			return st, errors.New("the new address is active but not saved; it is gone after a restart")
 		}
 		st.State, st.Saved = "saved", &st.Config
@@ -273,7 +226,7 @@ func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (st
 
 func readTrial(path string, now time.Time) (trialRecord, error) {
 	var record trialRecord
-	data, err := readFile(path, 4<<10)
+	data, err := spool.Read(path, 4<<10)
 	if err != nil || strictjson.Decode(data, &record) != nil || !now.Before(record.ExpiresAt) {
 		return trialRecord{}, errors.New("no running trial")
 	}

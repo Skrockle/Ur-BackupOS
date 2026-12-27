@@ -84,7 +84,7 @@ func TestApplyConfirmAndSystemStart(t *testing.T) {
 	if code, st = ask(t, l, nm, request{Action: "confirm", Actor: "admin", Digest: "other"}, now); code == 0 {
 		t.Fatal("confirmed another setup", st)
 	}
-	if code, st = ask(t, l, nm, request{Action: "confirm", Actor: "admin", Digest: digest}, now); code != 0 || st.State != "saved" || st.Saved == nil || st.Saved.Address != wanted.Address {
+	if code, st = ask(t, l, nm, request{Action: "confirm", Actor: "other", Digest: digest}, now); code != 0 || st.Actor != "other" || st.State != "saved" || st.Saved == nil || st.Saved.Address != wanted.Address {
 		t.Fatal(code, st)
 	}
 	if code, _ = ask(t, l, nm, request{Action: "confirm", Actor: "admin", Digest: digest}, now); code == 0 {

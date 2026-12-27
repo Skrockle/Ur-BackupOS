@@ -12,11 +12,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"math/big"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"ur-backupos/internal/access"
@@ -238,7 +236,7 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	if err = privatefs.CreateBundle(path(applianceTLSBundle), applianceTLSKind, map[string][]byte{"server.pem": certPEM, "server-key.pem": keyPEM}); err != nil {
 		return report, "", err
 	}
-	password, err := onetimePassword()
+	password, err := state.OnetimePassword()
 	if err != nil {
 		return report, "", err
 	}
@@ -274,7 +272,9 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		QuotaSpoolDir: "/var/lib/urbackupos-quota",
 		// Address of the appliance through the root helper urbackupos-network.
 		NetworkSpoolDir: "/var/lib/urbackupos-network",
-		AgentPlans:      &plans,
+		// Restart and power off through the root helper urbackupos-power.
+		PowerSpoolDir: "/var/lib/urbackupos-power",
+		AgentPlans:    &plans,
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),
@@ -302,25 +302,6 @@ func firstCertificate(data []byte) (*x509.Certificate, error) {
 
 func pemBlock(kind string, der []byte) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: kind, Bytes: der})
-}
-
-// onetimePassword has 100 bits of entropy in four groups of five characters
-// without look-alikes, so it can be typed from the screen.
-func onetimePassword() (string, error) {
-	const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
-	var b strings.Builder
-	limit := big.NewInt(int64(len(alphabet)))
-	for i := 0; i < 20; i++ {
-		if i > 0 && i%5 == 0 {
-			b.WriteByte('-')
-		}
-		n, err := rand.Int(rand.Reader, limit)
-		if err != nil {
-			return "", errors.New("generate password")
-		}
-		b.WriteByte(alphabet[n.Int64()])
-	}
-	return b.String(), nil
 }
 
 func writeNewPrivateFile(name string, data []byte) error {

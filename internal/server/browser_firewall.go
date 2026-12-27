@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/firewallprov"
+	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -117,7 +118,7 @@ func parseNetworks(text string) []string {
 	return out
 }
 
-func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	if !v.CanManage {
 		fail(http.StatusForbidden, "Die Firewall-Einrichtung benötigt Administratorrechte.")
 		return
@@ -144,6 +145,9 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v brows
 			} else if !clientInPolicy(st.Policy, r.RemoteAddr) {
 				v.Error = "Bestätigen geht nur über einen der neuen Zugänge. Die Konsole in einem neuen Tab über das neue Netz öffnen."
 				status = http.StatusConflict
+			} else if b.store.RequestSystemChange(r.Context(), c, state.SystemChange{Subject: "firewall-confirm"}) != nil {
+				v.Error = systemNotRecorded
+				status = http.StatusServiceUnavailable
 			} else if err := h.writeRequest("confirm", st.Policy, st.Digest); err != nil {
 				v.Error = "Anfrage konnte nicht abgelegt werden."
 				status = http.StatusServiceUnavailable
@@ -162,6 +166,9 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, v brows
 			case err != nil:
 				v.Error = "Die Angaben sind ungültig. Netze als CIDR eintragen, zum Beispiel 192.168.1.0/24."
 				status = http.StatusUnprocessableEntity
+			case b.store.RequestSystemChange(r.Context(), c, state.SystemChange{Subject: "firewall-apply"}) != nil:
+				v.Error = systemNotRecorded
+				status = http.StatusServiceUnavailable
 			case h.writeRequest("apply", plan.Policy, plan.Digest) != nil:
 				v.Error = "Anfrage konnte nicht abgelegt werden."
 				status = http.StatusServiceUnavailable

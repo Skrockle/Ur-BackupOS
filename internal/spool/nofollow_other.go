@@ -1,7 +1,7 @@
 //go:build !unix
 
-package main
+package spool
 
 // Without O_NOFOLLOW the regular-file check after open still applies; the
-// network helper only ships for Linux.
+// helpers only ship for Linux.
 const oNoFollow = 0

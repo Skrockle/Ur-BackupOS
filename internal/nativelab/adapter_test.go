@@ -690,6 +690,8 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 	// Schema 16 added retention.requested and the prune request table; the
 	// reconstructed historical schemas 9 and 12 predate both.
 	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'retention.requested'", "", 1)
+	// Schema 22 added the events for changes to the system itself.
+	definitions["vault_events"] = strings.Replace(definitions["vault_events"], ",'system.requested','system.completed'", "", 1)
 	if version == 9 {
 		definitions["vault_events"] = strings.Replace(definitions["vault_events"], "'restore.requested',", "", 1)
 	}
@@ -705,7 +707,7 @@ func nativeHistoricalJobSchema(t *testing.T, directory string, version int) {
 	}
 	// Schema 18 added the qualified per-policy file selection; the
 	// reconstructed historical schemas 9 and 12 predate it.
-	for _, extra := range []string{"db_backups", "catalog_requests", "retention_pins", "prune_requests", "policy_selection", "job_times"} {
+	for _, extra := range []string{"db_backups", "catalog_requests", "retention_pins", "prune_requests", "policy_selection", "job_times", "job_failures", "restore_abandons", "console_accounts"} {
 		if _, err := tx.Exec("DROP TABLE " + extra); err != nil {
 			t.Fatal(err)
 		}

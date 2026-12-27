@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/networkprov"
+	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -29,6 +30,7 @@ type networkHandoff struct {
 }
 
 type networkStatus struct {
+	Actor     string              `json:"actor"`
 	State     string              `json:"state"`
 	Config    networkprov.Config  `json:"config"`
 	Digest    string              `json:"digest"`
@@ -116,7 +118,7 @@ func (h *networkHandoff) webURL(host, address string) string {
 	return "https://" + net.JoinHostPort(address, port)
 }
 
-func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	if !v.CanManage {
 		fail(http.StatusForbidden, "Die Netzwerkeinstellungen benötigen Administratorrechte.")
 		return
@@ -159,7 +161,7 @@ func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, v browse
 	status := http.StatusOK
 	switch r.URL.Path {
 	case "/admin/system/network/apply":
-		status = b.networkApply(r, &v, view, st)
+		status = b.networkApply(r, c, &v, view, st)
 	case "/admin/system/network/confirm", "/admin/system/network/revert":
 		confirm := r.URL.Path == "/admin/system/network/confirm"
 		action, notice := "revert", "Rücknahme gesendet. Gleich gilt wieder die vorherige Einstellung."
@@ -173,6 +175,8 @@ func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, v browse
 			// Only a browser that came in through the new address proves that
 			// it can be reached.
 			v.Error, status = "Bestätigen geht nur über die neue Adresse.", http.StatusConflict
+		case b.store.RequestSystemChange(r.Context(), c, state.SystemChange{Subject: "network-" + action, Detail: networkDetail(st.Config)}) != nil:
+			v.Error, status = systemNotRecorded, http.StatusServiceUnavailable
 		case h.writeRequest(action, v.Principal.ID, st.Config, st.Digest) != nil:
 			v.Error, status = "Anfrage konnte nicht abgelegt werden.", http.StatusServiceUnavailable
 		default:
@@ -200,7 +204,7 @@ func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, v browse
 	b.render(w, status, v)
 }
 
-func (b *browserUI) networkApply(r *http.Request, v *browserView, view *browserNetworkView, st networkStatus) int {
+func (b *browserUI) networkApply(r *http.Request, c state.VaultCaller, v *browserView, view *browserNetworkView, st networkStatus) int {
 	view.FormMode = r.PostForm.Get("mode")
 	view.FormAddress, view.FormGateway, view.FormDNS = strings.TrimSpace(r.PostForm.Get("address")), strings.TrimSpace(r.PostForm.Get("gateway")), r.PostForm.Get("dns")
 	cfg := networkprov.Config{Interface: view.Interface, Mode: view.FormMode}
@@ -225,6 +229,10 @@ func (b *browserUI) networkApply(r *http.Request, v *browserView, view *browserN
 		v.Error = "Es laufen noch Aufträge. Die Änderung würde sie unterbrechen. Bitte warten, bis sie fertig sind."
 		return http.StatusConflict
 	}
+	if b.store.RequestSystemChange(r.Context(), c, state.SystemChange{Subject: "network-apply", Detail: networkDetail(cfg)}) != nil {
+		v.Error = systemNotRecorded
+		return http.StatusServiceUnavailable
+	}
 	if b.network.writeRequest("apply", v.Principal.ID, cfg, networkprov.Digest(cfg)) != nil {
 		v.Error = "Anfrage konnte nicht abgelegt werden."
 		return http.StatusServiceUnavailable
@@ -235,4 +243,35 @@ func (b *browserUI) networkApply(r *http.Request, v *browserView, view *browserN
 		view.TrialAddress = b.network.webURL(b.host, address)
 	}
 	return http.StatusOK
+}
+
+// networkDetail is the setup as an identifier for the audit ledger.
+func networkDetail(c networkprov.Config) string {
+	if c.Mode != networkprov.ModeStatic {
+		return c.Mode
+	}
+	return c.Mode + "-" + strings.NewReplacer(".", "-", "/", "-").Replace(c.Address)
+}
+
+// report turns the status of the helper into an outcome for the audit ledger.
+// A running trial and the setup restored at system start are none.
+func (h *networkHandoff) report() (systemReport, bool) {
+	st, ok := h.readStatus()
+	if !ok || st.Actor == "" {
+		return systemReport{}, false
+	}
+	out := systemReport{actor: st.Actor, change: state.SystemChange{Subject: "network-" + st.State, Detail: networkDetail(st.Config)}, at: st.At}
+	switch st.State {
+	case "saved", "reverted":
+		out.ok = true
+	case "expired":
+		if st.ExpiresAt == nil {
+			return systemReport{}, false
+		}
+		out.at = *st.ExpiresAt
+	case "failed":
+	default:
+		return systemReport{}, false
+	}
+	return out, true
 }

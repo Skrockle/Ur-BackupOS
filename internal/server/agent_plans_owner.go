@@ -143,7 +143,8 @@ func (o *agentPlanOwner) run(ctx context.Context) error {
 }
 
 func (o *agentPlanOwner) idle(ctx context.Context) bool {
-	if !o.create.TryLock() {
+	// A pending system restart takes the new plans over as well.
+	if o.store.IntakeHeld() || !o.create.TryLock() {
 		return false
 	}
 	defer o.create.Unlock()

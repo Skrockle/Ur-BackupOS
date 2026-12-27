@@ -16,7 +16,7 @@ Nachtrag: Adresswechsel beim Start und Serverzertifikat sind mit der [Server-CA]
 | Netzwerk | NetworkManager ist im Image, eine eigene Netzkonfiguration nicht; es gilt sein DHCP-Standard. Die Ersteinrichtung verlangt genau eine private IPv4-Adresse und schreibt sie fest in `server.json` (`listen`, `web_listen`, `browser_origin`). |
 | Adresswechsel | Danach kann der Server seine Adresse nicht mehr öffnen und startet nicht. Das trifft auch einen gewöhnlichen DHCP-Wechsel, nicht nur eine gewollte Änderung. |
 | Serverzertifikat | Ein selbstsigniertes Zertifikat, nur für diese IP, zwei Jahre gültig, für 9300 und 9301. Agenten vertrauen genau dieser Datei (`server_ca_file`) und wählen die IP an. **Ein neues Zertifikat oder eine neue Adresse trennt heute alle Agenten.** Die Vorlage auf „Agent anbinden“ nennt außerdem die Webadresse mit Port 9301, dort gibt es die Agentenschnittstelle nicht. |
-| Neustart, Ausschalten | Keine Funktion. Die Auftragssperre (`intake.closed`) und das Zählen laufender Ausführungen (`ActiveExecutions`) gibt es, ein Produktaufruf fehlt. |
+| Neustart, Ausschalten | [Umgesetzt](2026-12-27-power-helper.md): Seite „Neustart“ mit Warten auf laufende Aufträge und Root-Helfer. |
 | Name, Zeitzone, Zeit | Fest `ubos-appliance`, keine Zeitzone gesetzt, chrony mit Paketvorgabe. Keine Bedienung. |
 | Benutzer | Anlegen und Zurücksetzen nur per Befehl bei gestopptem Server. Im Web gibt es Liste, Rechte und Widerruf der Identitäten. |
 | Firewall | Das Image hat nftables und **kein** firewalld. Der vorhandene Helfer ruft nur `firewall-cmd` auf; seine Unit bleibt aus, und die Ersteinrichtung setzt kein `firewall_spool_dir`. Die Firewallseite wirkt also nur auf dem Testsystem, nicht auf der Appliance. |
@@ -64,7 +64,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 2. Neustart und Ausschalten
 
 - Der Server schließt die Auftragssperre und wartet auf laufende Ausführungen. Die Seite zeigt, worauf gewartet wird, und erlaubt Abbrechen. Erst bei null laufenden Ausführungen geht die Anfrage an den Helfer `urbackupos-power`, der nur Neustart oder Ausschalten kennt.
-- Die Sperre bekommt einen Grund. Nach dem Start öffnet der Server nur eine Sperre, die der Neustart gesetzt hat, nie die eines Updates.
+- Die Sperre liegt nur im Speicher. So bleibt nach dem Start nichts zu öffnen, und die Sperre eines Updates (`intake.closed`) bleibt unberührt.
 - Kein erzwungener Neustart im Web. Der bleibt am Gerät.
 
 ### 3. Name, Zeitzone und Zeit
@@ -75,7 +75,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 4. Benutzer
 
 - Seite: Konto anlegen (Rolle, Quellen, Ziele), Passwort und zweiten Faktor zurücksetzen, sperren. Der Server zeigt ein erzeugtes Einmalpasswort genau einmal.
-- Kein Root-Helfer nötig: Der Server besitzt die Konten bereits. Die heutigen Funktionen gelten als lokaler Aufruf `local-admin`; sie bekommen einen Weg mit frischer Rechteprüfung und dem echten Akteur im Audit.
+- Kein Root-Helfer nötig: Der Server besitzt die Konten bereits. [Umgesetzt](2026-12-27-user-administration.md).
 - Das letzte aktive Administratorkonto lässt sich nicht sperren oder herabstufen. Kritische Änderungen verlangen den zweiten Faktor erneut.
 
 ### 5. Firewall
@@ -121,7 +121,7 @@ Bündelung und VLAN (REQ-NET-001 bleibt bis dahin nur für den Einzelport erfül
 | Funktion | Gefahr | Schutz |
 | --- | --- | --- |
 | Netzwerk | Aussperren; übernommener Server lenkt das Gerät in ein fremdes Netz; falsches Gerät nach Adresswechsel | Probe mit Rückfall durch NetworkManager, nur private Adressen, CA-Fingerabdruck vorab, Zurücksetzen am Gerät |
-| Neustart, Ausschalten | Abbruch laufender Sicherungen; Dauerneustart als Ausfall | Warten auf null laufende Ausführungen, Mindestabstand im Helfer, Audit |
+| Neustart, Ausschalten | Abbruch laufender Sicherungen; Dauerneustart als Ausfall | Warten auf null laufende Ausführungen, Anfrage gilt nur für den laufenden Systemstart, Audit |
 | Name und Zeit | Falsche Uhr macht TOTP und Zertifikate ungültig oder verkürzt Schutzfristen | Uhr nicht von Hand stellbar, Abweichung sichtbar, große Sprünge nur beim Start |
 | Benutzer | Rechteausweitung, Verlust des letzten Administrators, Einmalpasswort im Protokoll | frische Rollenprüfung im selben Schreibvorgang, Sperre für das letzte Konto, Anzeige nur einmal |
 | Firewall | Aussperren, versehentliches Öffnen | feste Ports, Regelwerk als Ganzes, Probe, eigener Zugang muss enthalten sein |
