@@ -1291,5 +1291,17 @@
   "Erneuern und Verwaltung neu starten": "Renew and restart management",
   "Zertifikate benötigen Administratorrechte.": "Certificates require administrator rights.",
   "Das Zertifikat ist gerade nicht lesbar.": "The certificate cannot be read right now.",
-  "Das neue Zertifikat konnte nicht ausgestellt werden.": "The new certificate could not be issued."
+  "Das neue Zertifikat konnte nicht ausgestellt werden.": "The new certificate could not be issued.",
+  "Diagnose": "Diagnostics",
+  "Diagnosepaket": "Diagnostics package",
+  "Diagnosepaket heruntergeladen": "Diagnostics package downloaded",
+  "Eine Textdatei für die Fehlersuche. Namen von Rechnern, Konten und Dateien, Adressen, Pfade und Schlüssel sind durch Platzhalter ersetzt. Die Appliance verschickt nichts.": "A text file for finding faults. Names of computers, accounts and files, addresses, paths and keys are replaced by placeholders. The appliance sends nothing.",
+  "Das Systemprotokoll war nicht lesbar und fehlt im Paket.": "The system journal was not readable and is missing from the package.",
+  "Vollständiger Inhalt": "Complete content",
+  "Erstellen und ansehen": "Create and view",
+  "Platten im Pool": "Disks in the pool",
+  "Fehlgeschlagene Aufträge mit Ursache": "Failed jobs with a cause",
+  "Warnungen und Fehler der letzten 7 Tage": "Warnings and errors of the last 7 days",
+  "Das Diagnosepaket benötigt Administratorrechte.": "The diagnostics package requires administrator rights.",
+  "Dieses Paket gibt es nicht mehr. Bitte neu erstellen.": "This package no longer exists. Please create it again."
 }

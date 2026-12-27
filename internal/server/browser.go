@@ -51,6 +51,7 @@ type browserUI struct {
 	power                  *powerHandoff
 	services               serviceReader
 	certificates           *certificateOwner
+	diagnostics            diagnosticsOffer
 	hostSetup              *hostHandoff
 	updates                *updateHandoff
 	restored               *restoredGate
@@ -97,6 +98,7 @@ type browserView struct {
 	Power                                                                  *browserPowerView
 	Services                                                               *browserServicesView
 	Certificates                                                           *browserCertificatesView
+	Diagnostics                                                            *browserDiagnosticsView
 	Update                                                                 *browserUpdateView
 	Config                                                                 *browserConfigView
 	Notify                                                                 *browserNotifyView
@@ -273,7 +275,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Overview = false
 		v.Identity = nil
 		v.Restore = nil
-		v.Update, v.Power, v.Config, v.Services, v.Certificates = nil, nil, nil, nil, nil
+		v.Update, v.Power, v.Config, v.Services, v.Certificates, v.Diagnostics = nil, nil, nil, nil, nil, nil
 		v.Headline = ""
 		b.render(w, status, v)
 	}
@@ -433,6 +435,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == certificatesPath || strings.HasPrefix(r.URL.Path, certificatesPath+"/") {
 		b.certificatesPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == diagnosticsPath || strings.HasPrefix(r.URL.Path, diagnosticsPath+"/") {
+		b.diagnosticsPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == servicesPath || strings.HasPrefix(r.URL.Path, servicesPath+"/") {

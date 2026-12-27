@@ -57,6 +57,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"config", v.CanManage, v.Text("Konfiguration"), configPath},
 			{"notify", v.CanManage, v.Text("Benachrichtigungen"), notifyPath},
 			{"journal", v.CanManage, v.Text("Protokoll"), "/admin/system/journal"},
+			{"diagnostics", v.CanManage, v.Text("Diagnose"), diagnosticsPath},
 			{"energy", v.CanManage, v.Text("Energie"), "/admin/energy"},
 			{"users", v.CanManage && v.Accounts, v.Text("Benutzer"), "/admin/users"},
 			{"identities", v.CanManage, v.Text("Identitäten"), "/admin/identities"},
