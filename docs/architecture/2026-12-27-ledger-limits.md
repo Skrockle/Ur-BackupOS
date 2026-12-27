@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: umgesetzt, Messung auf der Appliance offen.
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: umgesetzt und in einer virtuellen Appliance gemessen.
 - Betrifft SEC-019, REQ-OPS-003, `internal/state`, `internal/restic`, `internal/jobs`. Ändert die Grenzen aus [Tresor](2026-10-27-vault.md), [Identitäten](2026-10-27-persistent-identities.md) und [SQLite-Zustand](../superpowers/plans/2026-10-26-sqlite-state.md).
 
 **Problem:** Mehrere Tabellen haben feste Grenzen und werden nie bereinigt. Bei acht Rechnern mit einer Sicherung am Tag wären sie voll nach:
@@ -31,7 +31,9 @@ Außerdem schrieb jede abgelehnte Anfrage ein Tresorereignis. Fehlerhafte oder u
    | Zustandsdatei | 240 MiB | 49 % |
 
 2. **Größe:** 12,8 MB nach einem Jahr, 62 MB nach fünf, 124 MB nach zehn, alle wachsenden Tabellen zusammen. 240 MiB liegen unter den 256 MiB, die eine Konfigurationskopie je Datei annimmt.
-3. **Kein Zugriff liest alles.** Die Zahl der Ereignisse folgt aus erster und letzter Nummer, weil die Folge lückenlos ist; das prüft der Start. Nachweisseiten lesen nur ihre 25 Zeilen. Drei Indizes beantworten die Fragen, die sonst das ganze Protokoll läsen. Suche und die eingeschränkte Sicht eines Prüfers gehen weiter durch das ganze Protokoll.
+3. **Kein Zugriff liest alles.** Die Zahl der Ereignisse folgt aus erster und letzter Nummer, weil die Folge lückenlos ist; das prüft der Start. Nachweisseiten lesen nur ihre 25 Zeilen. Drei Indizes beantworten die Fragen, die sonst das ganze Protokoll läsen. Suche und die eingeschränkte Sicht eines Prüfers gehen weiter durch das ganze Protokoll. Die Messung fand zwei Stellen, die mit der Zahl der Aufträge langsamer wurden:
+   - Die Vergabe suchte mehrmals je Sekunde in allen Aufträgen nach offenen. Mit zehn Jahren Inhalt kostete das dauerhaft etwa ein Viertel eines Rechenkerns. Der Index `job_runs_state` beantwortet es ohne messbare Last.
+   - Der Start las für jede fertige Wiederherstellung alle Aufträge, um einen zu finden. `Store.JobRecord` liest nur diesen einen; geprüft wird dasselbe.
 4. **Der Start prüft jeden Eintrag einmal** statt zweimal und hat dafür zwei Minuten statt zehn Sekunden. Zwischen beiden Prüfungen lag die Sperre ohnehin beim selben Prozess. Eine Kopie des Zustands hält den Dienst nur noch während des Kopierens an, nicht während ihrer Prüfung.
 5. **Reserve für Menschen:** Die letzten 4096 Tresorereignisse und 8 MiB der Datei bekommen nur Anmeldung, Abmeldung und Verwaltung. Schlüsselausgabe, Wiederherstellungsaufträge und Ablehnungen enden vorher. Ist auch die Reserve verbraucht, nennt die Anmeldeseite den Grund. Das Notfallmenü am Bildschirm der Appliance zeigt „Protokoll voll“, sobald der erste Eintrag abgelehnt wurde. Es liest dafür nur, ob die leere Datei `ledger-full` im Zustandsordner liegt. Sie verschwindet mit der nächsten Änderung, sobald wieder Platz ist.
 6. **Ablehnungen:** Jede wird gezählt. Je Anfragendem und Grund bekommen höchstens vier je Stunde einen eigenen Eintrag.
@@ -61,5 +63,14 @@ Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ei
 - `TestTenYearsOfEightComputersFit`: 29 200 Sicherungen und 262 800 Tresorereignisse öffnen, lesen, kopieren. Auf dem Entwicklungsrechner: Öffnen 2 s, neuer Eintrag 13 ms, Nachweisseite 1 ms, Suche 0,2 s, Kopie 3 s.
 - `TestFullLedgerKeepsRoomForPeople`, `TestRejectedCallersCannotFillTheLedger`, `TestLoudRequesterHidesNobody`, `TestHeldDenialsSurviveARestart`, `TestManyRequestersShareEntries`, `TestScreenNamesAFullLog`, `TestAuditPagesReachEveryEntry`, `TestLedgerUsageWarnsAndEstimates`, `TestStateFileGrowsWithinItsLimit`, `TestRecentSchemasMigrateToCurrent` (jetzt mit 24), `TestSnapshotListOfTenYears`.
 - Die Zeilen sind nachgestellt, ihre Zahl je Sicherung stammt aus 97 Aufträgen im Labor (neun Ereignisse).
-- Offen: Startdauer und Anmeldung mit vollem Protokoll im Image. Keine Betriebsfreigabe.
+- Virtuelle Appliance (zwei Kerne, 3 GB, acht Platten), echte Pläne und Wiederherstellungen, dazu zehn Jahre nachgestellter Inhalt:
+
+  | | ohne | mit zehn Jahren |
+  | --- | --- | --- |
+  | Start bis zur Weboberfläche | 0,7 s | 4 s |
+  | Start bis zum ersten Auftrag | 15 s | 20 s (vorher 30 s) |
+  | Last im Leerlauf | nicht messbar | nicht messbar (vorher 24 %) |
+
+  Anmeldung mit Code 1,7 s, Übersicht 0,4 s, Aufträge 0,3 s, Protokollseite 0,05 s, Suche darin 0,3 s. Auf dem Entwicklungsrechner: Auftrag vergeben 20 ms, Schlüssel ausgeben 3 ms.
+- Dafür wurde nur das Serverprogramm in ein älteres Image gesetzt, kein neues Image gebaut. Keine Betriebsfreigabe.
 - Rückfall: nur mit der Kopie von vor der Umstellung.

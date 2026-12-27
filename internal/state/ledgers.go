@@ -282,7 +282,7 @@ func (s *Store) IdentityAuditAll(ctx context.Context) (IdentityAudit, error) {
 // Additions of schema 25: the refusals held back, indexes for the two
 // questions that would otherwise read the whole ledger, and one for the jobs
 // that are not finished.
-var ledgerAdditions = []string{"identity_denial_groups", "vault_events_release", "vault_events_system", "job_runs_open"}
+var ledgerAdditions = []string{"identity_denial_groups", "vault_events_release", "vault_events_system", "job_runs_state"}
 
 var tablesV25 = func() map[string]string {
 	r := map[string]string{}
@@ -292,7 +292,7 @@ var tablesV25 = func() map[string]string {
 	r["identity_denial_groups"] = denialGroupTable
 	r["vault_events_release"] = `CREATE INDEX vault_events_release ON vault_events(job_id) WHERE action='secret.released'`
 	r["vault_events_system"] = `CREATE INDEX vault_events_system ON vault_events(occurred) WHERE action='system.completed'`
-	r["job_runs_open"] = `CREATE INDEX job_runs_open ON job_runs(state) WHERE state IN ('queued','running','reconciling')`
+	r["job_runs_state"] = `CREATE INDEX job_runs_state ON job_runs(state)`
 	return r
 }()
 

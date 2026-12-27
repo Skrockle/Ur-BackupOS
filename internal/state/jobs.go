@@ -265,7 +265,7 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 			return nil
 		}
 		var active int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&active); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE state IN ('running','reconciling') AND claim_token!=''").Scan(&active); err != nil {
 			return err
 		}
 		if active >= workers {
@@ -633,9 +633,23 @@ func validateJobs(ctx context.Context, db schemaReader) error {
 // Inventory supplies persisted identities to the trusted startup reconciler.
 // It conveys no authority to run an operation or delete backend content.
 func (s *Store) Inventory(ctx context.Context) ([]Claim, error) {
+	return s.claims(ctx, "ORDER BY j.id LIMIT ?", maxJobs)
+}
+
+// JobRecord is one entry of Inventory. Reading all jobs to find one takes half
+// a second after ten years, once for every finished restore.
+func (s *Store) JobRecord(ctx context.Context, id string) (Claim, bool, error) {
+	found, err := s.claims(ctx, "WHERE j.id=?", id)
+	if err != nil || len(found) != 1 {
+		return Claim{}, false, err
+	}
+	return found[0], true, nil
+}
+
+func (s *Store) claims(ctx context.Context, which string, arg any) ([]Claim, error) {
 	var result []Claim
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON j.id=r.job_id ORDER BY j.id LIMIT ?", maxJobs)
+		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON j.id=r.job_id "+which, arg)
 		if err != nil {
 			return err
 		}

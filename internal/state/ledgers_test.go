@@ -137,6 +137,14 @@ func TestTenYearsOfEightComputersFit(t *testing.T) {
 	}
 	step("inventory", from)
 	from = time.Now()
+	if one, ok, err := s.JobRecord(ctx, fmt.Sprintf("%064x", 9)); err != nil || !ok || one.State != "succeeded" || !one.StartBeforeKnown {
+		t.Fatal(one, ok, err)
+	}
+	if _, ok, err := s.JobRecord(ctx, "unknown"); err != nil || ok {
+		t.Fatal("unknown job", ok, err)
+	}
+	step("one job", from)
+	from = time.Now()
 	_, observed := s.ObserveJobStates(ctx)
 	step(fmt.Sprint("counts ", observed), from)
 	from = time.Now()
