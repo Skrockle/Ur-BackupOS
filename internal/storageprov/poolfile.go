@@ -103,6 +103,10 @@ type OpenPoolResult struct {
 	Opened  []string          `json:"opened"`
 	Present []string          `json:"already_open"`
 	Failed  map[string]string `json:"failed,omitempty"`
+	// Missing are the failed slots whose disk is not there at all.
+	Missing []string `json:"missing,omitempty"`
+	// Degraded: the missing slots are protected and the engine may start.
+	Degraded bool `json:"degraded,omitempty"`
 }
 
 // OpenPool opens and mounts every slot of the pool file, one at a time (each
@@ -138,6 +142,9 @@ func OpenPool(ctx context.Context, r Runner, file, keyDir, mountRoot string) (Op
 		}
 		if count != 1 || disk.Type != "disk" || len(disk.Children) > 1 {
 			res.Failed[s.Slot] = "disk not found exactly once"
+			if count == 0 {
+				res.Missing = append(res.Missing, s.Slot)
+			}
 			continue
 		}
 		if len(disk.Children) == 1 {

@@ -9,6 +9,13 @@ Type=oneshot
 # pool file (slots on the services partition instead of /etc/crypttab+fstab).
 # Override them in a drop-in where the layout differs.
 ExecStart=/usr/libexec/urbackupos/urbackupos-pool handle /var/lib/urbackupos-pool/request.json /var/lib/urbackupos-pool/status.json rustfs.service /mnt/ubos-pool /srv/ubos/keys /srv/ubos/rescue/recipient.txt /srv/ubos/rescue /srv/ubos/pool/pool.json
+# Public list of the slots (names, serials, volume UUIDs; no keys) for the web
+# interface: written by root, readable for everyone.
+RuntimeDirectory=urbackupos-pool
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+# A rebuild gives the disks new volumes; the list must follow.
+ExecStartPost=-/usr/libexec/urbackupos/urbackupos-storage pool-slots /srv/ubos/pool/pool.json /run/urbackupos-pool/slots.json
 TimeoutStartSec=30min
 NoNewPrivileges=true
 # No mount namespace options (PrivateTmp, ProtectHome, ProtectSystem, ...):
