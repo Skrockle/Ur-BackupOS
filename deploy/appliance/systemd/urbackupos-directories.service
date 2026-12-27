@@ -1,0 +1,26 @@
+[Unit]
+Description=UrBackupOS directories in the service area
+# systemd-tmpfiles-setup laeuft vor dem Einhaengen von /srv/ubos. Verzeichnisse,
+# die erst eine neue Version kennt, entstehen deshalb hier; ohne sie startet
+# die Server-Unit nach einem Update nicht (ReadWritePaths).
+RequiresMountsFor=/srv/ubos
+After=systemd-tmpfiles-setup.service
+Before=urbackupos-sysupdate-boot.service urbackupos-setup.service urbackupos-server.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/systemd-tmpfiles --create --prefix=/srv/ubos
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ubos
+PrivateTmp=true
+PrivateNetwork=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

@@ -23,7 +23,6 @@ import (
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/server"
 	"ur-backupos/internal/state"
-	"ur-backupos/internal/sysupdate"
 )
 
 // Appliance first start (#33, docs/architecture/2026-12-20-appliance-first-start.md).
@@ -264,27 +263,8 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		StateDir:           stateDir,
 		ManagedIdentities:  true,
 		ConsoleAccounts:    true,
-		// Pool page: plan from lsblk, create/rebuild through the root helper
-		// urbackupos-pool (spool from tmpfiles.d, slots below /mnt/ubos-pool).
-		StorageDiskObservation: true,
-		PoolSpoolDir:           "/var/lib/urbackupos-pool",
-		PoolMountRoot:          "/mnt/ubos-pool",
-		// Bucket limits through the root helper urbackupos-quota.
-		QuotaSpoolDir: "/var/lib/urbackupos-quota",
-		// Networks for console and agents through the root helper urbackupos-firewall.
-		FirewallSpoolDir: "/var/lib/urbackupos-firewall",
-		// Address of the appliance through the root helper urbackupos-network.
-		NetworkSpoolDir: "/var/lib/urbackupos-network",
-		// Restart and power off through the root helper urbackupos-power.
-		PowerSpoolDir: "/var/lib/urbackupos-power",
-		// Updates through the root helper urbackupos-sysupdate.
-		UpdateDir:      sysupdate.Directory,
-		UpdateSpoolDir: sysupdate.Spool,
-		// Name, time zone and time servers through urbackupos-host.
-		HostSpoolDir: "/var/lib/urbackupos-host",
-		// System journal through the reader urbackupos-journal.
-		JournalSocket: "/run/urbackupos-journal.sock",
-		AgentPlans:    &plans,
+		// What is the same on every appliance comes from applianceSettings.
+		AgentPlans: &plans,
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),

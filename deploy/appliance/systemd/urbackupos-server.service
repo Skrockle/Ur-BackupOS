@@ -1,7 +1,7 @@
 [Unit]
 Description=Ur-BackupOS server
-After=network-online.target local-fs.target systemd-tmpfiles-setup.service urbackupos-setup.service
-Wants=network-online.target
+After=network-online.target local-fs.target systemd-tmpfiles-setup.service urbackupos-directories.service urbackupos-setup.service
+Wants=network-online.target urbackupos-directories.service
 RequiresMountsFor=/srv/ubos
 # Ohne eingerichtete Konfiguration startet der Dienst nicht und meldet keinen
 # Fehler. Die Ersteinrichtung (urbackupos-setup.service) legt die Datei an.
@@ -15,7 +15,7 @@ Group=urbackupos
 # mitziehen, mit denselben Rechten. Ohne Adresse scheitert der Start und
 # versucht es erneut.
 ExecStartPre=/usr/libexec/urbackupos/urbackupos-server appliance-address --config /srv/ubos/server/server.json
-ExecStart=/usr/libexec/urbackupos/urbackupos-server serve --config /srv/ubos/server/server.json
+ExecStart=/usr/libexec/urbackupos/urbackupos-server serve --config /srv/ubos/server/server.json --appliance
 Restart=on-failure
 # 75: Der Server uebernimmt neue Plaene und startet sich dafuer selbst neu.
 SuccessExitStatus=75
@@ -25,7 +25,7 @@ UMask=0077
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/ubos/server /srv/ubos/update /var/lib/urbackupos-firewall /var/lib/urbackupos-host /var/lib/urbackupos-network /var/lib/urbackupos-pool /var/lib/urbackupos-pool-source /var/lib/urbackupos-power /var/lib/urbackupos-quota /var/lib/urbackupos-sysupdate
+ReadWritePaths=/srv/ubos/server /srv/ubos/config /srv/ubos/update /var/lib/urbackupos-config /var/lib/urbackupos-firewall /var/lib/urbackupos-host /var/lib/urbackupos-network /var/lib/urbackupos-pool /var/lib/urbackupos-pool-source /var/lib/urbackupos-power /var/lib/urbackupos-quota /var/lib/urbackupos-sysupdate
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
