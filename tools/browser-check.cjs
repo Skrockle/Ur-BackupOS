@@ -381,7 +381,7 @@ async function main() {
     await page.locator('#confirmation').fill('auditor');
     await page.getByRole('button', { name: 'Dauerhaft widerrufen' }).click();
     await page.waitForURL('**/admin/identities');
-    assert((await page.locator('tr', { hasText: 'auditor' }).textContent()).includes('revoked'));
+    assert((await page.locator('tr', { hasText: 'auditor' }).textContent()).includes('Widerrufen'));
     const revoked = await auditor.page.reload();
     assert.equal(revoked.status(), 401);
     checks.push('safe confirmation focus, invalid confirmation, durable revoke and live session rejection');
