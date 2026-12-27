@@ -81,6 +81,14 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Netzwerk: nicht bestätigt, alte Einstellung gilt")
 	case "network-failed":
 		return v.Text("Netzwerk: fehlgeschlagen")
+	case "power-restart":
+		return v.Text("Neustart")
+	case "power-off":
+		return v.Text("Ausschalten")
+	case "power-cancel":
+		return v.Text("Neustart oder Ausschalten: abgebrochen")
+	case "power-failed":
+		return v.Text("Neustart oder Ausschalten: nicht ausgeführt")
 	case "firewall-apply":
 		return v.Text("Firewall: erproben")
 	case "firewall-confirm":

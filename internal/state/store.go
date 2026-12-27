@@ -63,6 +63,7 @@ type Store struct {
 	schema    int
 	epoch     string
 	paused    atomic.Bool
+	held      atomic.Bool
 }
 
 // Directory identifies the immutable private state root for trusted path isolation.
