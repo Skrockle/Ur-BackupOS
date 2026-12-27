@@ -48,8 +48,9 @@ Gilt nur, wenn das unveränderliche Runtimemanifest `service_owner` an einem `re
 
 1. **Prozess:** Der Launcher verweigert dem Worker unmittelbar vor `exec` alle vier chown-Aufrufe mit EPERM (seccomp). Das nimmt ein Recht weg und gibt keines. Code 1 von restic bleibt ein Fehlschlag.
 2. **Prüfung:** Jede Datei im Ziel muss genau dem Dienstbenutzer und seiner Gruppe gehören. Nur der gespeicherte Eigentümer darf davon abweichen. Typ, Inhalt, Größe, Rechte, Zeiten, Links und erweiterte Attribute werden unverändert exakt geprüft.
-3. **Sonderrechte:** setuid, setgid und sticky galten für den gespeicherten Eigentümer. Ein wiederhergestelltes setuid-Programm liefe sonst mit den Rechten des Dienstbenutzers. Der Prüfer entfernt genau die gespeicherten Sonderrechte vor der Prüfung am gehaltenen Dateideskriptor. Ein Sonderrecht, das nicht in der Sicherung steht, bleibt ein Fehler und wird nicht repariert.
-4. **Beleg:** Der Abschlussbeleg nennt `service_owner`, die Zahl der Einträge mit anderem Eigentümer und die Zahl der Einträge mit entfernten Sonderrechten. Die Konsole zeigt beides im Auftrag.
+3. **Sonderrechte:** setuid, setgid und sticky galten für den gespeicherten Eigentümer. Ein wiederhergestelltes setuid-Programm liefe sonst mit den Rechten des Dienstbenutzers. Der Prüfer entfernt genau die gespeicherten Sonderrechte vor der Prüfung am gehaltenen Dateideskriptor. Die Server-Unit verbietet das Setzen solcher Rechte ohnehin (`RestrictSUIDSGID`); restic lässt die Einträge dann bei 0600 oder 0700. Genau dieser Zustand wird bei Einträgen mit gespeicherten Sonderrechten auf die übrigen gespeicherten Rechte gesetzt, kein anderer. Ein Sonderrecht, das nicht in der Sicherung steht, bleibt ein Fehler und wird nicht repariert.
+4. **Abschluss der Sicherung:** Die Abschlussprüfung eines Plans mit dieser Regel liest Quellen mit Sonderrechten jetzt ebenfalls. Vorher lehnte sie den Katalog ab; der Auftrag blieb auf „Läuft“ und sperrte die Quelle. Das Manifest enthält keine Rechte, der Vergleich von Pfad, Art, Größe und Linkziel ist unverändert. Ohne die Regel bleibt es beim alten Verhalten.
+5. **Beleg:** Der Abschlussbeleg nennt `service_owner`, die Zahl der Einträge mit anderem Eigentümer und die Zahl der Einträge mit entfernten Sonderrechten. Die Konsole zeigt beides im Auftrag.
 
 ### Sicherheitsbewertung
 
@@ -66,4 +67,6 @@ Gilt nur, wenn das unveränderliche Runtimemanifest `service_owner` an einem `re
 
 ### Nachweise
 
-`TestDenyOwnerChangeRefusesOnlyChown` (eigener Prozess, auch nach `exec`), `TestOnlyTheServiceUserMayOwnTheTarget`, `TestForeignOwnerIsAcceptedOnlyForTheServiceUserAndNothingElse` (Rechte, Zeit, Größe, Attribut und Typ bleiben rot), `TestSpecialModesOfAnotherOwnerAreClearedAndCounted`, `TestCatalogTakesSpecialModesOnlyForAnotherOwner`, `TestCompletionRecordsTheOwnerDeviation`, `TestRestoreDetailNamesTheOwnerDeviation`. LABOR
+`TestDenyOwnerChangeRefusesOnlyChown` (eigener Prozess, auch nach `exec`), `TestOnlyTheServiceUserMayOwnTheTarget`, `TestForeignOwnerIsAcceptedOnlyForTheServiceUserAndNothingElse` (Rechte, Zeit, Größe, Attribut und Typ bleiben rot), `TestSpecialModesOfAnotherOwnerAreClearedAndCounted`, `TestCatalogTakesSpecialModesOnlyForAnotherOwner`, `TestCompletionRecordsTheOwnerDeviation`, `TestRestoreDetailNamesTheOwnerDeviation`, `TestSavedEntriesWithSpecialModes`, `TestPlanOwnerRuleReachesRestoreAndCompletion`.
+
+Labor in qemu am 27. Dezember 2026, Appliance mit acht virtuellen Platten: neuer Rechner mit Benutzer 1235, 214 Einträge, darunter ein setuid-Programm mit erweitertem Attribut und ein setgid-Verzeichnis. Sicherung und Wiederherstellung schlossen ab. Von 421 Vergleichszeilen (Prüfsumme, Art, Rechte, Zeit, Größe, Linkziel) weichen genau zwei ab: 4755 wurde 755, 2770 wurde 770. Das Attribut ist da, alle Einträge gehören dem Dienstbenutzer, und der Auftrag nennt „214 abweichend von der Sicherung“ und 2 entfernte Sonderrechte.
