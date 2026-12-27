@@ -55,7 +55,7 @@ const (
 	planLease    = 30 * time.Second
 	planMaxRun   = 24 * time.Hour
 	planVerify   = time.Hour
-	planRecovery = time.Minute
+	planRecovery = 5 * time.Minute // all plans together, the limit of the runner
 	// planPresence is far above the poll interval of a set-up computer.
 	planPresence = 5 * time.Minute
 )
@@ -198,6 +198,7 @@ const (
 	PlanDamaged    PlanReason = "damaged"    // bundle unreadable or changed
 	PlanMismatch   PlanReason = "mismatch"   // contradicts the stored plan or another bundle
 	PlanUnusable   PlanReason = "unusable"   // keys, programs or restore runtime rejected
+	PlanDirectory  PlanReason = "directory"  // the restore directory is another one
 	PlanTooMany    PlanReason = "too-many"
 	PlanUnreadable PlanReason = "unreadable" // the plan directory itself
 )
@@ -405,6 +406,9 @@ func openAgentPlan(cfg Config, r planRecord, store *state.Store, witness *auditn
 		return nil, PlanUnusable
 	}
 	restore, err := localJobsNativeConfig(own, store, witness, nil, false, false)
+	if errors.Is(err, restorebinding.ErrRoot) {
+		return nil, PlanDirectory
+	}
 	if err != nil {
 		return nil, PlanUnusable
 	}

@@ -1268,5 +1268,6 @@
   "Dienst neu starten: Verwaltung und Aufträge": "Restart service: management and jobs",
   "Dienst neu starten: Speicher": "Restart service: storage",
   "Dienst neu starten: Uhrzeit": "Restart service: time",
-  "Dienst neu starten: abgebrochen": "Restart service: cancelled"
+  "Dienst neu starten: abgebrochen": "Restart service: cancelled",
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
 }
