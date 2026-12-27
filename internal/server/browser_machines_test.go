@@ -33,6 +33,7 @@ func TestMachineListAndDetail(t *testing.T) {
 	same("/admin/sources", "alpha db-01 erp-buchhaltung file-01 git-01 hidden mail-01 nas-lager web-01")
 	same("/admin/sources?sort=-id&q=e", "erp-buchhaltung")
 	same("/admin/sources?filter=attention", "erp-buchhaltung nas-lager web-01")
+	same("/admin/sources?sort=-bytes", "erp-buchhaltung file-01 alpha db-01 git-01 hidden mail-01 nas-lager web-01")
 	same("/admin/sources?filter=attention&sort=-last", "erp-buchhaltung nas-lager web-01")
 	if ids := rows("/admin/sources?sort=state"); ids[0] != "erp-buchhaltung" {
 		t.Error("worst state first", ids)
@@ -47,7 +48,7 @@ func TestMachineListAndDetail(t *testing.T) {
 	}
 
 	code, body := get("/admin/sources/detail?id=erp-buchhaltung&job=erp-buchhaltung-05")
-	if code != 200 || !strings.Contains(body, `aria-current="true"><i data-state="succeeded"`) || !strings.Contains(body, "Restore points (25)") || !strings.Contains(body, "History (28)") || !strings.Contains(body, `action="/admin/plans/run"`) {
+	if code != 200 || !strings.Contains(body, `aria-current="true"><i data-state="succeeded"`) || !strings.Contains(body, "Restore points (25)") || !strings.Contains(body, "History (28)") || !strings.Contains(body, `action="/admin/plans/run"`) || !strings.Contains(body, "<dd>1.2 TB</dd>") || strings.Count(body, `<td class="num">3.1 GB</td>`) != 25 {
 		t.Error("detail", code)
 	}
 	if _, body = get("/admin/sources/detail?id=erp-buchhaltung"); !strings.Contains(body, "Backup, ") || !strings.Contains(body, `href="/admin/jobs/detail?id=erp-buchhaltung-00"`) {

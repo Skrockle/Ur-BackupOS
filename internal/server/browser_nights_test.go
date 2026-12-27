@@ -36,6 +36,10 @@ func nightsFixture(t *testing.T, setup func(*Config)) *browserFixture {
 			o := state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: status, Quiescent: true}
 			if status == state.Committed {
 				o.Reference = strings.Repeat("a", 64)
+				if strings.HasPrefix(id, "file-01") || strings.HasPrefix(id, "erp-") {
+					end := at.Add(20 * time.Second).Unix()
+					o.Stats = &state.BackupStats{StartedAt: end - 4350, EndedAt: end, TotalBytes: 1_240_000_000_000, AddedBytes: 3_100_000_000, Files: 48211}
+				}
 			}
 			must(st.Resolve(ctx, c, at.Add(20*time.Second), o))
 			at = at.Add(10 * time.Minute)
@@ -81,7 +85,7 @@ func TestOverviewPageShowsNightsWithTextAndLinks(t *testing.T) {
 	if code != 200 {
 		t.Fatal(code)
 	}
-	for _, want := range []string{" of 9 machines are protected", `href="/admin/jobs/detail?id=erp-buchhaltung-00"`, "erp-buchhaltung: 2× failed", "nas-lager: no backup since ", "web-01, ", "No data", `href="/admin/jobs/detail?id=file-01-now"`} {
+	for _, want := range []string{" of 9 machines are protected", `href="/admin/jobs/detail?id=erp-buchhaltung-00"`, "erp-buchhaltung: 2× failed", "nas-lager: no backup since ", "web-01, ", "No data", "Protected, 1.2 TB, 3.1 GB newly stored, 1 h 12 min", "Protected, size and duration unknown", `href="/admin/jobs/detail?id=file-01-now"`} {
 		if !strings.Contains(body, want) {
 			t.Error("missing", want)
 		}

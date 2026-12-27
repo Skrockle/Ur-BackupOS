@@ -58,6 +58,7 @@ type nightJob struct {
 	At       int64 // end, UTC unix seconds; zero while it runs
 	Cause    string
 	Restored bool
+	Stats    state.BackupStats
 }
 
 // machineNights is the history of one computer. Current names its state now.
@@ -66,8 +67,9 @@ type machineNights struct {
 	Nights   []nightJob
 	Current  machineState
 	LastOK   int64
-	LastJob  string // the job that explains Current
-	Failed   int    // failed backups since the last good one
+	LastStat state.BackupStats // of the backup that ended at LastOK
+	LastJob  string            // the job that explains Current
+	Failed   int               // failed backups since the last good one
 	Cause    string
 }
 
@@ -143,7 +145,7 @@ func nightHistory(sources []state.Source, policies []state.Policy, jobs []visibl
 			}
 			// The computer is as well off as its worst plan.
 			if first || machineRank(plan.Current) > machineRank(m.Current) {
-				m.Current, m.LastJob, m.Failed, m.Cause, m.LastOK = plan.Current, plan.LastJob, plan.Failed, plan.Cause, plan.LastOK
+				m.Current, m.LastJob, m.Failed, m.Cause, m.LastOK, m.LastStat = plan.Current, plan.LastJob, plan.Failed, plan.Cause, plan.LastOK, plan.LastStat
 			}
 			first = false
 		}
@@ -171,7 +173,7 @@ func planNights(jobs []visibleJob, nights []time.Time, restored map[string]bool,
 	})
 	for _, j := range ended {
 		if j.State == "succeeded" {
-			m.LastOK, m.Failed = max(m.LastOK, j.FinishedAt), 0
+			m.LastOK, m.LastStat, m.Failed = max(m.LastOK, j.FinishedAt), j.Stats, 0
 		} else {
 			m.Failed++
 		}
@@ -179,7 +181,7 @@ func planNights(jobs []visibleJob, nights []time.Time, restored map[string]bool,
 			continue // ended before the store recorded times: unknown night
 		}
 		if i := slices.IndexFunc(nights, nightKey(time.Unix(j.FinishedAt, 0), zone).Equal); i >= 0 {
-			m.Nights[i] = nightJob{State: j.State, JobID: j.ID, At: j.FinishedAt, Cause: j.FailureClass, Restored: restored[j.ID] || m.Nights[i].Restored}
+			m.Nights[i] = nightJob{State: j.State, JobID: j.ID, At: j.FinishedAt, Cause: j.FailureClass, Restored: restored[j.ID] || m.Nights[i].Restored, Stats: j.Stats}
 		}
 	}
 	if m.Current != machineNoBackup {
