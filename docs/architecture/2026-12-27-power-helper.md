@@ -37,4 +37,5 @@ Ablauf:
 ## Nachweis
 
 - Tests: beide Aktionen mit festen Argumenten, fremde Aktion, altes und vorheriges System, unbekannte Felder, Link statt Datei, arbeitender Helfer, Warten auf Aufträge, Abbruch, abgelaufene Lease, Zeitgrenzen, Ergebnis nach dem Start, fremde Rolle.
-QEMU_LINE
+- qemu mit dem Image aus diesem Stand, Bedienung nur über die Weboberfläche: Der Neustart führt nach 33 Sekunden zum neuen Systemstart, die Anmeldung geht danach wieder. Ausschalten beendet die Maschine. Nach beiden steht das Ergebnis einmal im Auditbuch. Keine SELinux-Ablehnung, keine fehlgeschlagene Unit.
+- Nicht geprüft: echte Hardware und ein Neustart mit laufender nativer Sicherung im Image; das Warten auf Aufträge ist im Servertest belegt.
