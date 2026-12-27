@@ -1,4 +1,6 @@
 GO ?= go
+# Same compiler as in the workflows, which set this to local.
+export GOTOOLCHAIN ?= go$(shell cat .go-version)
 DIST := .build/dist
 
 .PHONY: ci-local check fmt-check vet test race fuzz dist server source-exec clean
