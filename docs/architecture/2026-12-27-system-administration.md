@@ -87,7 +87,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 
 - Ersetzt die nutzlose Anmeldeaufforderung auf Bildschirm und serieller Konsole. Fester Go-Dienst, keine Shell, keine freie Eingabe außer Auswahl und Schlüssel.
 - Zeigt Adresse, Fingerabdruck und Zustand. Ohne Schlüssel: Netz auf DHCP, geordneter Neustart, Ausschalten.
-- Nur mit dem Papierschlüssel: Administrator zurücksetzen (Einmalpasswort, neuer zweiter Faktor), Firewall-Grundregel, vorherige Version starten. Das Menü leitet aus dem Schlüssel den öffentlichen Teil ab und vergleicht ihn mit der root-eigenen Kopie unter `/srv/ubos/rescue`. Der Schlüssel wird nicht gespeichert.
+- Nur mit dem Papierschlüssel: Administrator zurücksetzen (Einmalpasswort, neuer zweiter Faktor), Firewall-Grundregel, vorherige Version starten. Das Menü leitet aus dem Schlüssel den öffentlichen Teil ab und vergleicht ihn mit der root-eigenen Kopie unter `/srv/ubos/rescue`. Der Schlüssel wird nicht gespeichert. [Umgesetzt](2026-12-27-emergency-console.md).
 - „Vorherige Version“ erscheint erst, wenn der andere Slot eine bestätigte Version enthält (Stufe 2).
 
 ### 7. Systemprotokoll
@@ -133,7 +133,7 @@ Bündelung und VLAN (REQ-NET-001 bleibt bis dahin nur für den Einzelport erfül
 6. **Wiederherstellung:** Restore ohne Appliance ist nicht betroffen. Eine kaputte Einstellungsdatei führt zu DHCP und Grundregel, nicht zum Startabbruch.
 7. **Verworfene Alternativen:** siehe oben; dazu Mitgliedschaft des Servers in der Journalgruppe (zu weiter Lesezugriff) und Zurücksetzen des Administrators ohne Schlüssel (Zugang genügt dann zur Übernahme).
 8. **Restrisiken:**
-   - Wer am Gerät steht, kann heute im offenen GRUB-Menü die Startzeile ändern und so den Papierschlüssel umgehen. Ein GRUB-Passwort muss **vor** dem Notfallmenü ins Image. Gegen den Ausbau der Platte hilft erst der verschlüsselte Dienstebereich (SEC-009, noch offen).
+   - Die Startzeile im GRUB-Menü ist seit dem [Notfallmenü](2026-12-27-emergency-console.md) gesperrt. Gegen den Ausbau der Platte hilft erst der verschlüsselte Dienstebereich (SEC-009, noch offen).
    - Ein übernommener Server kann erlaubte Anfragen stellen, zum Beispiel neu starten oder ein anderes privates Netz erproben und bestätigen. Er bekommt dadurch keine Root-Rechte.
    - Die Ersteinrichtung scheitert weiter bei mehreren privaten Adressen. Das Notfallmenü muss dann die Auswahl anbieten.
 

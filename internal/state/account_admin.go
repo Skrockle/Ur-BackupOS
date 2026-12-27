@@ -333,3 +333,56 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, credential, old, code, pa
 	}
 	return nil
 }
+
+// ErrNoAdministrator: the named account is no active administrator.
+var ErrNoAdministrator = errors.New("no active administrator account of that name")
+
+// RescueAdministrator is the way back in from the device itself, after the
+// recovery key: a one-time password, a new second factor at the next sign-in,
+// no lockout and no open session. Only an existing administrator qualifies;
+// the names of those come back in any case.
+func (s *Store) RescueAdministrator(ctx context.Context, id string, now time.Time) (password string, administrators []string, err error) {
+	if s.schema < 22 || !validTime(now) || !validID(id) {
+		return "", nil, errIdentity
+	}
+	if password, err = OnetimePassword(); err != nil {
+		return "", nil, err
+	}
+	hash, err := hashPassword(password)
+	if err != nil {
+		return "", nil, err
+	}
+	err = s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		administrators = nil
+		rows, err := tx.QueryContext(ctx, "SELECT a.identity_id FROM console_accounts a JOIN identities i ON i.id=a.identity_id WHERE i.state='active' AND i.role=? ORDER BY a.identity_id LIMIT 64", string(access.Administrator))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		found := false
+		for rows.Next() {
+			var name string
+			if err = rows.Scan(&name); err != nil {
+				return err
+			}
+			administrators, found = append(administrators, name), found || name == id
+		}
+		if err = errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		if !found {
+			return ErrNoAdministrator
+		}
+		if err = applyAccountChange(ctx, tx, "local-admin", AccountEnable, access.Principal{ID: id}, "", now); err != nil {
+			return err
+		}
+		if err = applyAccountChange(ctx, tx, "local-admin", AccountReset, access.Principal{ID: id}, hash, now); err != nil {
+			return err
+		}
+		return vaultEvent(ctx, tx, "local-admin", string(AccountReset), id, "system.completed", true, now)
+	})
+	if err != nil {
+		return "", administrators, err
+	}
+	return password, administrators, nil
+}

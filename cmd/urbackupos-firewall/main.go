@@ -3,6 +3,7 @@
 //
 //	urbackupos-firewall handle   (one request of the server)
 //	urbackupos-firewall restore  (at system start)
+//	urbackupos-firewall reset    (emergency menu at the device: default rule)
 //
 // Until restore ran, the image lets nobody in. A missing or broken setup leads
 // to the default rule, never to a closed console.
@@ -84,8 +85,10 @@ func run(args []string, l layout, load loader, now time.Time, stderr io.Writer) 
 		st, err = handle(l, load, stderr)
 	case len(args) == 1 && args[0] == "restore":
 		st, err = restore(l, load)
+	case len(args) == 1 && args[0] == "reset":
+		st, err = reset(l, load)
 	default:
-		fmt.Fprintln(stderr, "usage: urbackupos-firewall {handle|restore}")
+		fmt.Fprintln(stderr, "usage: urbackupos-firewall {handle|restore|reset}")
 		return 2
 	}
 	st.At = now
@@ -113,6 +116,16 @@ func restore(l layout, load loader) (status, error) {
 		return st, errors.New("rules not loaded, the ports stay closed")
 	}
 	return st, readErr
+}
+
+// reset opens both ports again. The setup before stays next to it.
+func reset(l layout, load loader) (status, error) {
+	if err := os.Rename(l.saved, l.saved+".old"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return status{Actor: identifiers.LocalAdmin}, errors.New("saved policy not removed")
+	}
+	st, err := restore(l, load)
+	st.Actor = identifiers.LocalAdmin
+	return st, err
 }
 
 func handle(l layout, load loader, stderr io.Writer) (st status, err error) {

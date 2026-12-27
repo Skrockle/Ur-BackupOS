@@ -171,6 +171,11 @@ cat > "$esp/grub.cfg" <<GRUB
 # ubos_next selbst und bootet ihn nur, wenn save_env gelungen ist; sonst droht auf einem
 # kranken Slot eine Schleife.
 set timeout=2
+# Mit superusers fragt GRUB vor dem Aendern der Startzeile und vor seiner
+# Befehlszeile nach einem Kennwort. Es gibt keines, also geht beides nicht. Die
+# Slots starten durch --unrestricted ohne Frage.
+set superusers="gesperrt"
+export superusers
 set ubos_default=A
 set ubos_next=
 search --no-floppy --fs-uuid --set=ubos_esp $uuid_esp
@@ -194,12 +199,12 @@ fi
 # auf den Standard-Slot zurueck.
 set fallback=slot\$ubos_default
 set default=slot\$ubos_choice
-menuentry --id slotA 'UrBackupOS slot A' {
+menuentry --unrestricted --id slotA 'UrBackupOS slot A' {
   search --no-floppy --fs-uuid --set=root $uuid_a
   linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
 }
-menuentry --id slotB 'UrBackupOS slot B' {
+menuentry --unrestricted --id slotB 'UrBackupOS slot B' {
   search --no-floppy --fs-uuid --set=root $uuid_b
   linux /boot/vmlinuz-$kver root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
   initrd /boot/initramfs-$kver.img
@@ -300,6 +305,12 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
   chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  # Notfallmenue statt Anmeldung auf Bildschirm und serieller Konsole. Niemand kann
+  # sich dort anmelden; logind oeffnet auch auf den anderen Konsolen keine Anmeldung.
+  chroot "$root" systemctl enable urbackupos-console@tty1.service urbackupos-console@ttyS0.service
+  chroot "$root" systemctl mask getty@tty1.service serial-getty@ttyS0.service autovt@.service
+  mkdir -p "$root/etc/systemd/logind.conf.d"
+  printf '[Login]\nNAutoVTs=0\nReserveVT=0\n' > "$root/etc/systemd/logind.conf.d/00-ubos.conf"
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke

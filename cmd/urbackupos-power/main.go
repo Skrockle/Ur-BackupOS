@@ -26,9 +26,6 @@ import (
 
 const spoolDir = "/var/lib/urbackupos-power"
 
-// busyUnits must be at rest: an interrupted run would leave work half done.
-var busyUnits = []string{"urbackupos-pool.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-network.service", "urbackupos-firewall.service", "urbackupos-host.service", "urbackupos-setup.service"}
-
 type host struct {
 	spool, bootID string
 	run           func(args ...string) (string, error)
@@ -96,15 +93,13 @@ func (h host) check(st *hostpower.Status, now time.Time) (string, error) {
 	st.Action, st.Actor = req.Action, req.Actor
 	// is-active prints one state per unit and fails when none is active, so
 	// only the answer counts.
-	out, _ := h.run(append([]string{"is-active"}, busyUnits...)...)
-	states := strings.Fields(out)
-	if len(states) != len(busyUnits) {
+	out, _ := h.run(append([]string{"is-active"}, hostpower.BusyUnits...)...)
+	busy, known := hostpower.Busy(out)
+	if !known {
 		return "", errors.New("state of the system tasks unknown")
 	}
-	for _, s := range states {
-		if s != "inactive" && s != "failed" {
-			return "", errors.New(hostpower.BusyError)
-		}
+	if busy {
+		return "", errors.New(hostpower.BusyError)
 	}
 	if req.Action == hostpower.Off {
 		return "poweroff", nil
