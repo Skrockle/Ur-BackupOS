@@ -72,3 +72,14 @@ Für die Warnung schreibt `pool-open` vor dem Öffnen der ersten Platte die öff
 
 - Eingerichteter Rechner nach einem Kaltstart mit sechs Platten (s1, s4 fehlen): Sicherung abgeschlossen. Die Wiederherstellung brachte alle Dateien gleich zurück (622 Vergleichszeilen: Inhalt, Rechte, Zeiten, Links). Ihr Auftrag blieb auf „Abgleich erforderlich“, weil die Dateien einem anderen Benutzer als dem Dienst gehören; diese bekannte Grenze hat nichts mit den Platten zu tun ([Rechner einrichten](2026-12-27-computer-setup.md)).
 - Bei sechs Platten zusätzlich die Systemplatte ohne Einhängungen betrachtet: alle acht Slotverzeichnisse leer. Schreibversuch als root auf den Platzhalter: verweigert. Keine SELinux-Ablehnung.
+- Anzeige im selben Labor mit dem echten Serverdienst (Benutzer `urbackupos`, Sandbox der Unit, SELinux Enforcing), Kaltstart je Zeile, Übersicht und Speicherseite:
+
+| Platten beim Start | Platzliste und Anzeige |
+| --- | --- |
+| 8 | „Alle Platten in Benutzung“, kein Hinweis auf der Übersicht |
+| 7 (s4 fehlt) | „Eine Platte fehlt“, Platz s4 mit Seriennummer |
+| 6 (s2, s5 fehlen) | „Keine Reserve mehr, ein weiterer Ausfall stoppt den Speicher“, Plätze s2 und s5 |
+| 5 (s1, s2, s5 fehlen) | „Speicher gestoppt“, 5 von 8 Platten, Plätze s1, s2 und s5 |
+
+- `/run/urbackupos-pool` gehört root (0755), `slots.json` ebenso (0644). Der Dienstbenutzer liest sie in der Sandbox des Servers, Schreiben wird abgelehnt. Keine SELinux-Ablehnung an Liste oder Platten.
+- Erst dieser Lauf zeigte: `DevicePolicy=closed` der Server-Unit verbarg geöffnete Platten, die Seite nannte einen laufenden Speicher „gestoppt“. Behoben mit `DeviceAllow=block-device-mapper m` (#164). Gegenprobe in derselben Sandbox, als Dienstbenutzer und als root: `/dev/dm-0` lesen und zum Schreiben öffnen abgelehnt, auch über einen selbst angelegten Geräteknoten.
