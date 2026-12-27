@@ -101,3 +101,43 @@ func TestClosedIntakeStillFreesExpiredLeases(t *testing.T) {
 		t.Fatal("expired claim still counted as active", n, err)
 	}
 }
+
+// The pause ends with the process, unlike the marker file: a crash during a
+// takeover must not leave an appliance that never runs a job again.
+func TestPausedIntakeDrainsAndEndsWithTheProcess(t *testing.T) {
+	s, dir := testStore(t)
+	seed(t, s)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	running, err := s.ClaimNext(ctx, now, 2, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.PauseIntake()
+	if idle, err := s.Idle(ctx); err != nil || idle {
+		t.Fatal("running execution reported as idle", idle, err)
+	}
+	if _, err := s.RenewClaim(ctx, running, now, time.Minute); err != nil {
+		t.Fatal("pause ended a running execution", err)
+	}
+	if err := s.Resolve(ctx, running, now, Outcome{JobID: running.ID, ExecutionID: running.ExecutionID, Status: Unknown}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ClaimNext(ctx, now.Add(time.Hour), 2, time.Minute); !errors.Is(err, ErrNoJob) {
+		t.Fatal("claim handed out while paused", err)
+	}
+	if idle, err := s.Idle(ctx); err != nil || !idle {
+		t.Fatal("drained state not idle", idle, err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Open(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if _, err := again.ClaimNext(ctx, now.Add(time.Hour), 2, time.Minute); err != nil {
+		t.Fatal("pause survived the process", err)
+	}
+}

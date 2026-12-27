@@ -1,0 +1,621 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"ur-backupos/internal/agentbinding"
+	"ur-backupos/internal/auditnet"
+	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/jobs"
+	"ur-backupos/internal/nativeexec"
+	"ur-backupos/internal/objectrepo"
+	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/restgateway"
+	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/state"
+	"ur-backupos/internal/strictjson"
+)
+
+// AgentPlans is the private directory of plan bundles. Each bundle carries one
+// computer's backup into the pool and the restore of the same plan. Bundles
+// are read at start only (docs/architecture/2026-12-27-pool-plan-takeover.md).
+type AgentPlans struct {
+	// Directory holds one directory per plan, named like the plan.
+	Directory string `json:"directory"`
+	// RuntimeDirectory holds "completion" and the private program copies.
+	RuntimeDirectory string `json:"runtime_directory"`
+	// ProgramDirectory holds restic and urbackupos-source-exec of this release.
+	ProgramDirectory string `json:"program_directory"`
+	VaultIdentity    string `json:"vault_identity"`
+}
+
+const (
+	// maxAgentPlans is the child limit of the job router.
+	maxAgentPlans   = 8
+	planBundleKind  = "agent-plan-v1"
+	planBundleFile  = "plan.json"
+	planAsidePrefix = ".incomplete-"
+
+	planBackups  = 2 // computers backing up at the same time
+	planRestores = 1 // restores next to them
+	planPoll     = 500 * time.Millisecond
+	planLease    = 30 * time.Second
+	planMaxRun   = 24 * time.Hour
+	planVerify   = time.Hour
+	planRecovery = time.Minute
+)
+
+// planRecord is the content of one bundle: identifiers, digests, the storage
+// address and vault references, never a key.
+type planRecord struct {
+	Format             int                  `json:"format"`
+	PolicyID           string               `json:"policy_id"`
+	SourceID           string               `json:"source_id"`
+	RepositoryID       string               `json:"repository_id"`
+	AgentID            string               `json:"agent_id"`
+	SourcePath         string               `json:"source_path"`
+	Endpoint           string               `json:"endpoint"`
+	CACertPath         string               `json:"ca_cert_path"`
+	Bucket             string               `json:"bucket"`
+	Prefix             string               `json:"prefix"`
+	Password           state.VaultReference `json:"password"`
+	AccessKey          state.VaultReference `json:"access_key"`
+	SecretKey          state.VaultReference `json:"secret_key"`
+	NativeRepositoryID string               `json:"native_repository_id"`
+	NativeConfigSHA256 string               `json:"native_config_sha256"`
+	LauncherSHA256     string               `json:"launcher_sha256"`
+}
+
+func (r planRecord) binding() native.Binding {
+	return native.Binding{PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256, SourcePath: r.SourcePath, RepositoryKind: "s3", CACertPath: r.CACertPath, Endpoint: r.Endpoint, Bucket: r.Bucket, Prefix: r.Prefix, Password: r.Password, S3AccessKey: &r.AccessKey, S3SecretKey: &r.SecretKey}
+}
+
+func restoreDestinationID(policy string) string { return "restore-" + policy }
+
+type planPaths struct{ base string }
+
+func (p planPaths) at(name string) string { return filepath.Join(p.base, name) }
+func (p planPaths) bundle() string        { return p.at("plan") }
+func (p planPaths) registry() string      { return p.at("registry") }
+func (p planPaths) destinations() string  { return p.at("restore-registry") }
+func (p planPaths) runtime() string       { return p.at("restore-runtime") }
+func (p planPaths) scratch() string       { return p.at("restore-scratch") }
+func (p planPaths) target() string        { return p.at("restore-target") }
+
+func (c AgentPlans) plan(policy string) planPaths {
+	return planPaths{filepath.Join(c.Directory, policy)}
+}
+func (c AgentPlans) completion() string { return filepath.Join(c.RuntimeDirectory, "completion") }
+func (c AgentPlans) tool(name, digest string) string {
+	return filepath.Join(c.RuntimeDirectory, "tools", name+"-"+digest)
+}
+func (c AgentPlans) engine() string { return c.tool("restic", nativeexec.ResticLinuxAMD64Digest) }
+
+const (
+	engineProgram   = "restic"
+	launcherProgram = "urbackupos-source-exec"
+)
+
+func validateAgentPlans(cfg Config) error {
+	c := cfg.AgentPlans
+	if c == nil {
+		return nil
+	}
+	if !cfg.ManagedIdentities || cfg.StateDir == "" || cfg.AgentDispatch != nil || cfg.AgentCompletion != nil || cfg.LocalJobs != nil {
+		return errors.New("agent plans require managed state and exclude separate job sections")
+	}
+	for _, p := range []string{c.Directory, c.RuntimeDirectory, c.ProgramDirectory, c.VaultIdentity} {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+			return errors.New("agent plans require absolute private paths")
+		}
+	}
+	return nil
+}
+
+// InitializeAgentPlans creates the empty directories once.
+func InitializeAgentPlans(c AgentPlans) error {
+	for _, p := range []string{c.Directory, c.RuntimeDirectory, c.completion(), filepath.Join(c.completion(), "tmp"), filepath.Join(c.RuntimeDirectory, "tools")} {
+		if err := os.Mkdir(p, 0o700); err != nil {
+			return errors.New("agent plan directory exists or cannot be created")
+		}
+	}
+	return privatefs.SyncDirectory(filepath.Dir(c.Directory))
+}
+
+// installTool keeps a private copy of a release program under its digest. The
+// native owners accept only their own files, and a bundle pins the launcher
+// digest: the copy keeps an older plan usable after an update.
+func (c AgentPlans) installTool(program, name, digest string) error {
+	path := c.tool(name, digest)
+	if f, err := nativeexec.OpenBinary(path, digest); err == nil {
+		return f.Close()
+	}
+	source, err := os.Open(filepath.Join(c.ProgramDirectory, program))
+	if err != nil {
+		return errors.New("release program unavailable")
+	}
+	defer source.Close()
+	temporary := path + ".new"
+	if err = os.Remove(temporary); err != nil && !os.IsNotExist(err) {
+		return errors.New("private program copy unavailable")
+	}
+	out, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		return errors.New("private program copy unavailable")
+	}
+	sum := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(out, sum), io.LimitReader(source, 64<<20+1))
+	syncErr := out.Sync()
+	if closeErr := out.Close(); copyErr != nil || syncErr != nil || closeErr != nil || hex.EncodeToString(sum.Sum(nil)) != digest {
+		_ = os.Remove(temporary)
+		return errors.New("release program does not match its digest")
+	}
+	if os.Rename(temporary, path) != nil {
+		return errors.New("private program copy unavailable")
+	}
+	return privatefs.SyncDirectory(filepath.Dir(path))
+}
+
+func (c AgentPlans) launcherDigest() (string, error) {
+	f, err := os.Open(filepath.Join(c.ProgramDirectory, launcherProgram))
+	if err != nil {
+		return "", errors.New("release program unavailable")
+	}
+	defer f.Close()
+	sum := sha256.New()
+	if n, err := io.Copy(sum, io.LimitReader(f, 64<<20+1)); err != nil || n > 64<<20 {
+		return "", errors.New("release program unavailable")
+	}
+	return hex.EncodeToString(sum.Sum(nil)), nil
+}
+
+// profile is the server configuration of exactly one plan. Every check of the
+// separately configured sections applies to it unchanged.
+func (c AgentPlans) profile(cfg Config, r planRecord) Config {
+	paths := c.plan(r.PolicyID)
+	restore := r.binding()
+	restore.RestoreOnly = true
+	cfg.AgentPlans = nil
+	cfg.AgentDispatch = c.dispatch(paths.registry())
+	cfg.AgentCompletion = c.completionJobs([]native.Binding{r.binding()})
+	cfg.LocalJobs = &LocalJobs{
+		Binary: c.engine(), RuntimeDirectory: paths.runtime(), VaultIdentity: c.VaultIdentity, Bindings: []native.Binding{restore},
+		SourceProcess: &native.SourceProcessConfig{Binary: c.tool(launcherProgram, r.LauncherSHA256), SHA256: r.LauncherSHA256, ScratchDirectory: paths.scratch(), MaximumMillis: planMaxRun.Milliseconds()},
+		Workers:       planBackups + planRestores, OperationMillis: planMaxRun.Milliseconds(), LeaseMillis: planLease.Milliseconds(), RecoveryMillis: planRecovery.Milliseconds(),
+		Restores: &LocalRestores{Automatic: true, LiteralV2: true, Destinations: []LocalRestoreDestination{{Registry: paths.destinations(), DestinationID: restoreDestinationID(r.PolicyID), PolicyID: r.PolicyID}}},
+	}
+	return cfg
+}
+
+func (c AgentPlans) dispatch(registry string) *AgentDispatch {
+	return &AgentDispatch{RegistryDirectory: registry, Workers: planBackups, PollMillis: planPoll.Milliseconds(), LeaseMillis: planLease.Milliseconds(), MaxRunMillis: planMaxRun.Milliseconds(), VaultIdentity: c.VaultIdentity}
+}
+
+func (c AgentPlans) completionJobs(bindings []native.Binding) *AgentCompletionJobs {
+	return &AgentCompletionJobs{Binary: c.engine(), RuntimeDirectory: c.completion(), VaultIdentity: c.VaultIdentity, Bindings: bindings, PollMillis: planPoll.Milliseconds(), OperationMillis: planVerify.Milliseconds(), LeaseMillis: planLease.Milliseconds()}
+}
+
+// PlanReason names why a plan is blocked. It carries no path and no detail.
+type PlanReason string
+
+const (
+	PlanIncomplete PlanReason = "incomplete" // setup was interrupted
+	PlanDamaged    PlanReason = "damaged"    // bundle unreadable or changed
+	PlanMismatch   PlanReason = "mismatch"   // contradicts the stored plan or another bundle
+	PlanUnusable   PlanReason = "unusable"   // keys, programs or restore runtime rejected
+	PlanTooMany    PlanReason = "too-many"
+	PlanUnreadable PlanReason = "unreadable" // the plan directory itself
+)
+
+// BlockedPlan is one plan that does not run. ID is empty when the whole
+// directory is affected.
+type BlockedPlan struct {
+	ID     string
+	Reason PlanReason
+}
+
+type planAdapter interface {
+	ownedJobAdapter
+	jobs.ScopedAdapter
+}
+
+type loadedPlan struct {
+	record       planRecord
+	registry     *agentbinding.Registry
+	destinations []restorebinding.Binding
+	repository   *objectrepo.Repository
+	restore      planAdapter
+}
+
+func (p *loadedPlan) close() {
+	if p.repository != nil {
+		p.repository.Close()
+	}
+	if p.restore != nil {
+		_ = p.restore.Close()
+	}
+}
+
+// planOpener opens the native owners. Tests replace it, because the engine and
+// the launcher exist only on a prepared host.
+type planOpener struct {
+	tools      func(AgentPlans, planRecord) error
+	restore    func(native.Config) (planAdapter, error)
+	completion func(Config, *state.Store, *auditnet.Client) (*agentCompletionService, error)
+}
+
+var nativePlanOpener = planOpener{
+	tools: func(c AgentPlans, r planRecord) error {
+		return errors.Join(c.installTool(engineProgram, "restic", nativeexec.ResticLinuxAMD64Digest), c.installTool(launcherProgram, launcherProgram, r.LauncherSHA256))
+	},
+	restore: func(c native.Config) (planAdapter, error) { return native.Open(context.Background(), c) },
+	completion: func(cfg Config, store *state.Store, witness *auditnet.Client) (*agentCompletionService, error) {
+		return newAgentCompletion(cfg, store, witness, false)
+	},
+}
+
+// planServices are the job owners built from all usable bundles.
+type planServices struct {
+	records    []planRecord
+	blocked    []BlockedPlan
+	jobs       *localJobService
+	completion *agentCompletionService
+	dispatch   *agentDispatchService
+	gateway    *restgateway.Gateway
+	objects    []*objectrepo.Repository
+}
+
+// openAgentPlans never fails: a fault blocks its plan and stays visible, the
+// console starts in any case.
+func openAgentPlans(cfg Config, store *state.Store, witness *auditnet.Client, open planOpener) *planServices {
+	out := &planServices{}
+	c := *cfg.AgentPlans
+	records, blocked := readAgentPlans(c)
+	out.blocked = blocked
+	var plans []*loadedPlan
+	for _, r := range records {
+		p, reason := openAgentPlan(cfg, r, store, witness, open)
+		if reason != "" {
+			out.blocked = append(out.blocked, BlockedPlan{r.PolicyID, reason})
+			continue
+		}
+		plans = append(plans, p)
+	}
+	if len(plans) > 0 && out.assemble(cfg, store, witness, open, plans) != nil {
+		// Each plan qualified alone, so the fault lies in what they share.
+		for _, p := range plans {
+			out.blocked = append(out.blocked, BlockedPlan{p.record.PolicyID, PlanUnusable})
+		}
+		out.records = nil
+	}
+	sort.Slice(out.blocked, func(i, j int) bool { return out.blocked[i].ID < out.blocked[j].ID })
+	return out
+}
+
+// agentPlanNames lists the plan directories, complete or not.
+func agentPlanNames(c AgentPlans) ([]string, error) {
+	info, err := os.Lstat(c.Directory)
+	if err != nil || !info.IsDir() || !privatefs.PrivateOwned(info) {
+		return nil, errors.New("agent plan directory unavailable")
+	}
+	entries, err := os.ReadDir(c.Directory)
+	if err != nil || len(entries) > 256 {
+		return nil, errors.New("agent plan directory unavailable")
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), planAsidePrefix) {
+			continue
+		}
+		if !e.IsDir() || !identifiers.Valid(e.Name()) {
+			return nil, errors.New("agent plan directory holds a foreign entry")
+		}
+		names = append(names, e.Name())
+	}
+	return names, nil
+}
+
+func readAgentPlans(c AgentPlans) (records []planRecord, blocked []BlockedPlan) {
+	names, err := agentPlanNames(c)
+	if err != nil {
+		return nil, []BlockedPlan{{"", PlanUnreadable}}
+	}
+	if len(names) > maxAgentPlans {
+		for _, name := range names {
+			blocked = append(blocked, BlockedPlan{name, PlanTooMany})
+		}
+		return nil, blocked
+	}
+	used := map[string]int{}
+	keys := func(r planRecord) []string {
+		return []string{"source:" + r.SourceID, "repository:" + r.RepositoryID, "agent:" + r.AgentID, "bucket:" + r.Endpoint + "/" + r.Bucket}
+	}
+	for _, name := range names {
+		r, reason := readAgentPlan(c, name)
+		if reason != "" {
+			blocked = append(blocked, BlockedPlan{name, reason})
+			continue
+		}
+		records = append(records, r)
+		for _, key := range keys(r) {
+			used[key]++
+		}
+	}
+	// Two plans that claim the same object: neither is known to be the right one.
+	kept := records[:0]
+	for _, r := range records {
+		conflict := false
+		for _, key := range keys(r) {
+			conflict = conflict || used[key] > 1
+		}
+		if conflict {
+			blocked = append(blocked, BlockedPlan{r.PolicyID, PlanMismatch})
+			continue
+		}
+		kept = append(kept, r)
+	}
+	return kept, blocked
+}
+
+func readAgentPlan(c AgentPlans, name string) (planRecord, PlanReason) {
+	paths := c.plan(name)
+	if _, err := os.Lstat(filepath.Join(paths.bundle(), ".complete")); os.IsNotExist(err) {
+		return planRecord{}, PlanIncomplete
+	}
+	files, err := privatefs.ReadBundle(paths.bundle(), planBundleKind, []string{planBundleFile})
+	var r planRecord
+	if err != nil || strictjson.Decode(files[planBundleFile], &r) != nil || r.Format != 1 || r.PolicyID != name || !validPlanDigest(r.LauncherSHA256) {
+		return planRecord{}, PlanDamaged
+	}
+	return r, ""
+}
+
+func validPlanDigest(value string) bool {
+	data, err := hex.DecodeString(value)
+	return err == nil && len(data) == sha256.Size && hex.EncodeToString(data) == value
+}
+
+// matchesPlan compares the registration with the bundle next to it.
+func matchesPlan(registry *agentbinding.Registry, r planRecord) bool {
+	b, err := registry.Lookup(r.AgentID, r.PolicyID)
+	return err == nil && len(registry.Policies()) == 1 && b.SourceID() == r.SourceID && b.RepositoryID() == r.RepositoryID && b.SecretID() == r.Password.ID && b.SecretVersion() == r.Password.Version && b.NativeRepositoryID() == r.NativeRepositoryID && b.NativeConfigSHA256() == r.NativeConfigSHA256
+}
+
+func openAgentPlan(cfg Config, r planRecord, store *state.Store, witness *auditnet.Client, open planOpener) (plan *loadedPlan, reason PlanReason) {
+	c := *cfg.AgentPlans
+	own := c.profile(cfg, r)
+	p := &loadedPlan{record: r}
+	defer func() {
+		if reason != "" {
+			p.close()
+		}
+	}()
+	var err error
+	if p.registry, err = agentbinding.Open(own.AgentDispatch.RegistryDirectory); err != nil {
+		return nil, PlanDamaged
+	}
+	if !matchesPlan(p.registry, r) || !storedPolicy(store, r) {
+		return nil, PlanMismatch
+	}
+	if open.tools(c, r) != nil {
+		return nil, PlanUnusable
+	}
+	if validateAgentDispatchProfile(own) != nil || protectAgentCompletion(own, *own.AgentCompletion, store, witness) != nil {
+		return nil, PlanUnusable
+	}
+	if native.CheckAgentCompletion(context.Background(), completionConfig(*own.AgentCompletion, store)) != nil {
+		return nil, PlanUnusable
+	}
+	restore, err := localJobsNativeConfig(own, store, witness, nil, false, false)
+	if err != nil {
+		return nil, PlanUnusable
+	}
+	p.destinations = restore.RestoreDestinations
+	if p.repository, err = native.OpenAgentRepository(context.Background(), store, c.VaultIdentity, r.binding()); err != nil {
+		return nil, PlanUnusable
+	}
+	if p.restore, err = open.restore(restore); err != nil {
+		p.restore = nil
+		return nil, PlanUnusable
+	}
+	return p, ""
+}
+
+func storedPolicy(store *state.Store, r planRecord) bool {
+	snapshot, err := store.Snapshot(context.Background())
+	if err != nil {
+		return false
+	}
+	for _, p := range snapshot.Policies {
+		if p.ID == r.PolicyID {
+			return p.SourceID == r.SourceID && p.TargetID == r.RepositoryID
+		}
+	}
+	return false
+}
+
+func (out *planServices) assemble(cfg Config, store *state.Store, witness *auditnet.Client, open planOpener, plans []*loadedPlan) (err error) {
+	defer func() {
+		if err != nil {
+			if out.completion != nil {
+				_ = out.completion.Close()
+			}
+			if out.gateway != nil {
+				out.gateway.Close()
+			}
+			for _, p := range plans {
+				p.close()
+			}
+			*out = planServices{blocked: out.blocked}
+		}
+	}()
+	c := *cfg.AgentPlans
+	var bindings []native.Binding
+	var registries []*agentbinding.Registry
+	var backends []restgateway.Backend
+	var adapters []jobs.Adapter
+	var owned []ownedJobAdapter
+	service := &localJobService{restoreAutomatic: true, restoreLiteralV2: true}
+	for _, p := range plans {
+		bindings = append(bindings, p.record.binding())
+		registries = append(registries, p.registry)
+		backends = append(backends, restgateway.Backend{Binding: restgateway.Binding{SourceID: p.record.SourceID, RepositoryID: p.record.RepositoryID}, Handler: p.repository.Handler(objectrepo.Append)})
+		adapters = append(adapters, p.restore)
+		owned = append(owned, p.restore)
+		service.restoreDestinations = append(service.restoreDestinations, p.destinations...)
+	}
+	router, err := jobs.NewRouter(adapters...)
+	if err != nil {
+		return err
+	}
+	for _, b := range out.blocked {
+		// The agent, not this router, runs the backups of a blocked plan. An
+		// unfinished restore of it still stops all jobs.
+		if b.ID != "" {
+			router.AgentPolicies(b.ID)
+		}
+	}
+	registry, err := agentbinding.Merge(registries...)
+	if err != nil {
+		return err
+	}
+	shared := cfg
+	shared.AgentPlans = nil
+	shared.AgentCompletion = c.completionJobs(bindings)
+	shared.AgentDispatch = c.dispatch(c.plan(plans[0].record.PolicyID).registry())
+	if out.completion, err = open.completion(shared, store, witness); err != nil {
+		return err
+	}
+	if out.gateway, err = restgateway.NewBackends(backends); err != nil {
+		return err
+	}
+	if out.dispatch, err = newAgentDispatchFrom(shared, store, registry); err != nil {
+		return err
+	}
+	limits := c.profile(cfg, plans[0].record).LocalJobs
+	service.adapter = newRoutedJobAdapter(router, owned...)
+	service.runner = &jobs.Runner{Store: store, Adapter: router, Workers: limits.Workers, OperationTimeout: time.Duration(limits.OperationMillis) * time.Millisecond, LeaseDuration: time.Duration(limits.LeaseMillis) * time.Millisecond, RecoveryTimeout: time.Duration(limits.RecoveryMillis) * time.Millisecond}
+	out.jobs = service
+	for _, p := range plans {
+		out.records = append(out.records, p.record)
+		out.objects = append(out.objects, p.repository)
+	}
+	return nil
+}
+
+// AgentPlan is a prepared source: bucket, keys and repository already exist.
+type AgentPlan struct {
+	PolicyID, AgentID, AgentRecipient      string
+	SourcePath                             string
+	Endpoint, CACertPath, Bucket, Prefix   string
+	Password, AccessKey, SecretKey         state.VaultReference
+	NativeRepositoryID, NativeConfigSHA256 string
+}
+
+// createAgentPlan writes one bundle; plan/ is published last and makes it
+// complete. Leftovers of an interrupted attempt never ran, so they are moved
+// aside, not reused and not deleted.
+func createAgentPlan(ctx context.Context, cfg Config, store *state.Store, witness *auditnet.Client, v AgentPlan, initialize func(context.Context, native.Config) error, tools func(AgentPlans, planRecord) error) error {
+	c := *cfg.AgentPlans
+	r := planRecord{Format: 1, PolicyID: v.PolicyID, AgentID: v.AgentID, SourcePath: v.SourcePath, Endpoint: v.Endpoint, CACertPath: v.CACertPath, Bucket: v.Bucket, Prefix: v.Prefix, Password: v.Password, AccessKey: v.AccessKey, SecretKey: v.SecretKey, NativeRepositoryID: v.NativeRepositoryID, NativeConfigSHA256: v.NativeConfigSHA256}
+	if !identifiers.Valid(v.PolicyID) || !identifiers.Valid(restoreDestinationID(v.PolicyID)) {
+		return errors.New("plan name not usable")
+	}
+	snapshot, err := store.Snapshot(ctx)
+	if err != nil {
+		return errors.New("stored plans unavailable")
+	}
+	for _, p := range snapshot.Policies {
+		if p.ID == v.PolicyID {
+			r.SourceID, r.RepositoryID = p.SourceID, p.TargetID
+		}
+	}
+	if r.SourceID == "" {
+		return errors.New("plan is not registered")
+	}
+	names, err := agentPlanNames(c)
+	if err != nil {
+		return err
+	}
+	others := 0
+	for _, name := range names {
+		if name != v.PolicyID {
+			others++
+			if o, reason := readAgentPlan(c, name); reason == "" && (o.SourceID == r.SourceID || o.RepositoryID == r.RepositoryID || o.AgentID == r.AgentID || o.Endpoint == r.Endpoint && o.Bucket == r.Bucket) {
+				return errors.New("computer or target already belongs to another plan")
+			}
+		}
+	}
+	if others >= maxAgentPlans {
+		return errors.New("all plan places are in use")
+	}
+	paths := c.plan(v.PolicyID)
+	if contains(names, v.PolicyID) {
+		if _, reason := readAgentPlan(c, v.PolicyID); reason != PlanIncomplete {
+			return errors.New("plan is already set up")
+		}
+		aside := filepath.Join(c.Directory, planAsidePrefix+v.PolicyID+"-"+time.Now().UTC().Format("20060102T150405.000000000"))
+		if os.Rename(paths.base, aside) != nil || privatefs.SyncDirectory(c.Directory) != nil {
+			return errors.New("interrupted setup not moved aside")
+		}
+	}
+	if r.LauncherSHA256, err = c.launcherDigest(); err != nil {
+		return err
+	}
+	if err = tools(c, r); err != nil {
+		return err
+	}
+	for _, p := range []string{paths.base, paths.target()} {
+		if os.Mkdir(p, 0o700) != nil {
+			return errors.New("plan directory not created")
+		}
+	}
+	if agentbinding.Initialize(paths.registry(), []agentbinding.Registration{{AgentID: r.AgentID, PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, SecretID: r.Password.ID, SecretVersion: r.Password.Version, Recipient: v.AgentRecipient, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256}}) != nil {
+		return errors.New("agent registration rejected")
+	}
+	own := c.profile(cfg, r)
+	protected := []string{store.Directory(), c.VaultIdentity, c.RuntimeDirectory, cfg.KeyFile, paths.registry(), paths.runtime(), paths.scratch()}
+	if restorebinding.Initialize(paths.destinations(), []restorebinding.Registration{{ID: restoreDestinationID(r.PolicyID), PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, Root: paths.target()}}, protected) != nil {
+		return errors.New("restore destination rejected")
+	}
+	if native.CheckAgentCompletion(ctx, completionConfig(*own.AgentCompletion, store)) != nil {
+		return errors.New("storage or vault references rejected")
+	}
+	restore, err := localJobsNativeConfig(own, store, witness, nil, false, true)
+	if err != nil {
+		return errors.New("restore profile rejected")
+	}
+	if initialize(ctx, restore) != nil {
+		return errors.New("restore runtime not created")
+	}
+	if validateAgentDispatchProfile(own) != nil {
+		return errors.New("agent registration rejected")
+	}
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if privatefs.CreateBundle(paths.bundle(), planBundleKind, map[string][]byte{planBundleFile: data}) != nil {
+		return errors.New("plan bundle not confirmed")
+	}
+	return errors.Join(privatefs.SyncDirectory(paths.base), privatefs.SyncDirectory(c.Directory))
+}
+
+func initializeNativePlan(ctx context.Context, c native.Config) error {
+	adapter, err := native.Initialize(ctx, c)
+	if err != nil {
+		return err
+	}
+	return adapter.Close()
+}

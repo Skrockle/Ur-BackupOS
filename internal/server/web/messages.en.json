@@ -700,5 +700,16 @@
   "Verschlüsselt und formatiert die acht leeren Datenträger dieses Plans und startet den Speicherdienst. Danach ein Rettungsbündel erzeugen.": "Encrypts and formats the eight empty disks of this plan and starts the storage service. Create a rescue bundle afterwards.",
   "Datenträger formatieren und Pool anlegen": "Format disks and create pool",
   "Ein Auftrag läuft bereits.": "A job is already running.",
-  "Die Bestätigung stimmt nicht oder die Datenträger haben sich geändert. Plan neu erstellen und erneut prüfen.": "The confirmation does not match or the disks changed. Create the plan again and check it."
+  "Die Bestätigung stimmt nicht oder die Datenträger haben sich geändert. Plan neu erstellen und erneut prüfen.": "The confirmation does not match or the disks changed. Create the plan again and check it.",
+  "Wartet auf den Speicher": "Waiting for storage",
+  "Aufträge gesperrt": "Jobs stopped",
+  "Wird übernommen, sobald kein Auftrag läuft": "Takes effect once no job is running",
+  "Alle Pläne": "All plans",
+  "Einrichtung unvollständig": "Setup incomplete",
+  "Plandaten beschädigt": "Plan data damaged",
+  "Passt nicht zum gespeicherten Plan": "Does not match the stored plan",
+  "Mehr als acht Pläne": "More than eight plans",
+  "Planverzeichnis nicht lesbar": "Plan directory not readable",
+  "Schlüssel, Programme oder Wiederherstellung nicht nutzbar": "Keys, programs or restore not usable",
+  "Pläne der Rechner": "Computer plans"
 }

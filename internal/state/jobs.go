@@ -243,6 +243,9 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 		// A closed (or unreadable) intake gate hands out no new execution. It is
 		// checked inside the transaction, so a claim cannot start after a closer
 		// saw ActiveExecutions drained; expired leases above are freed regardless.
+		if s.paused.Load() {
+			return nil
+		}
 		if closed, err := IntakeClosed(s.directory); closed || err != nil {
 			gateClosed, gateErr = true, err
 			return nil

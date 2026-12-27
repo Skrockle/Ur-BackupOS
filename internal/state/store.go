@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/privatefs"
@@ -61,6 +62,7 @@ type Store struct {
 	closed    bool
 	schema    int
 	epoch     string
+	paused    atomic.Bool
 }
 
 // Directory identifies the immutable private state root for trusted path isolation.

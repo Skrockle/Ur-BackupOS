@@ -219,6 +219,12 @@ func newAgentDispatch(cfg Config, store *state.Store, recovery bool) (*agentDisp
 	if err != nil {
 		return nil, errors.New("provisioned agent dispatch registry unavailable")
 	}
+	return newAgentDispatchFrom(cfg, store, registry)
+}
+
+// newAgentDispatchFrom builds the owner for an already opened registration.
+func newAgentDispatchFrom(cfg Config, store *state.Store, registry *agentbinding.Registry) (*agentDispatchService, error) {
+	c := *cfg.AgentDispatch
 	snapshot, err := store.Snapshot(context.Background())
 	if err != nil {
 		return nil, errors.New("agent dispatch requires a readable job state")

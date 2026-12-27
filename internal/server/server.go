@@ -62,6 +62,7 @@ type Config struct {
 	LocalJobs              *LocalJobs           `json:"local_jobs,omitempty"`
 	AgentCompletion        *AgentCompletionJobs `json:"agent_completion,omitempty"`
 	AgentDispatch          *AgentDispatch       `json:"agent_dispatch,omitempty"`
+	AgentPlans             *AgentPlans          `json:"agent_plans,omitempty"`
 	HostMetrics            *HostMetricsSource   `json:"host_metrics,omitempty"`
 	// AllowPrivateListen additionally permits one explicit private-network
 	// (RFC 1918/ULA) listen IP. Default stays loopback only. Client
@@ -118,6 +119,7 @@ type Server struct {
 	jobs          *localJobService
 	completion    *agentCompletionService
 	dispatch      *agentDispatchService
+	plans         *agentPlanOwner
 	browser       *browserUI
 	jobMetrics    *monitoring.Store
 	issuer        *pki.Intermediate
@@ -167,6 +169,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	}
 	if err := validateAgentDispatchProfile(cfg); err != nil {
 		return nil, err
+	}
+	if err := validateAgentPlans(cfg); err != nil || cfg.AgentPlans != nil && receiver != nil {
+		return nil, errors.Join(errors.New("agent plans configuration rejected"), err)
 	}
 	addr, err := netip.ParseAddrPort(cfg.Listen)
 	if err != nil || !(addr.Addr().IsLoopback() || (cfg.AllowPrivateListen && addr.Addr().IsPrivate())) || len(cfg.Clients) == 0 || len(cfg.Clients) > 32 {
@@ -436,6 +441,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	// dispatch is assigned below once the profile qualified; the handler reads
 	// it only for the grant route, which stays unavailable while it is nil.
 	var dispatch *agentDispatchService
+	var plans *agentPlanOwner
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -552,6 +558,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if strings.HasPrefix(r.URL.Path, restgateway.Prefix) {
 			if repositories == nil {
 				http.Error(w, "route not found", http.StatusNotFound)
+				return
+			}
+			if plans != nil && plans.status().Phase == PlansStopped {
+				http.Error(w, "jobs are stopped", http.StatusServiceUnavailable)
 				return
 			}
 			if receiver != nil && !receiver.Available() {
@@ -717,8 +727,22 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 	}
+	if cfg.AgentPlans != nil && !recoveryAdmin {
+		services := openAgentPlans(cfg, persistent, witnessClient, nativePlanOpener)
+		plans = newAgentPlanOwner(cfg, persistent, witnessClient, services)
+		jobService, completion, dispatch, objects = services.jobs, services.completion, services.dispatch, services.objects
+		if services.gateway != nil {
+			repositories = services.gateway
+		}
+	}
 	if browser != nil {
-		browser.jobs = jobService
+		browser.jobs, browser.plans = jobService, plans
+		if plans != nil {
+			browser.targetBuckets = map[string][]string{}
+			for _, r := range plans.services.records {
+				browser.targetBuckets[r.RepositoryID] = []string{r.Bucket}
+			}
+		}
 	}
 	var web *http.Server
 	if cfg.WebListen != "" {
@@ -757,7 +781,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
 		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
-	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, objects: objects, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, plans: plans, receiver: receiver, repositories: repositories, objects: objects, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -911,19 +935,20 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	}
 	jobCtx, stopJobs := context.WithCancel(ctx)
 	defer stopJobs()
-	if s.jobs != nil {
+	// Plans start their owners behind the console; see agentPlanOwner.
+	if s.plans == nil && s.jobs != nil {
 		if err := s.jobs.start(jobCtx); err != nil {
 			_ = listener.Close()
 			return err
 		}
 	}
-	if s.completion != nil {
+	if s.plans == nil && s.completion != nil {
 		if err := s.completion.start(jobCtx); err != nil {
 			_ = listener.Close()
 			return err
 		}
 	}
-	if s.dispatch != nil {
+	if s.plans == nil && s.dispatch != nil {
 		if err := s.dispatch.start(jobCtx); err != nil {
 			_ = listener.Close()
 			return err
@@ -934,16 +959,23 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		defer stopMetrics()
 	}
 	var jobsDone <-chan struct{}
-	if s.jobs != nil {
+	if s.plans == nil && s.jobs != nil {
 		jobsDone = s.jobs.Done()
 	}
 	var completionDone <-chan struct{}
-	if s.completion != nil {
+	if s.plans == nil && s.completion != nil {
 		completionDone = s.completion.Done()
 	}
 	var dispatchDone <-chan struct{}
-	if s.dispatch != nil {
+	if s.plans == nil && s.dispatch != nil {
 		dispatchDone = s.dispatch.Done()
+	}
+	var plansDone chan error
+	if s.plans != nil {
+		plansDone = make(chan error, 1)
+		joined := make(chan struct{})
+		go func() { defer close(joined); plansDone <- s.plans.run(jobCtx) }()
+		defer func() { stopJobs(); <-joined }()
 	}
 	var receiverDone <-chan struct{}
 	if s.receiver != nil {
@@ -1011,6 +1043,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			}
 			if ctx.Err() == nil {
 				e = errors.Join(e, errors.New("agent dispatch owner stopped unexpectedly"))
+			}
+			shutdown <- e
+		case planErr := <-plansDone:
+			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			e := s.http.Shutdown(limit)
+			if e != nil {
+				_ = s.http.Close()
+			}
+			if ctx.Err() == nil {
+				e = errors.Join(e, planErr)
 			}
 			shutdown <- e
 		case <-completionDone:
