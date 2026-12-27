@@ -131,8 +131,12 @@ cat > "$root/etc/fstab" <<FSTAB
 UUID=$uuid_a / xfs defaults 0 1
 UUID=$uuid_esp /boot/efi vfat umask=0077,shortname=winnt 0 2
 UUID=$uuid_svc /srv/ubos xfs defaults,nofail 0 2
+/srv/ubos/journal /var/log/journal none bind,nofail 0 0
 FSTAB
-mkdir -p "$root/srv/ubos"
+mkdir -p "$root/srv/ubos" "$root/var/log/journal" "$root/etc/systemd/journald.conf.d"
+# Systemprotokoll: bleibt ueber Neustart und Slotwechsel, mit fester Obergrenze.
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSystemKeepFree=1G\nMaxRetentionSec=90day\n' \
+  > "$root/etc/systemd/journald.conf.d/00-ubos.conf"
 echo ubos-appliance > "$root/etc/hostname"
 echo 'LANG=C.UTF-8' > "$root/etc/locale.conf"
 # Zeitserver stehen nicht in chrony.conf, sondern in einer eigenen Quelldatei, die
@@ -304,7 +308,7 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   # Notfallmenue statt Anmeldung auf Bildschirm und serieller Konsole. Niemand kann
   # sich dort anmelden; logind oeffnet auch auf den anderen Konsolen keine Anmeldung.
   chroot "$root" systemctl enable urbackupos-console@tty1.service urbackupos-console@ttyS0.service
@@ -341,6 +345,9 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
   chroot "$root" systemd-tmpfiles --create /usr/lib/tmpfiles.d/urbackupos.conf
 fi
 printf 'SELINUX=enforcing\nSELINUXTYPE=targeted\n' > "$root/etc/selinux/config"
+# Das Journal liegt im Dienstebereich, braucht aber die Marke von /var/log/journal.
+echo '/srv/ubos/journal(/.*)? system_u:object_r:var_log_t:s0' \
+  >> "$root/etc/selinux/targeted/contexts/files/file_contexts.local"
 chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
 

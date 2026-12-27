@@ -49,6 +49,7 @@ type browserUI struct {
 	network                *networkHandoff
 	power                  *powerHandoff
 	hostSetup              *hostHandoff
+	journal                journalReader
 	accounts               bool // console accounts are enabled
 	targetBuckets          map[string][]string
 	roots                  *x509.CertPool
@@ -89,6 +90,7 @@ type browserView struct {
 	Network                                                    *browserNetworkView
 	Power                                                      *browserPowerView
 	Host                                                       *browserHostView
+	Journal                                                    *browserJournalView
 	Zone                                                       *time.Location // of every date; nil is UTC
 	Users                                                      *browserUsersView
 	Accounts                                                   bool // signed in with a console account
@@ -368,6 +370,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/network" || strings.HasPrefix(r.URL.Path, "/admin/system/network/") {
 		b.networkPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/system/journal" {
+		b.journalPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system/host" || strings.HasPrefix(r.URL.Path, "/admin/system/host/") {

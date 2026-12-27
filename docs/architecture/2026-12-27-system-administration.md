@@ -20,7 +20,7 @@ Nachtrag: Adresswechsel beim Start und Serverzertifikat sind mit der [Server-CA]
 | Name, Zeitzone, Zeit | Fest `ubos-appliance`, keine Zeitzone gesetzt, chrony mit Paketvorgabe. Keine Bedienung. |
 | Benutzer | Anlegen und Zurücksetzen nur per Befehl bei gestopptem Server. Im Web gibt es Liste, Rechte und Widerruf der Identitäten. |
 | Firewall | Das Image hat nftables und **kein** firewalld. Der vorhandene Helfer ruft nur `firewall-cmd` auf; seine Unit bleibt aus, und die Ersteinrichtung setzt kein `firewall_spool_dir`. Die Firewallseite wirkt also nur auf dem Testsystem, nicht auf der Appliance. |
-| Systemprotokoll | Nicht einsehbar. Das Web zeigt nur die eigenen Auditlisten. |
+| Systemprotokoll | [Umgesetzt](2026-12-27-system-journal.md): Seite „Protokoll“ über einen eigenen Leser, dauerhaft gespeichert. |
 | Zwei Slots | GRUB-Konfiguration, Zustandsmaschine und Adapter sind da. Der Aktualisierungshelfer fehlt, Slot B ist beim Bau leer. Alles unter `/etc` und `/var` gehört zu einem Slot; nur `/srv/ubos` überlebt den Wechsel. |
 | Lokale Konsole | Anmeldeaufforderung ohne nutzbares Konto (root gesperrt). Das GRUB-Menü ist zwei Sekunden offen und nicht durch ein Passwort geschützt. |
 
@@ -93,7 +93,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 7. Systemprotokoll
 
 - Nur lesen, gefiltert nach Dienst (feste Liste), Schwere und Zeitraum, begrenzte Seitengröße. Der Helfer liefert den Ausschnitt; der Server bekommt keinen Zugriff auf das ganze Journal.
-- Das Journal muss dafür Neustarts überleben und eine feste Obergrenze haben. Beides ist im Image noch einzustellen.
+- Das Journal muss dafür Neustarts überleben und eine feste Obergrenze haben. [Umgesetzt](2026-12-27-system-journal.md).
 
 ## Stufe 2: für die v1-Freigabe
 
