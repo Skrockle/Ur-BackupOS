@@ -155,7 +155,11 @@ func (s *agentCompletionService) complete(ctx context.Context, candidate state.A
 	}
 	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancelPersist()
-	_ = s.store.ResolveAgentCompletion(persist, c, time.Now().UTC(), state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Committed, Reference: verified.Data.SnapshotID, Quiescent: true}, verified.Evidence())
+	outcome := state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Committed, Reference: verified.Data.SnapshotID, Quiescent: true}
+	if verified.Data.Stats.Known() {
+		outcome.Stats = &verified.Data.Stats
+	}
+	_ = s.store.ResolveAgentCompletion(persist, c, time.Now().UTC(), outcome, verified.Evidence())
 }
 
 // renewWhile shares the runner heartbeat pattern. A lost claim cancels the
