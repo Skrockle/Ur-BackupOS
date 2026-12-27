@@ -70,7 +70,7 @@ func TestBrowserEnglishAndThemeUseSameAuthorization(t *testing.T) {
 		data, _ := io.ReadAll(res.Body)
 		res.Body.Close()
 		body := string(data)
-		if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, `data-theme="light"`) || strings.Contains(body, "Betriebsübersicht") {
+		if !strings.Contains(body, `lang="en"`) || !strings.Contains(body, `data-theme="light"`) || strings.Contains(body, "Übersicht") {
 			t.Fatal("locale/theme not applied", path)
 		}
 		switch path {

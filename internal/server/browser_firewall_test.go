@@ -61,9 +61,9 @@ func TestFirewallPageWritesOnlyValidatedRequestsAndShowsStatus(t *testing.T) {
 			t.Fatal(state, "not shown")
 		}
 		_, over := catalogBrowserCall(t, f, admin, "GET", "/admin/overview", nil)
-		// Access is the first setup step.
-		_, first, _ := strings.Cut(over, "check-step")
-		if strings.HasPrefix(first, " done") == (state == "failed") {
+		// Access is the first setup step; the list goes once all are done.
+		_, first, open := strings.Cut(over, "check-step")
+		if open != (state == "failed") || strings.HasPrefix(first, " done") {
 			t.Fatal(state, "setup list")
 		}
 	}
