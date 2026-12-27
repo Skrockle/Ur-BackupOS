@@ -39,7 +39,7 @@ func (s *slotFake) Placeholder(_ context.Context, _ Runner, path string) error {
 	return nil
 }
 
-func without(f *poolFake, slots ...int) []Device {
+func unplug(f *poolFake, slots ...int) []Device {
 	var gone []Device
 	for i := len(slots) - 1; i >= 0; i-- {
 		n := slots[i] + 1 // disk 0 is the system disk
@@ -60,7 +60,7 @@ func TestStartPoolWithMissingDisks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f, file, keys, root := poolFileFixture(t)
 			sys := &slotFake{pool: f, placed: map[string]bool{}}
-			gone := without(f, tc.gone...)
+			gone := unplug(f, tc.gone...)
 			res, err := StartPool(context.Background(), f, sys, file, keys, root, PoolStart{})
 			if err == nil || res.Degraded != tc.degraded || len(res.Missing) != len(tc.gone) {
 				t.Fatalf("start %+v %v", res, err)
@@ -100,7 +100,7 @@ func TestStartPoolWithMissingDisks(t *testing.T) {
 func TestStartPoolWaitsForALateDisk(t *testing.T) {
 	f, file, keys, root := poolFileFixture(t)
 	sys := &slotFake{pool: f, placed: map[string]bool{}}
-	gone := without(f, 3)
+	gone := unplug(f, 3)
 	late := &lateDisk{poolFake: f, after: 3, disk: gone[0]}
 	res, err := StartPool(context.Background(), late, sys, file, keys, root, PoolStart{Grace: time.Minute, Step: time.Millisecond})
 	if err != nil || res.Degraded || len(sys.placed) != 0 {
@@ -136,7 +136,7 @@ func TestStartPoolStaysClosedWhenASlotIsUnclear(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f, file, keys, root := poolFileFixture(t)
 			sys := &slotFake{pool: f, placed: map[string]bool{}}
-			without(f, 1)
+			unplug(f, 1)
 			change(f, keys)
 			res, err := StartPool(context.Background(), f, sys, file, keys, root, PoolStart{})
 			if err == nil || res.Degraded || len(sys.placed) != 0 {
@@ -146,7 +146,7 @@ func TestStartPoolStaysClosedWhenASlotIsUnclear(t *testing.T) {
 	}
 	t.Run("placeholder fails", func(t *testing.T) {
 		f, file, keys, root := poolFileFixture(t)
-		without(f, 1)
+		unplug(f, 1)
 		res, err := StartPool(context.Background(), f, &slotFake{pool: f, placed: map[string]bool{}, fail: true}, file, keys, root, PoolStart{})
 		if err == nil || res.Degraded {
 			t.Fatalf("%+v %v", res, err)
