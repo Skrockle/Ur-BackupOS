@@ -75,7 +75,7 @@ async function main() {
     checks.push('keyboard login and skip link; security headers; runtime colors');
 
     const areas = page.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
-    await expect(areas.getByRole('link')).toHaveText(['Übersicht', 'Rechner', 'Speicher', 'System']);
+    await expect(areas.getByRole('link')).toHaveText(['Übersicht', 'Rechner', 'Speicher', /^Wiederherstellen/, 'System']);
     await expect(areas.getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page');
     await areas.getByRole('link', { name: 'System', exact: true }).click();
     await expect(areas.getByRole('link', { name: 'System', exact: true })).toHaveAttribute('aria-current', 'true');

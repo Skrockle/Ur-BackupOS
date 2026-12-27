@@ -1,0 +1,4 @@
+{{define "search-button"}}<button type="button" class="find" data-find aria-haspopup="dialog" aria-label="{{$.Text "Rechner und Seiten suchen"}}" hidden>{{template "icon-search"}}<span>{{$.Text "Suchen"}}</span><kbd>{{$.Text "Strg K"}}</kbd></button>{{end}}
+
+{{define "search-dialog"}}<dialog class="palette" data-find-dialog aria-label="{{$.Text "Rechner und Seiten suchen"}}"><input id="find" type="text" role="combobox" aria-label="{{$.Text "Rechner und Seiten suchen"}}" placeholder="{{$.Text "Rechner und Seiten suchen"}}" aria-expanded="true" aria-controls="find-list" aria-autocomplete="list" maxlength="64" autocomplete="off" spellcheck="false">
+<ul id="find-list" role="listbox" aria-label="{{$.Text "Treffer"}}">{{range $i, $item := .Find}}<li id="find-{{$i}}" role="option" aria-selected="false" data-href="{{.Href}}" hidden>{{.Label}}<span>{{.Kind}}</span></li>{{end}}</ul><p role="status" data-find-none hidden>{{$.Text "Nichts gefunden"}}</p></dialog>{{end}}

@@ -89,6 +89,18 @@ async function main() {
         await expect(page.locator('input[name=id]')).toHaveValue(id);
         assert.equal(new URL(page.url()).search, '');
       };
+      for (const width of [1440, 1080, 760, 759, 390, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'overflow at ' + width);
+        const low = await page.evaluate(() => [...document.querySelectorAll('main button:not(.info),main .button,main select,.stage a,.stage button:not(.info),.stage select')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.outerHTML.slice(0, 90)));
+        assert.deepEqual(low, [], 'control height at ' + width);
+        if (width === 360 || width === 1440) await page.screenshot({ path: path.join(output, `catalog-wide-${language}-${width}.png`), fullPage: true });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      for (const theme of ['dark', 'light']) for (const palette of ['kobalt', 'tanne', 'pflaume', 'graphit']) {
+        await page.evaluate(([t, p]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.palette = p; }, [theme, palette]);
+        await audit(page);
+      }
       await expect(page.locator('.catalog-table tbody tr')).toHaveCount(25);
       assert(!(await page.locator('button[name=add]').evaluateAll(els => els.map(el => el.value))).includes('bad\\name'));
       assert(!(await page.locator('button[name=open]').evaluateAll(els => els.map(el => el.value))).includes('link'));
