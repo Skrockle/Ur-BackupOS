@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/poolsource"
+	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/rustfsiam"
 	"ur-backupos/internal/s3sign"
 	"ur-backupos/internal/state"
@@ -177,12 +179,49 @@ func TestPoolSourceHelferGegenRustFS(t *testing.T) {
 		}
 	}
 
-	// The pinned engine works with the source's own keys.
-	for _, own := range []s3AdapterlaufEnv{a, b} {
-		s3ResticRun(t, own, l, "s3:"+own.endpoint+"/"+own.bucket, "init", "--repository-version", "2")
-		s3ResticRun(t, own, l, "s3:"+own.endpoint+"/"+own.bucket, "cat", "config")
+	// The server creates the repositories with the source's own keys. The
+	// second bucket holds the key of an interrupted attempt, which stays.
+	left := "/" + b.bucket + "/r1/keys/" + strings.Repeat("a", 64)
+	if got := s3Status(t, b, "PUT", left, nil, nil, []byte("synthetic")); got != 200 {
+		t.Fatal("prepare interrupted repository: HTTP", got)
 	}
-	if got := s3Status(t, a, "GET", "/"+b.bucket+"/config", nil, nil, nil); got != 403 {
+	runtime := filepath.Join(root, "repository-runtime")
+	for _, directory := range []string{runtime, filepath.Join(runtime, "tmp")} {
+		if e := os.Mkdir(directory, 0o700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for source, prefix := range map[string]string{first: "r1", second: "r2"} {
+		password := state.VaultReference{ID: "password-" + source, Version: 1}
+		if e := store.PutVaultSecret(ctx, caller, state.VaultSecret{ID: password.ID, SourceID: source, RepositoryID: "pool-" + source, Purpose: "restic-password"}, 0, []byte("synthetic-"+source)); e != nil {
+			t.Fatal(e)
+		}
+		made := create(source)
+		binding := native.Binding{Endpoint: made.Endpoint, CACertPath: env.caPath, Bucket: made.Bucket, Password: password, S3AccessKey: &made.AccessKey, S3SecretKey: &made.SecretKey}
+		var results []native.CreatedRepository
+		for range 2 {
+			created, e := native.CreateObjectRepository(ctx, store, l.bin, runtime, filepath.Join(vault, "identity.txt"), binding)
+			if e != nil || created.Prefix != prefix {
+				t.Fatal(source, created, e)
+			}
+			results = append(results, created)
+		}
+		if results[0] != results[1] {
+			t.Fatal("repeated call made another repository")
+		}
+		other := state.VaultReference{ID: "wrong-" + source, Version: 1}
+		if e := store.PutVaultSecret(ctx, caller, state.VaultSecret{ID: other.ID, SourceID: source, RepositoryID: "pool-" + source, Purpose: "restic-password"}, 0, []byte("another")); e != nil {
+			t.Fatal(e)
+		}
+		binding.Password = other
+		if _, e := native.CreateObjectRepository(ctx, store, l.bin, runtime, filepath.Join(vault, "identity.txt"), binding); !errors.Is(e, native.ErrRepositoryExists) {
+			t.Fatal("repository with another password adopted", e)
+		}
+	}
+	if got := s3Status(t, b, "GET", left, nil, nil, nil); got != 200 {
+		t.Fatal("interrupted attempt removed: HTTP", got)
+	}
+	if got := s3Status(t, a, "GET", "/"+b.bucket+"/r2/config", nil, nil, nil); got != 403 {
 		t.Fatal("source reads another bucket: HTTP", got)
 	}
 	if got := s3Status(t, a, "PUT", "/"+b.bucket+"/data/x", nil, nil, []byte("x")); got != 403 {
