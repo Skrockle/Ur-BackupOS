@@ -40,19 +40,19 @@ type nativeResult struct {
 	Started, Quiet bool
 }
 type engine struct {
-	binary, guard *os.File
-	runtime       string
+	binary, guard   *os.File
+	digest, runtime string
 }
 
-func openEngine(binary, runtimeDir string, guard *os.File) (*engine, error) {
+func openEngine(binary, digest, runtimeDir string, guard *os.File) (*engine, error) {
 	if !platformSupported() {
 		return nil, ErrUnavailable
 	}
-	f, err := nativeexec.OpenBinary(binary, LinuxAMD64Digest)
+	f, err := nativeexec.OpenBinary(binary, digest)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	return &engine{f, guard, runtimeDir}, nil
+	return &engine{binary: f, guard: guard, digest: digest, runtime: runtimeDir}, nil
 }
 func (e *engine) invoke(ctx context.Context, b Binding, password []byte, creds *s3Credentials, startBefore time.Time, args ...string) (nativeResult, error) {
 	return e.invokeOutput(ctx, b, password, creds, startBefore, nil, args...)
@@ -66,7 +66,7 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, c
 	if output != nil && !validNativeDump(args) {
 		return failed, ErrProtocol
 	}
-	if nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil {
+	if nativeexec.VerifyBinary(e.binary, e.digest) != nil {
 		return failed, ErrUnavailable
 	}
 	if len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") {

@@ -151,7 +151,7 @@ func parseSnapshots(data []byte) ([]Snapshot, error) {
 	}
 	seen := map[string]bool{}
 	for _, s := range out {
-		if !digestID(s.ID) || !digestID(s.Tree) || seen[s.ID] || len(s.Paths) != 1 || (len(s.Tags) != 4 && !s.isManifest()) || len(s.Hostname) > 64 || len(s.Paths[0]) > 4096 || s.ProgramVersion != "restic "+Version {
+		if !digestID(s.ID) || !digestID(s.Tree) || seen[s.ID] || len(s.Paths) != 1 || (len(s.Tags) != 4 && !s.isManifest()) || len(s.Hostname) > 64 || len(s.Paths[0]) > 4096 || !readableVersion(s.ProgramVersion) {
 			return nil, ErrProtocol
 		}
 		seen[s.ID] = true

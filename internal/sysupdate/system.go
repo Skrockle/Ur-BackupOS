@@ -4,9 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
+	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -61,6 +64,47 @@ func ReadSystem(directory string) (System, error) {
 	return s, nil
 }
 
+// EnginesInUse returns the restic digests that the restore runtimes below the
+// plan directory name. The directory belongs to the server: names lead nowhere
+// outside, and a plan without a readable record does not run in any version.
+func EnginesInUse(plans string) ([]string, error) {
+	root, err := os.OpenRoot(plans)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil || len(entries) > 256 {
+		return nil, errors.New("plan directory unreadable")
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := filepath.Join(e.Name(), "restore-runtime/config/binding.json")
+		if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		f, err := root.Open(name)
+		if err != nil {
+			continue
+		}
+		var stored struct {
+			Digest string `json:"engine_digest"`
+		}
+		err = json.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&stored)
+		f.Close()
+		if err == nil && validDigest(stored.Digest) && !slices.Contains(out, stored.Digest) {
+			out = append(out, stored.Digest)
+		}
+	}
+	return out, nil
+}
+
 // Installed adds the state schema, which only the running program knows.
 func (s System) Installed(stateSchema int) Installed {
 	return Installed{Version: s.Version, StateSchema: stateSchema, Restic: s.Restic, RustFS: s.RustFS}
@@ -68,7 +112,15 @@ func (s System) Installed(stateSchema int) Installed {
 
 // Release describes the packed slot of this system.
 func (s System) Release(stateSchema int, manifest string, unpacked int64) (Release, error) {
-	r := Release{Schema: 1, Product: product, Version: s.Version, Name: s.Name, Commit: s.Commit, MinimumVersion: s.MinimumVersion, StateSchema: stateSchema, Restic: s.Restic, RustFS: s.RustFS, Manifest: manifest, Unpacked: unpacked}
+	engines := nativeexec.Restics()
+	if engines[0].Digest != s.Restic {
+		return Release{}, errors.New("slot holds another restic than its source expects")
+	}
+	var from []string
+	for _, e := range engines[1:] {
+		from = append(from, e.Digest)
+	}
+	r := Release{ResticFrom: from, Schema: 1, Product: product, Version: s.Version, Name: s.Name, Commit: s.Commit, MinimumVersion: s.MinimumVersion, StateSchema: stateSchema, Restic: s.Restic, RustFS: s.RustFS, Manifest: manifest, Unpacked: unpacked}
 	if !r.valid() {
 		return Release{}, errParameters
 	}

@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"regexp"
+	"slices"
 )
 
 // Release describes one system version. All fields are signed.
@@ -26,6 +27,8 @@ type Release struct {
 	// Restic and RustFS are the SHA-256 of the engine programs.
 	Restic string `json:"restic"`
 	RustFS string `json:"rustfs"`
+	// ResticFrom lists older engines whose runtimes this release keeps running.
+	ResticFrom []string `json:"restic_from,omitempty"`
 	// Manifest is the digest of the slot manifest, Unpacked its total size.
 	Manifest string `json:"manifest"`
 	Unpacked int64  `json:"unpacked"`
@@ -38,6 +41,7 @@ const (
 	// MaxArchive bounds the compressed slot, MaxPackage the uploaded file.
 	MaxArchive = 2 << 30
 	MaxPackage = MaxArchive + 4<<20
+	maxEngines = 8
 )
 
 var (
@@ -46,7 +50,12 @@ var (
 )
 
 func (r Release) valid() bool {
-	return r.Schema == 1 && r.Product == product && r.Version > 0 && r.MinimumVersion > 0 && r.MinimumVersion <= r.Version &&
+	for _, digest := range r.ResticFrom {
+		if !validDigest(digest) || digest == r.Restic {
+			return false
+		}
+	}
+	return len(r.ResticFrom) <= maxEngines && r.Schema == 1 && r.Product == product && r.Version > 0 && r.MinimumVersion > 0 && r.MinimumVersion <= r.Version &&
 		namePattern.MatchString(r.Name) && commitPattern.MatchString(r.Commit) && r.StateSchema > 0 &&
 		validDigest(r.Restic) && validDigest(r.RustFS) && validDigest(r.Manifest) && r.Unpacked > 0 && r.Unpacked <= MaxUnpacked
 }
@@ -62,6 +71,8 @@ type Installed struct {
 	StateSchema int
 	Restic      string
 	RustFS      string
+	// Engines are the restic programs that existing plans were set up with.
+	Engines []string
 }
 
 // Reasons why a genuine package does not fit the installed system.
@@ -69,7 +80,7 @@ var (
 	ErrNotNewer   = errors.New("this version is not newer than the installed one")
 	ErrTooOld     = errors.New("the installed version is too old for this update")
 	ErrSchema     = errors.New("the update has an older state schema")
-	ErrRestic     = errors.New("the update changes the restic version")
+	ErrRestic     = errors.New("the update does not know the restic version of this system or its plans")
 	ErrRustFS     = errors.New("the update changes the RustFS version")
 	ErrPackage    = errors.New("the update package is damaged or incomplete")
 	ErrSignature  = errors.New("the update package is not signed by a trusted key")
@@ -78,10 +89,9 @@ var (
 	errParameters = errors.New("invalid release parameters")
 )
 
-// Accept decides before anything is written. Changed engines are refused until
-// existing runtimes and pools have a checked transition; otherwise the new
-// system would refuse their plans, or the old one could no longer read the pool
-// after a rollback.
+// Accept decides before anything is written. The release has to know every
+// restic in use, or it would refuse existing plans. A changed RustFS is refused:
+// the old system might no longer read the pool after a rollback.
 func (r Release) Accept(have Installed) error {
 	switch {
 	case r.Version <= have.Version:
@@ -90,10 +100,14 @@ func (r Release) Accept(have Installed) error {
 		return ErrTooOld
 	case r.StateSchema < have.StateSchema:
 		return ErrSchema
-	case r.Restic != have.Restic:
+	case !r.knowsRestic(have.Restic) || slices.ContainsFunc(have.Engines, func(e string) bool { return !r.knowsRestic(e) }):
 		return ErrRestic
 	case r.RustFS != have.RustFS:
 		return ErrRustFS
 	}
 	return nil
+}
+
+func (r Release) knowsRestic(digest string) bool {
+	return digest == r.Restic || slices.Contains(r.ResticFrom, digest)
 }

@@ -184,7 +184,7 @@ func TestUpdateThroughTheConsole(t *testing.T) {
 	if code, _ := upload(token, file); code != 409 {
 		t.Fatal("upload under the helper's hands", code)
 	}
-	for reason, want := range map[string]string{"signature": "signature is invalid", "restic": "different restic version", "rustfs": "different RustFS version", "not-newer": "not newer"} {
+	for reason, want := range map[string]string{"signature": "signature is invalid", "restic": "restic version of the existing plans", "rustfs": "different RustFS version", "not-newer": "not newer"} {
 		l.answer(sysupdate.ActionCheck, sysupdate.Failed, reason, l.boot)
 		if _, body := call("GET", ""); !strings.Contains(body, want) || strings.Contains(body, "updates/prepare") {
 			t.Fatal(reason, body)

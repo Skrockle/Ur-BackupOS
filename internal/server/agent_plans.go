@@ -110,6 +110,16 @@ func (c AgentPlans) tool(name, digest string) string {
 }
 func (c AgentPlans) engine() string { return c.tool("restic", nativeexec.ResticLinuxAMD64Digest) }
 
+// planEngine is the engine that restores of the plan run with: the one its
+// runtime was created with. Without a usable record it is the current one; the
+// runtime itself then refuses.
+func (c AgentPlans) planEngine(policy string) string {
+	if digest, err := native.RuntimeEngine(c.plan(policy).runtime()); err == nil {
+		return digest
+	}
+	return nativeexec.ResticLinuxAMD64Digest
+}
+
 const (
 	engineProgram   = "restic"
 	launcherProgram = "urbackupos-source-exec"
@@ -174,7 +184,7 @@ func (c AgentPlans) profile(cfg Config, r planRecord) Config {
 	cfg.AgentDispatch = c.dispatch(paths.registry())
 	cfg.AgentCompletion = c.completionJobs([]native.Binding{r.binding()})
 	cfg.LocalJobs = &LocalJobs{
-		Binary: c.engine(), RuntimeDirectory: paths.runtime(), VaultIdentity: c.VaultIdentity, Bindings: []native.Binding{restore},
+		Binary: c.tool("restic", c.planEngine(r.PolicyID)), RuntimeDirectory: paths.runtime(), VaultIdentity: c.VaultIdentity, Bindings: []native.Binding{restore},
 		SourceProcess: &native.SourceProcessConfig{Binary: c.tool(launcherProgram, r.LauncherSHA256), SHA256: r.LauncherSHA256, ScratchDirectory: paths.scratch(), MaximumMillis: planMaxRun.Milliseconds()},
 		Workers:       planBackups + planRestores, OperationMillis: planMaxRun.Milliseconds(), LeaseMillis: planLease.Milliseconds(), RecoveryMillis: planRecovery.Milliseconds(),
 		Restores: &LocalRestores{Automatic: true, LiteralV2: true, Destinations: []LocalRestoreDestination{{Registry: paths.destinations(), DestinationID: restoreDestinationID(r.PolicyID), PolicyID: r.PolicyID}}},
@@ -242,7 +252,9 @@ type planOpener struct {
 
 var nativePlanOpener = planOpener{
 	tools: func(c AgentPlans, r planRecord) error {
-		return errors.Join(c.installTool(engineProgram, "restic", nativeexec.ResticLinuxAMD64Digest), c.installTool(launcherProgram, launcherProgram, r.LauncherSHA256))
+		// An engine of the release before is no longer part of this one; its
+		// private copy has to be there already.
+		return errors.Join(c.installTool(engineProgram, "restic", nativeexec.ResticLinuxAMD64Digest), c.installTool(engineProgram, "restic", c.planEngine(r.PolicyID)), c.installTool(launcherProgram, launcherProgram, r.LauncherSHA256))
 	},
 	restore: func(c native.Config) (planAdapter, error) { return native.Open(context.Background(), c) },
 	completion: func(cfg Config, store *state.Store, witness *auditnet.Client) (*agentCompletionService, error) {

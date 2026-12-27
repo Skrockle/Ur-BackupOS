@@ -13,7 +13,7 @@
 - **Paket** (`internal/sysupdate`): tar mit Schlüsselkette, TUF-Metadaten und Slot-Archiv in fester Reihenfolge. Ein fremdes Paket scheitert so vor dem großen Teil. Signiert sind Version, Quellcommit, älteste zulässige Ausgangsversion, Zustandsschema, Prüfsummen von restic und RustFS sowie der Digest des Slot-Manifests.
 - **Schlüssel:** Hauptschlüssel und Freigabeschlüssel, beide Ed25519. Der Hauptschlüssel ersetzt nur den Freigabeschlüssel. Neue Wurzeln brauchen die Unterschrift der vorherigen; Lücken in der Kette werden abgelehnt. Justus hat entschieden, dass die CI unterschreibt; Format und Prüfung hängen nicht vom Ort ab.
 - **Laufzeiten:** Paket 180 Tage, Wurzel fünf Jahre. Danach wird abgelehnt.
-- **Annahme** (`Release.Accept`): nur neuere Versionen, nur ab der genannten Ausgangsversion, kein älteres Zustandsschema. Eine andere restic- oder RustFS-Version wird vorerst abgelehnt.
+- **Annahme** (`Release.Accept`): nur neuere Versionen, nur ab der genannten Ausgangsversion, kein älteres Zustandsschema. Die restic-Versionen des Geräts und seiner Pläne müssen in der signierten Liste stehen ([Übergang](2026-12-27-engine-succession.md)). Eine andere RustFS-Version wird vorerst abgelehnt.
 - **Werkzeug** `urbackupos-sysrelease`, läuft nie auf dem Gerät: `init`, `replace-release-key`, `pack`, `sign`. Private Schlüssel liegen mit Passwort verschlüsselt (age, scrypt). `pack` verlangt denselben Quellcommit wie der Slot und lehnt einen Slot mit SSH-Schlüssel ab. `sign` läuft auch unter Windows und macOS.
 - `deploy/appliance/release.json` nennt Versionsnummer und Namen. Beide werden für jedes Release erhöht.
 
