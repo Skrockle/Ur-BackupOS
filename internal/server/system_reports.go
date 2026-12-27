@@ -36,6 +36,9 @@ func (b *browserUI) systemReporters() (out []systemReporter) {
 	if b.updates != nil {
 		out = append(out, b.updates)
 	}
+	if b.config != nil {
+		out = append(out, b.config)
+	}
 	return out
 }
 
@@ -116,6 +119,14 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Update: zur vorherigen Version zurückgekehrt")
 	case "update-failed":
 		return v.Text("Update: fehlgeschlagen")
+	case "config-create":
+		return v.Text("Konfiguration: Sicherung erstellen")
+	case "config-created":
+		return v.Text("Konfiguration: Sicherung erstellt")
+	case "config-download":
+		return v.Text("Konfiguration: Sicherung heruntergeladen")
+	case "config-failed":
+		return v.Text("Konfiguration: Sicherung fehlgeschlagen")
 	case "user-create":
 		return v.Text("Benutzer: angelegt")
 	case "user-rights":

@@ -23,10 +23,19 @@ import (
 
 const Prefix = "/rest/v1/repositories/"
 const NativeIdentityHeader = "X-Urbackupos-Source"
+
+// ExecutionHeader names the job execution a computer works on. It is a claim
+// that Admit checks, never an identity.
+const ExecutionHeader = "X-Urbackupos-Execution"
 const MaxObjectBytes int64 = 64 << 20
 
 type Binding struct{ SourceID, RepositoryID string }
 type Gateway struct {
+	// Admit decides whether the named execution of an authenticated agent may
+	// use its repository now. The returned function ends the request. Nil
+	// admits every authenticated agent. Set it before serving.
+	Admit func(agent string, b Binding, execution string) (func(), bool)
+
 	backends   map[string]http.Handler
 	socket     string
 	socketInfo os.FileInfo
@@ -218,6 +227,19 @@ func (g *Gateway) ServeAgent(w http.ResponseWriter, r *http.Request, principal a
 	if !ok || !exists || !principal.Allows(access.NativeRepository, access.Scope{SourceID: b.SourceID, RepositoryIDs: []string{b.RepositoryID}}) {
 		deny()
 		return
+	}
+	if g.Admit != nil {
+		execution := r.Header.Values(ExecutionHeader)
+		if len(execution) != 1 {
+			http.Error(w, "execution not admitted", http.StatusForbidden)
+			return
+		}
+		done, admitted := g.Admit(principal.ID, b, execution[0])
+		if !admitted {
+			http.Error(w, "execution not admitted", http.StatusForbidden)
+			return
+		}
+		defer done()
 	}
 	if r.ContentLength > MaxObjectBytes {
 		http.Error(w, "native request too large", http.StatusRequestEntityTooLarge)

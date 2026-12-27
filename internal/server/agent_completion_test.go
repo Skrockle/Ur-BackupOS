@@ -106,6 +106,7 @@ func TestAgentCompletionConstructorGating(t *testing.T) {
 }
 
 type fakeCompletionVerifier struct {
+	closed   bool
 	mu       sync.Mutex
 	calls    int
 	verified map[string]native.VerifiedAgentSnapshot
@@ -117,10 +118,11 @@ func withManifest(data native.VerifiedAgentSnapshot) native.VerifiedAgentManifes
 	return native.VerifiedAgentManifest{Data: data, Manifest: native.VerifiedAgentSnapshot{SnapshotID: strings.Repeat("c", 64), SnapshotDigest: strings.Repeat("b", 64)}, Entries: 3}
 }
 
-func (f *fakeCompletionVerifier) VerifyCompletion(ctx context.Context, c state.Claim) (native.VerifiedAgentManifest, error) {
+func (f *fakeCompletionVerifier) VerifyCompletion(ctx context.Context, c state.Claim, closed bool) (native.VerifiedAgentManifest, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
+	f.closed = closed
 	if f.err != nil {
 		return native.VerifiedAgentManifest{}, f.err
 	}
@@ -342,7 +344,7 @@ type lateFailedCompletionVerifier struct {
 	snapshot    string
 }
 
-func (v *lateFailedCompletionVerifier) VerifyCompletion(ctx context.Context, c state.Claim) (native.VerifiedAgentManifest, error) {
+func (v *lateFailedCompletionVerifier) VerifyCompletion(ctx context.Context, c state.Claim, closed bool) (native.VerifiedAgentManifest, error) {
 	report := agentwire.Status{ProtocolVersion: agentwire.Version, JobID: c.ID, ExecutionID: c.ExecutionID, Sequence: 2, Phase: "failed", ErrorCode: "native_failure"}
 	data, err := json.Marshal(report)
 	if err != nil {

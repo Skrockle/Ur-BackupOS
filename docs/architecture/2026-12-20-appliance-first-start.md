@@ -21,7 +21,7 @@ Ablauf (`urbackupos-setup.service`, als Dienstbenutzer `urbackupos`, nur solange
 4. Ein Status-Client `status-client/` als Pflicht-Bootstrapclient der Konfiguration (24 h gültig, für eine spätere lokale Zustandsprobe).
 5. Webzertifikat `web-tls/`: für die IP, zwei Jahre, seit dem 27. Dezember aus der eigenen [Server-CA](2026-12-27-server-ca.md) statt selbst signiert. Der Browser warnt; der SHA-256 steht auf der Anzeige zum Vergleich. ACME (Stufe 5) ersetzt es später.
 6. Konsolenkonto `admin` (Administrator) mit Einmalpasswort (20 Zeichen, rund 100 Bit). Der zweite Faktor (TOTP) wird bei der ersten Anmeldung eingerichtet.
-7. `server.json` zuletzt und atomar: API/Agenten `IP:9300` (mTLS), Weboberfläche `IP:9301`, `managed_identities`, `console_accounts`, `client_issuer`.
+7. `server.json` zuletzt und atomar: nur Einträge dieses Geräts, die [festen](2026-12-27-appliance-settings.md) kommen aus dem Programm. API/Agenten `IP:9300` (mTLS), Weboberfläche `IP:9301`, `managed_identities`, `console_accounts`, `client_issuer`.
 8. Anzeige: Adresse, Zertifikats-SHA-256, Konto, Einmalpasswort, Wiederherstellungsschlüssel. Sie geht auf `tty1` und `/dev/console` und vor die Anmeldeaufforderung (`/run/issue.d`, verschwindet beim Neustart), nicht ins Journal. Die JSON-Ausgabe ins Journal enthält keine Geheimnisse.
 
 Das Image öffnet zusätzlich TCP 9300 und 9301 in der nftables-Grundregel.

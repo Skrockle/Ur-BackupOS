@@ -727,14 +727,37 @@ func TestManifestFailureNeverStartsDataBackup(t *testing.T) {
 	}
 }
 
-func TestManifestStartRefusalStartsNothingAndReportsNothing(t *testing.T) {
+func TestManifestStartRefusalStartsNothingAndReportsFailed(t *testing.T) {
 	f := manifestFixture(t)
 	f.launcher.manifestStartErr = errors.New("manifest launcher refused")
 	if e := f.runner.Execute(context.Background(), f.offer); !errors.Is(e, ErrRefused) {
 		t.Fatal("manifest start refusal accepted", e)
 	}
-	if f.launcher.started() != 0 || len(f.transport.snapshotReports()) != 0 {
-		t.Fatal("refused manifest start reached the data backup or a report")
+	reports := f.transport.snapshotReports()
+	if f.launcher.started() != 0 || len(reports) != 1 || reports[0].status.Phase != "failed" {
+		t.Fatal("refused manifest start reached the data backup or was not reported", reports)
+	}
+}
+
+// A terminal report that the controller did not take is repeated as long as the
+// controller still offers the finished execution, and never invented.
+func TestLostTerminalReportIsRepeatedWhileStillOffered(t *testing.T) {
+	f := newFixture(t, nil)
+	lost := errors.New("synthetic outage")
+	f.transport.reportErr = map[int]error{2: lost, 3: lost, 4: lost}
+	go func() { time.Sleep(50 * time.Millisecond); f.launcher.finish() }()
+	if e := f.runner.Execute(context.Background(), f.offer); e != nil {
+		t.Fatal(e)
+	}
+	if reports := f.transport.snapshotReports(); len(reports) != 1 {
+		t.Fatal("outage did not swallow the end", reports)
+	}
+	for range 3 {
+		f.runner.resend(context.Background(), f.offer)
+	}
+	reports := f.transport.snapshotReports()
+	if len(reports) != 2 || reports[1].status.Phase != "ended" || reports[1].status.Sequence != 2 || f.transport.reportCount() != 5 {
+		t.Fatal("end not repeated exactly until it was taken", reports, f.transport.reportCount())
 	}
 }
 

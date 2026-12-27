@@ -136,7 +136,7 @@ func (l NativeLauncher) start(ctx context.Context, plan sourceexec.Plan, passwor
 	execution.files = append(execution.files, guard)
 	if l.Remote != nil {
 		// The held runtime guard makes this execution the only channel owner.
-		channel, e := repochannel.Open(l.RepositoryPath, l.Remote)
+		channel, e := repochannel.Open(l.RepositoryPath, l.Remote(plan.Offer.ExecutionID))
 		if e != nil {
 			return fail()
 		}

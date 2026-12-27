@@ -18,6 +18,9 @@ type ClaimScope struct {
 	RestoreOnly []string
 	Restores    []RestoreClaimCapability
 	Catalogs    []CatalogClaimCapability
+	// ReconcileOnly hands out unfinished executions for inspection and never a
+	// queued job.
+	ReconcileOnly bool
 }
 
 const RestoreWholeRoot = "whole-root"
@@ -28,7 +31,7 @@ type RestoreClaimCapability struct {
 }
 
 func (s ClaimScope) Clone() ClaimScope {
-	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), RestoreOnly: append([]string(nil), s.RestoreOnly...), Restores: append([]RestoreClaimCapability(nil), s.Restores...), Catalogs: append([]CatalogClaimCapability(nil), s.Catalogs...)}
+	return ClaimScope{PolicyIDs: append([]string(nil), s.PolicyIDs...), Kinds: append([]string(nil), s.Kinds...), RestoreOnly: append([]string(nil), s.RestoreOnly...), Restores: append([]RestoreClaimCapability(nil), s.Restores...), Catalogs: append([]CatalogClaimCapability(nil), s.Catalogs...), ReconcileOnly: s.ReconcileOnly}
 }
 
 func (s ClaimScope) Validate() error {
@@ -112,6 +115,9 @@ func (s ClaimScope) allowsRestore(ctx context.Context, db schemaReader, c Claim)
 	return false, nil
 }
 func (s ClaimScope) allows(c Claim) bool {
+	if s.ReconcileOnly && !c.Reconciling {
+		return false
+	}
 	policy, kind, restoreOnly := false, false, false
 	for _, id := range s.PolicyIDs {
 		if id == c.PolicyID {

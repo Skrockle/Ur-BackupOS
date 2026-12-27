@@ -46,6 +46,10 @@ type agentDispatchRenewal struct {
 	cancel context.CancelFunc
 	claim  state.Claim
 	grant  int
+	// stopped shuts the execution out of its repository for good.
+	stopped bool
+	// closed does the same after the reported end; the claim stays renewed.
+	closed bool
 }
 
 var errAgentGrant = errors.New("agent grant unavailable")
@@ -75,6 +79,10 @@ type agentDispatchService struct {
 	// zero offers to every registered agent.
 	presence time.Duration
 	seen     map[string]time.Time
+	// interrupts enables ending interrupted executions. It requires that the
+	// repository gateway asks admit for every request.
+	interrupts bool
+	requests   map[string]int // running repository requests per execution
 }
 
 func validAgentDispatchLimits(c AgentDispatch) bool {
@@ -308,6 +316,14 @@ func (s *agentDispatchService) pass(ctx context.Context) error {
 				scope.PolicyIDs = append(scope.PolicyIDs, id)
 			}
 		}
+		if s.interrupts {
+			// Also for computers that are gone: their jobs must not stay open.
+			all := s.scope
+			all.ReconcileOnly = true
+			if err := s.claim(ctx, all, load.Sample{}); err != nil {
+				return err
+			}
+		}
 		if len(scope.PolicyIDs) == 0 {
 			return nil
 		}
@@ -318,6 +334,10 @@ func (s *agentDispatchService) pass(ctx context.Context) error {
 			sample = measured
 		}
 	}
+	return s.claim(ctx, scope, sample)
+}
+
+func (s *agentDispatchService) claim(ctx context.Context, scope state.ClaimScope, sample load.Sample) error {
 	for n := 0; n < s.workers; n++ {
 		at := s.now().UTC()
 		claim, err := s.store.ClaimNextObservedScoped(ctx, at, s.workers, s.lease, sample, scope)
@@ -429,6 +449,9 @@ func (s *agentDispatchService) recall(ctx context.Context, selected func(state.C
 // absence evidence the claim is only released back into the fence; a safe retry
 // needs the guarded store transition, which re-reads the evidence atomically.
 func (s *agentDispatchService) reconcile(ctx context.Context, c state.Claim) {
+	if s.interrupts && s.settle(ctx, c) {
+		return
+	}
 	at := s.now().UTC()
 	if s.quiet > 0 {
 		if err := s.store.ResolveAgentAbsence(ctx, c, at, s.quiet, state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Absent, Quiescent: true}); err == nil {
@@ -474,7 +497,7 @@ func (s *agentDispatchService) startRenewal(c state.Claim) {
 				return
 			case <-ticker.C:
 				at := s.now().UTC()
-				if at.After(deadline) {
+				if at.After(deadline) || s.interrupted(ctx, c) {
 					return
 				}
 				if _, err := s.store.RenewClaim(ctx, c, at, s.lease); err != nil {
