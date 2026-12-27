@@ -44,8 +44,10 @@ func nightsFixture(t *testing.T, setup func(*Config)) *browserFixture {
 	start := now.AddDate(0, 0, -31)
 	run("alpha", start, state.Committed)
 	run("hidden", start.Add(time.Minute), state.Committed)
+	f.server.browser.localPlans = map[string]bool{"alpha": true}
 	names := []string{"db-01", "erp-buchhaltung", "file-01", "git-01", "mail-01", "nas-lager", "web-01"}
 	for i, id := range names {
+		f.server.browser.localPlans[id] = id != "mail-01" // not set up
 		must(st.CreateSource(ctx, state.Source{ID: id, Kind: "linux"}))
 		must(st.CreateTarget(ctx, state.Target{ID: id, Kind: "local"}))
 		must(st.CreatePolicy(ctx, state.Policy{ID: id, SourceID: id, TargetID: id}))

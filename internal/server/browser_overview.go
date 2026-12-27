@@ -41,7 +41,7 @@ type browserNight struct{ Label, Hide string }
 
 type browserNightCell struct {
 	State, Href, Text, Hide string
-	Restored                bool
+	Restored, Current       bool
 }
 
 type browserMachineRow struct {
