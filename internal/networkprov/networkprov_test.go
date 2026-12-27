@@ -54,7 +54,7 @@ func TestKeyfile(t *testing.T) {
 			t.Fatalf("missing %q in\n%s", line, got)
 		}
 	}
-	if got = string(Keyfile(Config{Interface: "enp1s0", Mode: ModeDHCP}, "u")); !strings.Contains(got, "[ipv4]\nmethod=auto\n") || strings.Contains(got, "address1") {
+	if got = string(Keyfile(Config{Interface: "enp1s0", Mode: ModeDHCP}, "u")); !strings.Contains(got, "[ipv4]\nmay-fail=false\nmethod=auto\n") || strings.Contains(got, "address1") {
 		t.Fatal(got)
 	}
 }
@@ -62,6 +62,7 @@ func TestKeyfile(t *testing.T) {
 // fakeNM answers like busctl and nmcli and can fail at one call.
 type fakeNM struct {
 	calls   []string
+	late    int // empty answers before the address shows up
 	fail    string
 	address string
 }
@@ -78,6 +79,10 @@ func (f *fakeNM) Run(_ context.Context, name string, args ...string) ([]byte, er
 	case strings.Contains(line, "CheckpointCreate"):
 		return []byte(`{"type":"o","data":["/org/freedesktop/NetworkManager/Checkpoint/1"]}`), nil
 	case strings.Contains(line, "IP4.ADDRESS"):
+		if f.late > 0 {
+			f.late--
+			return []byte("\n"), nil
+		}
 		return []byte(f.address + "\n"), nil
 	}
 	return nil, nil
@@ -126,7 +131,17 @@ func TestStartConfirmAndRevert(t *testing.T) {
 	}
 }
 
+// Seen with NetworkManager 1.56: the address appears shortly after "up".
+func TestStartWaitsForTheAddress(t *testing.T) {
+	addressPause = 0
+	nm := &fakeNM{address: "192.168.1.30/24", late: 3}
+	if trial, err := Start(context.Background(), nm, t.TempDir(), static); err != nil || trial.Address != "192.168.1.30" {
+		t.Fatal(trial, err)
+	}
+}
+
 func TestStartRollsBackOnEveryFailure(t *testing.T) {
+	addressPause = 0
 	for _, fail := range []string{"connection load", "connection up", "IP4.ADDRESS", "CheckpointAdjust"} {
 		dir := t.TempDir()
 		nm := &fakeNM{address: "192.168.1.30/24", fail: fail}

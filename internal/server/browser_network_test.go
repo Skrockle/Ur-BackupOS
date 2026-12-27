@@ -83,7 +83,7 @@ func TestNetworkPageHandsOverOnlyValidChangesAndConfirmsAtTheNewAddress(t *testi
 		t.Fatal("second change during the trial", code)
 	}
 	h.listen = netip.MustParseAddr("192.168.1.30")
-	if body = page(); !strings.Contains(body, "Keep permanently") {
+	if body = page(); !strings.Contains(body, "Keep permanently") || !strings.Contains(body, "<dd>Fixed</dd>") {
 		t.Fatal(body)
 	}
 	if code, _ = post("confirm", url.Values{"digest": {"other"}}); code != 409 {

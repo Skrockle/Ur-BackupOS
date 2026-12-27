@@ -150,6 +150,12 @@ func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, v browse
 		view.Mode, view.FormMode = v.Text("Fest eingetragen"), networkprov.ModeStatic
 		view.FormAddress, view.FormGateway, view.FormDNS = st.Saved.Address, st.Saved.Gateway, strings.Join(st.Saved.DNS, "\n")
 	}
+	if known && st.State == "trial" && st.Address == h.listen.String() {
+		view.Mode = v.Text("Automatisch (DHCP)")
+		if st.Config.Mode == networkprov.ModeStatic {
+			view.Mode = v.Text("Fest eingetragen")
+		}
+	}
 	status := http.StatusOK
 	switch r.URL.Path {
 	case "/admin/system/network/apply":

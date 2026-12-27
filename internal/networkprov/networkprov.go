@@ -20,7 +20,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
+
+// addressTries bounds the wait for the address after activation; tests shorten
+// the pause.
+const addressTries = 10
+
+var addressPause = 500 * time.Millisecond
 
 // Runner runs one fixed command. The helper maps names to absolute paths.
 type Runner interface {
@@ -115,10 +122,12 @@ func Digest(c Config) string {
 }
 
 // Keyfile is the NetworkManager profile of a normalized setup. Its priority
-// beats the automatic DHCP profile of NetworkManager.
+// beats the automatic DHCP profile of NetworkManager. may-fail=false: otherwise
+// IPv6 alone counts as connected and "up" returns before the IPv4 address is
+// there. autoconnect-retries=0 keeps trying when DHCP answers late.
 func Keyfile(c Config, uuid string) []byte {
 	var b strings.Builder
-	fmt.Fprintf(&b, "[connection]\nid=ubos-management\nuuid=%s\ntype=ethernet\ninterface-name=%s\nautoconnect=true\nautoconnect-priority=100\n\n[ipv4]\n", uuid, c.Interface)
+	fmt.Fprintf(&b, "[connection]\nid=ubos-management\nuuid=%s\ntype=ethernet\ninterface-name=%s\nautoconnect=true\nautoconnect-priority=100\nautoconnect-retries=0\n\n[ipv4]\nmay-fail=false\n", uuid, c.Interface)
 	if c.Mode == ModeDHCP {
 		b.WriteString("method=auto\n")
 	} else {
@@ -264,20 +273,36 @@ func Start(ctx context.Context, r Runner, dir string, c Config) (trial Trial, er
 	if _, err = r.Run(ctx, "nmcli", "--wait", fmt.Sprint(activationSeconds-10), "connection", "up", "uuid", trial.UUID, "ifname", c.Interface); err != nil {
 		return trial, errors.New("the new address did not come up")
 	}
-	if out, err = r.Run(ctx, "nmcli", "--get-values", "IP4.ADDRESS", "device", "show", c.Interface); err != nil {
-		return trial, errors.New("read the new address")
-	}
-	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
-	first, _, _ = strings.Cut(first, "\n")
-	prefix, err := netip.ParsePrefix(strings.TrimSpace(first))
-	if err != nil || !prefix.Addr().Is4() || !prefix.Addr().IsPrivate() || (c.Mode == ModeStatic && prefix.String() != c.Address) {
-		return trial, errors.New("no private IPv4 address after the change")
+	prefix, err := newAddress(ctx, r, c)
+	if err != nil {
+		return trial, err
 	}
 	trial.Address = prefix.Addr().String()
 	if _, err = call(ctx, r, "CheckpointAdjustRollbackTimeout", "ou", trial.Checkpoint, fmt.Sprint(TrialSeconds)); err != nil {
 		return trial, errors.New("start the trial period")
 	}
 	return trial, nil
+}
+
+// newAddress reads the address back; NetworkManager may publish it a moment
+// after the connection is up.
+func newAddress(ctx context.Context, r Runner, c Config) (netip.Prefix, error) {
+	for try := 0; ; try++ {
+		out, err := r.Run(ctx, "nmcli", "--get-values", "IP4.ADDRESS", "device", "show", c.Interface)
+		if err != nil {
+			return netip.Prefix{}, errors.New("read the new address")
+		}
+		first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "|")
+		first, _, _ = strings.Cut(first, "\n")
+		prefix, err := netip.ParsePrefix(strings.TrimSpace(first))
+		if err == nil && prefix.Addr().Is4() && prefix.Addr().IsPrivate() && (c.Mode != ModeStatic || prefix.String() == c.Address) {
+			return prefix, nil
+		}
+		if try == addressTries {
+			return netip.Prefix{}, errors.New("no private IPv4 address after the change")
+		}
+		time.Sleep(addressPause)
+	}
 }
 
 // Confirm ends the trial: NetworkManager drops the checkpoint and keeps the
