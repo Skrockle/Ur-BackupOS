@@ -1,5 +1,5 @@
 ---
-version: beta
+version: alpha
 name: Ur-BackupOS
 description: "Eine zweisprachige Verwaltungsoberfläche für Rechner, Speicher, Wiederherstellung und System."
 colors:
@@ -23,7 +23,7 @@ typography:
   mono:
     fontFamily: '"SFMono-Regular","Consolas",monospace'
 rounded:
-  none: "0"
+  none: "0px"
 spacing:
   sm: "0.5rem"
   md: "1rem"
@@ -34,6 +34,12 @@ components:
   stage:
     backgroundColor: "{colors.field}"
     textColor: "{colors.on-field}"
+  stage-danger:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.field-danger}"
+  stage-warning:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.field-warning}"
   button:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
