@@ -1027,7 +1027,8 @@ func (s *Server) Close() error {
 
 // Serve owns the supplied listener and closes it on context cancellation.
 // Shutdown does not install a service or persist any business state.
-func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr error) {
+func (s *Server) Serve(ctx context.Context, opened net.Listener) (serveErr error) {
+	listener := pausable(opened)
 	defer func() {
 		if closeErr := s.Close(); closeErr != nil {
 			serveErr = errors.Join(serveErr, closeErr)
@@ -1172,12 +1173,14 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		receiverDone = s.receiver.Done()
 	}
 	webDone := make(chan error, 1)
+	var webListener *pausedListener
 	if s.web != nil {
-		webListener, err := s.sockets.Listen("web", s.web.Addr)
+		opened, err := s.sockets.Listen("web", s.web.Addr)
 		if err != nil {
 			_ = listener.Close()
 			return errors.New("web listener unavailable")
 		}
+		webListener = pausable(opened)
 		go func() {
 			bounded := &limitedListener{Listener: webListener, Slots: make(chan struct{}, 64)}
 			webDone <- s.web.Serve(tls.NewListener(bounded, s.web.TLSConfig))
@@ -1192,9 +1195,17 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	}
 	stopped := make(chan struct{})
 	shutdown := make(chan error, 1)
+	drain := func() {
+		listener.pause()
+		if s.web != nil {
+			webListener.pause()
+		}
+		time.Sleep(drainTime)
+	}
 	go func() {
 		select {
 		case <-ctx.Done():
+			drain()
 			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			err := s.http.Shutdown(limit)
@@ -1236,6 +1247,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 			}
 			shutdown <- e
 		case planErr := <-plansDone:
+			drain()
 			limit, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			e := s.http.Shutdown(limit)

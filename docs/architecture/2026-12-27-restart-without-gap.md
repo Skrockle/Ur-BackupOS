@@ -17,7 +17,9 @@
 1. Der Server übergibt jeden selbst geöffneten Port gleich nach dem Öffnen an systemd (`FDSTORE=1`). Das wirkt auch nach einem Absturz.
 2. Beim nächsten Start bekommt er ihn zurück. Bis dahin nimmt der Kernel Verbindungen an, und sie warten.
 3. Passt die Adresse nicht mehr zur Konfiguration, schließt der Server den alten Socket, lässt ihn aus dem Speicher entfernen und öffnet einen neuen.
-4. Die Pause zwischen zwei Starts beträgt drei statt zehn Sekunden und hat keine Obergrenze an Versuchen, wie vorher.
+4. Beim geordneten Ende nimmt der Dienst zuerst 0,3 Sekunden lang nichts Neues mehr an und beantwortet, was schon da ist. Ohne das verwirft Go eine Anfrage, die auf einer eben angenommenen Verbindung kommt.
+5. `urbackupos-agent install` versucht es bis zu 45 Sekunden weiter, wenn der Server gar nicht antwortet. Lehnt der Server ab, gibt es sofort auf.
+6. Die Pause zwischen zwei Starts beträgt drei statt zehn Sekunden und hat keine Obergrenze an Versuchen, wie vorher.
 
 Wird der Dienst gestoppt statt neu gestartet, gibt systemd die Sockets frei. Ohne systemd öffnet der Server seine Ports wie bisher.
 
@@ -34,5 +36,7 @@ Wird der Dienst gestoppt statt neu gestartet, gibt systemd die Sockets frei. Ohn
 ## Nachweis
 
 - `internal/heldsocket`: Eine Verbindung, die ohne laufenden Prozess entsteht, beantwortet der nächste; Socket einer anderen Adresse wird geschlossen; ohne systemd unverändert.
+- `internal/server`: Eine Anfrage auf einer schon angenommenen Verbindung wird während des Endes beantwortet.
+- `cmd/urbackupos-agent`: Die Einrichtung wartet auf einen Server, der nicht antwortet, und verbraucht ihre Einladung dabei nur einmal.
 - `cmd/urbackupos-server`: Die Unit enthält die nötigen Zeilen.
 - qemu mit SELinux: **PROBE**

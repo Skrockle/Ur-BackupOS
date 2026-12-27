@@ -158,13 +158,28 @@ func (c *Client) enroll(ctx context.Context, next *tls.Certificate, token string
 
 // Enroll presents the current certificate with its invitation token once. A
 // repeated call after a lost answer succeeds, because the server then already
-// accepts the certificate.
-func (c *Client) Enroll(ctx context.Context, token string) error {
-	if err := c.enroll(ctx, c.current.Load(), token); err == nil {
-		return nil
+// accepts the certificate. The server starts again right after a computer was
+// set up, so no answer is tried again until the given time is over.
+func (c *Client) Enroll(ctx context.Context, token string, patience time.Duration) error {
+	until := time.Now().Add(patience)
+	for {
+		err := c.enroll(ctx, c.current.Load(), token)
+		if err == nil {
+			return nil
+		}
+		_, pollErr := c.Poll(ctx)
+		if pollErr == nil {
+			return nil
+		}
+		if !errors.Is(err, errNoAnswer) && !errors.Is(pollErr, errNoAnswer) || time.Now().After(until) {
+			return pollErr
+		}
+		select {
+		case <-ctx.Done():
+			return ErrTransport
+		case <-time.After(time.Second):
+		}
 	}
-	_, err := c.Poll(ctx)
-	return err
 }
 
 // probeNext handles a leftover ".next": if the server accepts it (its offers

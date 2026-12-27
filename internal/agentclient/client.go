@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"sync/atomic"
@@ -19,6 +20,10 @@ import (
 )
 
 var ErrTransport = errors.New("agent controller transport unavailable")
+
+// errNoAnswer is an ErrTransport without any answer: the server is starting
+// again, away, or refuses the certificate during the handshake.
+var errNoAnswer = fmt.Errorf("%w: no answer", ErrTransport)
 
 // MaxControllers bounds the list of addresses one agent may try.
 const MaxControllers = 4
@@ -122,7 +127,7 @@ func (c *Client) exchange(ctx context.Context, path string, body []byte, want, l
 	}
 	response, e := c.http.Do(request)
 	if e != nil {
-		return nil, ErrTransport
+		return nil, errNoAnswer
 	}
 	defer response.Body.Close()
 	if response.StatusCode != want || response.TLS == nil || len(response.TLS.VerifiedChains) == 0 || response.ContentLength > int64(limit) {
