@@ -98,3 +98,19 @@ func TestRefusedRequestsChangeNothing(t *testing.T) {
 		t.Fatal("arguments")
 	}
 }
+
+func TestResetOpensBothPortsAndKeepsTheOldSetup(t *testing.T) {
+	b := newLab(t)
+	b.run("handle", office)
+	for range 2 {
+		if code, st := b.run("reset", ""); code != 0 || st.State != "default" || st.Actor != "local-admin" || !st.Policy.Web.All || b.loaded[len(b.loaded)-1] != string(firewallprov.Ruleset(firewallprov.Default())) {
+			t.Fatal(code, st)
+		}
+	}
+	if _, saved, _ := readSaved(b.l.saved); saved {
+		t.Fatal("setup still saved")
+	}
+	if p, saved, err := readSaved(b.l.saved + ".old"); err != nil || !saved || p.Web.All {
+		t.Fatal("old setup lost", err)
+	}
+}

@@ -30,7 +30,10 @@ FORMAT = 1
 # gehoeren auf andere Rechner und bleiben draussen.
 COMPONENTS = (
     "urbackupos-check",
+    "urbackupos-console",
     "urbackupos-firewall",
+    "urbackupos-host",
+    "urbackupos-journal",
     "urbackupos-network",
     "urbackupos-pool",
     "urbackupos-pool-source",

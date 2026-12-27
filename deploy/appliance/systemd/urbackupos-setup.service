@@ -17,7 +17,10 @@ UMask=0077
 # verschwindet, sobald der Dienst endet.
 RuntimeDirectory=urbackupos-setup
 RuntimeDirectoryMode=0700
-ExecStart=/usr/libexec/urbackupos/urbackupos-server appliance-init --dir /srv/ubos/server --scratch /run/urbackupos-setup --notice /run/urbackupos-setup/notice
+# Bei mehreren privaten Adressen waehlt ein Mensch am Notfallmenue; sonst ist die Variable leer.
+Environment=UBOS_LISTEN=
+EnvironmentFile=-/run/urbackupos-console/setup.env
+ExecStart=/usr/libexec/urbackupos/urbackupos-server appliance-init --dir /srv/ubos/server --scratch /run/urbackupos-setup --notice /run/urbackupos-setup/notice $UBOS_LISTEN
 # Die Anzeige mit Einmalpasswort und Wiederherstellungsschluessel geht nur auf
 # die lokalen Konsolen und vor die Anmeldeaufforderung (/run, bis zum Neustart),
 # nie ins Journal.

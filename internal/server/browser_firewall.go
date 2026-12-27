@@ -58,10 +58,10 @@ func (h *firewallHandoff) readStatus() (firewallStatus, bool) {
 
 func (h *firewallHandoff) report() (systemReport, bool) {
 	st, ok := h.readStatus()
-	if !ok || st.Actor == "" || (st.State != "saved" && st.State != "failed") {
+	if !ok || st.Actor == "" || (st.State != "saved" && st.State != "default" && st.State != "failed") {
 		return systemReport{}, false
 	}
-	return systemReport{actor: st.Actor, change: state.SystemChange{Subject: "firewall-" + st.State}, ok: st.State == "saved", at: st.At}, true
+	return systemReport{actor: st.Actor, change: state.SystemChange{Subject: "firewall-" + st.State}, ok: st.State != "failed", at: st.At}, true
 }
 
 func parseNetworks(text string) []string {

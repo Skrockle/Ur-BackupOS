@@ -97,7 +97,7 @@ func (b *browserUI) poolRoute(w http.ResponseWriter, r *http.Request, c state.Va
 				detail := &browserWorkspace{ID: p.ID, Kind: "pool", Back: "/admin/pools", BackLabel: "Jobpools", Description: "Gemeinsames Startfenster mit lastabhängiger Freigabe. Fehlende oder veraltete Messwerte verhindern neue Starts. Die Ausführung benötigt weiterhin ein freigegebenes Backupbackend."}
 				detail.Facts = []browserFact{
 					{Label: "Startfenster", Value: poolWindowLabel(p)}, {Label: "Zustand", Value: status},
-					{Label: "Fensterbeginn (UTC)", Value: v.Date(window.Start)}, {Label: "Fensterende (UTC)", Value: v.Date(window.End)},
+					{Label: "Fensterbeginn", Value: v.Date(window.Start)}, {Label: "Fensterende", Value: v.Date(window.End)},
 					{Label: "Maximal parallele Jobs", Value: v.Number(p.MaxParallel)},
 					{Label: "Lastgrenzen", Value: fmt.Sprintf("CPU %d%% · RAM %d%% · PSI I/O %d%% · %d Mbit/s", p.CPU, p.Memory, p.IOPressure, p.NetworkMbps)},
 					{Label: "Abstand zwischen Starts in Sekunden", Value: v.Number(p.StartGapSeconds)},

@@ -128,3 +128,13 @@ func ReadIdentity(path string) (string, error) {
 	}
 	return text, nil
 }
+
+// RecipientOf derives the public half of a recovery key, to check a typed key
+// against a stored recipient.
+func RecipientOf(identity string) (string, error) {
+	id, err := age.ParseX25519Identity(identity)
+	if err != nil {
+		return "", errors.New("invalid recovery key")
+	}
+	return id.Recipient().String(), nil
+}

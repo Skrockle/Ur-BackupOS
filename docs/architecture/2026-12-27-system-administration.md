@@ -20,7 +20,7 @@ Nachtrag: Adresswechsel beim Start und Serverzertifikat sind mit der [Server-CA]
 | Name, Zeitzone, Zeit | Fest `ubos-appliance`, keine Zeitzone gesetzt, chrony mit Paketvorgabe. Keine Bedienung. |
 | Benutzer | Anlegen und Zurücksetzen nur per Befehl bei gestopptem Server. Im Web gibt es Liste, Rechte und Widerruf der Identitäten. |
 | Firewall | Das Image hat nftables und **kein** firewalld. Der vorhandene Helfer ruft nur `firewall-cmd` auf; seine Unit bleibt aus, und die Ersteinrichtung setzt kein `firewall_spool_dir`. Die Firewallseite wirkt also nur auf dem Testsystem, nicht auf der Appliance. |
-| Systemprotokoll | Nicht einsehbar. Das Web zeigt nur die eigenen Auditlisten. |
+| Systemprotokoll | [Umgesetzt](2026-12-27-system-journal.md): Seite „Protokoll“ über einen eigenen Leser, dauerhaft gespeichert. |
 | Zwei Slots | GRUB-Konfiguration, Zustandsmaschine und Adapter sind da. Der Aktualisierungshelfer fehlt, Slot B ist beim Bau leer. Alles unter `/etc` und `/var` gehört zu einem Slot; nur `/srv/ubos` überlebt den Wechsel. |
 | Lokale Konsole | Anmeldeaufforderung ohne nutzbares Konto (root gesperrt). Das GRUB-Menü ist zwei Sekunden offen und nicht durch ein Passwort geschützt. |
 
@@ -70,7 +70,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 3. Name, Zeitzone und Zeit
 
 - Name (ein DNS-Label), Zeitzone aus der Liste des Systems, bis zu vier Zeitserver oder die Vorgabe. chrony liest eigene Server aus einem [`sourcedir`](https://chrony-project.org/doc/4.8/chrony.conf.html).
-- Die Seite zeigt Abweichung und Zustand der Zeit. Das zählt, weil Anmeldung (TOTP), Zertifikate, Zeitpläne und Schutzfristen an der Uhr hängen. Die Uhr von Hand stellen gibt es nicht.
+- Die Seite zeigt Abweichung und Zustand der Zeit. Das zählt, weil Anmeldung (TOTP), Zertifikate, Zeitpläne und Schutzfristen an der Uhr hängen. Die Uhr von Hand stellen gibt es nicht. [Umgesetzt](2026-12-27-name-and-time.md).
 
 ### 4. Benutzer
 
@@ -87,13 +87,13 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 
 - Ersetzt die nutzlose Anmeldeaufforderung auf Bildschirm und serieller Konsole. Fester Go-Dienst, keine Shell, keine freie Eingabe außer Auswahl und Schlüssel.
 - Zeigt Adresse, Fingerabdruck und Zustand. Ohne Schlüssel: Netz auf DHCP, geordneter Neustart, Ausschalten.
-- Nur mit dem Papierschlüssel: Administrator zurücksetzen (Einmalpasswort, neuer zweiter Faktor), Firewall-Grundregel, vorherige Version starten. Das Menü leitet aus dem Schlüssel den öffentlichen Teil ab und vergleicht ihn mit der root-eigenen Kopie unter `/srv/ubos/rescue`. Der Schlüssel wird nicht gespeichert.
+- Nur mit dem Papierschlüssel: Administrator zurücksetzen (Einmalpasswort, neuer zweiter Faktor), Firewall-Grundregel, vorherige Version starten. Das Menü leitet aus dem Schlüssel den öffentlichen Teil ab und vergleicht ihn mit der root-eigenen Kopie unter `/srv/ubos/rescue`. Der Schlüssel wird nicht gespeichert. [Umgesetzt](2026-12-27-emergency-console.md).
 - „Vorherige Version“ erscheint erst, wenn der andere Slot eine bestätigte Version enthält (Stufe 2).
 
 ### 7. Systemprotokoll
 
 - Nur lesen, gefiltert nach Dienst (feste Liste), Schwere und Zeitraum, begrenzte Seitengröße. Der Helfer liefert den Ausschnitt; der Server bekommt keinen Zugriff auf das ganze Journal.
-- Das Journal muss dafür Neustarts überleben und eine feste Obergrenze haben. Beides ist im Image noch einzustellen.
+- Das Journal muss dafür Neustarts überleben und eine feste Obergrenze haben. [Umgesetzt](2026-12-27-system-journal.md).
 
 ## Stufe 2: für die v1-Freigabe
 
@@ -133,7 +133,7 @@ Bündelung und VLAN (REQ-NET-001 bleibt bis dahin nur für den Einzelport erfül
 6. **Wiederherstellung:** Restore ohne Appliance ist nicht betroffen. Eine kaputte Einstellungsdatei führt zu DHCP und Grundregel, nicht zum Startabbruch.
 7. **Verworfene Alternativen:** siehe oben; dazu Mitgliedschaft des Servers in der Journalgruppe (zu weiter Lesezugriff) und Zurücksetzen des Administrators ohne Schlüssel (Zugang genügt dann zur Übernahme).
 8. **Restrisiken:**
-   - Wer am Gerät steht, kann heute im offenen GRUB-Menü die Startzeile ändern und so den Papierschlüssel umgehen. Ein GRUB-Passwort muss **vor** dem Notfallmenü ins Image. Gegen den Ausbau der Platte hilft erst der verschlüsselte Dienstebereich (SEC-009, noch offen).
+   - Die Startzeile im GRUB-Menü ist seit dem [Notfallmenü](2026-12-27-emergency-console.md) gesperrt. Gegen den Ausbau der Platte hilft erst der verschlüsselte Dienstebereich (SEC-009, noch offen).
    - Ein übernommener Server kann erlaubte Anfragen stellen, zum Beispiel neu starten oder ein anderes privates Netz erproben und bestätigen. Er bekommt dadurch keine Root-Rechte.
    - Die Ersteinrichtung scheitert weiter bei mehreren privaten Adressen. Das Notfallmenü muss dann die Auswahl anbieten.
 
