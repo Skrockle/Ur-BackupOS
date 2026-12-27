@@ -224,7 +224,7 @@ func TestReplacePrivateFileLeavesNoCopies(t *testing.T) {
 func TestApplianceAddressTakesRenewedCertificatesOver(t *testing.T) {
 	dir, scratch, _ := applianceInitFixture(t)
 	now := time.Now().UTC()
-	_, notice, err := applianceInit(context.Background(), dir, scratch, netip.MustParseAddr("192.168.1.20"), now)
+	_, paper, err := applianceInit(context.Background(), dir, scratch, netip.MustParseAddr("192.168.1.20"), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestApplianceAddressTakesRenewedCertificatesOver(t *testing.T) {
 	}
 
 	key := filepath.Join(dir, "paper")
-	if err = os.WriteFile(key, []byte(noticeRecovery.FindStringSubmatch(notice)[1]+"\n"), 0o600); err != nil {
+	if err = os.WriteFile(key, []byte(paper+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err = pki.IssueIntermediate(filepath.Join(dir, "root-ca"), key, filepath.Join(old.ClientIssuer.RequestDir, "request.pem"), next); err != nil {
