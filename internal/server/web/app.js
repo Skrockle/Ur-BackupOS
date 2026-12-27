@@ -113,6 +113,10 @@ if (configuration) {
 }
 
 // Shared multiline fields grow within a bounded document-flow region.
+// Browsers bring only the caret into view; the area bar could cover the field.
+document.addEventListener('focusin', event => {
+  if (event.target.matches('textarea')) event.target.scrollIntoView({ block: 'nearest' });
+});
 document.querySelectorAll('textarea[data-autogrow]').forEach(field => {
   const fit = () => { field.style.height = 'auto'; field.style.height = Math.min(field.scrollHeight, parseFloat(getComputedStyle(field).maxHeight)) + 'px'; };
   field.addEventListener('input', fit); fit();
