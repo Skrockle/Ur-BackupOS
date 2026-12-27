@@ -1,9 +1,12 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
+
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/state"
 )
@@ -19,17 +22,38 @@ type browserSetupStep struct {
 
 type browserSummary struct {
 	Sources, Repositories, Queued, Active, Attention int
-	Jobs                                             []browserRow
-	Plans                                            []browserRow
 	SourceCount, TargetCount, PlanCount              int
 	AgentCount                                       int
 	AgentsKnown                                      bool
-	Steps                                            []browserSetupStep
-	Open                                             []browserSetupStep // what is missing or stands still
-	Machines                                         []browserMachine
-	History                                          []browserDay
-	HistoryMax                                       int
+	SetupOpen                                        bool
+	Steps                                            []browserSetupStep // the first-time setup
+	NextStart, PoolFree                              string             // empty: not known
+	Days                                             []browserNight
+	Machines                                         []browserMachineRow
+	MoreMachines                                     bool
+	Open                                             []browserOpenPoint
+	Running                                          []browserNextRow
+	Next                                             []browserNextRow
 }
+
+// browserNight is one column. Hide names the widths that leave it out.
+type browserNight struct{ Label, Hide string }
+
+type browserNightCell struct {
+	State, Href, Text, Hide string
+	Restored                bool
+}
+
+type browserMachineRow struct {
+	ID, State, Note string
+	Cells           []browserNightCell
+}
+
+// browserOpenPoint is one thing that needs a person. State is failed or
+// attention.
+type browserOpenPoint struct{ State, Text, Detail, Href string }
+
+type browserNextRow struct{ Name, Detail, At, Href string }
 
 // browserMachine summarizes the visible job states of one source by kind. Each
 // pip is the most significant state among the visible jobs of that kind
@@ -90,42 +114,32 @@ func summarizeMachines(sources []state.Source, rows []browserRow, finished map[s
 // All overview counts and rows use the SAME scope predicate as the job list.
 func visibleBrowserJobs(snapshot state.Snapshot, principal access.Principal) []browserRow {
 	rows := []browserRow{}
-	for _, j := range snapshot.Jobs {
-		for _, p := range snapshot.Policies {
-			if p.ID != j.PolicyID {
-				continue
-			}
-			repos := []string{p.TargetID}
-			if j.ArchiveTargetID != "" {
-				repos = append(repos, j.ArchiveTargetID)
-			}
-			if principal.Allows(access.ReadObject, access.Scope{SourceID: p.SourceID, RepositoryIDs: repos}) {
-				rows = append(rows, browserRow{Cells: []string{j.ID, j.Kind, j.State, p.SourceID, strings.Join(repos, ", ")}, ID: j.ID})
-			}
-			break
-		}
+	for _, j := range visibleJobs(snapshot, principal) {
+		rows = append(rows, browserRow{Cells: []string{j.ID, j.Kind, j.State, j.SourceID, strings.Join(j.Targets, ", ")}, ID: j.ID})
 	}
 	return rows
 }
+
 func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultCaller) error {
 	snapshot, err := b.store.Snapshot(ctx)
 	if err != nil {
 		return err
 	}
-	v.Summary = summarizeBrowserSnapshot(snapshot, v.Principal)
-	inventory := visibleInventory(snapshot, v.Principal)
 	schedules, err := b.store.Schedules(ctx)
 	if err != nil {
 		return err
 	}
-	finished := map[string]int64{}
-	for _, j := range snapshot.Jobs {
-		finished[j.ID] = j.FinishedAt
+	if v.Pools, err = b.store.JobPools(ctx); err != nil {
+		return err
 	}
-	visible := visibleBrowserJobs(snapshot, v.Principal)
-	v.Summary.Machines = summarizeMachines(inventory.Sources, visible, finished)
-	v.Summary.History, v.Summary.HistoryMax = summarizeHistory(visible, finished, time.Now())
-	v.Summary.Machines = v.Summary.Machines[:min(10, len(v.Summary.Machines))]
+	restored, err := b.store.RestoredPoints(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	v.Summary = summarizeBrowserSnapshot(snapshot, v.Principal)
+	inventory := visibleInventory(snapshot, v.Principal)
+	jobs := visibleJobs(snapshot, v.Principal)
 	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
 	if b.agentConnectable(*v) {
 		if ids, err := b.store.ListIdentities(ctx, c); err == nil {
@@ -138,23 +152,292 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 		}
 	}
 	if v.Summary.AgentsKnown && v.Notice == "" {
-		if n, err := b.store.AgentCredentialsExpiring(ctx, time.Now(), 2*time.Hour); err == nil && n > 0 {
+		if n, err := b.store.AgentCredentialsExpiring(ctx, now, 2*time.Hour); err == nil && n > 0 {
 			v.Notice = "Mindestens ein Agentenzertifikat läuft in weniger als zwei Stunden ab oder ist abgelaufen. Automatische Erneuerung prüfen."
 		}
 	}
+	nights, machines := nightHistory(inventory.Sources, inventory.Policies, jobs, restored, scheduledPlans(schedules, v.Pools), now, v.Zone)
+	v.Headline = machineHeadline(*v, machines)
+	v.Summary.nightRows(*v, nights, machines)
+	v.Summary.Open = append(machinePoints(*v, machines), jobPoints(*v, jobs)...)
+	v.Summary.Open = append(v.Summary.Open, b.openPoints(*v)...)
 	v.Summary.Steps = b.setupSteps(*v)
-	v.Summary.Open = b.openPoints(*v)
-	v.Pools, err = b.store.JobPools(ctx)
-	if err != nil {
-		return err
+	v.Summary.SetupOpen = slices.ContainsFunc(v.Summary.Steps, func(s browserSetupStep) bool { return !s.Done })
+	v.Summary.Running = runningRows(*v, jobs)
+	v.Summary.Next = nextRows(*v, inventory.Policies, b.planRunFacts(ctx, c, snapshot.Jobs, schedules, v.Pools))
+	if len(v.Summary.Next) > 0 {
+		v.Summary.NextStart = v.Summary.Next[0].At
 	}
-	plans := browserPlanRows(inventory, schedules, *v, b.planRunFacts(ctx, c, snapshot.Jobs, schedules, v.Pools))
-	v.Summary.Plans = plans[:min(4, len(plans))]
+	v.Summary.PoolFree = b.poolFree(*v, now)
 	return nil
 }
+
+// scheduledPlans are the plans that start by themselves.
+func scheduledPlans(schedules []state.Schedule, pools []state.JobPool) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range schedules {
+		out[s.PolicyID] = true
+	}
+	for _, p := range pools {
+		for _, id := range p.PolicyIDs {
+			out[id] = true
+		}
+	}
+	return out
+}
+
+func machineHeadline(v browserView, machines []machineNights) string {
+	if len(machines) == 0 {
+		return v.Text("Noch kein Rechner registriert")
+	}
+	secured := 0
+	for _, m := range machines {
+		if m.Current == machineSecured || m.Current == machineRuns && m.Failed == 0 && m.LastOK > 0 {
+			secured++
+		}
+	}
+	return v.Number(secured) + " " + v.Text("von") + " " + v.Number(len(machines)) + " " + v.Text("Rechnern sind gesichert")
+}
+
+// nightLabel is the short date of a night, the evening it starts.
+func (v browserView) nightLabel(day time.Time) string {
+	if v.Language == "en" {
+		return day.Format("02 Jan")
+	}
+	return day.Format("02.01.")
+}
+
+func (s *browserSummary) nightRows(v browserView, nights []time.Time, machines []machineNights) {
+	hide := func(i int) string {
+		switch age := len(nights) - i; {
+		case age > 21:
+			return "wide"
+		case age > 10:
+			return "medium"
+		}
+		return ""
+	}
+	for i, night := range nights {
+		n := browserNight{Hide: hide(i)}
+		if (len(nights)-1-i)%3 == 0 {
+			n.Label = v.nightLabel(night)
+		}
+		s.Days = append(s.Days, n)
+	}
+	if len(machines) > maxNightMachines {
+		s.MoreMachines = true
+		machines = slices.Clone(machines)
+		slices.SortStableFunc(machines, func(a, b machineNights) int { return machineRank(b.Current) - machineRank(a.Current) })
+		machines = machines[:maxNightMachines]
+	}
+	for _, m := range machines {
+		row := browserMachineRow{ID: m.ID, Note: m.note(v)}
+		switch m.Current {
+		case machineFailed:
+			row.State = "failed"
+		case machineUnclear, machineOverdue, machineNoBackup:
+			row.State = "attention"
+		}
+		for i, night := range m.Nights {
+			cell := browserNightCell{State: night.State, Restored: night.Restored, Hide: hide(i), Href: "/admin/sources/detail?id=" + m.ID}
+			if night.State == "" {
+				cell.Text = m.ID + ", " + v.nightLabel(nights[i]) + " " + v.Text("Keine Daten")
+			} else {
+				when := v.nightLabel(nights[i])
+				if night.At > 0 {
+					when = v.UnixDate(night.At)
+				}
+				cell.Href = "/admin/jobs/detail?id=" + night.JobID
+				cell.Text = m.ID + ", " + when + ": " + v.nightStatus(night.State)
+				if night.Cause != "" {
+					cell.Text += ", " + v.Text(failureClassLabel(night.Cause))
+				}
+				if night.Restored {
+					cell.Text += ", " + v.Text("daraus wiederhergestellt")
+				}
+			}
+			row.Cells = append(row.Cells, cell)
+		}
+		s.Machines = append(s.Machines, row)
+	}
+}
+
+func (v browserView) nightStatus(state string) string {
+	if state == "succeeded" {
+		return v.Text("Gesichert")
+	}
+	return v.Status(state)
+}
+
+// note is the short text at the end of the row.
+func (m machineNights) note(v browserView) string {
+	switch m.Current {
+	case machineRuns:
+		return v.Text("Läuft")
+	case machineFailed:
+		return v.Number(m.Failed) + "× " + v.Text("Fehler")
+	case machineUnclear:
+		return v.Text("Abgleich")
+	case machineNoPlan:
+		return v.Text("Ohne Plan")
+	case machineNoBackup:
+		return v.Text("Kein Backup")
+	}
+	if m.LastOK == 0 {
+		return v.Text("Zeit unbekannt")
+	}
+	at := time.Unix(m.LastOK, 0).In(v.zone())
+	if m.Current != machineSecured {
+		return v.Text("seit") + " " + v.nightLabel(at)
+	}
+	return at.Format("15:04")
+}
+
+func machinePoints(v browserView, machines []machineNights) []browserOpenPoint {
+	var out []browserOpenPoint
+	for _, m := range machines {
+		last := v.Text("Noch kein erfolgreiches Backup")
+		if m.LastOK > 0 {
+			last = v.Text("Letztes Backup") + " " + v.UnixDate(m.LastOK)
+		}
+		p := browserOpenPoint{State: "attention", Detail: last, Href: "/admin/jobs/detail?id=" + m.LastJob}
+		switch m.Current {
+		case machineFailed:
+			p.State, p.Text = "failed", v.Number(m.Failed)+"× "+v.Text("fehlgeschlagen")
+			if m.Cause != "" {
+				p.Detail = v.Text(failureClassLabel(m.Cause)) + ". " + last
+			}
+		case machineUnclear:
+			p.Text = v.Text("Abgleich erforderlich")
+		case machineOverdue:
+			at := time.Unix(m.LastOK, 0).In(v.zone())
+			p.Text, p.Href = v.Text("kein Backup seit")+" "+v.nightLabel(at), "/admin/sources/detail?id="+m.ID
+		case machineNoBackup:
+			p.Text, p.Detail, p.Href = v.Text("noch kein Backup"), "", "/admin/sources/detail?id="+m.ID
+		default:
+			continue
+		}
+		p.Text = m.ID + ": " + p.Text
+		out = append(out, p)
+	}
+	slices.SortStableFunc(out, func(a, b browserOpenPoint) int { return strings.Compare(b.State, a.State) })
+	return out
+}
+
+func jobKindLabel(kind string) string {
+	switch kind {
+	case "backup":
+		return "Backup"
+	case "archive":
+		return "Kopie"
+	case "restore":
+		return "Restore"
+	case "prune":
+		return "Wartung"
+	case "catalog":
+		return "Dateikatalog"
+	}
+	return kind
+}
+
+// jobPoints are the other kinds of work: open is what needs reconciliation and
+// a kind whose last job for a plan failed.
+func jobPoints(v browserView, jobs []visibleJob) []browserOpenPoint {
+	last := map[string]visibleJob{}
+	var open []visibleJob
+	for _, j := range jobs {
+		switch {
+		case j.Kind == "backup":
+		case j.State == "reconciling":
+			open = append(open, j)
+		case j.State == "failed" || j.State == "succeeded":
+			key := j.PolicyID + "/" + j.Kind
+			if old, ok := last[key]; !ok || j.FinishedAt >= old.FinishedAt {
+				last[key] = j
+			}
+		}
+	}
+	for _, j := range last {
+		if j.State == "failed" && !j.Abandoned {
+			open = append(open, j)
+		}
+	}
+	slices.SortFunc(open, func(a, b visibleJob) int { return strings.Compare(a.ID, b.ID) })
+	var out []browserOpenPoint
+	for _, j := range open {
+		p := browserOpenPoint{State: "attention", Text: j.SourceID + ": " + v.Text(jobKindLabel(j.Kind)) + ", " + v.Status(j.State), Href: "/admin/jobs/detail?id=" + j.ID}
+		if j.State == "failed" {
+			p.State, p.Detail = "failed", v.UnixDate(j.FinishedAt)
+		}
+		if j.FailureClass != "" {
+			p.Detail = v.Text(failureClassLabel(j.FailureClass))
+		}
+		out = append(out, p)
+	}
+	return out[:min(8, len(out))]
+}
+
+func runningRows(v browserView, jobs []visibleJob) []browserNextRow {
+	var out []browserNextRow
+	for _, j := range jobs {
+		if j.State == "running" && len(out) < 8 {
+			out = append(out, browserNextRow{Name: j.SourceID, Detail: v.Text(jobKindLabel(j.Kind)), At: v.Text("Läuft"), Href: "/admin/jobs/detail?id=" + j.ID})
+		}
+	}
+	return out
+}
+
+// nextRows lists the next starts. A plan that cannot run has none.
+func nextRows(v browserView, policies []state.Policy, facts planRunFacts) []browserNextRow {
+	type start struct {
+		at time.Time
+		p  state.Policy
+	}
+	var starts []start
+	for _, p := range policies {
+		run := planRun(p, facts)
+		if run.State == PlanRuns {
+			run.Next = nextRun(p.ID, facts)
+		}
+		if !run.Next.IsZero() {
+			starts = append(starts, start{run.Next, p})
+		}
+	}
+	slices.SortFunc(starts, func(a, b start) int { return cmp.Or(a.at.Compare(b.at), strings.Compare(a.p.ID, b.p.ID)) })
+	var out []browserNextRow
+	for _, s := range starts[:min(5, len(starts))] {
+		out = append(out, browserNextRow{Name: s.p.SourceID, Detail: v.Text("Backupplan") + " " + s.p.ID, At: v.shortDate(s.at), Href: "/admin/plans/detail?id=" + s.p.ID})
+	}
+	return out
+}
+
+func (v browserView) zone() *time.Location {
+	if v.Zone == nil {
+		return time.UTC
+	}
+	return v.Zone
+}
+
+// shortDate leaves out seconds and zone; the footer names the zone.
+func (v browserView) shortDate(at time.Time) string {
+	at = at.In(v.zone())
+	return v.nightLabel(at) + " " + at.Format("15:04")
+}
+
+// poolFree is the free capacity of a fresh observation, empty when unknown.
+func (b *browserUI) poolFree(v browserView, now time.Time) string {
+	if b.storageObservationFile == "" || !v.CanStorage {
+		return ""
+	}
+	obs, err := readStorageObservation(b.storageObservationFile)
+	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime || obs.Capacity == nil {
+		return ""
+	}
+	return v.size(float64(*obs.Capacity.Free))
+}
+
 func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principal) browserSummary {
 	summary := browserSummary{}
-
 	sources, repositories := map[string]bool{}, map[string]bool{}
 	for _, policy := range snapshot.Policies {
 		if principal.Allows(access.ReadObject, access.Scope{SourceID: policy.SourceID, RepositoryIDs: []string{policy.TargetID}}) {
@@ -163,9 +446,8 @@ func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principa
 		}
 	}
 	summary.Sources, summary.Repositories = len(sources), len(repositories)
-	rows := visibleBrowserJobs(snapshot, principal)
-	for _, row := range rows {
-		switch row.Cells[2] {
+	for _, j := range visibleJobs(snapshot, principal) {
+		switch j.State {
 		case "queued":
 			summary.Queued++
 		case "running":
@@ -174,74 +456,7 @@ func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principa
 			summary.Attention++
 		}
 	}
-	summary.Jobs = rows[:min(5, len(rows))]
 	return summary
-}
-
-// historyDays is the length of the overview history in UTC days.
-const historyDays = 14
-
-// browserDay counts backend-confirmed backup endings of one UTC day. The bar
-// geometry is precomputed because the CSP forbids inline styles.
-type browserDay struct {
-	Label            string
-	OK, Failed       int
-	OKY, OKH, FY, FH int
-	X                int
-}
-
-// summarizeHistory counts visible backup jobs by the UTC day they finished.
-// Jobs without a recorded time are not counted: unknown stays unknown.
-func summarizeHistory(rows []browserRow, finished map[string]int64, now time.Time) ([]browserDay, int) {
-	now = now.UTC()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	days := make([]browserDay, historyDays)
-	for i := range days {
-		days[i].Label = today.AddDate(0, 0, i-historyDays+1).Format("02.01.")
-		days[i].X = i*20 + 4
-	}
-	first := today.AddDate(0, 0, 1-historyDays).Unix()
-	for _, row := range rows {
-		at := finished[row.ID]
-		if row.Cells[1] != "backup" || at < first || at >= today.AddDate(0, 0, 1).Unix() {
-			continue
-		}
-		i := int((at - first) / 86400)
-		switch row.Cells[2] {
-		case "succeeded":
-			days[i].OK++
-		case "failed":
-			days[i].Failed++
-		}
-	}
-	max := 0
-	for _, d := range days {
-		max = maxInt(max, d.OK+d.Failed)
-	}
-	const height = 60
-	for i := range days {
-		if max == 0 {
-			break
-		}
-		days[i].OKH = days[i].OK * height / max
-		days[i].FH = days[i].Failed * height / max
-		if days[i].OK > 0 && days[i].OKH == 0 {
-			days[i].OKH = 1
-		}
-		if days[i].Failed > 0 && days[i].FH == 0 {
-			days[i].FH = 1
-		}
-		days[i].FY = height - days[i].FH
-		days[i].OKY = days[i].FY - days[i].OKH
-	}
-	return days, max
-}
-
-func maxInt(a, b int) int {
-	if b > a {
-		return b
-	}
-	return a
 }
 
 // setupSteps lists the first-time setup in order. Steps that this system
@@ -282,18 +497,13 @@ func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
 	return steps
 }
 
-// openPoints is the notice of the overview: setup steps that are not done and
-// plans the server refuses to run. Without either there is no notice.
-func (b *browserUI) openPoints(v browserView) []browserSetupStep {
-	var open []browserSetupStep
-	for _, step := range v.Summary.Steps {
-		if !step.Done {
-			open = append(open, step)
-		}
-	}
+// openPoints is what else stands still: the clock and plans the server refuses
+// to run. Open setup steps have their own list.
+func (b *browserUI) openPoints(v browserView) []browserOpenPoint {
+	var open []browserOpenPoint
 	if b.hostSetup != nil && v.CanManage {
 		if clock, ok := b.hostSetup.clock(); ok && !clock.Synchronized {
-			open = append(open, browserSetupStep{Label: v.Text("Uhr"), Detail: v.Text("Nicht synchron"), Href: "/admin/system/host"})
+			open = append(open, browserOpenPoint{"attention", v.Text("Uhr") + ": " + v.Text("Nicht synchron"), "", "/admin/system/host"})
 		}
 	}
 	if b.plans == nil || !v.CanConnect {
@@ -303,14 +513,10 @@ func (b *browserUI) openPoints(v browserView) []browserSetupStep {
 	if plans == nil {
 		return open
 	}
-	still := 0
 	for _, row := range plans.Rows {
 		if row.State == "failed" {
-			still++
+			open = append(open, browserOpenPoint{"failed", v.Text("Backupplan") + " " + row.ID + ": " + v.Text("angehalten"), row.Text, "/admin/agents/connect"})
 		}
-	}
-	if still > 0 {
-		open = append(open, browserSetupStep{Label: v.Text("Backuppläne"), Detail: v.Number(still) + " " + v.Text("angehalten"), Href: "/admin/agents/connect"})
 	}
 	return open
 }

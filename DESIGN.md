@@ -74,7 +74,7 @@ Eine Farbfläche über die volle Breite trägt Navigation und Seitentitel, darun
 
 ### Product context and register
 
-Deutsche Administratoren, Backupoperatoren und Prüfer bedienen eine Backup-Appliance, auch unter Störung. Nutzerauftrag und REQ-UI-001–003 begründen den Produktregister; ein geografischer Absatzmarkt ist nicht festgelegt. Gleichwertige UI-Sprachen de-DE/en, Zeitangaben ausdrücklich UTC. Sprachwahl überschreibt die unterstützte Browserpräferenz; Deutsch ist Fallback. Desktop mit schmaler Vergleichsansicht ab 360 CSS-Pixeln. Signatur ist die Betriebsübersicht; Formulare und Tabellen bleiben vertraut und ruhig. Keine Marketinghelden, Neonflächen, erfundenen Datengrafiken oder grünen Backupversprechen. Domain-/Sprachreview durch Projektbetreiber vor Betriebsfreigabe.
+Deutsche Administratoren, Backupoperatoren und Prüfer bedienen eine Backup-Appliance, auch unter Störung. Nutzerauftrag und REQ-UI-001–003 begründen den Produktregister; ein geografischer Absatzmarkt ist nicht festgelegt. Gleichwertige UI-Sprachen de-DE/en, Zeitangaben ausdrücklich UTC. Sprachwahl überschreibt die unterstützte Browserpräferenz; Deutsch ist Fallback. Desktop mit schmaler Vergleichsansicht ab 360 CSS-Pixeln. Signatur ist das Raster der Nächte in der Übersicht; Formulare und Tabellen bleiben vertraut und ruhig. Keine Marketinghelden, Neonflächen, erfundenen Datengrafiken oder grünen Backupversprechen. Domain-/Sprachreview durch Projektbetreiber vor Betriebsfreigabe.
 
 Tokenmodell B: `internal/server/web/app.css` ist die kanonische Laufzeitquelle. Frontmatter spiegelt die gleichnamigen Variablen. `colors.X` → `--color-X`, `typography.X.fontFamily` → `--font-X`, `rounded.none` → `--radius`, `spacing.X` → `--space-X`; Ausnahme `spacing.page-max` → `--page-max`. Laufzeitwerte stehen als `light-dark()`; das Frontmatter nennt die dunkle Variante der Standardfarbe Kobalt. Alle Ecken haben Radius 0 (`--radius`), einzige Ausnahme ist das runde Info-i. Keine Frameworkadapter, keine externen Abrufe. Browserprüfung verifiziert berechnete Farben und Fokus; Änderungen an globalen Werten müssen dieses Dokument mitändern.
 
@@ -134,7 +134,7 @@ Gemeinsames Template für alle Seiten, eindeutiger Dokumenttitel. `browser_nav.g
 
 | Bereich | Seiten |
 | --- | --- |
-| Übersicht | Betriebsübersicht |
+| Übersicht | Übersicht |
 | Rechner | Quellen, Backuppläne, Jobpools, Aufträge, Agent anbinden |
 | Speicher | Speicher, Pool, Sicherungsziele |
 | Wiederherstellen | Wiederherstellung vorbereiten mit Dateikatalog und Vorschau |
@@ -142,6 +142,10 @@ Gemeinsames Template für alle Seiten, eindeutiger Dokumenttitel. `browser_nav.g
 
 Ein Punkt ohne Berechtigung wird nicht angezeigt; ein Bereich ohne erlaubte Seite entfällt, sein Link öffnet sonst die erste erlaubte Seite. Die Anzeige ersetzt keine Rechteprüfung der Seite. Bei nur einer Seite entfällt die zweite Zeile. Vor der Anmeldung gibt es keine Navigation.
 Übersicht → Inventar → Detail → Anlage sind dieselben gemeinsamen Owner. Quellen, Sicherungsziele und Backuppläne besitzen echte persistente Formulare. Keine wirkungslosen Anlegen-/Restoreknöpfe. Listen maximal 25 Einträge pro Seite, URL enthält ausschließlich öffentliche ID-Präfixsuche und Seitennummer. Serverseitiger Scopefilter vor Zählung und Pagination. Keine Zeilenauswahl oder Bulkaktionen. Auditströme zeigen UTC und feste Aktionsnamen; keine Secretwerte.
+
+**Raster der Nächte** (`browser_nights.go`, `overview.html`): Die Kopffläche der Übersicht zeigt je Rechner eine Zeile und je Nacht ein Feld, 30 Nächte, bis 1080px 21, unter 760px 10. Eine Nacht geht von Mittag bis Mittag in der eingestellten Zeitzone und trägt das Datum des Abends. Bei mehreren Plänen zählt das schlechteste Ergebnis. Jeder Zustand hat eine eigene Form: volle Fläche gesichert, Kreuz fehlgeschlagen, Rahmen Abgleich, Schraffur läuft, Strich keine Daten, Balken darunter „daraus wiederhergestellt“. Nächte ohne Auftrag sind „keine Daten“, nie Erfolg oder Fehler. Jedes Feld ist ein Link mit vollständigem Text; das Raster ist ein Tabstopp, Pfeiltasten bewegen den Fokus. Felder sind 44px hoch, in der Breite teilen sie sich den Platz. Größe, Dauer, Fortschritt und Erreichbarkeit fehlen, solange der Server sie nicht speichert.
+
+Darunter stehen Handlungsbedarf, dann aktive und geplante Aufträge. Die Einrichtungsliste erscheint nur, solange ein Schritt offen ist: ohne Rechner zuerst, sonst zuletzt.
 
 ### Forms and overlays
 
