@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"testing"
 	"time"
 	"ur-backupos/internal/access"
@@ -16,10 +17,10 @@ func TestOverviewCountsOnlyVisibleJobsAndArchiveResources(t *testing.T) {
 	snapshot.Jobs = append(snapshot.Jobs, state.Job{ID: "archive-hidden", PolicyID: "own", State: "running", Kind: "archive", ArchiveTargetID: "hidden"})
 	principal := access.Principal{ID: "operator", Role: access.BackupOperator, SourceIDs: []string{"alpha"}, RepositoryIDs: []string{"alpha"}}
 	summary := summarizeBrowserSnapshot(snapshot, principal)
-	if summary.Active != 1 || summary.Queued != 2 || summary.Attention != 2 || summary.Sources != 1 || summary.Repositories != 1 || len(summary.Jobs) != 5 {
+	if summary.Active != 1 || summary.Queued != 2 || summary.Attention != 2 || summary.Sources != 1 || summary.Repositories != 1 {
 		t.Fatalf("scope leak or incorrect counts: %+v", summary)
 	}
-	for _, row := range summary.Jobs {
+	for _, row := range visibleBrowserJobs(snapshot, principal) {
 		if row.Cells[3] != "alpha" {
 			t.Fatal("foreign source")
 		}
@@ -30,7 +31,7 @@ func TestOverviewCountsOnlyVisibleJobsAndArchiveResources(t *testing.T) {
 	}
 	principal.Role = access.Scraper
 	summary = summarizeBrowserSnapshot(snapshot, principal)
-	if summary.Active != 0 || summary.Sources != 0 || len(summary.Jobs) != 0 {
+	if summary.Active != 0 || summary.Sources != 0 || len(visibleBrowserJobs(snapshot, principal)) != 0 {
 		t.Fatal("invalid principal granted metadata")
 	}
 }
@@ -65,51 +66,134 @@ func TestMachineSummaryUsesMostSignificantStatePerKindAndNeverInventsSuccess(t *
 	}
 }
 
-func TestHistoryCountsOnlyTimedBackupsPerUTCDay(t *testing.T) {
-	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
-	today := time.Date(2026, 12, 5, 1, 0, 0, 0, time.UTC).Unix()
-	old := time.Date(2026, 11, 1, 1, 0, 0, 0, time.UTC).Unix()
-	rows := []browserRow{
-		{ID: "a", Cells: []string{"a", "backup", "succeeded"}},
-		{ID: "b", Cells: []string{"b", "backup", "failed"}},
-		{ID: "c", Cells: []string{"c", "backup", "succeeded"}}, // no time: unknown, not counted
-		{ID: "d", Cells: []string{"d", "archive", "succeeded"}},
-		{ID: "e", Cells: []string{"e", "backup", "succeeded"}}, // older than the window
+func TestNightsShowTheLastOutcomeOfEveryPlanAndLeaveGapsUnknown(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
 	}
-	days, max := summarizeHistory(rows, map[string]int64{"a": today, "b": today, "d": today, "e": old}, now)
-	last := days[historyDays-1]
-	if len(days) != historyDays || last.OK != 1 || last.Failed != 1 || max != 2 || last.Label != "05.12." {
-		t.Fatalf("history: %+v max=%d", last, max)
+	now := time.Date(2026, 12, 27, 8, 40, 0, 0, berlin)
+	at := func(day, hour int) int64 { return time.Date(2026, 12, day, hour, 5, 0, 0, berlin).Unix() }
+	job := func(id, policy, status string, end int64) state.Job {
+		return state.Job{ID: id, PolicyID: policy, Kind: "backup", State: status, FinishedAt: end}
 	}
-	for _, d := range days[:historyDays-1] {
-		if d.OK != 0 || d.Failed != 0 {
-			t.Fatalf("unexpected counts: %+v", d)
+	snapshot := state.Snapshot{
+		Sources:  []state.Source{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}, {ID: "e"}, {ID: "f"}},
+		Policies: []state.Policy{{ID: "a1", SourceID: "a", TargetID: "t"}, {ID: "a2", SourceID: "a", TargetID: "t"}, {ID: "b1", SourceID: "b", TargetID: "t"}, {ID: "c1", SourceID: "c", TargetID: "t"}, {ID: "d1", SourceID: "d", TargetID: "t"}, {ID: "f1", SourceID: "f", TargetID: "t"}},
+		Jobs: []state.Job{
+			job("a-good", "a1", "succeeded", at(27, 2)), job("a-bad", "a2", "failed", at(26, 23)), // same night, two plans
+			job("a-older", "a2", "failed", at(25, 23)),
+			job("b-bad", "b1", "failed", at(26, 22)), job("b-retry", "b1", "succeeded", at(27, 3)), // the retry counts
+			job("b-untimed", "b1", "succeeded", 0), // no time: no night
+			job("c-old", "c1", "succeeded", at(24, 2)),
+			job("f-run", "f1", "running", 0), job("f-good", "f1", "succeeded", at(26, 2)),
+			{ID: "copy", PolicyID: "c1", Kind: "archive", State: "succeeded", FinishedAt: at(27, 2)}, // not a backup
+		},
+	}
+	jobs := visibleJobs(snapshot, access.Principal{ID: "admin", Role: access.Administrator})
+	history := func(scheduled map[string]bool) ([]time.Time, map[string]machineNights) {
+		nights, all := nightHistory(snapshot.Sources, snapshot.Policies, jobs, map[string]bool{"b-retry": true}, scheduled, now, berlin)
+		out := map[string]machineNights{}
+		for _, m := range all {
+			out[m.ID] = m
+		}
+		return nights, out
+	}
+	nights, m := history(map[string]bool{"c1": true})
+	const last = nightCount - 1
+	if len(nights) != nightCount || nights[last].Format("2006-01-02") != "2026-12-26" || nights[0].Format("2006-01-02") != "2026-11-27" {
+		t.Fatal(nights)
+	}
+	for id, want := range map[string]machineState{"a": machineFailed, "b": machineSecured, "c": machineOverdue, "d": machineNoBackup, "e": machineNoPlan, "f": machineRuns} {
+		if m[id].Current != want {
+			t.Fatalf("%s: %+v", id, m[id])
+		}
+	}
+	if n := m["a"].Nights; n[last].JobID != "a-bad" || n[last-1].JobID != "a-older" || n[last-2].State != "" || m["a"].Failed != 2 {
+		t.Fatalf("worst plan: %+v", m["a"])
+	}
+	if n := m["b"].Nights; n[last].JobID != "b-retry" || !n[last].Restored {
+		t.Fatalf("retry: %+v", n[last])
+	}
+	if n := m["c"].Nights; n[last-3].JobID != "c-old" || n[last].State != "" {
+		t.Fatalf("a night without a job must stay unknown: %+v", n)
+	}
+	if n := m["f"].Nights; n[last].State != "running" || n[last-1].State != "succeeded" {
+		t.Fatalf("running: %+v", n)
+	}
+	if _, m = history(nil); m["c"].Current != machineOld {
+		t.Fatal("a plan without a schedule has no due date")
+	}
+	v := browserView{Language: "de", Zone: berlin}
+	nights, all := nightHistory(snapshot.Sources, snapshot.Policies, jobs, nil, map[string]bool{"c1": true}, now, berlin)
+	if got := machineHeadline(v, all); got != "2 von 6 Rechnern sind gesichert" {
+		t.Fatal(got)
+	}
+	v.Summary.nightRows(v, nights, all)
+	cell := v.Summary.Machines[2].Cells[last]
+	if cell.Text != "c, 26.12. Keine Daten" || cell.Href != "/admin/sources/detail?id=c" {
+		t.Fatalf("%+v", cell)
+	}
+	if points := machinePoints(v, all); len(points) != 3 || points[0].Text != "a: 2× fehlgeschlagen" || points[1].Text != "c: kein Backup seit 24.12." || points[2].Text != "d: noch kein Backup" {
+		t.Fatalf("%+v", points)
+	}
+}
+
+func TestMorningAfterANightWithoutBackupShowsTheGap(t *testing.T) {
+	nights, _ := nightHistory(nil, nil, nil, nil, nil, time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC), nil)
+	if got := nights[nightCount-1].Format("2006-01-02"); got != "2026-12-26" {
+		t.Fatal(got)
+	}
+}
+
+func TestNightAtNoonWaitsForItsFirstJob(t *testing.T) {
+	now := time.Date(2026, 12, 27, 13, 0, 0, 0, time.UTC)
+	policies := []state.Policy{{ID: "p", SourceID: "a"}}
+	jobs := []visibleJob{{Job: state.Job{ID: "j", PolicyID: "p", Kind: "backup", State: "succeeded", FinishedAt: now.Add(-11 * time.Hour).Unix()}}}
+	for _, running := range []bool{false, true} {
+		want := "2026-12-26"
+		if running {
+			want = "2026-12-27"
+			jobs = append(jobs, visibleJob{Job: state.Job{ID: "k", PolicyID: "p", Kind: "backup", State: "running"}})
+		}
+		nights, _ := nightHistory([]state.Source{{ID: "a"}}, policies, jobs, nil, nil, now, nil)
+		if got := nights[nightCount-1].Format("2006-01-02"); got != want {
+			t.Fatal(running, got)
 		}
 	}
 }
 
-func TestOverviewNoticeNamesOnlyWhatIsMissingOrStandsStill(t *testing.T) {
+func TestOverviewNamesOnlyWhatIsMissingOrStandsStill(t *testing.T) {
 	b := &browserUI{}
 	v := browserView{Language: "de", CanConnect: true}
 	v.Summary = browserSummary{SourceCount: 1, TargetCount: 1, PlanCount: 1, AgentCount: 1, AgentsKnown: true}
-	open := func() []browserSetupStep {
-		v.Summary.Steps = b.setupSteps(v)
-		return b.openPoints(v)
+	missing := func() []browserSetupStep {
+		return slices.DeleteFunc(b.setupSteps(v), func(s browserSetupStep) bool { return s.Done })
 	}
-	if got := open(); len(got) != 0 {
+	if got := missing(); len(got) != 0 || len(b.openPoints(v)) != 0 {
 		t.Fatalf("notice without a gap: %+v", got)
 	}
 	v.Summary.PlanCount, v.Summary.AgentCount = 0, 0
-	if got := open(); len(got) != 2 || got[0].Label != "Agenten" || got[0].Detail != "noch keine" || got[0].Href != "/admin/agents/connect" || got[1].Href != "/admin/plans" {
+	if got := missing(); len(got) != 2 || got[0].Label != "Agenten" || got[0].Detail != "noch keine" || got[0].Href != "/admin/agents/connect" || got[1].Href != "/admin/plans" {
 		t.Fatalf("missing setup: %+v", got)
 	}
-	v.Summary.PlanCount, v.Summary.AgentCount = 2, 1
 	b.plans = &agentPlanOwner{phase: PlansActive, services: &planServices{records: []planRecord{{}}, blocked: []BlockedPlan{{ID: "p", Reason: PlanDamaged}}}}
-	if got := open(); len(got) != 1 || got[0].Detail != "1 angehalten" {
+	if got := b.openPoints(v); len(got) != 1 || got[0].Text != "Backupplan p: angehalten" || got[0].Detail != "Plandaten beschädigt" {
 		t.Fatalf("blocked plan: %+v", got)
 	}
 	v.CanConnect = false
-	if got := open(); len(got) != 0 {
+	if got := b.openPoints(v); len(got) != 0 {
 		t.Fatalf("plan state shown to other roles: %+v", got)
+	}
+}
+
+func TestJobPointsForgetAFailureOnceTheSameWorkSucceeds(t *testing.T) {
+	v := browserView{Language: "de"}
+	job := func(id, kind, status string, end int64) visibleJob {
+		return visibleJob{Job: state.Job{ID: id, PolicyID: "p", Kind: kind, State: status, FinishedAt: end}, SourceID: "a"}
+	}
+	jobs := []visibleJob{job("r1", "restore", "failed", 100), job("r2", "restore", "succeeded", 200), job("c1", "archive", "failed", 300), job("m1", "prune", "reconciling", 0), job("b1", "backup", "failed", 300)}
+	got := jobPoints(v, jobs)
+	if len(got) != 2 || got[0].Text != "a: Kopie, Fehlgeschlagen" || got[1].Text != "a: Wartung, Abgleich erforderlich" {
+		t.Fatalf("%+v", got)
 	}
 }

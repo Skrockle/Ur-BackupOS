@@ -1,0 +1,81 @@
+// Development-only probe of the overview with a synthetic month of backups
+// (TestBrowserNightsLiveFixture): widths, colours, keyboard and accessibility.
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+const { expect } = require('playwright/test');
+const axe = require(process.env.URBACKUPOS_AXE || 'axe-core');
+
+async function main() {
+  const [, , manifestPath, output] = process.argv;
+  assert(path.isAbsolute(manifestPath) && path.isAbsolute(output));
+  const fixture = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  assert.equal(process.env.NODE_EXTRA_CA_CERTS, fixture.ca, 'explicit synthetic CA trust required');
+  fs.mkdirSync(output, { recursive: true, mode: 0o700 });
+  const browser = await chromium.launch({ headless: true });
+  const checks = [];
+  try {
+    const [certPath, keyPath] = fixture.certificates.admin;
+    const context = await browser.newContext({ clientCertificates: [{ origin: fixture.url, certPath, keyPath }], viewport: { width: 1440, height: 1000 }, locale: 'de-DE', reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const problems = [];
+    page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+    page.on('pageerror', error => problems.push(String(error)));
+    await page.goto(fixture.url + '/admin/login');
+    await page.getByRole('button', { name: 'Verwaltung öffnen' }).click();
+    await page.waitForURL('**/admin/overview');
+    const accessibility = async name => {
+      await page.evaluate(axe.source);
+      const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }));
+      assert.deepEqual(result.violations.map(v => v.id + ' ' + v.nodes.slice(0, 3).map(n => n.target.join(' ') + ' ' + (n.failureSummary || '')).join(' | ')), [], 'accessibility ' + name);
+    };
+    const row = name => page.locator('.nights-row', { has: page.getByRole('link', { name, exact: true }) });
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^\d+ von 9 Rechnern sind gesichert$/);
+    const failed = row('erp-buchhaltung').locator('.night:has([data-state=failed])');
+    await expect(failed).toHaveCount(3);
+    await expect(failed.last()).toHaveAttribute('aria-label', /erp-buchhaltung, .*: Fehlgeschlagen/);
+    await expect(row('web-01').locator('.night:has([data-state=""])')).toHaveCount(30);
+    await expect(row('file-01').locator('.night').last()).toHaveAttribute('aria-label', /Läuft/);
+    checks.push('headline, failures, gaps and the running backup are named');
+
+    for (const [width, nights] of [[1440, 30], [1200, 30], [1080, 21], [760, 21], [759, 10], [390, 10], [360, 10]]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.equal(await row('db-01').locator('.night:visible').count(), nights, 'nights at ' + width);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'overflow at ' + width);
+      const low = await page.evaluate(() => [...document.querySelectorAll('main a,main button,.stage a,.stage button:not(.info)')].filter(e => e.offsetParent && !e.closest('.point-list li>div') && e.getBoundingClientRect().height < 43.5).map(e => e.outerHTML.slice(0, 90)));
+      assert.deepEqual(low, [], 'control height at ' + width);
+      await page.screenshot({ path: path.join(output, 'nights-' + width + '.png'), fullPage: true });
+    }
+    checks.push('30, 21 and 10 nights from 1440 to 360 px without overflow, controls 44 px high');
+
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    for (const theme of ['dark', 'light']) for (const palette of ['kobalt', 'tanne', 'pflaume', 'graphit']) {
+      await page.evaluate(([t, p]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.palette = p; }, [theme, palette]);
+      await accessibility(theme + ' ' + palette);
+      await page.screenshot({ path: path.join(output, 'nights-' + theme + '-' + palette + '.png') });
+    }
+    checks.push('four colours in dark and light: no A/AA violations');
+
+    await page.reload();
+    assert.equal(await page.locator('.night[tabindex="0"]').count(), 1);
+    await page.locator('.night[tabindex="0"]').focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowLeft');
+    const focused = await page.locator(':focus').getAttribute('aria-label');
+    await expect(page.locator('[data-night-text]')).toHaveText(focused);
+    await failed.last().focus();
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/admin/jobs/detail?id=erp-buchhaltung-00');
+    await page.goBack();
+    await row('web-01').locator('.night').last().click();
+    await page.waitForURL('**/admin/sources/detail?id=web-01');
+    checks.push('arrow keys, one tab stop, readout; a cell opens its job or its computer');
+    assert.deepEqual(problems, []);
+    console.log(JSON.stringify({ result: 'passed', checks: checks.length, browser: browser.version() }));
+  } finally {
+    await browser.close();
+  }
+}
+main().catch(error => { console.error(error); process.exit(1); });

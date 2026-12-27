@@ -117,3 +117,28 @@ document.querySelectorAll('textarea[data-autogrow]').forEach(field => {
   const fit = () => { field.style.height = 'auto'; field.style.height = Math.min(field.scrollHeight, parseFloat(getComputedStyle(field).maxHeight)) + 'px'; };
   field.addEventListener('input', fit); fit();
 });
+
+// Nights: one stop for the Tab key, arrow keys move between the cells, and the
+// line below names the cell under the pointer or the focus.
+document.querySelectorAll('[data-nights]').forEach(grid => {
+  const text = document.querySelector('[data-night-text]');
+  const rows = () => [...grid.querySelectorAll('.nights-row')].map(row => [...row.querySelectorAll('.night')].filter(cell => cell.offsetParent)).filter(row => row.length);
+  const stop = cell => { grid.querySelectorAll('.night').forEach(other => { other.tabIndex = other === cell ? 0 : -1; }); };
+  const start = () => { const first = rows()[0]; if (first) stop(first[first.length - 1]); };
+  const show = event => { const cell = event.target.closest('.night'); if (cell) text.textContent = cell.getAttribute('aria-label'); };
+  grid.addEventListener('mouseover', show);
+  grid.addEventListener('focusin', event => { show(event); const cell = event.target.closest('.night'); if (cell) stop(cell); });
+  grid.addEventListener('keydown', event => {
+    const move = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[event.key];
+    const cell = event.target.closest('.night');
+    if (!move || !cell || event.ctrlKey || event.metaKey || event.altKey) return;
+    const all = rows();
+    const row = all.findIndex(cells => cells.includes(cell));
+    const next = (all[row + move[0]] || [])[all[row].indexOf(cell) + move[1]];
+    event.preventDefault();
+    if (next) next.focus();
+  });
+  window.matchMedia('(max-width:1080px)').addEventListener('change', start);
+  window.matchMedia('(max-width:759.98px)').addEventListener('change', start);
+  start();
+});

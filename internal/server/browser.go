@@ -17,7 +17,6 @@ import (
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/load"
-	"ur-backupos/internal/power"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/storageprov"
 )
@@ -63,40 +62,40 @@ type browserRow struct {
 	Revoke    bool
 }
 type browserView struct {
-	Title, Section, CSRF, Error, Notice, Query, Previous, Next string
-	Principal                                                  access.Principal
-	PasswordLogin, AccountLogin                                bool
-	Factor                                                     *browserFactorView
-	Login, Recovery, CanManage, CanAudit, Overview, AuditBound bool
-	Columns                                                    []string
-	Rows                                                       []browserRow
-	Total, Page                                                int
-	Identity                                                   *state.IdentityMetadata
-	Progress                                                   state.AuditInfo
-	Language, Theme, Palette                                   string
-	Summary                                                    browserSummary
-	Energy                                                     *power.Observation
-	Denied                                                     int64
-	Workspace                                                  *browserWorkspace
-	Form                                                       *browserConfigurationForm
-	Setup                                                      bool
-	ShowDenials                                                bool
-	Pools                                                      []state.JobPool
-	ListPath, CreatePath, CreateLabel, StateFilter             string
-	CanRestore, CanStorage                                     bool
-	Storage                                                    *browserStorageView
-	System                                                     *browserSystemView
-	Firewall                                                   *browserFirewallView
-	Network                                                    *browserNetworkView
-	Power                                                      *browserPowerView
-	Host                                                       *browserHostView
-	Journal                                                    *browserJournalView
-	Zone                                                       *time.Location // of every date; nil is UTC
-	Users                                                      *browserUsersView
-	Accounts                                                   bool // signed in with a console account
-	Pool                                                       *browserPoolView
-	Agents                                                     *browserAgentsView
-	CanConnect                                                 bool
+	Title, Section, CSRF, Error, Notice, Query, Previous, Next             string
+	Principal                                                              access.Principal
+	PasswordLogin, AccountLogin                                            bool
+	Factor                                                                 *browserFactorView
+	Login, Recovery, CanManage, CanAudit, Overview, AuditBound, AuditKnown bool
+	Columns                                                                []string
+	Rows                                                                   []browserRow
+	Total, Page                                                            int
+	Identity                                                               *state.IdentityMetadata
+	Progress                                                               state.AuditInfo
+	Language, Theme, Palette                                               string
+	Summary                                                                browserSummary
+	Headline                                                               string // heading, when it says more than the title
+	Denied                                                                 int64
+	Workspace                                                              *browserWorkspace
+	Form                                                                   *browserConfigurationForm
+	Setup                                                                  bool
+	ShowDenials                                                            bool
+	Pools                                                                  []state.JobPool
+	ListPath, CreatePath, CreateLabel, StateFilter                         string
+	CanRestore, CanStorage                                                 bool
+	Storage                                                                *browserStorageView
+	System                                                                 *browserSystemView
+	Firewall                                                               *browserFirewallView
+	Network                                                                *browserNetworkView
+	Power                                                                  *browserPowerView
+	Host                                                                   *browserHostView
+	Journal                                                                *browserJournalView
+	Zone                                                                   *time.Location // of every date; nil is UTC
+	Users                                                                  *browserUsersView
+	Accounts                                                               bool // signed in with a console account
+	Pool                                                                   *browserPoolView
+	Agents                                                                 *browserAgentsView
+	CanConnect                                                             bool
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -560,20 +559,12 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			fail(400, "Übersicht benötigt keine Parameter.")
 			return
 		}
-		v.Title = "Betriebsübersicht"
+		v.Title = "Übersicht"
 		v.Section = "overview"
 		v.Overview = true
 		v.Progress, err = b.store.AuditStatus(r.Context())
-		v.AuditBound = v.Progress.WitnessRequired
 		if err == nil {
 			err = b.overview(r.Context(), &v, c)
-		}
-		if err == nil && v.CanManage {
-			observation, e := b.store.PowerObservation(r.Context(), time.Now())
-			err = e
-			if e == nil {
-				v.Energy = &observation
-			}
 		}
 	case "/admin/pools":
 		if !v.CanManage {
@@ -723,6 +714,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Columns = []string{"Sequenz", "Zeit", "Akteur", "Aktion", "Objekt", "Vorgang / Auftrag", "Ergebnis"}
 		var events []state.VaultEvent
 		events, err = b.store.VaultAudit(r.Context(), c)
+		if progress, e := b.store.AuditStatus(r.Context()); e == nil {
+			v.AuditKnown, v.AuditBound = true, progress.WitnessRequired
+		}
 		for i := len(events) - 1; i >= 0; i-- {
 			e := events[i]
 			result := "bestätigt"
