@@ -74,7 +74,7 @@ func findManifestPoint(instance string, b Binding, job, execution string, points
 
 // readManifestPoint dumps the single manifest file of one manifest point and
 // decodes it strictly.
-func (v *AgentCompletion) readManifestPoint(ctx context.Context, b Binding, password []byte, point Snapshot, execution string) (sourcemanifest.Binding, []sourcemanifest.Entry, error) {
+func (v *AgentCompletion) readManifestPoint(ctx context.Context, b Binding, password []byte, creds *s3Credentials, point Snapshot, execution string) (sourcemanifest.Binding, []sourcemanifest.Entry, error) {
 	// A single backed-up file is stored as the only root node by its base name.
 	name := path.Base(point.Paths[0])
 	args := []string{"dump", "--archive", "tar", point.ID + ":/", "/" + name}
@@ -83,7 +83,7 @@ func (v *AgentCompletion) readManifestPoint(ctx context.Context, b Binding, pass
 	}
 	var header sourcemanifest.Binding
 	var entries []sourcemanifest.Entry
-	r, err := v.engine.invokeStream(ctx, b, password, nil, func(input io.Reader) error {
+	r, err := v.engine.invokeStream(ctx, b, password, creds, func(input io.Reader) error {
 		// A selected single file is dumped as its raw content. The strict
 		// reader rejects anything else, a directory archive included; the
 		// bound makes an oversized stream fail instead of being truncated.
@@ -111,12 +111,12 @@ func (v *AgentCompletion) readManifestPoint(ctx context.Context, b Binding, pass
 // grants no commit authority: the resolving transaction admits the evidence.
 func (v *AgentCompletion) VerifyCompletion(ctx context.Context, c state.Claim) (VerifiedAgentManifest, error) {
 	var result VerifiedAgentManifest
-	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, data VerifiedAgentSnapshot) error {
-		points, e := v.engine.snapshots(operation, b, password, nil)
+	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, data VerifiedAgentSnapshot) error {
+		points, e := v.engine.snapshots(operation, b, password, creds)
 		if e != nil {
 			return e
 		}
-		raw, e := rawSnapshots(b)
+		raw, e := v.rawDigests(operation, b, password, creds)
 		if e != nil || len(raw) != len(points) {
 			return ErrUncertain
 		}
@@ -127,18 +127,18 @@ func (v *AgentCompletion) VerifyCompletion(ctx context.Context, c state.Claim) (
 		if _, e = v.store.InspectClaim(operation, c, time.Now().UTC()); e != nil {
 			return ErrUnavailable
 		}
-		header, expected, e := v.readManifestPoint(operation, b, password, point, c.ExecutionID)
+		header, expected, e := v.readManifestPoint(operation, b, password, creds, point, c.ExecutionID)
 		if e != nil {
 			return e
 		}
 		if header.Format != sourcemanifest.Format || header.Entries != uint64(len(expected)) || header.Instance != v.instance || header.JobID != c.ID || header.ExecutionID != c.ExecutionID || header.PolicyID != c.PolicyID || header.SourceID != b.SourceID || header.RepositoryID != b.RepositoryID || header.NativeRepositoryID != b.NativeRepositoryID {
 			return ErrIdentity
 		}
-		if e = v.compareManifest(operation, c, b, password, data, expected); e != nil {
+		if e = v.compareManifest(operation, c, b, password, creds, data, expected); e != nil {
 			return e
 		}
-		current, e := v.engine.snapshots(operation, b, password, nil)
-		after, re := rawSnapshots(b)
+		current, e := v.engine.snapshots(operation, b, password, creds)
+		after, re := v.rawDigests(operation, b, password, creds)
 		if e != nil || re != nil || len(current) != len(points) || !maps.Equal(after, raw) {
 			return ErrUncertain
 		}

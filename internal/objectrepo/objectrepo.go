@@ -19,7 +19,6 @@ import (
 	"errors"
 	"hash"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -610,17 +609,4 @@ func (h *handler) unlock(ctx context.Context, w http.ResponseWriter, name string
 	default:
 		unavailable(w)
 	}
-}
-
-// Serve answers exactly one private listener until ctx ends. It returns after
-// every connection is closed.
-func (r *Repository) Serve(ctx context.Context, listener net.Listener, access Access) error {
-	server := &http.Server{Handler: r.Handler(access), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
-	stop := context.AfterFunc(ctx, func() { server.Close() })
-	defer stop()
-	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
-		server.Close()
-		return ErrUnavailable
-	}
-	return nil
 }

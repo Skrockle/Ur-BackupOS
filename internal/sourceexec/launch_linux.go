@@ -276,7 +276,7 @@ func runMode(ctx context.Context, receipt *Receipt, kind mode) int {
 		p = Plan{Offer: rp.Offer, MaximumMillis: rp.MaximumMillis, StartBefore: rp.Offer.StartBefore}
 	} else {
 		p, e = DecodePlan(initial.Data, observed)
-		if e != nil || !sourceMatches(p, f) || (kind == modeManifest && !manifestReady(p)) {
+		if e != nil || !sourceMatches(p, f) || !repositoryMatches(p, f) || (kind == modeManifest && !manifestReady(p)) {
 			return reject("supervisor-plan")
 		}
 	}
@@ -396,7 +396,7 @@ func workerMode(manifest bool) int {
 	}
 	observed := time.Now()
 	p, e := DecodePlan(frame.Plan, observed)
-	if e != nil || !sourceMatches(p, f) || (manifest && !manifestReady(p)) {
+	if e != nil || !sourceMatches(p, f) || !repositoryMatches(p, f) || (manifest && !manifestReady(p)) {
 		return reject("worker-plan")
 	}
 	cutoff := startCutoff(p, observed)

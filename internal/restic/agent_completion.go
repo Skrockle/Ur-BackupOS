@@ -3,12 +3,14 @@ package restic
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"maps"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 	"ur-backupos/internal/identifiers"
@@ -142,13 +144,18 @@ func validateAgentCompletion(ctx context.Context, c Config) (string, error) {
 		seen[b.PolicyID] = true
 		seen["repo:"+b.RepositoryID] = true
 		seen["source:"+b.SourceID] = true
-		if privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
+		if b.RepositoryKind != "" {
+			// An agent backs up into S3 only through the appliance; the owner
+			// verifies the same repository directly with its own credentials.
+			if !validS3Binding(b) || b.RepositoryPath != "" || seen["bucket:"+b.Bucket] || !boundSecret(secrets, b, *b.S3AccessKey, "s3-access-key") || !boundSecret(secrets, b, *b.S3SecretKey, "s3-secret-key") {
+				return "", ErrIdentity
+			}
+			seen["bucket:"+b.Bucket] = true
+		} else if privateDirectory(b.RepositoryPath) != nil || verifyConfig(b) != nil {
 			return "", ErrUnavailable
-		}
-		if contained(b.RepositoryPath, c.VaultIdentity) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath) {
+		} else if contained(b.RepositoryPath, c.VaultIdentity) || contained(b.RepositoryPath, c.Store.Directory()) || contained(c.Store.Directory(), b.RepositoryPath) {
 			return "", ErrIdentity
-		}
-		if contained(b.RepositoryPath, c.RuntimeDirectory) || contained(c.RuntimeDirectory, b.RepositoryPath) {
+		} else if contained(b.RepositoryPath, c.RuntimeDirectory) || contained(c.RuntimeDirectory, b.RepositoryPath) {
 			return "", ErrUnavailable
 		}
 		found := false
@@ -172,6 +179,9 @@ func validateAgentCompletion(ctx context.Context, c Config) (string, error) {
 	}
 	for i, a := range bindings {
 		for _, b := range bindings[i+1:] {
+			if a.RepositoryKind != "" || b.RepositoryKind != "" {
+				continue
+			}
 			if contained(a.RepositoryPath, b.RepositoryPath) || contained(b.RepositoryPath, a.RepositoryPath) {
 				return "", ErrIdentity
 			}
@@ -255,13 +265,20 @@ func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Bin
 			componentErr = ErrUnavailable
 			return componentErr
 		}
-		if e = v.engine.identityBefore(ctx, b, password, nil, time.Time{}); e != nil {
+		creds, e := jobS3Credentials(ctx, v.store, v.vaultIdentity, c, b)
+		if e != nil {
+			componentErr = ErrUnavailable
+			return componentErr
+		}
+		if creds != nil {
+			defer clear(creds.AccessKey)
+			defer clear(creds.SecretKey)
+		}
+		if e = v.engine.identityBefore(ctx, b, password, creds, time.Time{}); e != nil {
 			componentErr = e
 			return e
 		}
-		// The agent-completion verification carries no S3 credentials: agent
-		// paths are not qualified for the S3 backend and fail closed (SEC-008).
-		componentErr = consume(password, nil)
+		componentErr = consume(password, creds)
 		return componentErr
 	})
 	if err == nil {
@@ -281,7 +298,7 @@ func (v *AgentCompletion) Verify(ctx context.Context, c state.Claim) (VerifiedAg
 	return v.verify(ctx, c, nil)
 }
 
-func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(context.Context, Binding, []byte, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
+func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(context.Context, Binding, []byte, *s3Credentials, VerifiedAgentSnapshot) error) (VerifiedAgentSnapshot, error) {
 	outcome := VerifiedAgentSnapshot{}
 	if c.Kind != "backup" || c.ArchiveTargetID != "" || !identifiers.Valid(c.ID) || !randomID(c.ExecutionID) {
 		return outcome, ErrProtocol
@@ -297,11 +314,11 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 		return outcome, ErrUnavailable
 	}
 	err = v.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
-		points, e := v.engine.snapshots(ctx, b, password, nil)
+		points, e := v.engine.snapshots(ctx, b, password, creds)
 		if e != nil {
 			return e
 		}
-		raw, e := rawSnapshots(b)
+		raw, e := v.rawDigests(ctx, b, password, creds)
 		if e != nil || len(raw) != len(points) {
 			return ErrUncertain
 		}
@@ -309,15 +326,15 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 		if e != nil {
 			return e
 		}
-		if !nativeLocksAbsent(b) {
+		if !v.locksAbsent(ctx, b, password, creds) {
 			return ErrUncertain
 		}
 		if check != nil {
-			if e := check(ctx, b, password, verified); e != nil {
+			if e := check(ctx, b, password, creds, verified); e != nil {
 				return e
 			}
-			current, e := rawSnapshots(b)
-			if e != nil || !maps.Equal(current, raw) || !nativeLocksAbsent(b) {
+			current, e := v.rawDigests(ctx, b, password, creds)
+			if e != nil || !maps.Equal(current, raw) || !v.locksAbsent(ctx, b, password, creds) {
 				return ErrUncertain
 			}
 			if _, e := v.store.InspectClaim(ctx, c, time.Now().UTC()); e != nil || ctx.Err() != nil {
@@ -328,4 +345,50 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 		return nil
 	})
 	return outcome, err
+}
+
+func (v *AgentCompletion) rawDigests(ctx context.Context, b Binding, password []byte, creds *s3Credentials) (map[string]string, error) {
+	if s3Repository(b) {
+		return v.engine.snapshotsRaw(ctx, b, password, creds)
+	}
+	return rawSnapshots(b)
+}
+
+// nativeLockWindow is restic's own staleness bound: a running engine refreshes
+// its lock every five minutes, so an older lock belongs to an ended process.
+const nativeLockWindow = 30 * time.Minute
+
+// locksAbsent reports whether no engine currently works on the repository. In
+// S3 a computer that lost power leaves its lock behind; such a stale lock must
+// not keep every later backup unconfirmed. It is never removed here.
+func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password []byte, creds *s3Credentials) bool {
+	if !s3Repository(b) {
+		return nativeLocksAbsent(b)
+	}
+	listed, err := v.engine.invoke(ctx, b, password, creds, time.Time{}, "list", "locks", "--no-lock")
+	if err != nil {
+		return false
+	}
+	names := strings.Fields(string(listed.Stdout))
+	if len(names) > 128 {
+		return false
+	}
+	for _, name := range names {
+		if !digestID(name) {
+			return false
+		}
+		content, err := v.engine.invoke(ctx, b, password, creds, time.Time{}, "cat", "lock", name, "--no-lock")
+		if err != nil || !staleLock(content.Stdout, time.Now()) {
+			return false
+		}
+	}
+	return true
+}
+
+// staleLock accepts only a readable lock that is older than the window.
+func staleLock(content []byte, now time.Time) bool {
+	var lock struct {
+		Time time.Time `json:"time"`
+	}
+	return json.Unmarshal(content, &lock) == nil && !lock.Time.IsZero() && now.Sub(lock.Time) >= nativeLockWindow
 }

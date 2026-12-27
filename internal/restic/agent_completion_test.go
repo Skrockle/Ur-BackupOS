@@ -114,3 +114,19 @@ func TestAgentCompletionBindsHostnameAndPath(t *testing.T) {
 		t.Fatal("beside foreign snapshot rejected", e)
 	}
 }
+
+func TestOnlyAnExpiredLockIsStale(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	for content, want := range map[string]bool{
+		`{"time":"2026-12-27T11:30:00Z"}`: true,
+		`{"time":"2026-12-27T11:30:01Z"}`: false,
+		`{"time":"2026-12-27T13:00:00Z"}`: false,
+		`{"exclusive":true}`:              false,
+		`{"time":"yesterday"}`:            false,
+		``:                                false,
+	} {
+		if staleLock([]byte(content), now) != want {
+			t.Errorf("lock %q: stale must be %v", content, want)
+		}
+	}
+}

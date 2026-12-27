@@ -10,7 +10,7 @@
 | Strecke | Stand |
 | --- | --- |
 | Serverlokale Quelle → RustFS | Der S3-Adapter sichert (`local_jobs.s3`), im Labor qualifiziert. Läuft nur neben einer nicht leeren lokalen Bindung mit Quellprozess. `local-jobs-init` lehnt den S3-Abschnitt ab. |
-| Rechner (Agent) → RustFS | Fehlt. `agent-provision` richtet nur ein lokales Repository auf demselben Host ein; die Abschlussprüfung lehnt S3 ab. |
+| Rechner (Agent) → RustFS | Fehlte. `agent-provision` richtet nur ein lokales Repository auf demselben Host ein; die Abschlussprüfung lehnt S3 ab. |
 | Rechner → Appliance (Netz) | Der [REST-Gateway](2026-10-30-rest-repository-gateway.md) mit mTLS besteht, ist aber über keine Serverkonfiguration einschaltbar (`NewWithReceiver` wird nur in Tests aufgerufen) und schreibt über rest-server in ein Verzeichnis, nicht nach RustFS. |
 | RustFS → Wiederherstellung | Fehlt. Der [isolierte Restoreprozess](2026-10-31-restore-process-boundary.md) hat kein Netz und liest nur ein lokales Repositoryverzeichnis. Der S3-Abschnitt kennt keine Restoreziele. Bisherige S3-Restores waren direkte restic-Aufrufe im Labor. |
 | Einrichtung im Image | Fehlt. `s3-source-provision` ist ein Kommando bei gestopptem Server; die Appliance hat keine Shell. |
@@ -39,9 +39,29 @@ In einem Cloud-Container, nicht auf der Labor-VM: gepinntes restic 0.19.1 und da
 - Sicherung über *Append*, `check --read-data` direkt über S3, Wiederherstellung über *Restore* mit gleichem Inhalt. *Restore* lehnt eine Sicherung ab, *Append* das Löschen eines Punkts (`TestObjectRepositorySichertUndStelltUeberRustFSWiederHer`).
 - Acht gleichzeitige Schreiber desselben Objekts über zwei Verbindungen, falscher Inhalt (`TestObjectRepositoryErsetztKeineObjekte`).
 - Dieselben Läufe gegen einen Bucket mit Object Lock (COMPLIANCE, 1 Tag).
-- Produktrestore über den Server mit mTLS aus RustFS nach entferntem lokalem Repository, Inhalt und Metadaten gleich (`TestNativeAgentPointProductRestoreAusRustFS`). Der Punkt wurde lokal erzeugt und dann in den Bucket kopiert, weil der Sicherungsweg der Rechner noch fehlt.
+- Produktrestore über den Server mit mTLS aus RustFS nach entferntem lokalem Repository, Inhalt und Metadaten gleich (`TestNativeAgentPointProductRestoreAusRustFS`). Der Punkt wurde lokal erzeugt und dann in den Bucket kopiert.
 
 Offen: Lauf auf der Labor-VM und im Image, Abbruch und Wiederanlauf eines Restores aus S3, Ausfall von Platten, große Bestände. Eine Liste endet bei 1.048.576 Objekten je Art mit einem Fehler.
+
+## Umgesetzt: Weg der Rechner in den Pool
+
+```
+restic auf dem Rechner → privater Socket → Agent → mTLS → Gateway der Appliance → internal/objectrepo (Append) → RustFS
+```
+
+- **Eine Bindung für beide Seiten**: Jede S3-Bindung in `agent_completion` öffnet genau ihr Repository für genau den gebundenen Rechner. Dieselbe Bindung prüft danach den Sicherungspunkt direkt über S3. Eine zweite Liste, die abweichen könnte, gibt es nicht. S3-Bindungen und der Verzeichnisempfänger (`NewWithReceiver`) schließen sich aus.
+- **Rechner**: `launcher.remote` in der Agentkonfiguration. `repository_path` ist dann ein leeres privates Verzeichnis, in dem nur während eines Laufs ein Socket liegt. Der Rechner kennt weder RustFS-Adresse noch S3-Schlüssel. Vor dem Lesen der Quelle vergleicht der Launcher die Repositorykonfiguration mit `native_config_sha256`.
+- **Rechte**: Der Rechner ergänzt Daten, Index, Punkte und Locks. Er legt keine Schlüssel oder Konfiguration an und löscht nur Locks. Das Zertifikat wird bei jeder Anfrage geprüft, ein Widerruf wirkt deshalb auch während eines Laufs.
+- **Last**: Objektübertragungen belegen die 16 Plätze des Gateways und nicht mehr die acht gemeinsamen Anfrageplätze des Servers. Eine Sicherung verdrängt so keine Lebenszeichen anderer Rechner. Anfragen darüber hinaus warten bis zu einer Minute.
+- **Abschluss**: Punkt, Manifest und Auswahl werden wie bei einem lokalen Repository geprüft. Ein Lock blockiert den Abschluss, solange er jünger als 30 Minuten ist (Grenze von restic). Ein älterer stammt von einem beendeten Lauf, etwa nach Stromausfall des Rechners; er bleibt liegen, verhindert aber keine spätere Bestätigung.
+
+Je Repository ist ein eigener Bucket nötig, wie beim bestehenden S3-Adapter.
+
+### Nachweise und Grenzen
+
+Umgebung wie oben, im Cloud-Container: Der Produktserver vergibt den Auftrag, der Agent sichert über mTLS nach RustFS, der Server prüft den Punkt und bestätigt ihn. Danach liegt auf dem Rechner kein Repositoryinhalt, `check --read-data` ist fehlerfrei und der Inhalt lässt sich direkt über S3 wiederherstellen (`TestNativeAgentCompletionServerProcessUeberDieApplianceInRustFS`). Fremde Rechner, verbotene Routen, fremde Repositorykonfiguration, Weiterleitungen und das Übertragungsbudget sind durch Unittests abgedeckt.
+
+Offen: Lauf auf der Labor-VM und im Image, zwei getrennte Maschinen, Verbindungsabbruch und Neustart der Appliance während einer Sicherung, mehrere Rechner gleichzeitig, große Bestände, Durchsatz. Eine Mengengrenze je Rechner fehlt: Ein übernommener Rechner kann seinen Bucket füllen. Die Einrichtung muss deshalb eine Quota je Bucket festlegen.
 
 ## Sicherheitsbewertung (vorläufig)
 
@@ -57,6 +77,6 @@ Offen: Lauf auf der Labor-VM und im Image, Abbruch und Wiederanlauf eines Restor
 ## Reihenfolge nach der Entscheidung
 
 1. Wiederherstellung aus dem Pool im Produktpfad (umgesetzt, Laborlauf offen).
-2. Weg der Rechner in den Pool nach gewählter Option.
+2. Weg der Rechner in den Pool über die Appliance (umgesetzt, Laborlauf offen).
 3. Einrichtung über die Weboberfläche (Quelle, Ziel, Repository, Schlüssel).
 4. Laborlauf im Image: Backup eines zweiten Rechners, Neustart, Wiederherstellung, Inhaltsvergleich, Ausfall von zwei Platten.

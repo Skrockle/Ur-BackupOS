@@ -7,7 +7,9 @@ import (
 	"strings"
 
 	"ur-backupos/internal/auditnet"
+	"ur-backupos/internal/objectrepo"
 	"ur-backupos/internal/restgateway"
+	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/restreceiver"
 	"ur-backupos/internal/state"
 )
@@ -61,4 +63,49 @@ func newRepositoryGateway(cfg Config, store *state.Store, witness *auditnet.Clie
 		repositories[binding.RepositoryID] = true
 	}
 	return restgateway.New(receiver.Socket(), bindings)
+}
+
+// openAgentRepositories publishes every S3 repository of the completion owner
+// to its bound agent through the gateway. The same immutable binding then
+// receives a computer's backup and verifies it; there is no second list that
+// could drift. RustFS and its keys stay on this side.
+func openAgentRepositories(cfg Config, store *state.Store, receiver *restreceiver.Receiver) (objects []*objectrepo.Repository, gateway *restgateway.Gateway, err error) {
+	if cfg.AgentCompletion == nil {
+		return nil, nil, nil
+	}
+	defer func() {
+		if err != nil {
+			closeAgentRepositories(objects, nil)
+			objects = nil
+		}
+	}()
+	var backends []restgateway.Backend
+	for _, b := range cfg.AgentCompletion.Bindings {
+		if b.RepositoryKind != "s3" {
+			continue
+		}
+		if receiver != nil {
+			return objects, nil, errors.New("agent repositories and native receiver are exclusive")
+		}
+		repository, openErr := native.OpenAgentRepository(context.Background(), store, cfg.AgentCompletion.VaultIdentity, b)
+		if openErr != nil {
+			return objects, nil, errors.New("agent repository unavailable")
+		}
+		objects = append(objects, repository)
+		backends = append(backends, restgateway.Backend{Binding: restgateway.Binding{SourceID: b.SourceID, RepositoryID: b.RepositoryID}, Handler: repository.Handler(objectrepo.Append)})
+	}
+	if len(backends) == 0 {
+		return nil, nil, nil
+	}
+	gateway, err = restgateway.NewBackends(backends)
+	return objects, gateway, err
+}
+
+func closeAgentRepositories(objects []*objectrepo.Repository, gateway *restgateway.Gateway) {
+	if gateway != nil {
+		gateway.Close()
+	}
+	for _, repository := range objects {
+		repository.Close()
+	}
 }

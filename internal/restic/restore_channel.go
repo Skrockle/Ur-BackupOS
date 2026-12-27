@@ -2,30 +2,25 @@ package restic
 
 import (
 	"context"
-	"fmt"
-	"net"
+	"io"
 	"os"
 	"path/filepath"
 
 	"ur-backupos/internal/objectrepo"
-	"ur-backupos/internal/privatefs"
-	"ur-backupos/internal/sourceexec"
+	"ur-backupos/internal/repochannel"
+	"ur-backupos/internal/state"
 )
 
 // restoreChannel is the repository role of one network restore: a private
-// directory with one Unix socket onto the read profile of exactly the bound
-// repository, and the empty lock directory the restore view expects. The
-// restore process gets no S3 credential, no endpoint and no network.
+// directory with the read profile of exactly the bound repository and the
+// empty lock directory the restore view expects.
 type restoreChannel struct {
 	directory  string
 	repository *objectrepo.Repository
-	cancel     context.CancelFunc
-	done       chan struct{}
+	channel    *repochannel.Channel
 }
 
-// openRestoreChannel requires the adapter's single active execution and its
-// held process lock: a directory left behind by a crash has no other owner.
-func openRestoreChannel(ctx context.Context, runtimeDirectory string, b Binding, creds *s3Credentials) (*restoreChannel, error) {
+func openObjectRepository(b Binding, creds *s3Credentials) (*objectrepo.Repository, error) {
 	if !s3Repository(b) || creds == nil {
 		return nil, ErrUnavailable
 	}
@@ -33,54 +28,48 @@ func openRestoreChannel(ctx context.Context, runtimeDirectory string, b Binding,
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	c := &restoreChannel{directory: filepath.Join(runtimeDirectory, "tmp", "restore-channel"), repository: repository}
-	listener, err := c.listen()
+	return repository, nil
+}
+
+// openRestoreChannel requires the adapter's single active execution and its
+// held process lock: a directory left behind by a crash has no other owner.
+func openRestoreChannel(runtimeDirectory string, b Binding, creds *s3Credentials) (*restoreChannel, error) {
+	repository, err := openObjectRepository(b, creds)
 	if err != nil {
+		return nil, err
+	}
+	c := &restoreChannel{directory: filepath.Join(runtimeDirectory, "tmp", "restore-channel"), repository: repository}
+	if os.RemoveAll(c.directory) == nil && os.Mkdir(c.directory, 0o700) == nil && os.Mkdir(filepath.Join(c.directory, "locks"), 0o700) == nil {
+		c.channel, err = repochannel.Open(c.directory, repository.Handler(objectrepo.Restore))
+	}
+	if err != nil || c.channel == nil {
 		repository.Close()
 		os.RemoveAll(c.directory)
 		return nil, ErrUnavailable
 	}
-	serving, cancel := context.WithCancel(ctx)
-	c.cancel, c.done = cancel, make(chan struct{})
-	go func() {
-		defer close(c.done)
-		_ = repository.Serve(serving, listener, objectrepo.Restore)
-	}()
 	return c, nil
 }
 
-func (c *restoreChannel) listen() (net.Listener, error) {
-	if os.RemoveAll(c.directory) != nil || os.Mkdir(c.directory, 0o700) != nil || os.Mkdir(filepath.Join(c.directory, "locks"), 0o700) != nil {
-		return nil, ErrUnavailable
-	}
-	held, err := os.Open(c.directory)
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer held.Close()
-	// Addressing the held directory keeps the name below the socket path limit.
-	listener, err := net.ListenUnix("unix", &net.UnixAddr{Net: "unix", Name: fmt.Sprintf("/proc/self/fd/%d/%s", held.Fd(), sourceexec.RestoreChannelName)})
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	// close removes the whole private directory; the descriptor is gone then.
-	listener.SetUnlinkOnClose(false)
-	socket := filepath.Join(c.directory, sourceexec.RestoreChannelName)
-	if os.Chmod(socket, 0o600) != nil {
-		listener.Close()
-		return nil, ErrUnavailable
-	}
-	info, err := os.Lstat(socket)
-	if err != nil || info.Mode()&os.ModeSocket == 0 || !privatefs.PrivateOwned(info) {
-		listener.Close()
-		return nil, ErrUnavailable
-	}
-	return listener, nil
+func (c *restoreChannel) close() {
+	c.repository.Close()
+	c.channel.Close()
+	os.RemoveAll(c.directory)
 }
 
-func (c *restoreChannel) close() {
-	c.cancel()
-	c.repository.Close()
-	<-c.done
-	os.RemoveAll(c.directory)
+// OpenAgentRepository opens the S3 repository behind one agent binding with
+// the owner's credentials. The caller serves it only to the bound agent and
+// closes it; the credentials never leave this process.
+func OpenAgentRepository(ctx context.Context, store *state.Store, vaultIdentity string, b Binding) (*objectrepo.Repository, error) {
+	if store == nil || !validS3Binding(b) {
+		return nil, ErrUnavailable
+	}
+	creds, err := readS3Credentials(b, func(ref state.VaultReference, consume func(io.Reader) error) error {
+		return store.UseOwnerSecret(ctx, ref, vaultIdentity, consume)
+	})
+	if err != nil {
+		return nil, ErrIdentity
+	}
+	defer clear(creds.AccessKey)
+	defer clear(creds.SecretKey)
+	return openObjectRepository(b, creds)
 }

@@ -41,17 +41,31 @@ import (
 // claims, binds, grants, verifies or resolves anything by hand and only reads
 // the durable result.
 func TestNativeAgentCompletionServerProcessCommitsManifestRun(t *testing.T) {
-	testServerCompletion(t, true)
+	testServerCompletion(t, true, nil)
 }
 
 // TestNativeAgentCompletionServerProcessRefusesRunWithoutManifest is the
 // negative control: the same chain without the manifest opt-in produces a
 // valid data point, but the server never commits it.
 func TestNativeAgentCompletionServerProcessRefusesRunWithoutManifest(t *testing.T) {
-	testServerCompletion(t, false)
+	testServerCompletion(t, false, nil)
 }
 
-func testServerCompletion(t *testing.T, manifest bool) {
+// TestNativeAgentCompletionServerProcessUeberDieApplianceInRustFS runs the same
+// chain with the repository in RustFS. The agent only reaches it through the
+// server's mTLS repository route; it holds neither an S3 key nor a RustFS
+// address. The server verifies the point over S3 and commits it.
+func TestNativeAgentCompletionServerProcessUeberDieApplianceInRustFS(t *testing.T) {
+	env := newS3AdapterlaufEnv(t)
+	s3EnsureBucket(t, env)
+	testServerCompletion(t, true, &env)
+}
+
+func testServerCompletion(t *testing.T, manifest bool, pool *s3AdapterlaufEnv) {
+	targetKind := "local"
+	if pool != nil {
+		targetKind = "s3"
+	}
 	f := newSourceLauncher(t)
 	ctx := context.Background()
 	must := func(e error) {
@@ -69,7 +83,7 @@ func testServerCompletion(t *testing.T, manifest bool) {
 	controllerDir := filepath.Join(root, "srv-controller")
 	s, e := state.Initialize(ctx, controllerDir)
 	must(e)
-	for _, e := range []error{s.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}), s.CreateTarget(ctx, state.Target{ID: "repo", Kind: "local"}), s.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}), s.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"})} {
+	for _, e := range []error{s.CreateSource(ctx, state.Source{ID: "source", Kind: "linux"}), s.CreateTarget(ctx, state.Target{ID: "repo", Kind: targetKind}), s.CreatePolicy(ctx, state.Policy{ID: "daily", SourceID: "source", TargetID: "repo"}), s.Enqueue(ctx, state.Job{ID: "job", PolicyID: "daily"})} {
 		must(e)
 	}
 	serverKeys, agentKeys := filepath.Join(root, "srv-vault-keys"), filepath.Join(root, "srv-agent-keys")
@@ -123,6 +137,23 @@ func testServerCompletion(t *testing.T, manifest bool) {
 	must(e)
 	digestRaw := sha256.Sum256(rawConfig)
 	configDigest := hex.EncodeToString(digestRaw[:])
+	completionBinding := native.Binding{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest, SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}
+	repository := func(args ...string) []byte { return f.l.run(t, 0, args...) }
+	if pool != nil {
+		prefix := objectRepoPrefix(t)
+		uploadRepository(t, *pool, f.l.repo, prefix)
+		for id, secret := range map[string][2]string{"pool-access": {"s3-access-key", pool.access}, "pool-secret": {"s3-secret-key", pool.secret}} {
+			must(s.PutVaultSecret(ctx, state.LocalVaultCaller(), state.VaultSecret{ID: id, SourceID: "source", RepositoryID: "repo", Purpose: secret[0]}, 0, []byte(secret[1])))
+		}
+		completionBinding.RepositoryPath, completionBinding.RepositoryKind = "", "s3"
+		completionBinding.Endpoint, completionBinding.CACertPath, completionBinding.Bucket, completionBinding.Prefix = pool.endpoint, pool.caPath, pool.bucket, prefix
+		completionBinding.S3AccessKey = &state.VaultReference{ID: "pool-access", Version: 1}
+		completionBinding.S3SecretKey = &state.VaultReference{ID: "pool-secret", Version: 1}
+		direct := "s3:" + pool.endpoint + "/" + pool.bucket + "/" + prefix
+		repository = func(args ...string) []byte { return s3ResticRun(t, *pool, f.l, direct, args...) }
+		must(os.RemoveAll(f.l.repo))
+		must(os.Mkdir(f.l.repo, 0o700))
+	}
 	registry := filepath.Join(root, "srv-registry")
 	must(agentbinding.Initialize(registry, []agentbinding.Registration{{AgentID: "agent", PolicyID: "daily", SourceID: "source", RepositoryID: "repo", SecretID: "repository-password", SecretVersion: 1, RecipientFile: filepath.Join(agentKeys, "recipient.txt"), NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest}}))
 	audit, e := s.AuditStatus(ctx)
@@ -152,7 +183,7 @@ func testServerCompletion(t *testing.T, manifest bool) {
 			Binary:           f.l.bin,
 			RuntimeDirectory: completionRuntime,
 			VaultIdentity:    filepath.Join(serverKeys, "identity.txt"),
-			Bindings:         []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest, SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}},
+			Bindings:         []native.Binding{completionBinding},
 			PollMillis:       200,
 			OperationMillis:  60000,
 			LeaseMillis:      30000,
@@ -195,22 +226,26 @@ func testServerCompletion(t *testing.T, manifest bool) {
 	must(e)
 	// The fixture guard must release the launcher runtime before the pinned start.
 	must(f.guard.Close())
+	launcher := agentrun.NativeLauncher{
+		LauncherPath:   os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"),
+		LauncherSHA256: os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256"),
+		EnginePath:     f.l.bin,
+		ProfileDir:     f.profileDir,
+		Protected:      []string{f.l.repo, f.directory, os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), f.l.bin},
+		RepositoryPath: f.l.repo,
+		RuntimeDir:     f.directory,
+	}
+	if pool != nil {
+		launcher.Remote, launcher.RemoteConfigSHA256 = client.Repository(), configDigest
+	}
 	runner, e := agentrun.New(agentrun.Config{
 		Poll: client.Poll,
 		Watch: func(ctx context.Context, o agentwire.Offer, maximum time.Duration) (agentrun.Observation, error) {
 			return client.Watch(ctx, o, maximum)
 		},
-		Report: client.Report,
-		Grant:  func(o agentwire.Offer) ([]byte, error) { return client.Grant(ctx, o) },
-		Launcher: agentrun.NativeLauncher{
-			LauncherPath:   os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"),
-			LauncherSHA256: os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_SHA256"),
-			EnginePath:     f.l.bin,
-			ProfileDir:     f.profileDir,
-			Protected:      []string{f.l.repo, f.directory, os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), f.l.bin},
-			RepositoryPath: f.l.repo,
-			RuntimeDir:     f.directory,
-		},
+		Report:             client.Report,
+		Grant:              func(o agentwire.Offer) ([]byte, error) { return client.Grant(ctx, o) },
+		Launcher:           launcher,
 		AgentID:            "agent",
 		Identity:           agentIdentity,
 		Instance:           audit.Instance,
@@ -288,15 +323,32 @@ func testServerCompletion(t *testing.T, manifest bool) {
 	stop()
 	final := dispatchInventory(t, controllerDir)["job"]
 	var points []snapshot
-	must(json.Unmarshal(f.l.run(t, 0, "snapshots"), &points))
+	must(json.Unmarshal(repository("snapshots"), &points))
 	data := dataPoints(points)
 	if len(data) != 1 || len(points) != 2 || final.Reference != data[0].ID || final.ExecutionID != offer.ExecutionID {
 		t.Fatalf("committed reference does not match the single data point: %+v data=%d all=%d", final, len(data), len(points))
 	}
-	if entries, e := os.ReadDir(filepath.Join(f.l.repo, "locks")); e != nil || len(entries) != 0 {
+	if pool != nil {
+		if left, e := os.ReadDir(f.l.repo); e != nil || len(left) != 0 {
+			t.Fatal("repository data or channel left on the computer", e, left)
+		}
+		target := filepath.Join(root, "srv-restored")
+		repository("restore", data[0].ID+":"+f.plan.Profile.Root, "--target", target, "--verify")
+		for name, want := range map[string]string{"kept.txt": "synthetic-kept", "cache-copy/kept.txt": "synthetic-not-prefix-excluded"} {
+			if got, e := os.ReadFile(filepath.Join(target, name)); e != nil || string(got) != want {
+				t.Fatal("restored content differs", name, e)
+			}
+		}
+		if _, e := os.Lstat(filepath.Join(target, "cache/private.txt")); !os.IsNotExist(e) {
+			t.Fatal("excluded file reached the pool", e)
+		}
+		if locks := bytes.TrimSpace(repository("list", "locks")); len(locks) != 0 {
+			t.Fatal("native locks after server commit")
+		}
+	} else if entries, e := os.ReadDir(filepath.Join(f.l.repo, "locks")); e != nil || len(entries) != 0 {
 		t.Fatal("native locks after server commit", e, entries)
 	}
-	f.l.run(t, 0, "check", "--read-data")
+	repository("check", "--read-data")
 	files, size := scanTreeForMarker(t, root, f.l.password, 24)
 	stopJournal()
 	scanHostJournalWindow(t, hostStart, time.Now(), f.l.password, os.Getenv("URBACKUPOS_NATIVE_JOURNAL_UNIT"))

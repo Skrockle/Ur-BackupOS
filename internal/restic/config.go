@@ -107,6 +107,28 @@ func s3PrefixValid(prefix string) bool {
 	return true
 }
 
+// validS3Binding checks the shape of one pinned S3 repository address and its
+// credential references.
+func validS3Binding(b Binding) bool {
+	for _, ref := range []*state.VaultReference{b.S3AccessKey, b.S3SecretKey} {
+		if ref == nil || !identifiers.Valid(ref.ID) || ref.Version < 1 || ref.Version > 32 {
+			return false
+		}
+	}
+	return s3Repository(b) && s3EndpointValid(b.Endpoint) && s3BucketValid(b.Bucket) && s3PrefixValid(b.Prefix) && filepath.IsAbs(b.CACertPath) && filepath.Clean(b.CACertPath) == b.CACertPath && (b.S3ObjectLock == nil || s3ObjectLockContractValid(*b.S3ObjectLock))
+}
+
+// boundSecret reports whether the vault holds the referenced secret for
+// exactly this source, repository and purpose.
+func boundSecret(secrets []state.VaultSecret, b Binding, ref state.VaultReference, purpose string) bool {
+	for _, s := range secrets {
+		if s.ID == ref.ID && s.SourceID == b.SourceID && s.RepositoryID == b.RepositoryID && s.Purpose == purpose && s.Version >= ref.Version {
+			return true
+		}
+	}
+	return false
+}
+
 // S3ObjectLockContract is the per-source bucket protection contract from the
 // immutable binding (REQ-RET-001, SEC-013): the qualified COMPLIANCE mode with
 // the retention window in days. GOVERNANCE is rejected (bypassable,

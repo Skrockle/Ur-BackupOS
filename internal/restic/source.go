@@ -231,7 +231,7 @@ func (s *sourceProcess) invokeOwned(ctx context.Context, e *engine, store *state
 		if launch.restore == nil || !launch.restore.Channel {
 			return failed, ErrUnavailable
 		}
-		channel, err := openRestoreChannel(ctx, e.runtime, b, launch.creds)
+		channel, err := openRestoreChannel(e.runtime, b, launch.creds)
 		if err != nil {
 			return failed, ErrUnavailable
 		}

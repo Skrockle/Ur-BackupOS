@@ -45,17 +45,17 @@ func (v *AgentCompletion) VerifyManifest(ctx context.Context, c state.Claim, man
 		return empty, ErrIdentity
 	}
 	binding, ok := v.bindings[c.PolicyID]
-	if !ok || binding.RepositoryKind != "" || manifest.SourceID != binding.SourceID || manifest.RepositoryID != binding.RepositoryID || manifest.NativeRepositoryID != binding.NativeRepositoryID {
+	if !ok || binding.RepositoryKind != "" && !s3Repository(binding) || manifest.SourceID != binding.SourceID || manifest.RepositoryID != binding.RepositoryID || manifest.NativeRepositoryID != binding.NativeRepositoryID {
 		return empty, ErrIdentity
 	}
-	return v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, proof VerifiedAgentSnapshot) error {
-		return v.compareManifest(operation, c, b, password, proof, expected)
+	return v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot) error {
+		return v.compareManifest(operation, c, b, password, creds, proof, expected)
 	})
 }
 
 // compareManifest reads the authenticated native catalog of the verified data
 // point and compares it exactly against the expected manifest entries.
-func (v *AgentCompletion) compareManifest(operation context.Context, c state.Claim, b Binding, password []byte, proof VerifiedAgentSnapshot, expected []sourcemanifest.Entry) error {
+func (v *AgentCompletion) compareManifest(operation context.Context, c state.Claim, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot, expected []sourcemanifest.Entry) error {
 	current := func() bool {
 		_, err := v.store.InspectClaim(operation, c, time.Now().UTC())
 		return err == nil && operation.Err() == nil
@@ -64,7 +64,7 @@ func (v *AgentCompletion) compareManifest(operation context.Context, c state.Cla
 		if !current() {
 			return nil, ErrUnavailable
 		}
-		r, err := v.engine.invoke(operation, b, password, nil, time.Time{}, "cat", kind, id)
+		r, err := v.engine.invoke(operation, b, password, creds, time.Time{}, "cat", kind, id)
 		if !r.Quiet {
 			return nil, ErrUncertain
 		}

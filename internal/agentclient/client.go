@@ -39,7 +39,10 @@ type Client struct {
 	current     atomic.Pointer[tls.Certificate]
 	clientRoots *x509.CertPool
 	config      Config
-	renewing    atomic.Bool
+	// repository carries encrypted repository objects; it is separate from the
+	// short metadata requests above.
+	repository *http.Transport
+	renewing   atomic.Bool
 }
 
 func readRoots(path string) (*x509.CertPool, error) {
@@ -79,9 +82,16 @@ func New(cfg Config) (*Client, error) {
 	c := &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTransport }}, transport: transport, origin: u.String(), binding: binding, lifetime: lifetime, cancel: cancel, clientRoots: clientRoots, config: cfg}
 	c.current.Store(&certificate)
 	transport.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return c.current.Load(), nil }
+	c.repository = transport.Clone()
+	c.repository.ResponseHeaderTimeout = 3 * time.Minute
+	c.repository.MaxConnsPerHost, c.repository.MaxIdleConns, c.repository.MaxIdleConnsPerHost = 8, 8, 8
 	return c, nil
 }
-func (c *Client) Close() { c.cancel(); c.transport.CloseIdleConnections() }
+func (c *Client) Close() {
+	c.cancel()
+	c.transport.CloseIdleConnections()
+	c.repository.CloseIdleConnections()
+}
 func (c *Client) exchange(ctx context.Context, path string, body []byte, want, limit int) ([]byte, error) {
 	if c.lifetime.Err() != nil {
 		return nil, ErrTransport

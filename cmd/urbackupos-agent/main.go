@@ -38,6 +38,9 @@ type launcherConfig struct {
 	Protected      []string `json:"protected"`
 	RepositoryPath string   `json:"repository_path"`
 	RuntimeDir     string   `json:"runtime_dir"`
+	// Remote backs up through the controller into its repository.
+	// RepositoryPath is then an empty private directory of the agent.
+	Remote bool `json:"remote,omitempty"`
 }
 
 type agentConfig struct {
@@ -112,22 +115,26 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return client.Grant(operation, offer)
 		}
 	}
+	launcher := agentrun.NativeLauncher{
+		LauncherPath:   cfg.Launcher.LauncherPath,
+		LauncherSHA256: cfg.Launcher.LauncherSHA256,
+		EnginePath:     cfg.Launcher.EnginePath,
+		ProfileDir:     cfg.Launcher.ProfileDir,
+		Protected:      cfg.Launcher.Protected,
+		RepositoryPath: cfg.Launcher.RepositoryPath,
+		RuntimeDir:     cfg.Launcher.RuntimeDir,
+	}
+	if cfg.Launcher.Remote {
+		launcher.Remote, launcher.RemoteConfigSHA256 = client.Repository(), cfg.NativeConfigSHA256
+	}
 	runner, e := agentrun.New(agentrun.Config{
 		Poll: client.Poll,
 		Watch: func(ctx context.Context, offer agentwire.Offer, maximum time.Duration) (agentrun.Observation, error) {
 			return client.Watch(ctx, offer, maximum)
 		},
-		Report: client.Report,
-		Grant:  grant,
-		Launcher: agentrun.NativeLauncher{
-			LauncherPath:   cfg.Launcher.LauncherPath,
-			LauncherSHA256: cfg.Launcher.LauncherSHA256,
-			EnginePath:     cfg.Launcher.EnginePath,
-			ProfileDir:     cfg.Launcher.ProfileDir,
-			Protected:      cfg.Launcher.Protected,
-			RepositoryPath: cfg.Launcher.RepositoryPath,
-			RuntimeDir:     cfg.Launcher.RuntimeDir,
-		},
+		Report:             client.Report,
+		Grant:              grant,
+		Launcher:           launcher,
 		AgentID:            cfg.AgentID,
 		Identity:           grantIdentity,
 		Instance:           cfg.Instance,
