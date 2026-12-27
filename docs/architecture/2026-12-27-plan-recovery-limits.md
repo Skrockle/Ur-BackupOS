@@ -47,14 +47,7 @@ Der Auftrag bleibt „Abgleich erforderlich“, sein Rechner bleibt gesperrt. Er
 
 Heute geht sie nur mit `urbackupos-server restore-abandon` bei gestopptem Server. Die Appliance hat dafür keine Oberfläche.
 
-Ein Knopf im Web braucht vier Teile:
-
-1. „Abbruch bestätigen“ im Auftrag, nur für Administratoren, mit Neuanmeldung und genau dieser Ausführung.
-2. Den Beweis, dass nichts mehr schreibt: Der Plan ist gesperrt, und seine Laufzeit hat das Ende oben geprüft. Er ersetzt den gestoppten Server.
-3. Dieselbe Reihenfolge wie der Befehl: erst Auftrag schließen und protokollieren, dann Journal und Box beiseitelegen. Nichts wird gelöscht.
-4. Den Neustart im Leerlauf, der heute neue Pläne übernimmt. Die Startprüfung öffnet den Plan danach wieder.
-
-Er ist nicht Teil dieser Änderung.
+Der Knopf dafür ist ein eigenes Paket: [Abgebrochene Wiederherstellung im Web bestätigen](2026-12-27-restore-abandon-button.md).
 
 ## Verpflichtende Sicherheitsbewertung
 
