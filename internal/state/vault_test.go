@@ -427,6 +427,7 @@ func TestVaultMasterKeyRotationAndPipeHelper(t *testing.T) {
 }
 
 func TestVaultFullAuditBlocksWritesAndReleaseButRemainsReadable(t *testing.T) {
+	lowLedgers(t)
 	s, _, key := vaultFixture(t)
 	defer s.Close()
 	ctx := context.Background()
@@ -450,7 +451,7 @@ func TestVaultFullAuditBlocksWritesAndReleaseButRemainsReadable(t *testing.T) {
 		t.Fatal("partial write survived audit rollback", err)
 	}
 	audit, err := s.VaultAudit(ctx, owner)
-	if err != nil || len(audit) != maxVaultEvents {
+	if err != nil || len(audit) != int(maxVaultEvents) {
 		t.Fatal("full audit is inaccessible", err)
 	}
 }

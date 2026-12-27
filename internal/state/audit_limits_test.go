@@ -13,6 +13,7 @@ import (
 )
 
 func TestAuditLargeLegalLedgersCanRotateInBoundedPrefixes(t *testing.T) {
+	lowLedgers(t)
 	s, _, _ := vaultFixture(t)
 	defer s.Close()
 	ctx := context.Background()

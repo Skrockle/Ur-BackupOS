@@ -182,7 +182,9 @@ def build(repo, out, engines, go="go"):
         raise PayloadError("Checkout hat uncommittete oder unversionierte Dateien; die Nutzlast muss zu einem Commit passen")
     pins = engine_pins(repo) if engines else {}
     os.mkdir(out, 0o755)
-    env = dict(os.environ, CGO_ENABLED="0", GOOS="linux", GOARCH="amd64", GOFLAGS="")
+    with open(os.path.join(repo, ".go-version"), encoding="utf-8") as f:
+        toolchain = "go" + f.read().strip()
+    env = dict(os.environ, GOTOOLCHAIN=toolchain, CGO_ENABLED="0", GOOS="linux", GOARCH="amd64", GOFLAGS="")
     files = []
     for name in COMPONENTS:
         target = os.path.join(out, name)

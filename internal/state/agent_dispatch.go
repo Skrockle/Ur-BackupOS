@@ -46,7 +46,7 @@ func (s *Store) BindAgentDispatch(ctx context.Context, c Claim, identity string,
 			return errDispatch
 		}
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT count(*) FROM agent_dispatches").Scan(&count) != nil || count >= 4096 {
+		if tx.QueryRowContext(ctx, "SELECT count(*) FROM agent_dispatches").Scan(&count) != nil || count >= maxJobs {
 			return errDispatch
 		}
 		if _, e = tx.ExecContext(ctx, "INSERT INTO agent_dispatches(execution_id,job_id,policy_id,identity_id,owner_epoch) VALUES(?,?,?,?,?)", current.ExecutionID, current.ID, current.PolicyID, identity, current.Epoch); e != nil {

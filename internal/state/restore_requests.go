@@ -140,7 +140,7 @@ func migrateRestoreRequestsTx(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 func validateRestoreRequests(ctx context.Context, db schemaReader) error {
-	rows, err := db.QueryContext(ctx, "SELECT job_id FROM restore_requests ORDER BY job_id LIMIT 4097")
+	rows, err := db.QueryContext(ctx, "SELECT job_id FROM restore_requests ORDER BY job_id LIMIT ?", maxJobs+1)
 	if err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func validateRestoreRequests(ctx context.Context, db schemaReader) error {
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil || len(ids) > maxObjects {
+	if err != nil || len(ids) > maxJobs {
 		return errRestoreRequest
 	}
 	for _, id := range ids {

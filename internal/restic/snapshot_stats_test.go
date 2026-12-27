@@ -2,6 +2,7 @@ package restic
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -52,5 +53,37 @@ func TestCompletionReadsStatsAndNeverFailsOnThem(t *testing.T) {
 				t.Fatalf("%+v %v", got, err)
 			}
 		})
+	}
+}
+
+// Ten years of daily backups leave 7300 snapshots, data and manifest.
+func TestSnapshotListOfTenYears(t *testing.T) {
+	tags, err := backuptags.New(strings.Repeat("a", 32), "daily", "job", strings.Repeat("c", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(n int) []byte {
+		points := make([]Snapshot, n)
+		for i := range points {
+			points[i] = agentCompletionSnapshot(fmt.Sprintf("%064x", i+1), "source", "/srv/data", tags)
+			points[i].Summary = json.RawMessage(`{"pad":"` + strings.Repeat("x", 600) + `"}`)
+		}
+		data, err := json.Marshal(points)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	data := list(7300)
+	var out boundedOutput
+	out.limit = maxSnapshotOutput
+	if _, err := out.Write(data); err != nil {
+		t.Fatal("output cut off at", len(data))
+	}
+	if digests, err := snapshotRawDigests(data); err != nil || len(digests) != 7300 {
+		t.Fatal(len(digests), err)
+	}
+	if _, err := parseSnapshots(list(maxSnapshots + 1)); err == nil {
+		t.Fatal("unbounded list accepted")
 	}
 }

@@ -69,6 +69,7 @@ type Store struct {
 	paused    atomic.Bool
 	held      atomic.Bool
 	blocked   atomic.Bool
+	full      bool // guarded by gate, see fullMarker
 }
 
 // Directory identifies the immutable private state root for trusted path isolation.
@@ -88,12 +89,15 @@ func OpenInspection(ctx context.Context, dir string) (*Store, error) {
 	return openVersionMode(ctx, dir, false, schemaVersion, true)
 }
 
+const openTimeout = 2 * time.Minute
+
 func openVersion(ctx context.Context, dir string, create bool, version int) (*Store, error) {
 	return openVersionMode(ctx, dir, create, version, false)
 }
 
 func openVersionMode(ctx context.Context, dir string, create bool, version int, inspection bool) (result *Store, err error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// Every record is checked once, which takes seconds after years of use.
+	ctx, cancel := context.WithTimeout(ctx, openTimeout)
 	defer cancel()
 	if err = ctx.Err(); err != nil {
 		return nil, err
@@ -174,7 +178,13 @@ func openVersionMode(ctx context.Context, dir string, create bool, version int, 
 			return nil, errors.New("initialize state schema")
 		}
 	}
-	if err = validateVersion(ctx, s.db, version); err != nil {
+	// The lock has been held since the full check above, so an existing state
+	// needs only its definition compared again on this connection.
+	validate := validateDefinition
+	if create {
+		validate = validateVersion
+	}
+	if err = validate(ctx, s.db, version); err != nil {
 		return nil, errors.New("state schema or integrity rejected")
 	}
 	var mode string
@@ -190,6 +200,9 @@ func openVersionMode(ctx context.Context, dir string, create bool, version int, 
 	}
 	if mode != "wal" || synchronous != 2 || foreignKeys != 1 {
 		return nil, errors.New("required state durability settings unavailable")
+	}
+	if _, e := os.Lstat(filepath.Join(dir, fullMarker)); e == nil {
+		s.full = true
 	}
 	if version == schemaVersion && !inspection {
 		if _, err = s.db.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',owner_epoch=?,lease_until=0,next_run=0 WHERE state IN ('running','reconciling')", s.epoch); err != nil {
@@ -222,7 +235,7 @@ func connect(path string, readonly bool) (*sql.DB, error) {
 		q.Set("mode", "ro")
 		pragmas = append(pragmas, "query_only(ON)")
 	} else {
-		pragmas = append(pragmas, "journal_mode(WAL)", "synchronous(FULL)", "max_page_count(16384)")
+		pragmas = append(pragmas, "journal_mode(WAL)", "synchronous(FULL)", maxPagesPragma())
 		q.Set("_txlock", "immediate")
 	}
 	for _, pragma := range pragmas {
@@ -359,7 +372,7 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 		count := 0
 		for rows.Next() {
 			count++
-			if count > maxObjects {
+			if count > maxJobs {
 				return errors.New("state snapshot too large")
 			}
 			if err = scan(rows); err != nil {

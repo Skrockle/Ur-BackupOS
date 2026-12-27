@@ -1325,5 +1325,10 @@
   "Defekte Sektoren": "Bad sectors",
   "ersetzt": "replaced",
   "unlesbar": "unreadable",
-  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized",
+  "Das Sicherheitsprotokoll ist voll. Anmeldung und Sicherungen sind gesperrt.": "The security ledger is full. Sign-in and backups are blocked.",
+  "Abgelehnt: keine Berechtigung": "Refused: not permitted",
+  "Abgelehnt: ungültige Anfrage": "Refused: invalid request",
+  "Abgelehnt: Sitzung beendet": "Refused: session ended",
+  "%s weitere: %s bis %s": "%s more: %s to %s"
 }

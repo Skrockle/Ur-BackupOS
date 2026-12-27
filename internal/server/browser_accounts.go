@@ -63,7 +63,7 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	principal, err := b.store.AuthenticateIdentity(r.Context(), credential, now)
 	if err != nil {
 		// Revoked, expired or replaced: the cookie no longer opens anything.
-		_ = b.store.NoteIdentityDenial(r.Context(), now)
+		_ = b.store.NoteIdentityDenial(r.Context(), state.Denied{Fingerprint: credential, Reason: state.DeniedSession}, now)
 		http.Redirect(w, r, "/admin/login", 303)
 		return
 	}

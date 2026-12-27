@@ -77,6 +77,7 @@ func TestSystemChangeNamesActorRefusesOthersAndCountsAReportOnce(t *testing.T) {
 }
 
 func TestSystemChangeNeedsRoomAndNoRecovery(t *testing.T) {
+	lowLedgers(t)
 	s, _, _ := vaultFixture(t)
 	defer s.Close()
 	ctx := context.Background()

@@ -90,12 +90,12 @@ func (s *Store) auditedPKI(ctx context.Context, kind string, issue func() (strin
 
 	operation := randomID()
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		var pending, count int
+		var pending int
 		if tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending) != nil || pending != 0 {
 			return errVault
 		}
-		if tx.QueryRowContext(ctx, "SELECT count(*) FROM vault_events").Scan(&count) != nil || count > maxVaultEvents-2 {
-			return errVault
+		if err := vaultRoom(ctx, tx, "pki."+kind+"-prepared", 2); err != nil {
+			return err
 		}
 		return vaultEvent(ctx, tx, "local-admin", operation, "", "pki."+kind+"-prepared", true, time.Now().UTC())
 	})

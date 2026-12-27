@@ -84,7 +84,7 @@ func IntakeClosed(dir string) (bool, error) {
 // ActiveExecutions counts claimed executions, for draining before an update.
 func (s *Store) ActiveExecutions(ctx context.Context) (int, error) {
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&n)
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE state IN ('running','reconciling') AND claim_token!=''").Scan(&n)
 	return n, err
 }
 
@@ -103,7 +103,7 @@ func (s *Store) IntakeHeld() bool { return s.held.Load() }
 func (s *Store) Drained(ctx context.Context, now time.Time) (bool, error) {
 	n := 0
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!='' AND lease_until>?", now.UnixNano()).Scan(&n)
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE state IN ('running','reconciling') AND claim_token!='' AND lease_until>?", now.UnixNano()).Scan(&n)
 	})
 	return err == nil && n == 0, err
 }
@@ -113,7 +113,7 @@ func (s *Store) Drained(ctx context.Context, now time.Time) (bool, error) {
 func (s *Store) Idle(ctx context.Context) (bool, error) {
 	n := 0
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&n)
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE state IN ('running','reconciling') AND claim_token!=''").Scan(&n)
 	})
 	return err == nil && n == 0, err
 }

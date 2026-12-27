@@ -22,7 +22,6 @@ import (
 const maxVaultSecrets = 256
 const maxVaultVersions = 1024
 const maxSecretVersions = 32
-const maxVaultEvents = 8192
 const MaxSecretBytes = agentwire.MaxRepositorySecretBytes
 
 var errVault = errors.New("vault operation rejected")
@@ -115,9 +114,8 @@ func vaultActor(ctx context.Context, tx *sql.Tx, c VaultCaller, now time.Time) (
 	return actual, nil
 }
 func vaultEvent(ctx context.Context, tx *sql.Tx, actor, subject, job, action string, accepted bool, now time.Time) error {
-	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM vault_events").Scan(&count); err != nil || count >= maxVaultEvents {
-		return errVault
+	if err := vaultRoom(ctx, tx, action, 1); err != nil {
+		return err
 	}
 	if !validID(actor) {
 		actor = "unverified"
@@ -391,17 +389,62 @@ func (s *Store) ListVault(ctx context.Context, c VaultCaller) ([]VaultSecret, er
 	}
 	return out, nil
 }
+
+// maxAuditRead is how many entries one read returns at most.
+const maxAuditRead = 8192
+
+// AuditQuery selects entries of a security ledger, newest first.
+type AuditQuery struct {
+	Before int64  // only entries below this sequence; 0 for all
+	Prefix string // of the object or the job
+	Skip   int
+	Limit  int // at most 8192
+}
+
+func (q AuditQuery) valid() bool {
+	return q.Before >= 0 && q.Skip >= 0 && q.Limit >= 1 && q.Limit <= maxAuditRead && (q.Prefix == "" || validID(q.Prefix))
+}
+
+// VaultAudit returns the newest entries that the caller may see, oldest first.
+// VaultAuditPage reaches the earlier ones.
 func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, error) {
+	out, _, err := s.VaultAuditPage(ctx, c, AuditQuery{Limit: maxAuditRead})
+	slices.Reverse(out)
+	return out, err
+}
+
+// VaultAuditPage returns the selected entries and how many match in total.
+// The plain list of an administrator reads only what it returns; a search and
+// the limited view of an auditor go through the ledger.
+func (s *Store) VaultAuditPage(ctx context.Context, c VaultCaller, q AuditQuery) ([]VaultEvent, int, error) {
+	if !q.valid() {
+		return nil, 0, errVault
+	}
 	var out []VaultEvent
+	total := 0
 	err := s.vaultOperation(ctx, c, "audit.read", "", func(ctx context.Context, tx *sql.Tx, p access.Principal) error {
 		if p.Role != access.Administrator && p.Role != access.Auditor {
 			return errVault
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT e.seq,e.occurred,e.actor,e.subject,e.job_id,e.action,e.accepted,coalesce(s.source_id,''),coalesce(s.repository_id,''),coalesce(p.source_id,''),coalesce(p.target_id,'') FROM vault_events e LEFT JOIN vault_secrets s ON s.id=e.subject LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN policies p ON p.id=j.policy_id ORDER BY e.seq LIMIT 8193")
+		var first, last int64
+		if err := tx.QueryRowContext(ctx, "SELECT coalesce((SELECT min(seq) FROM vault_events),1),coalesce((SELECT max(seq) FROM vault_events),0)").Scan(&first, &last); err != nil {
+			return err
+		}
+		if q.Before > 0 {
+			last = min(last, q.Before-1)
+		}
+		skip, limit := q.Skip, int64(-1)
+		plain := p.Role == access.Administrator && q.Prefix == ""
+		if plain {
+			total = int(max(last-first+1, 0))
+			last, skip, limit = last-int64(skip), 0, int64(q.Limit)
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT e.seq,e.occurred,e.actor,e.subject,e.job_id,e.action,e.accepted,coalesce(s.source_id,''),coalesce(s.repository_id,''),coalesce(p.source_id,''),coalesce(p.target_id,'') FROM vault_events e LEFT JOIN vault_secrets s ON s.id=e.subject LEFT JOIN jobs j ON j.id=e.job_id LEFT JOIN policies p ON p.id=j.policy_id WHERE e.seq<=? AND (?='' OR substr(e.subject,1,length(?))=? OR substr(e.job_id,1,length(?))=?) ORDER BY e.seq DESC LIMIT ?`, last, q.Prefix, q.Prefix, q.Prefix, q.Prefix, q.Prefix, limit)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
+		seen := 0
 		for rows.Next() {
 			var e VaultEvent
 			var stamp int64
@@ -418,16 +461,23 @@ func (s *Store) VaultAudit(ctx context.Context, c VaultCaller) ([]VaultEvent, er
 			scoped := e.Action == "secret.stored" || e.Action == "secret.released" || e.Action == "metadata.read"
 			jobScoped := (e.Action == "restore.requested" || e.Action == "catalog.requested") && e.Accepted && e.JobID != "" && metadataAllowed(p, VaultSecret{SourceID: jobSource, RepositoryID: jobRepo})
 			if p.Role == access.Administrator || jobScoped || (scoped && metadataAllowed(p, VaultSecret{SourceID: source, RepositoryID: repo})) {
-				out = append(out, e)
+				seen++
+				if seen > skip && len(out) < q.Limit {
+					out = append(out, e)
+				}
 			}
+		}
+		if !plain {
+			total = seen
 		}
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return out, nil
+	return out, total, nil
 }
+
 func decryptVaultVersion(ctx context.Context, db schemaReader, m VaultSecret, identity string) ([]byte, error) {
 	var ciphertext []byte
 	if err := db.QueryRowContext(ctx, "SELECT ciphertext FROM vault_versions WHERE secret_id=? AND version=?", m.ID, m.Version).Scan(&ciphertext); err != nil {
@@ -547,9 +597,9 @@ func validVaultEvent(e VaultEvent) bool { return auditwire.VaultValid(e) }
 func validateVault(ctx context.Context, db schemaReader) error {
 	for _, limit := range []struct {
 		name string
-		n    int
+		n    int64
 	}{{"vault_config", 1}, {"vault_secrets", maxVaultSecrets}, {"vault_versions", maxVaultVersions}, {"vault_events", maxVaultEvents}} {
-		var count int
+		var count int64
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+limit.name).Scan(&count); err != nil || count > limit.n {
 			return errVault
 		}
@@ -586,7 +636,7 @@ func validateVault(ctx context.Context, db schemaReader) error {
 	if err = rows.Close(); err != nil {
 		return err
 	}
-	rows, err = db.QueryContext(ctx, "SELECT seq,occurred,actor,subject,job_id,action,accepted FROM vault_events ORDER BY seq LIMIT 8193")
+	rows, err = db.QueryContext(ctx, "SELECT seq,occurred,actor,subject,job_id,action,accepted FROM vault_events ORDER BY seq")
 	if err != nil {
 		return err
 	}
