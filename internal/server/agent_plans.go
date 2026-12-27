@@ -186,7 +186,7 @@ func (c AgentPlans) dispatch(registry string) *AgentDispatch {
 }
 
 func (c AgentPlans) completionJobs(bindings []native.Binding) *AgentCompletionJobs {
-	return &AgentCompletionJobs{Binary: c.engine(), RuntimeDirectory: c.completion(), VaultIdentity: c.VaultIdentity, Bindings: bindings, PollMillis: planPoll.Milliseconds(), OperationMillis: planVerify.Milliseconds(), LeaseMillis: planLease.Milliseconds()}
+	return &AgentCompletionJobs{Binary: c.engine(), RuntimeDirectory: c.completion(), VaultIdentity: c.VaultIdentity, Bindings: bindings, PollMillis: planPoll.Milliseconds(), OperationMillis: planVerify.Milliseconds(), LeaseMillis: planLease.Milliseconds(), gated: true}
 }
 
 // PlanReason names why a plan is blocked. It carries no path and no detail.

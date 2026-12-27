@@ -159,7 +159,10 @@ type Config struct {
 	PruneJobs                               bool
 	RestoreLiteralV2                        bool
 	RestoreDestinations                     []restorebinding.Binding
-	SourceProcess                           *SourceProcessConfig
+	// AgentsGated promises that computers reach the repositories only through
+	// a gate that shuts an execution out before it admits the next one.
+	AgentsGated   bool
+	SourceProcess *SourceProcessConfig
 }
 type runtimeManifest struct {
 	AuthorityEpoch      int64                   `json:"authority_epoch"`

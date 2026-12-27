@@ -25,6 +25,8 @@ type AgentCompletionJobs struct {
 	PollMillis       int64            `json:"poll_millis"`
 	OperationMillis  int64            `json:"operation_millis"`
 	LeaseMillis      int64            `json:"lease_millis"`
+	// gated is set by the appliance plans, whose gateway admits one execution.
+	gated bool
 }
 
 // agentCompletionVerifier is the read-only native verification entry point.
@@ -89,7 +91,7 @@ func protectAgentCompletion(cfg Config, c AgentCompletionJobs, store *state.Stor
 }
 
 func completionConfig(c AgentCompletionJobs, store *state.Store) native.Config {
-	return native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings}
+	return native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings, AgentsGated: c.gated}
 }
 
 func newAgentCompletion(cfg Config, store *state.Store, witness *auditnet.Client, recovery bool) (*agentCompletionService, error) {

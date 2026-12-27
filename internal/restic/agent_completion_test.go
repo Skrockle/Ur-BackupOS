@@ -115,6 +115,29 @@ func TestAgentCompletionBindsHostnameAndPath(t *testing.T) {
 	}
 }
 
+// A computer that lost power leaves the lock of its interrupted run behind.
+// Behind the repository gate that run is over: the lock must not hold up the
+// backup that followed it.
+func TestLockOfAnEarlierRunDoesNotHoldUpTheNextBackup(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	began := now.Add(-5 * time.Minute)
+	for content, want := range map[string]bool{
+		`{"time":"2026-12-27T11:54:59Z"}`:                    true,
+		`{"time":"2026-12-27T11:55:00Z"}`:                    false, // the run itself
+		`{"time":"2026-12-27T11:58:00Z"}`:                    false,
+		`{"time":"2026-12-27T11:54:59Z","exclusive":true}`:   false,
+		`{"time":"2026-12-27T11:54:59Z","exclusive":"nope"}`: false,
+		`{}`: false,
+	} {
+		if staleLock([]byte(content), now, began) != want {
+			t.Errorf("lock %q: stale must be %v", content, want)
+		}
+	}
+	if staleLock([]byte(`{"time":"2026-12-27T11:54:59Z"}`), now, time.Time{}) {
+		t.Error("without the gate only the age counts")
+	}
+}
+
 func TestOnlyAnExpiredLockIsStale(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	for content, want := range map[string]bool{
@@ -125,7 +148,7 @@ func TestOnlyAnExpiredLockIsStale(t *testing.T) {
 		`{"time":"yesterday"}`:            false,
 		``:                                false,
 	} {
-		if staleLock([]byte(content), now) != want {
+		if staleLock([]byte(content), now, time.Time{}) != want {
 			t.Errorf("lock %q: stale must be %v", content, want)
 		}
 	}

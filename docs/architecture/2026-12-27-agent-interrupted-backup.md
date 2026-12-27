@@ -52,7 +52,7 @@ Entscheidung: Beleg 3 entscheidet, Beleg 1 bestimmt die Wartezeit, Beleg 2 ist n
 
 **Fertiger, unbestätigter Sicherungspunkt:** Er bleibt im Repository, erscheint aber nicht als Wiederherstellungspunkt. Die neue Ausführung hat eine andere Kennung und kann nicht mit ihm verwechselt werden. Nichts wird deswegen gelöscht.
 
-**restic-Lock:** Ein abgebrochener Lauf lässt seinen Lock liegen. Der blockiert keine neue Sicherung. Die Prüfung danach wartet, bis der Lock 30 Minuten alt ist; diese Regel gibt es schon. Der Server entfernt fremde Locks weiterhin nicht. Bereinigungen, die alleinigen Zugriff brauchen, sind hier nicht behandelt.
+**restic-Lock:** Ein abgebrochener Lauf lässt seinen Lock liegen. Der blockiert keine neue Sicherung. Die Prüfung danach wartete bisher, bis der Lock 30 Minuten alt war; im Labor blieb der zweite Versuch deshalb so lange auf „Läuft“, obwohl er fertig war. Hinter dem geschlossenen Zugang gilt ein geteilter Lock jetzt als beendet, wenn er vor dem Beginn der geprüften Sicherung entstand. Beide Zeiten stammen von der Uhr desselben Rechners, und restic merkt sich den Beginn, bevor es den eigenen Lock anlegt; der eigene Lock fällt also nie darunter. Bei zurückgestellter Uhr, bei exklusiven Locks und ohne diesen Zugang bleibt es bei 30 Minuten. Der Server entfernt fremde Locks weiterhin nicht. Bereinigungen, die alleinigen Zugriff brauchen, sind hier nicht behandelt.
 
 **Endgültig ausgefallener Rechner:** Sein Auftrag endet nach etwa fünf Minuten statt nie. Der neue Versuch bleibt wartend, bis der Rechner wiederkommt oder der Plan entfernt wird. Er sperrt keine anderen Rechner.
 
