@@ -117,8 +117,8 @@ func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
 	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/sources", nil); !strings.Contains(body, "Invitation pending") || !strings.Contains(body, "Connected") {
 		t.Fatal("source connection state")
 	}
-	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/overview", nil); !strings.Contains(body, "/admin/agents/connect") || !strings.Contains(body, "connected") {
-		t.Fatal("setup step agents")
+	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/overview", nil); strings.Contains(body, "setup-checklist") {
+		t.Fatal("setup list shown although an agent is connected")
 	}
 	if !strings.Contains(body, "Agent configuration (template)") || !strings.Contains(body, "&#34;agent_id&#34;: &#34;agent-hidden&#34;") || !strings.Contains(body, "&#34;policy_ids&#34;: [") || !strings.Contains(body, "&#34;manifest&#34;: true") {
 		t.Fatal("config template")

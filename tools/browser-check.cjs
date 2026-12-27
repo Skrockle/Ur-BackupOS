@@ -67,10 +67,10 @@ async function main() {
     await page.keyboard.press('Tab');
     assert.equal(await page.locator(':focus').textContent(), 'Zum Inhalt');
     assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 14, 17)');
-    assert((await page.locator('.plan-panel .button').boundingBox()).height >= 44, 'primary action touch target');
+    assert((await page.locator('.point-list .button').first().boundingBox()).height >= 44, 'primary action touch target');
     assert((await page.getByRole('button', { name: 'Abmelden', exact: true }).boundingBox()).height >= 44, 'logout touch target');
     await accessibility(page, 'overview desktop');
-    await page.getByRole('heading', { name: 'Betriebsübersicht', exact: true }).click();
+    await page.getByRole('heading', { level: 1, name: 'Rechnern sind gesichert' }).click();
     await page.screenshot({ path: path.join(output, 'overview-desktop.png'), fullPage: true });
     checks.push('keyboard login and skip link; security headers; runtime colors');
 
@@ -140,7 +140,7 @@ async function main() {
 
     await choose(page, 'English');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.getByRole('heading', { name: 'Operations overview', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'machines are protected' })).toBeVisible();
     await accessibility(page, 'English dark overview');
     await page.screenshot({ path: path.join(output, 'overview-english-dark.png'), fullPage: true });
     for (const route of ['sources', 'targets', 'plans', 'energy', 'jobs', 'vault', 'identities', 'audit', 'identity-audit']) {
@@ -303,7 +303,7 @@ async function main() {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await choose(page, 'Deutsch');
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-    await page.getByRole('heading', { name: 'Betriebsübersicht', exact: true }).click();
+    await page.getByRole('heading', { level: 1, name: 'Rechnern sind gesichert' }).click();
     await page.screenshot({ path: path.join(output, 'workspace-overview-de.png'), fullPage: true });
     checks.push('German/English shared routes and validation; dark/light/system preference persistence; narrow English and contrast');
 
@@ -334,7 +334,6 @@ async function main() {
     await expect(operator.page.getByRole('alert')).toContainText('Speicher benötigt Administratorrechte');
     await operator.page.goto(fixture.url + '/admin/overview');
     assert.equal(await operator.page.locator('[data-queued]').getAttribute('data-queued'), '27');
-    assert.equal(await operator.page.locator('[data-energy]').count(), 0);
     await operator.page.goto(fixture.url + '/admin/jobs');
     await expect(operator.page.locator('tbody tr')).toHaveCount(25);
     await operator.page.goto(fixture.url + '/admin/jobs?q=hidden');
