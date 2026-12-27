@@ -1332,5 +1332,14 @@
   "%s weitere: %s bis %s": "%s more: %s to %s",
   "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten.": "The certificate of a computer expires soon or has expired. Switch the computer on.",
   "Startprüfung dauert zu lange, wird wiederholt": "Startup check takes too long, will be repeated",
-  "Startprüfung dauert zu lange. Appliance neu starten.": "Startup check takes too long. Restart the appliance."
+  "Startprüfung dauert zu lange. Appliance neu starten.": "Startup check takes too long. Restart the appliance.",
+  "Abbruch bestätigen": "Confirm abort",
+  "Abbruch bestätigt. Zurückgeholte Dateien sind unvollständig.": "Abort confirmed. Restored files are incomplete.",
+  "Wiederherstellung: Abbruch bestätigt": "Restore: abort confirmed",
+  "Einen Abbruch bestätigen nur Administratoren.": "Only administrators can confirm an abort.",
+  "Dieser Auftrag lässt sich nicht schließen.": "This job cannot be closed.",
+  "Zurückgeholte Dateien": "Restored files",
+  "Unvollständig und ungeprüft. Sie bleiben gespeichert, werden aber nicht verwendet.": "Incomplete and not verified. They stay stored but are not used.",
+  "Läuft danach wieder.": "Runs again afterwards.",
+  "Sicherung": "Backup"
 }

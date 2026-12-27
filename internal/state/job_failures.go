@@ -61,9 +61,9 @@ func validReason(reason string) bool {
 
 // AbandonRestore is the operator path for a restore that hangs in
 // reconciliation: it marks exactly the named execution failed, releases its
-// locks and records the decision. It requires the exclusive state lock, so the
-// server cannot run concurrently. A live lease, a known commit or a recorded
-// permanent rejection refuse it. Repeating it for an already abandoned
+// locks and records the decision. The caller makes sure that nothing runs for
+// the plan: the server is stopped, or its startup check fenced the plan. A live
+// lease, a known commit or a recorded permanent rejection refuse it. Repeating it for an already abandoned
 // execution reports Already and changes nothing.
 func (s *Store) AbandonRestore(ctx context.Context, jobID, executionID, reason string, now time.Time) (Abandoned, error) {
 	result := Abandoned{JobID: jobID, ExecutionID: executionID}
@@ -118,6 +118,41 @@ func (s *Store) AbandonRestore(ctx context.Context, jobID, executionID, reason s
 		return Abandoned{JobID: jobID, ExecutionID: executionID}, err
 	}
 	return result, nil
+}
+
+// AbandonedRestore is a closed execution of a plan and the recorded reason.
+type AbandonedRestore struct {
+	Abandoned
+	Reason   string
+	Recorded time.Time
+}
+
+// AbandonedRestores lists the closed executions of a plan, so that an
+// interrupted file step can be completed before the plan opens again.
+func (s *Store) AbandonedRestores(ctx context.Context, policy string) ([]AbandonedRestore, error) {
+	if s.schema < 20 || !validID(policy) {
+		return nil, ErrAbandonRefused
+	}
+	var out []AbandonedRestore
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		out = nil
+		rows, err := tx.QueryContext(ctx, "SELECT a.job_id,a.execution_id,a.reason,a.recorded,i.destination_id FROM restore_abandons a JOIN jobs j ON j.id=a.job_id JOIN restore_requests i ON i.job_id=a.job_id WHERE j.policy_id=? ORDER BY a.job_id", policy)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			a := AbandonedRestore{Abandoned: Abandoned{PolicyID: policy, Already: true}}
+			var at int64
+			if err := rows.Scan(&a.JobID, &a.ExecutionID, &a.Reason, &at, &a.DestinationID); err != nil {
+				return err
+			}
+			a.Recorded = time.Unix(at, 0).UTC()
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // ExecutionKnown reports whether any job run still names the execution. An

@@ -419,6 +419,9 @@ func openAgentPlan(cfg Config, r planRecord, store *state.Store, witness *auditn
 		return nil, PlanUnusable
 	}
 	p.destinations = restore.RestoreDestinations
+	if finishAbandoned(context.Background(), store, restore, r.PolicyID) != nil {
+		return nil, PlanUnusable
+	}
 	if p.repository, err = native.OpenAgentRepository(context.Background(), store, c.VaultIdentity, r.binding()); err != nil {
 		return nil, PlanUnusable
 	}

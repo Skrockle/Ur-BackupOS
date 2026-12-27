@@ -60,6 +60,7 @@ type agentPlanOwner struct {
 	mu     sync.Mutex
 	phase  PlanPhase
 	added  []string
+	closed []string // restores confirmed as aborted since the start
 	notify chan struct{}
 }
 
@@ -86,7 +87,7 @@ func (o *agentPlanOwner) status() PlanStatus {
 			s.Held = append(s.Held, BlockedPlan{c.PolicyID, reason})
 		}
 	}
-	if len(o.added) > 0 {
+	if len(o.added)+len(o.closed) > 0 {
 		s.Phase = PlansPending
 	}
 	return s
@@ -113,12 +114,16 @@ func (o *agentPlanOwner) add(ctx context.Context, caller state.VaultCaller, plan
 	o.added = append(o.added, plan.PolicyID)
 	sort.Strings(o.added)
 	o.mu.Unlock()
+	o.requestRestart()
+	return nil
+}
+
+func (o *agentPlanOwner) requestRestart() {
 	o.store.PauseIntake()
 	select {
 	case o.notify <- struct{}{}:
 	default:
 	}
-	return nil
 }
 
 // run returns ErrRestart when the process should start again, or an error when

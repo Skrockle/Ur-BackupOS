@@ -184,6 +184,16 @@ func (r *Router) Held(policy string) bool {
 	return r.halted || ok && r.closed[i] >= planSlow
 }
 
+// Fenced reports whether the check of a policy ended with ErrPlanFenced: its
+// records are complete, its process has ended and this router runs nothing for
+// it. It also answers when all plans are fenced and the router stays closed.
+func (r *Router) Fenced(policy string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i, ok := r.policies[policy]
+	return ok && r.closed[i] == planFenced && !r.halted
+}
+
 // Halted reports that a later check found damage or a contradiction.
 func (r *Router) Halted() bool {
 	r.mu.Lock()
@@ -257,12 +267,12 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(closed) == len(r.children) && !slow {
-		return ErrRouting
-	}
 	r.mu.Lock()
 	r.closed, r.batches = closed, batches
 	r.mu.Unlock()
+	if len(closed) == len(r.children) && !slow {
+		return ErrRouting
+	}
 	r.phase.Store(2)
 	return nil
 }

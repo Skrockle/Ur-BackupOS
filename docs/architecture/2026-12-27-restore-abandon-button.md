@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorgeschlagen, nicht umgesetzt. Folgt direkt auf [Teil 2 der Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, umgesetzt; der Laborlauf steht aus. Gehört zu [Teil 2 der Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
 - Anlass: Justus hat entschieden, dass nach einem Stromausfall nur der betroffene Rechner gesperrt bleibt, bis jemand den Abbruch bestätigt. Das geht heute nur mit `restore-abandon` bei gestopptem Server ([Befehl](2026-12-06-restore-abandon-and-failure-cause.md)). Die Appliance hat keine Shell.
 - Betroffen: REQ-UI-002, REQ-JOB-003, SEC-010/011/012; `internal/server`, `internal/jobs`, `internal/state`. `internal/restic` bleibt unverändert.
 
@@ -10,19 +10,19 @@
 
 1. Nur den Befehl behalten: verworfen, weil der Rechner auf der Appliance für immer gesperrt bliebe.
 2. Von selbst aufräumen: verworfen, weil es der Entscheidung widerspricht. Jemand soll den Abbruch zur Kenntnis nehmen.
-3. **Vorschlag:** Knopf am Auftrag. Er macht dasselbe wie der Befehl und startet danach den Server im Leerlauf neu.
+3. **Gewählt:** Knopf am Auftrag. Er macht dasselbe wie der Befehl und startet danach den Server im Leerlauf neu.
 
 ### Ablauf
 
 | Schritt | Was |
 | --- | --- |
-| Auftrag | Zeigt „Abgebrochen“, den Rechner und den Knopf „Abbruch bestätigen“ |
-| Bestätigen | Administrator, neuer Code aus der App, genau diese Ausführung |
+| Auftrag | Knopf „Abbruch bestätigen“, ohne Erklärsatz. Er führt auf eine eigene Seite |
+| Bestätigen | Administrator, neuer Code aus der App, genau diese Ausführung. Die Anfrage steht im Nachweis für Systemänderungen, bevor etwas geschieht |
 | Schließen | `Store.AbandonRestore`: Auftrag fehlgeschlagen, Sperren frei, Eintrag mit Konto. Eine Transaktion |
 | Beiseitelegen | `AbandonRestoreFiles`: Journal und Box umbenennen, Beleg schreiben. Nichts wird gelöscht |
 | Übernehmen | Neustart, sobald kein Auftrag läuft, wie bei neuen Plänen. Die Startprüfung öffnet den Plan |
 
-Der Text am Knopf: „Bereits zurückgeholte Dateien sind unvollständig und ungeprüft. Sie bleiben gespeichert, werden aber nicht weiter verwendet. Der Rechner sichert danach wieder.“ Daneben führt „Wiederherstellung vorbereiten“ zu einem neuen Auftrag.
+Die Seite nennt den Plan und was mit den Dateien geschieht: „Unvollständig und ungeprüft. Sie bleiben gespeichert, werden aber nicht verwendet.“
 
 ### Wann der Knopf erscheint
 
@@ -34,11 +34,11 @@ Nur wenn alles zugleich gilt:
 
 Der Server prüft das beim Absenden erneut. Bei „Aufträge gesperrt“ wegen Schaden gibt es keinen Knopf.
 
-**Ein Gerät mit nur einem Rechner:** Sind alle Pläne so gesperrt, meldet der Router heute eine abgelehnte Startprüfung. Er muss sich dafür merken, welche Pläne er nur gesperrt hat. Sonst fehlte der Knopf genau dort, wo er am nötigsten ist.
+**Ein Gerät mit nur einem Rechner:** Sind alle Pläne so gesperrt, meldet der Router eine abgelehnte Startprüfung. Er merkt sich dafür, welche Pläne er nur gesperrt hat. Sonst fehlte der Knopf genau dort, wo er am nötigsten ist.
 
 ### Absturz zwischen Schließen und Beiseitelegen
 
-Danach kennt der Zustand den Auftrag als geschlossen, das Journal liegt aber noch an seinem Platz. Die nächste Startprüfung würde das als Widerspruch werten und alle Rechner sperren. Der Server holt den Schritt deshalb beim Start nach, bevor er den Plan öffnet: für jede bestätigte Ausführung dieses Plans, deren Journal oder Box noch dort liegt. `AbandonRestoreFiles` ist wiederholbar. Misslingt es, bleibt nur dieser Plan gesperrt.
+Danach kennt der Zustand den Auftrag als geschlossen, das Journal liegt aber noch an seinem Platz. Die nächste Startprüfung würde das als Widerspruch werten und alle Rechner sperren. Der Server holt den Schritt deshalb beim Start nach, bevor er den Plan öffnet: nur für Ausführungen dieses Plans, die der Zustand schon als bestätigt führt und deren Journal oder Box noch dort liegt. `AbandonRestoreFiles` ist wiederholbar. Misslingt es, bleibt nur dieser Plan gesperrt.
 
 ## Verpflichtende Sicherheitsbewertung
 
@@ -51,16 +51,18 @@ Danach kennt der Zustand den Auftrag als geschlossen, das Journal liegt aber noc
 7. **Alternativen:** Den Plan ohne Neustart öffnen verworfen, weil eine zweite Startprüfung im laufenden Betrieb nur für das Zeitende erlaubt ist.
 8. **Restrisiken:** Netzwerk-Repositorys haben keine lokale Sperrprüfung. Den Schutz geben der geprüfte Prozessbeleg oder der belegte Neustart der Maschine.
 
-## Geplante Nachweise
+## Nachweise
+
+`restore_confirm_test.go` und `browser_abandon_test.go` prüfen alles hier Genannte außer dem Labor; Formularschutz und Recoverybetrieb gelten über den gemeinsamen Formularweg. Im Browser angesehen: Auftrag und Bestätigung, Desktop und 390 px, Knöpfe 44 px hoch.
 
 - Abgelehnt: ohne Administratorrecht, falscher oder gebrauchter Code, fehlender Formularschutz, laufender Auftrag, bekanntes Ergebnis, andere Ausführung, anderer Auftragstyp, nicht gesperrter Plan, Schaden, Recoverybetrieb.
 - Doppelte Bestätigung: ein Eintrag, kein Fehler, kein zweites Beiseitelegen.
 - Absturz nach dem Schließen und mitten im Beiseitelegen: Der nächste Start holt es nach, andere Pläne laufen.
 - Gerät mit einem und mit zwei Rechnern.
-- Labor: hart ausschalten, der zweite Rechner sichert weiter, bestätigen, der erste sichert wieder, neue Wiederherstellung.
+- Offen, Labor: hart ausschalten, der zweite Rechner sichert weiter, bestätigen, der erste sichert wieder, neue Wiederherstellung.
 
 ## Betroffene Vorlagen
 
-- `page.html`: eine Einbindung im Auftragsdetail. Die Datei gehört der Oberfläche v1, deshalb vorher abzustimmen.
+- `page.html`: eine Einbindung im Auftragsdetail, mit dem Verantwortlichen der Oberfläche abgestimmt.
 - `abandon.html`: neu, enthält Text, Codefeld und Knopf.
 - `messages.en.json`: nur anhängen.
