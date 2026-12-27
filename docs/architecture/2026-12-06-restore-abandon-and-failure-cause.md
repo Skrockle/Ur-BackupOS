@@ -42,3 +42,13 @@ Fehlerursache (#104): Schema 20 ergänzt `job_failures` (Execution, Schritt, Kla
 - Tests: `internal/state/job_failures_test.go` (gebundene Ursache, falsche Execution, Grundtext, Wiederholung, Wiedereröffnen, Lease), `internal/restic/restore_abandon_test.go` (native Sperre, fremde Policy, Daten bleiben, Wiederholung, Waise nur ohne Journal), `internal/jobs/failure_cause_test.go` (Runner speichert, Ergebnis unverändert).
 - Migration 19 nach 20 ausdrücklich und verifiziert wie bisher, auch im Vault-Recoverypfad. Keine Rückmigration.
 - Offen: Laborlauf auf der .173 mit einem provozierten Abbruch nach der Wurzelprüfung, Neustart des Servers danach.
+
+## Nachtrag 27. Dezember 2026: Pläne der Appliance (#33, #17)
+
+Beide Befehle verlangten einen Abschnitt `local_jobs`. Die Appliance richtet Rechner über `agent_plans` ein; dort endeten die Befehle mit „requires a local job section“, und ein Restore ohne Ergebnis ließ sich nicht schließen. Jetzt lesen sie zusätzlich die Planbündel und verwenden je Plan dasselbe private Profil wie der Server.
+
+- `restore-abandon` bestimmt den Plan aus der Policy des gespeicherten Auftrags, bevor es etwas ändert. Ohne passendes, lesbares Profil bleibt alles unverändert.
+- `restore-orphan-aside` sucht die Box in den Zielordnern aller lesbaren Pläne. Die Executionkennung ist zufällig, höchstens ein Plan hat sie.
+- Alle Prüfungen bleiben: gestoppter Server, genau diese Execution, kein bekannter Abschluss, keine veröffentlichten nativen Sperren, nichts wird gelöscht.
+
+Sicherheitsbewertung: keine neuen Rechte, kein Netzwerkweg, keine neue Autorität; nur die Herkunft des Profils ist neu. Nachweis: `TestAbandonRestoreOfAnAppliancePlan` (vorher rot). Labor in qemu: zwei hängende Wiederherstellungen aufgegeben, ein zweiter Aufruf meldet „already“, Journal und Box liegen beiseite; danach lief der Plan weiter und eine neue Wiederherstellung schloss ab.
