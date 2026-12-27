@@ -63,10 +63,24 @@ func TestNativeRestoreRuntimePinsDestinationsAcrossReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
-	if err != nil {
-		t.Fatal(err)
+	secretEvents := func(events []state.VaultEvent) []state.VaultEvent {
+		var releases []state.VaultEvent
+		for _, event := range events {
+			if event.Action == "secret.released" {
+				releases = append(releases, event)
+			}
+		}
+		return releases
 	}
+	released := func() []state.VaultEvent {
+		t.Helper()
+		events, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return secretEvents(events)
+	}
+	before := released()
 	for _, destinations := range [][]restorebinding.Binding{nil, {foreign}, {original, original}} {
 		cfg := f.config
 		cfg.RestoreDestinations = destinations
@@ -93,6 +107,9 @@ func TestNativeRestoreRuntimePinsDestinationsAcrossReopen(t *testing.T) {
 	if err := os.Rename(old, root); err != nil {
 		t.Fatal(err)
 	}
+	if !reflect.DeepEqual(before, released()) {
+		t.Fatal("altered destination binding released secret")
+	}
 	again, err := native.Open(ctx, f.config)
 	if err != nil {
 		t.Fatal("original private destination unavailable", err)
@@ -107,6 +124,8 @@ func TestNativeRestoreRuntimePinsDestinationsAcrossReopen(t *testing.T) {
 	if err := again.Recover(ctx, inventory); err != nil {
 		t.Fatal(err)
 	}
+	// Reopening with the original binding reads the repository as local owner.
+	before = released()
 	request := state.RestoreRequest{ID: "foreign-destination-restore", PolicyID: "lab-daily", PointJobID: pointClaim.ID, PointReference: outcome.Reference, DestinationID: foreign.ID(), Paths: []string{"."}}
 	if err := f.store.CreateRestoreRequest(ctx, state.LocalVaultCaller(), request, foreign); err != nil {
 		t.Fatal("foreign private intent fixture", err)
@@ -122,18 +141,8 @@ func TestNativeRestoreRuntimePinsDestinationsAcrossReopen(t *testing.T) {
 		box.Close()
 		t.Fatal("foreign private profile became live authority")
 	}
-	after, err := f.store.VaultAudit(ctx, state.LocalVaultCaller())
-	secretEvents := func(events []state.VaultEvent) []state.VaultEvent {
-		var releases []state.VaultEvent
-		for _, event := range events {
-			if event.Action == "secret.released" {
-				releases = append(releases, event)
-			}
-		}
-		return releases
-	}
-	if err != nil || !reflect.DeepEqual(secretEvents(before), secretEvents(after)) {
-		t.Fatal("destination rejection released secret", err)
+	if !reflect.DeepEqual(before, released()) {
+		t.Fatal("destination rejection released secret")
 	}
 	entries, err := os.ReadDir(root)
 	if err != nil || len(entries) != 0 {

@@ -658,3 +658,13 @@ func TestOnlyPresentComputersGetOffers(t *testing.T) {
 	service.present("agent")
 	check("back again", "running")
 }
+
+// Restore and completion of a plan read its points by the same owner rule.
+func TestPlanOwnerRuleReachesRestoreAndCompletion(t *testing.T) {
+	for _, rule := range []bool{false, true} {
+		p := AgentPlans{Directory: "/plans"}.profile(Config{}, planRecord{PolicyID: "daily", ServiceOwner: rule})
+		if p.AgentCompletion.Bindings[0].ServiceOwner != rule || p.AgentCompletion.Bindings[0].RestoreOnly || p.LocalJobs.Bindings[0].ServiceOwner != rule {
+			t.Fatal("owner rule of the plan lost", rule)
+		}
+	}
+}

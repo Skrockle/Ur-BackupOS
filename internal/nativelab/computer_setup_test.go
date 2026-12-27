@@ -348,6 +348,7 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 		t.Fatal("rescue bundle does not open the repository", e)
 	}
 	must(os.RemoveAll(filepath.Join(plans.RuntimeDirectory, "tools")))
+	must(os.RemoveAll(at("computer/tools"))) // copies of the public release programs
 	for _, root := range []string{at("state"), plans.Directory, plans.RuntimeDirectory, at("computer"), at("spool")} {
 		scanTreeForMarker(t, root, []byte(rescue.Password), 1)
 	}
