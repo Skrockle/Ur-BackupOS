@@ -18,9 +18,9 @@ type browserDisks struct {
 }
 
 type browserDisk struct {
-	Name, Model, State, StateKey, At               string
-	Temperature, Hours, Replaced, Unreadable, Worn string
-	Asleep                                         bool
+	Name, Model, State, StateKey, At  string
+	Temperature, Hours, Sectors, Worn string
+	Asleep                            bool
 }
 
 // namedDisk is a disk with its place in the pool, "system" for the system disk
@@ -113,7 +113,7 @@ func (b *browserUI) disksView(v browserView, now time.Time) *browserDisks {
 		return v.Number(int(*n))
 	}
 	for _, d := range disks {
-		e := browserDisk{Name: d.name(v), Model: d.Model, Asleep: d.Asleep, Hours: count(d.Hours), Replaced: count(d.Replaced), Unreadable: count(d.Unreadable)}
+		e := browserDisk{Name: d.name(v), Model: d.Model, Asleep: d.Asleep, Hours: count(d.Hours), Sectors: d.sectors(v)}
 		e.StateKey, e.State = d.state(v)
 		if !d.At.IsZero() {
 			e.At = v.Date(d.At)
@@ -127,6 +127,23 @@ func (b *browserUI) disksView(v browserView, now time.Time) *browserDisks {
 		out.Disks = append(out.Disks, e)
 	}
 	return out
+}
+
+// sectors is empty when the disk counts none, "0" when it lost none.
+func (d namedDisk) sectors(v browserView) string {
+	var parts []string
+	for _, c := range []struct {
+		n     *uint64
+		label string
+	}{{d.Replaced, "ersetzt"}, {d.Unreadable, "unlesbar"}} {
+		if c.n != nil && *c.n > 0 {
+			parts = append(parts, v.Number(int(*c.n))+" "+v.Text(c.label))
+		}
+	}
+	if len(parts) == 0 && (d.Replaced != nil || d.Unreadable != nil) {
+		return "0"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // detail says why a disk is not in order.

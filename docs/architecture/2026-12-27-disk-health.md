@@ -15,7 +15,7 @@
 - **Herkunft:** `smartmontools` und das vom Paket verlangte `smartmontools-selinux` kommen aus dem signierten Paketverzeichnis von Rocky BaseOS. Sie stehen mit SHA-256 in der Paketliste des Images. Die übrigen Pakete behalten ihre Fassung.
 - **Nur lesen:** Der Helfer nimmt keine Anfrage und kein Argument an. Er ruft `smartctl` mit festen Argumenten auf: Kennung, Urteil und Werte. Er startet keinen Selbsttest und schaltet nichts ein.
 - **Ruhende Platten** werden nicht geweckt. Ihre letzten Werte bleiben mit Zeitpunkt stehen.
-- **Anzeige:** Speicher zeigt je Platte Zustand, Modell, Temperatur, Betriebsstunden, ersetzte und unlesbare Sektoren und Verschleiß. Was eine Platte nicht meldet, bleibt ein Strich.
+- **Anzeige:** Speicher zeigt je Platte Zustand, Modell, Temperatur, defekte Sektoren (ersetzt und unlesbar), Betriebsstunden und Verschleiß. Was eine Platte nicht meldet, bleibt ein Strich.
 - **Zustand:** „Ausfall erwartet“ ist das Urteil der Platte selbst. „Auffällig“ heißt: ersetzte oder unlesbare Sektoren, oder die vorgesehene Lebensdauer ist verbraucht. Eine Temperaturgrenze gibt es nicht, weil sie je Modell verschieden ist.
 - **Meldung:** offener Punkt auf der Übersicht und Benachrichtigung „Platte auffällig“, einmal je Platte und Zustand.
 - Werte älter als zwei Stunden gelten nicht mehr. Fehlende Werte sind weder Alarm noch Entwarnung.

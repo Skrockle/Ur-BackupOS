@@ -50,9 +50,9 @@ func TestDisksPageOverviewAndDiagnostics(t *testing.T) {
 	view := ui.disksView(v, now)
 	var got []string
 	for _, d := range view.Disks {
-		got = append(got, strings.Join([]string{d.Name, d.StateKey, d.Temperature, d.Hours, d.Replaced, d.Unreadable, d.Worn}, "|"))
+		got = append(got, strings.Join([]string{d.Name, d.StateKey, d.Temperature, d.Hours, d.Sectors, d.Worn}, "|"))
 	}
-	want := "Disk s0|attention|34 °C||8|2|\nDisk s1|failed||21,034|||\nSystem disk|succeeded|34 °C|21,034||0|3 %\nOTHER||||||"
+	want := "Disk s0|attention|34 °C||8 replaced, 2 unreadable|\nDisk s1|failed||21,034||\nSystem disk|succeeded|34 °C|21,034|0|3 %\nOTHER|||||"
 	if strings.Join(got, "\n") != want || !view.Disks[0].Asleep || view.Disks[0].At == "" {
 		t.Fatalf("%s", strings.Join(got, "\n"))
 	}

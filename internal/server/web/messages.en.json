@@ -1317,9 +1317,12 @@
   "SMART-Werte, die jede Platte selbst meldet. Gelesen wird alle 30 Minuten. Ruhende Platten werden dafür nicht geweckt.": "SMART values that each disk reports itself. They are read every 30 minutes. Sleeping disks are not woken for this.",
   "Temperatur": "Temperature",
   "Betriebsstunden": "Operating hours",
-  "ruht": "asleep",
-  "Gelesen": "Read on",
+  "Ruht": "Asleep",
+  "Werte vom": "values from",
   "Keine Platte mit SMART-Werten.": "No disk with SMART values.",
   "Noch keine Werte.": "No values yet.",
-  "Wärmste Platte": "Warmest disk"
+  "Wärmste Platte": "Warmest disk",
+  "Defekte Sektoren": "Bad sectors",
+  "ersetzt": "replaced",
+  "unlesbar": "unreadable"
 }
