@@ -21,3 +21,9 @@ Go-Tests prüfen Rollen/Scopes, CSRF/Duplikate, Werteerhalt, Vorschau ohne Auftr
 ## Ergänzung vom 2. November: gespeicherte Auswahl im Detail
 
 Das bestehende Auftragsdetail liest die Restoreabsicht ausschließlich über `Store.RestoreRequest` mit frischer Objektberechtigung. Sichtbar werden Pointjob-ID mit Verweis auf sein bestehendes Detail, opake Ziel-ID, Anlagezeit in UTC und kanonische Pfade. Keine privaten Bindungsdigests oder Snapshotreferenzen. Dateipfade werden als escaped literaler Text ausgegeben, niemals durch den Übersetzungskatalog verändert. Ein historischer Restorejob ohne lesbare Absicht behält seine Statusansicht mit ausdrücklichem Verfügbarkeitshinweis; weder geratenes Ziel noch nachträgliche Absicht/Startautorität. Dies ist eine Metadatenansicht, kein neuer Grant oder nativer Abschlussbeleg.
+
+## Ergänzung vom 27. Dezember: Ablauf der v1-Oberfläche
+
+`GET /admin/restores/new` nimmt jetzt `source` oder `point`, beides öffentliche Kennungen. Sie wählen nur vor, was die Seite zeigt. Angeboten werden ausschließlich gelungene Backups, deren Plan ein Restoreziel im freigegebenen Bereich hat; andere Kennungen ergeben 404. Vorschau und Anlage prüfen Rechte, Stand und Ziel unverändert erneut, weitere Parameter und jeder Parameter an POST bleiben gesperrt.
+
+Die Seite ist ohne Restoreprofil und für Prüfer lesbar und nennt dann nur, welche Voraussetzung fehlt. POST bleibt für sie gesperrt. Dateipfade erscheinen weiterhin nicht in der URL. Ziel ist immer eine neue isolierte Zielbox; ursprünglicher Ort, anderer Rechner und Überschreiben aus dem Entwurf fehlen, weil es dafür keinen geprüften Owner gibt.

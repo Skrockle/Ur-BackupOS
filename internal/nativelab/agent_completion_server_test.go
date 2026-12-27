@@ -328,6 +328,31 @@ func testServerCompletion(t *testing.T, manifest bool, pool *s3AdapterlaufEnv) {
 	if len(data) != 1 || len(points) != 2 || final.Reference != data[0].ID || final.ExecutionID != offer.ExecutionID {
 		t.Fatalf("committed reference does not match the single data point: %+v data=%d all=%d", final, len(data), len(points))
 	}
+	// The engine's own summary of the point is what the job shows.
+	var measured []struct {
+		ID      string
+		Summary struct {
+			Total int64 `json:"total_bytes_processed"`
+			Added int64 `json:"data_added_packed"`
+			Files int64 `json:"total_files_processed"`
+		}
+	}
+	must(json.Unmarshal(repository("snapshots"), &measured))
+	inspection, e := state.OpenInspection(ctx, controllerDir)
+	must(e)
+	stored, e := inspection.Snapshot(ctx)
+	inspection.Close()
+	must(e)
+	for _, point := range measured {
+		if point.ID != final.Reference {
+			continue
+		}
+		got := stored.Jobs[0].Stats
+		if !got.Known() || got.Files == 0 || got.TotalBytes != point.Summary.Total || got.AddedBytes != point.Summary.Added || got.Files != point.Summary.Files {
+			t.Fatalf("job shows %+v, engine measured %+v", got, point.Summary)
+		}
+		t.Logf("measured: %+v", got)
+	}
 	if pool != nil {
 		if left, e := os.ReadDir(f.l.repo); e != nil || len(left) != 0 {
 			t.Fatal("repository data or channel left on the computer", e, left)

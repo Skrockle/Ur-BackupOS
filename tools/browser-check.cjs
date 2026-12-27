@@ -75,7 +75,7 @@ async function main() {
     checks.push('keyboard login and skip link; security headers; runtime colors');
 
     const areas = page.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
-    await expect(areas.getByRole('link')).toHaveText(['Übersicht', 'Rechner', 'Speicher', 'System']);
+    await expect(areas.getByRole('link')).toHaveText(['Übersicht', 'Rechner', 'Speicher', /^Wiederherstellen/, 'System']);
     await expect(areas.getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page');
     await areas.getByRole('link', { name: 'System', exact: true }).click();
     await expect(areas.getByRole('link', { name: 'System', exact: true })).toHaveAttribute('aria-current', 'true');
@@ -93,20 +93,18 @@ async function main() {
     const storageLink = areas.getByRole('link', { name: 'Speicher', exact: true });
     await storageLink.focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('heading', { name: 'Speicher', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: '12,0 GB von 20,0 GB frei' })).toBeVisible();
     await expect(storageLink).toHaveAttribute('aria-current', 'true');
     await expect(page.getByRole('navigation', { name: 'Seiten im Bereich Speicher' }).getByRole('link', { name: 'Speicher', exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('region', { name: 'Kapazität' })).toContainText('20,0 GB');
-    await expect(page.getByRole('region', { name: 'Geräte', exact: true })).toContainText('1 von 2 beobachtet');
-    await expect(page.getByRole('row', { name: /^1 Online .*Ersatzposition$/ })).toBeVisible();
-    await expect(page.getByRole('row', { name: /2 Fehlend/ })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Unabhängige Prüfung: Heal unvollständig');
+    await expect(page.locator('.figures')).toContainText('1 von 2');
+    await expect(page.getByRole('row', { name: /^Platte 1 Online, Ersatz/ })).toBeVisible();
+    await expect(page.getByRole('row', { name: /^Platte 2 Fehlend/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Poolprüfung', exact: true })).toContainText('Unabhängige Prüfung: Heal unvollständig');
     await expect(page.locator('main form')).toHaveCount(0);
     await accessibility(page, 'German dark storage');
     await choose(page, 'English');
-    await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Capacity' })).toContainText('20.0 GB');
-    await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Independent check found incomplete heal');
+    await expect(page.getByRole('heading', { level: 1, name: '12.0 GB of 20.0 GB free' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Pool check', exact: true })).toContainText('Independent check found incomplete heal');
     await choose(page, 'Light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.setViewportSize({ width: 390, height: 844 });
@@ -125,8 +123,9 @@ async function main() {
       const unavailable = await page.reload();
       assert.equal(unavailable.status(), 503);
       await expect(page.getByRole('alert')).toContainText('Storage observation unavailable');
-      await expect(page.getByRole('region', { name: 'Capacity' })).not.toContainText('20,000,000,000');
-      await expect(page.getByRole('region', { name: 'Heal', exact: true })).toContainText('Not independently checked');
+      await expect(page.getByRole('heading', { level: 1, name: 'Storage', exact: true })).toBeVisible();
+      await expect(page.locator('.bay')).toHaveCount(0);
+      await expect(page.getByRole('region', { name: 'Pool check', exact: true })).toContainText('Not independently checked');
     } finally {
       replaceObservation(observation);
     }

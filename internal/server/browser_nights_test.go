@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 // nightsFixture fills the store with a synthetic history: nine computers, a
@@ -36,6 +37,10 @@ func nightsFixture(t *testing.T, setup func(*Config)) *browserFixture {
 			o := state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: status, Quiescent: true}
 			if status == state.Committed {
 				o.Reference = strings.Repeat("a", 64)
+				if strings.HasPrefix(id, "file-01") || strings.HasPrefix(id, "erp-") {
+					end := at.Add(20 * time.Second).Unix()
+					o.Stats = &state.BackupStats{StartedAt: end - 4350, EndedAt: end, TotalBytes: 1_240_000_000_000, AddedBytes: 3_100_000_000, Files: 48211}
+				}
 			}
 			must(st.Resolve(ctx, c, at.Add(20*time.Second), o))
 			at = at.Add(10 * time.Minute)
@@ -44,8 +49,10 @@ func nightsFixture(t *testing.T, setup func(*Config)) *browserFixture {
 	start := now.AddDate(0, 0, -31)
 	run("alpha", start, state.Committed)
 	run("hidden", start.Add(time.Minute), state.Committed)
+	f.server.browser.localPlans = map[string]bool{"alpha": true}
 	names := []string{"db-01", "erp-buchhaltung", "file-01", "git-01", "mail-01", "nas-lager", "web-01"}
 	for i, id := range names {
+		f.server.browser.localPlans[id] = id != "mail-01" // not set up
 		must(st.CreateSource(ctx, state.Source{ID: id, Kind: "linux"}))
 		must(st.CreateTarget(ctx, state.Target{ID: id, Kind: "local"}))
 		must(st.CreatePolicy(ctx, state.Policy{ID: id, SourceID: id, TargetID: id}))
@@ -79,7 +86,7 @@ func TestOverviewPageShowsNightsWithTextAndLinks(t *testing.T) {
 	if code != 200 {
 		t.Fatal(code)
 	}
-	for _, want := range []string{" of 9 machines are protected", `href="/admin/jobs/detail?id=erp-buchhaltung-00"`, "erp-buchhaltung: 2× failed", "nas-lager: no backup since ", "web-01, ", "No data", `href="/admin/jobs/detail?id=file-01-now"`} {
+	for _, want := range []string{" of 9 machines are protected", `href="/admin/jobs/detail?id=erp-buchhaltung-00"`, "erp-buchhaltung: 2× failed", "nas-lager: no backup since ", "web-01, ", "No data", "Protected, 1.2 TB, 3.1 GB newly stored, 1 h 12 min", "Protected, size and duration unknown", `href="/admin/jobs/detail?id=file-01-now"`} {
 		if !strings.Contains(body, want) {
 			t.Error("missing", want)
 		}
@@ -102,8 +109,23 @@ func TestBrowserNightsLiveFixture(t *testing.T) {
 		t.Fatal("absolute manifest path required")
 	}
 	path := newStorageObservationFixturePath(t)
-	if err := os.WriteFile(path, []byte(storageFixtureJSON(time.Now().UTC().Truncate(time.Second), `[{"slot":1,"state":"online","replacement":false}]`, "")), 0600); err != nil {
+	f := nightsFixture(t, func(c *Config) { c.StorageObservationFile = path })
+	poolObservationFixture(t, f, path)
+	disks := []map[string]any{
+		poolTestDisk("SYSTEM0001", map[string]any{"children": []map[string]any{{"name": "sda1", "type": "part", "mountpoints": []string{"/"}}}}),
+		poolTestDisk("OLDLUKS001", map[string]any{"fstype": "crypto_LUKS", "uuid": "0a1b2c3d-0000-4000-8000-0123456789ab"}),
+	}
+	for i := range 8 {
+		disks = append(disks, poolTestDisk(fmt.Sprintf("FREE%04d", i), nil))
+	}
+	f.server.browser.diskObserver = fakeLsblk{lsblkJSON(t, disks...)}
+	spool := testsupport.TempDir(t)
+	if err := os.Chmod(spool, 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeLiveBrowserFixture(t, nightsFixture(t, func(c *Config) { c.StorageObservationFile = path }), manifest)
+	var err error
+	if f.server.browser.poolSpool, err = newPoolHandoff(spool, "/mnt/pool"); err != nil {
+		t.Fatal(err)
+	}
+	writeLiveBrowserFixture(t, f, manifest)
 }
