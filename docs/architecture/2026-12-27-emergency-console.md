@@ -16,7 +16,7 @@
 Ablauf:
 
 - `urbackupos-console` ersetzt die Anmeldeaufforderung auf `tty1` und `ttyS0`. Weitere Textkonsolen öffnen keine Anmeldung.
-- Das Menü zeigt Name, Adresse, Fingerabdrücke und ob der Dienst läuft. Der Hinweis der Ersteinrichtung bleibt wie bisher bis zum nächsten Neustart stehen.
+- Das Menü zeigt Name, Adresse, Fingerabdrücke und ob der Dienst läuft. Der Hinweis der Ersteinrichtung mit Einmalpasswort und Schlüssel steht darüber, bis ihn jemand dort als notiert löscht oder das Gerät neu startet.
 - Ohne Schlüssel: Netz auf DHCP, Neustart, Ausschalten, bei mehreren Adressen die Auswahl für die Ersteinrichtung. Wer am Gerät steht, kann auch den Stecker ziehen.
 - Mit Schlüssel: Administrator zurücksetzen und Firewall-Grundregel. Das Menü leitet aus der Eingabe den öffentlichen Teil ab und vergleicht ihn mit `/srv/ubos/rescue/recipient.txt`, die nur root ändern kann. Den Schlüssel speichert es nicht und gibt ihn nicht weiter.
 - Die Konsole hat US-Belegung. Eine Eingabe mit deutscher Tastatur (Y und Z vertauscht, anderer Bindestrich) erkennt das Menü ebenfalls; die Prüfsumme im Schlüssel verhindert Verwechslungen. Alle Auswahlen sind Ziffern.

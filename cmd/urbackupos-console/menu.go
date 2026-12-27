@@ -94,6 +94,9 @@ func (m *menu) round() bool {
 			open = append(open, choice{"Adresse fuer die Einrichtung waehlen / Choose the address for the setup", func() string { return m.setupAddress(found) }})
 		}
 	}
+	if _, err := os.Lstat(m.files.notice); err == nil {
+		open = append(open, choice{"Notiert: Anzeige oben loeschen / Noted: clear the notice above", m.forget})
+	}
 	m.screen(ready, found)
 	for i, c := range open {
 		m.say(" %d  %s", i+1, c.label)
@@ -122,8 +125,10 @@ func (m *menu) round() bool {
 
 func (m *menu) screen(ready bool, found []netip.Addr) {
 	fmt.Fprint(m.out, clear)
-	// The notice of the first start stays until the next restart.
-	if notice, err := spool.Read(m.files.notice, 8<<10); err == nil {
+	// The notice of the first start stays until somebody clears it here or the
+	// next restart. It already names address and fingerprints.
+	notice, noticeErr := spool.Read(m.files.notice, 8<<10)
+	if noticeErr == nil {
 		fmt.Fprint(m.out, string(notice))
 	} else {
 		m.say("==================== Ur-BackupOS ====================")
@@ -139,12 +144,12 @@ func (m *menu) screen(ready bool, found []netip.Addr) {
 		addresses = []string{"keine / none"}
 	}
 	m.say("Adresse / Address:  %s", strings.Join(addresses, ", "))
-	if ready {
+	if ready && noticeErr != nil {
 		url, certificate := m.web()
 		m.say("Weboberflaeche / Web console:  %s", url)
 		m.say("Zertifikat SHA-256 / Certificate SHA-256:\n  %s", certificate)
 		m.say("Server-CA SHA-256:\n  %s", fingerprint(filepath.Join(m.files.serverDir, "server-ca/ca.pem")))
-	} else {
+	} else if !ready {
 		m.say("Noch nicht eingerichtet / Not set up yet")
 	}
 	state, _ := m.systemctl("is-active", "urbackupos-server.service")
@@ -193,6 +198,18 @@ func printable(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// forget clears the notice with the recovery key. Whoever reads it later could
+// use the key here.
+func (m *menu) forget() string {
+	if !m.confirm("Einmalpasswort und Wiederherstellungsschluessel sind notiert? Sie werden nie wieder angezeigt.\nOne-time password and recovery key are written down? They are never shown again.") {
+		return ""
+	}
+	if os.Remove(m.files.notice) != nil {
+		return "Fehlgeschlagen. / Failed."
+	}
+	return "Geloescht. / Cleared."
 }
 
 func (m *menu) network() string {

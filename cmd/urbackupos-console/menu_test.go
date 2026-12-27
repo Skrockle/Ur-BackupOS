@@ -171,3 +171,17 @@ func TestSetupAsksForOneOfSeveralAddresses(t *testing.T) {
 		t.Fatal(string(text), l.ran)
 	}
 }
+
+func TestNoticeOfTheFirstStartCanBeCleared(t *testing.T) {
+	l := newLab(t, true)
+	if err := os.WriteFile(l.m.files.notice, []byte("GEHEIM\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if screen := l.types("5", ""); strings.Count(screen, "GEHEIM") != 2 {
+		t.Fatal("notice gone without confirmation")
+	}
+	screen := l.types("5", "1")
+	if _, after, _ := strings.Cut(screen, "Cleared"); strings.Contains(after, "GEHEIM") || strings.Count(screen, "GEHEIM") != 1 {
+		t.Fatal(screen)
+	}
+}
