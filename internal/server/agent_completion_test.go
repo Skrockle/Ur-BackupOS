@@ -230,7 +230,8 @@ func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
 	defer cancel()
 	recordTerminalEnded(t, store, fingerprint, claim, 1)
 	snapshotID := strings.Repeat("d", 64)
-	verifier := &fakeCompletionVerifier{verified: map[string]native.VerifiedAgentSnapshot{claim.ExecutionID: {SnapshotID: snapshotID, SnapshotDigest: strings.Repeat("e", 64)}}}
+	stats := state.BackupStats{StartedAt: 1798333200, EndedAt: 1798334070, TotalBytes: 5000, AddedBytes: 700, Files: 3}
+	verifier := &fakeCompletionVerifier{verified: map[string]native.VerifiedAgentSnapshot{claim.ExecutionID: {SnapshotID: snapshotID, SnapshotDigest: strings.Repeat("e", 64), Stats: stats}}}
 	service := &agentCompletionService{verifier: verifier, store: store, poll: 5 * time.Millisecond, operation: 2 * time.Second, lease: time.Second}
 	if err := service.start(ctx); err != nil {
 		t.Fatal(err)
@@ -250,6 +251,9 @@ func TestAgentCompletionServiceResolvesVerifiedAgentJob(t *testing.T) {
 	inventory, err := store.Inventory(ctx)
 	if err != nil || len(inventory) != 1 || inventory[0].State != "succeeded" || inventory[0].Reference != snapshotID {
 		t.Fatal("commit reference is not the verified snapshot", err, inventory)
+	}
+	if got := agentCompletionJobState(t, store, claim.ID).Stats; got != stats {
+		t.Fatalf("measured values lost: %+v", got)
 	}
 	// The verified commit released the resource locks.
 	if err := agentCompletionSecondClaim(t, store); err != nil {
