@@ -135,6 +135,10 @@ Zurückspielen nach [eigener Entscheidung](docs/architecture/2026-12-27-config-r
 
 Quelle: [Benachrichtigungen](docs/architecture/2026-12-27-notifications.md). Nur Administratoren. Passwort und Webhook-Adresse erscheinen nach dem Speichern nie wieder. Ein leeres Passwortfeld behält das gespeicherte, solange Server, Port und Benutzer gleich bleiben. Nach einem Fehler bleiben die übrigen Eingaben stehen. „Testnachricht gesendet“ bedeutet: Die Gegenseite hat die Nachricht angenommen. Kommt etwas nicht an, nennt die Seite die Ursache, und die Übersicht führt einen offenen Punkt.
 
+## Services contract
+
+Quelle: [Dienste](docs/architecture/2026-12-27-services-page.md). Nur Administratoren. Neustart nur für Verwaltung, Speicher und Uhrzeit. Bei Verwaltung und Speicher enden laufende Aufträge vorher; bis dahin lässt sich abbrechen. Es gibt immer nur einen offenen Neustart, egal ob Dienst, Update oder ganzes Gerät; die anderen Seiten verweisen darauf. Erfolg gilt erst, wenn der Dienst danach läuft.
+
 ## Local measurement contract
 
 Quelle: [Kapazität und Systemleistung](docs/architecture/2026-12-27-local-measurements.md). „Frei“ ist, was Backups noch belegen können, nach Abzug der Parität. Die Zahl kommt aus den Dateisystemen der Datenplatten und sagt nichts darüber, ob der Speicherdienst läuft. Die Übersicht führt „Speicher“ als Einrichtungsschritt, bis es einen Pool gibt.

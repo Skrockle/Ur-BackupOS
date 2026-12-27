@@ -49,6 +49,7 @@ type browserUI struct {
 	quota                  *quotaHandoff
 	network                *networkHandoff
 	power                  *powerHandoff
+	services               serviceReader
 	hostSetup              *hostHandoff
 	updates                *updateHandoff
 	restored               *restoredGate
@@ -93,6 +94,7 @@ type browserView struct {
 	Firewall                                                               *browserFirewallView
 	Network                                                                *browserNetworkView
 	Power                                                                  *browserPowerView
+	Services                                                               *browserServicesView
 	Update                                                                 *browserUpdateView
 	Config                                                                 *browserConfigView
 	Notify                                                                 *browserNotifyView
@@ -269,7 +271,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Overview = false
 		v.Identity = nil
 		v.Restore = nil
-		v.Update, v.Power, v.Config = nil, nil, nil
+		v.Update, v.Power, v.Config, v.Services = nil, nil, nil, nil
 		v.Headline = ""
 		b.render(w, status, v)
 	}
@@ -422,6 +424,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/power" || strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
 		b.powerPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == servicesPath || strings.HasPrefix(r.URL.Path, servicesPath+"/") {
+		b.servicesPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system/updates" || strings.HasPrefix(r.URL.Path, "/admin/system/updates/") {

@@ -501,6 +501,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				return nil, err
 			}
 			browser.updates, browser.power.updates = updates, updates
+			browser.services = readServices
 		}
 		if cfg.ConfigDir != "" || cfg.ConfigSpoolDir != "" {
 			if browser.config, err = newConfigHandoff(cfg.ConfigDir, cfg.ConfigSpoolDir, persistent, cfg.AgentPlans, browser.poolSpool); err != nil {

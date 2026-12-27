@@ -102,7 +102,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 | Updates mit zwei Slots | Zustandsmaschine, GRUB, Prüfung signierter Quellen für Entwicklungsstände | Helfer, der Slot B schreibt; Seite; Nachweis in qemu ([Entwurf](2026-12-27-system-updates.md)) |
 | Konfiguration sichern und zurückspielen | geprüfte Zustandssicherung im Code | [Herunterladen](2026-12-27-config-backup.md) und [Zurückspielen auf Ersatzgerät](2026-12-27-config-restore.md) umgesetzt, dazu automatische Kopien auf dem Gerät und im Pool |
 | [Benachrichtigungen](2026-12-27-notifications.md) per Mail und Webhook | nichts | Ziele, Regeln, Testnachricht, Zugangsdaten im Tresor |
-| Dienste | feste Units | Zustand anzeigen, Neustart aus fester Liste |
+| Dienste | feste Units | [Zustand anzeigen, Neustart aus fester Liste](2026-12-27-services-page.md) |
 | Messwerte, Temperatur, SMART | Seite, [Werte direkt aus dem Kernel](2026-12-27-local-measurements.md) | Temperatur und SMART; smartmontools ist nicht im Image |
 | Zertifikate | ACME per DNS-01, nur über Konfigurationsdatei | Seite, Ablaufanzeige, eigenes Zertifikat |
 | Rettungsbündel herunterladen | verschlüsselt, root-eigen unter `/srv/ubos/rescue` | Kopie über Helfer, Herunterladen mit erneutem zweiten Faktor |

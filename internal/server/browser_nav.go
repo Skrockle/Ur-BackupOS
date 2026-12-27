@@ -50,6 +50,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"network", v.CanManage, v.Text("Netzwerk"), "/admin/system/network"},
 			{"firewall", v.CanManage, v.Text("Firewall"), "/admin/setup/firewall"},
 			{"host", v.CanManage, v.Text("Name und Zeit"), "/admin/system/host"},
+			{"services", v.CanManage, v.Text("Dienste"), servicesPath},
 			{"power", v.CanManage, v.Text("Neustart"), "/admin/system/power"},
 			{"updates", v.CanManage, v.Text("Updates"), "/admin/system/updates"},
 			{"config", v.CanManage, v.Text("Konfiguration"), configPath},

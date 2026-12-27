@@ -1,5 +1,5 @@
 // urbackupos-power is the narrow privileged helper that restarts or powers off
-// the appliance. It runs only systemctl with fixed arguments.
+// the appliance or restarts one of three services. It runs only systemctl with fixed arguments.
 //
 //	urbackupos-power handle   (one request of the server)
 //
@@ -32,7 +32,11 @@ type host struct {
 }
 
 func systemctl(args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	limit := 20 * time.Second
+	if args[0] == "restart" { // stopping alone may take 90 seconds
+		limit = 3 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/systemctl", args...)
 	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LC_ALL=C"}
@@ -58,7 +62,9 @@ func run(args []string, h host, now time.Time, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "request: %s by %s\n", st.Action, st.Actor)
 		// The status goes first: afterwards the system is on its way down.
 		if err = h.write(st); err == nil {
-			if _, runErr := h.run("--no-block", action); runErr != nil {
+			if unit := hostpower.Unit(st.Action); unit != "" {
+				err = h.restart(unit, &st)
+			} else if _, runErr := h.run("--no-block", action); runErr != nil {
 				err = errors.New("the system did not accept the request")
 			}
 		}
@@ -72,6 +78,18 @@ func run(args []string, h host, now time.Time, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "error: status not written")
 	}
 	return 1
+}
+
+// restart waits for the service: "restart" also succeeds when a condition of
+// the unit keeps it from starting, so its state is asked for afterwards.
+func (h host) restart(unit string, st *hostpower.Status) error {
+	_, err := h.run("restart", unit)
+	out, _ := h.run("is-active", unit)
+	if err != nil || strings.TrimSpace(out) != "active" {
+		return errors.New("the service did not start")
+	}
+	st.State = hostpower.Done
+	return h.write(*st)
 }
 
 func (h host) write(st hostpower.Status) error {
