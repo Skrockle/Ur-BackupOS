@@ -127,3 +127,28 @@ func TestOpenRefusesOtherFiles(t *testing.T) {
 		t.Fatal("regular file accepted as a slot")
 	}
 }
+
+// Every copy of the image is its own appliance: the image names none, and a
+// slot without identity is never the source of an update.
+func TestImageHasNoMachineIdentity(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/image/build-image.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(script), "systemd-machine-id-setup\n")
+	empty, pack := strings.Index(rest, `: > "$root/etc/machine-id"`), strings.Index(rest, `" pack --slot`)
+	if !found || empty < 0 || pack < empty {
+		t.Fatal("the image keeps the identity of its build")
+	}
+	d, _ := fixture(t)
+	s, err := d.Inactive(slotswitch.SlotB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(d.Root, "etc/machine-id"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if d.ownFiles(s) == nil {
+		t.Fatal("copied an empty identity")
+	}
+}

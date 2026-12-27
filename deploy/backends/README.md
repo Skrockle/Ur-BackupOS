@@ -57,3 +57,7 @@ python3 scripts/verify-ap36-rustfs.py --fallback --binary /pfad/zum/1.0.5-ap36-b
 `--source` erwartet eine Git-Objektdatenbank mit dem Upstream-Basiscommit und prüft den Patch mit einem temporären Git-Index; Arbeitsbaum und regulärer Index werden nicht verändert. `--binary` prüft vor einer Ausführung die Größe und SHA-256 des vorhandenen Builds. Ein neu erzeugtes Binary darf nicht ohne neue Qualifikation oder Digestgleichheit verwendet werden. [Portierung und Rückfallgrenzen](../../docs/architecture/2026-11-30-rustfs-ap36-1.0.7-port.md) · [VM- und Vergleichsnachweise](../../docs/development/2026-11-30-ap36-rustfs-1.0.7-port.md).
 
 Für Versionskandidaten: [AP36-Prüfablauf für die Labor-VM](../../docs/development/rustfs-candidate-qualification.md).
+
+### Vormerkung für den nächsten RustFS-Neubau
+
+Im jetzigen Binary stehen Pfade des Baurechners (`/home/…`). Sie sind kein Geheimnis und kein Grund für einen eigenen Neubau. Der nächste ohnehin fällige Bau entfernt sie: `RUSTFLAGS` mit `--remap-path-prefix` für Quellbaum, `CARGO_HOME` und Rust-Toolchain, danach muss `strings rustfs | grep -c /home/` null ergeben. Der Digest ändert sich dadurch, also gehört die übliche Qualifikation dazu.
