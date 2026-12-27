@@ -168,6 +168,19 @@ func WriteSlotList(path string, slots []PoolSlot) error {
 	return nil
 }
 
+// PublishSlots writes the public slot list from the private pool file. If that
+// fails no list remains: an outdated one would name the wrong disks.
+func PublishSlots(poolFile, slotList string) error {
+	slots, err := ReadPoolFile(poolFile)
+	if err == nil {
+		err = WriteSlotList(slotList, slots)
+	}
+	if err != nil {
+		_ = os.Remove(slotList)
+	}
+	return err
+}
+
 func readSlotList(path string) ([]PoolSlot, error) {
 	info, err := os.Lstat(path)
 	if path == "" || errors.Is(err, os.ErrNotExist) {

@@ -50,3 +50,7 @@ Datenfluss und Schnittstellen:
   - Race-Lauf lokal nicht ausfuehrbar: auf der Sandbox fehlt ein C-Compiler (`-race requires cgo`). Die Race-Suite bleibt dem CI-Runner vorbehalten und ist hier nicht belegt.
 - Reduzierter Prozessnachweis im echten Server (Dispatch, mTLS-Offer, Erneuerung, Widerruf, Neustart, Laufgrenze): [Entwicklungsnachweis](../development/2026-12-03-agent-dispatch-native.md). Befund dort: Der Produktionsserver stellte dem Agenten kein Repositorysecret zu; geschlossen durch die [Grant-Entscheidung vom 4. Dezember](2026-12-04-agent-dispatch-grant.md).
 - Noch offen: nativer Laufzeitnachweis auf der Labor-VM, Aktivierung im Labor, unabhaengiger Prozessend-/Livenessbeleg, Produktrestore, Produktfreigabe. Die Entscheidung bleibt `vorlaeufig entschieden`, solange diese Punkte offen sind.
+
+## Nachtrag 27. Dezember 2026: Unterbrochene Sicherungen der Appliance-Pläne
+
+Für die Pläne der Appliance gilt „Reconciling wird nie erneut dispatcht“ nicht mehr: Hat der Server einer Ausführung den Repositoryzugang geschlossen, darf er ihren Auftrag freigeben und unter neuer Ausführungskennung wiederholen, höchstens drei Versuche. Entscheidung von Justus, Belege und Ablauf: [Unterbrochene Rechnersicherung](2026-12-27-agent-interrupted-backup.md). Das Profil `agent_dispatch` ohne Appliance-Pläne bleibt beim oben beschriebenen Verhalten.

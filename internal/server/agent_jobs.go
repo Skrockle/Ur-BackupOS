@@ -44,7 +44,7 @@ func serveAgentStatus(w http.ResponseWriter, r *http.Request, store *state.Store
 // execution the dispatch owner holds. Without the dispatch owner or a configured
 // vault identity the route is unavailable. Every refusal looks the same, so the
 // response reveals neither job state nor registration.
-func serveAgentGrant(w http.ResponseWriter, r *http.Request, store *state.Store, dispatch *agentDispatchService, fingerprint string) {
+func serveAgentGrant(w http.ResponseWriter, r *http.Request, store *state.Store, dispatch *agentDispatchService, agent, fingerprint string) {
 	var request agentwire.GrantRequest
 	if !readAgentJSON(w, r, store, &request) {
 		return
@@ -64,6 +64,7 @@ func serveAgentGrant(w http.ResponseWriter, r *http.Request, store *state.Store,
 	}
 	sealed, e := dispatch.grant(r.Context(), fingerprint, request)
 	if e != nil {
+		dispatch.asksAgain(agent, request)
 		denyIdentity(w, r, store, http.StatusForbidden)
 		return
 	}

@@ -134,7 +134,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		RuntimeDir:     cfg.Launcher.RuntimeDir,
 	}
 	if cfg.Launcher.Remote {
-		launcher.Remote, launcher.RemoteConfigSHA256 = client.Repository(), cfg.NativeConfigSHA256
+		launcher.Remote, launcher.RemoteConfigSHA256 = client.Repository, cfg.NativeConfigSHA256
 	}
 	runner, e := agentrun.New(agentrun.Config{
 		Poll: client.Poll,

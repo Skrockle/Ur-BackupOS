@@ -211,7 +211,7 @@ func TestAgentGrantRouteDeliversBoundedEnvelope(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/agent/grant", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		recorder := httptest.NewRecorder()
-		serveAgentGrant(recorder, request, f.store, f.service, f.fingerprint)
+		serveAgentGrant(recorder, request, f.store, f.service, "agent", f.fingerprint)
 		return recorder
 	}
 	data, err := json.Marshal(f.request())
@@ -245,7 +245,7 @@ func TestAgentGrantRouteDeliversBoundedEnvelope(t *testing.T) {
 		none := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/agent/grant", bytes.NewReader(data))
 		request.Header.Set("Content-Type", "application/json")
-		serveAgentGrant(none, request, f.store, nil, f.fingerprint)
+		serveAgentGrant(none, request, f.store, nil, "agent", f.fingerprint)
 		if none.Code != http.StatusNotFound {
 			t.Fatalf("grant without dispatch owner answered %d", none.Code)
 		}

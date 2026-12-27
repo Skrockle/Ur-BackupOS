@@ -22,13 +22,14 @@ type AgentCompletionCandidate struct {
 // the last durable observation to be exactly the terminal process-end report
 // ("ended"): a negative observation recorded in between must block the commit,
 // and so must silence — a progress-only or missing observation proves no
-// process end. Foreign-epoch or unreadable dispatch evidence fails closed as
-// well. The terminal observation admits; it never asserts the backend outcome.
+// process end. Unreadable dispatch evidence fails closed as well, and so does
+// a foreign epoch while the execution runs. A reconciling execution was
+// dispatched by an earlier server run; its claim is held by this one. The terminal observation admits; it never asserts the backend outcome.
 func checkedAgentCompletionObservation(ctx context.Context, db schemaReader, c Claim, epoch string) error {
 	var identity string
 	var sequence int64
 	var hash, payload string
-	if db.QueryRowContext(ctx, "SELECT identity_id,last_sequence,observation_hash,observation_json FROM agent_dispatches WHERE execution_id=? AND job_id=? AND policy_id=? AND owner_epoch=?", c.ExecutionID, c.ID, c.PolicyID, epoch).Scan(&identity, &sequence, &hash, &payload) != nil {
+	if db.QueryRowContext(ctx, "SELECT identity_id,last_sequence,observation_hash,observation_json FROM agent_dispatches WHERE execution_id=? AND job_id=? AND policy_id=? AND (owner_epoch=? OR ?)", c.ExecutionID, c.ID, c.PolicyID, epoch, c.Reconciling).Scan(&identity, &sequence, &hash, &payload) != nil {
 		return errDispatch
 	}
 	if !validID(identity) {
@@ -46,7 +47,8 @@ func checkedAgentCompletionObservation(ctx context.Context, db schemaReader, c C
 
 // AgentCompletionCandidates observes only existing agent dispatches whose
 // claims are currently held: running/reconciling state with a live lease, kind
-// backup, current owner epoch, dispatch row bound to the same job/policy, and
+// backup, current owner epoch (for a reconciling execution that of the claim,
+// so an ended backup is still checked after a restart), dispatch row bound to the same job/policy, and
 // the terminal process-end observation "ended" as the last report. Read
 // only: no outcome, lease or lock changes. Corrupted dispatch evidence fails
 // the whole observation instead of silently disappearing.
@@ -60,7 +62,7 @@ func (s *Store) AgentCompletionCandidates(ctx context.Context, now time.Time) ([
 		if tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending) != nil || pending != 0 {
 			return errDispatch
 		}
-		rows, e := tx.QueryContext(ctx, "SELECT "+claimColumns+",d.identity_id,d.last_sequence,d.observation_hash,d.observation_json FROM jobs j JOIN job_runs r ON r.job_id=j.id JOIN agent_dispatches d ON d.execution_id=r.execution_id AND d.job_id=j.id AND d.policy_id=j.policy_id WHERE r.state IN ('running','reconciling') AND r.kind='backup' AND r.claim_token!='' AND r.lease_until>? AND d.owner_epoch=? ORDER BY j.id LIMIT 8", now.UnixNano(), s.epoch)
+		rows, e := tx.QueryContext(ctx, "SELECT "+claimColumns+",d.identity_id,d.last_sequence,d.observation_hash,d.observation_json FROM jobs j JOIN job_runs r ON r.job_id=j.id JOIN agent_dispatches d ON d.execution_id=r.execution_id AND d.job_id=j.id AND d.policy_id=j.policy_id WHERE r.state IN ('running','reconciling') AND r.kind='backup' AND r.claim_token!='' AND r.lease_until>? AND r.owner_epoch=? AND (d.owner_epoch=r.owner_epoch OR r.state='reconciling') ORDER BY j.id LIMIT 8", now.UnixNano(), s.epoch)
 		if e != nil {
 			return errDispatch
 		}
