@@ -4,7 +4,6 @@ package nativelab
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
@@ -12,7 +11,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,6 +23,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/objectrepo"
+	"ur-backupos/internal/repochannel"
 	"ur-backupos/internal/s3sign"
 )
 
@@ -56,21 +55,16 @@ func serveObjectRepo(t *testing.T, repository *objectrepo.Repository, access obj
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "native.sock")
-	listener, e := net.Listen("unix", socket)
+	channel, e := repochannel.Open(dir, repository.Handler(access))
 	if e != nil {
 		t.Fatal(e)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- repository.Serve(ctx, listener, access) }()
 	t.Cleanup(func() {
-		cancel()
-		if e := <-done; e != nil {
+		if e := channel.Close(); e != nil {
 			t.Error(e)
 		}
 	})
-	return "rest:http+unix://" + socket + ":/"
+	return repochannel.Address(dir)
 }
 
 // objectResticTry runs the pinned engine without any S3 credential.

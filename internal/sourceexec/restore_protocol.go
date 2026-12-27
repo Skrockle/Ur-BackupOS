@@ -13,6 +13,7 @@ import (
 	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/literalpaths"
+	"ur-backupos/internal/repochannel"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -36,9 +37,6 @@ type RestorePlan struct {
 	// the private read channel and an empty lock directory, no repository data.
 	Channel bool `json:"channel,omitempty"`
 }
-
-// RestoreChannelName is the fixed socket name inside the repository role.
-const RestoreChannelName = "native.sock"
 
 func restoreDigest(value string) bool {
 	decoded, err := hex.DecodeString(value)
@@ -91,7 +89,7 @@ func DecodeRestorePlan(data []byte, now time.Time) (RestorePlan, error) {
 func restoreArguments(p RestorePlan) []string {
 	repository := "/repository"
 	if p.Channel {
-		repository = "rest:http+unix:///repository/" + RestoreChannelName + ":/"
+		repository = repochannel.Address("/repository")
 	}
 	args := []string{"restic", "--repo", repository, "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "restore", p.SnapshotID + ":" + p.SourceRoot, "--target", "/target", "--verify", "--overwrite", "never"}
 	if p.Format == 2 && !(len(p.Paths) == 1 && p.Paths[0] == ".") {

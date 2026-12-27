@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/repochannel"
 )
 
 func restoreTestPlan() RestorePlan {
@@ -152,7 +153,7 @@ func channelRole(t *testing.T, objects map[string]string) inherited {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() { held.Close() })
-	path := fmt.Sprintf("/proc/self/fd/%d/%s", held.Fd(), RestoreChannelName)
+	path := fmt.Sprintf("/proc/self/fd/%d/%s", held.Fd(), repochannel.Name)
 	listener, e := net.Listen("unix", path)
 	if e != nil {
 		t.Fatal(e)
@@ -184,7 +185,7 @@ func TestRestoreChannelBindsConfigurationAndSnapshot(t *testing.T) {
 	p := restoreTestPlan()
 	p.Channel, p.NativeConfigSHA256, p.SnapshotID = true, digest("config"), digest("snapshot")
 	snapshot := "/snapshots/" + p.SnapshotID
-	if !channelMatches(p, channelRole(t, map[string]string{"/config": "config", snapshot: "snapshot"})) {
+	if !restoreChannelMatches(p, channelRole(t, map[string]string{"/config": "config", snapshot: "snapshot"})) {
 		t.Fatal("bound repository refused")
 	}
 	for name, objects := range map[string]map[string]string{
@@ -193,7 +194,7 @@ func TestRestoreChannelBindsConfigurationAndSnapshot(t *testing.T) {
 		"missing snapshot":      {"/config": "config"},
 		"oversized snapshot":    {"/config": "config", snapshot: strings.Repeat("x", 2<<20+1)},
 	} {
-		if channelMatches(p, channelRole(t, objects)) {
+		if restoreChannelMatches(p, channelRole(t, objects)) {
 			t.Error("accepted", name)
 		}
 	}
@@ -204,7 +205,11 @@ func TestRestoreChannelBindsConfigurationAndSnapshot(t *testing.T) {
 	defer empty.Close()
 	var f inherited
 	f.files[7] = empty
-	if channelMatches(p, f) {
+	if restoreChannelMatches(p, f) {
 		t.Fatal("missing channel accepted")
 	}
+}
+
+func restoreChannelMatches(p RestorePlan, f inherited) bool {
+	return channelMatches(f, channelObject{"config", p.NativeConfigSHA256, 64 << 10}, channelObject{"snapshots/" + p.SnapshotID, p.SnapshotID, 2 << 20})
 }

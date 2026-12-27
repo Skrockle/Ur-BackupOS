@@ -63,7 +63,12 @@ func protectAgentCompletion(cfg Config, c AgentCompletionJobs, store *state.Stor
 	}
 	roots := []string{c.RuntimeDirectory}
 	for _, b := range c.Bindings {
-		roots = append(roots, b.RepositoryPath)
+		if b.RepositoryPath != "" {
+			roots = append(roots, b.RepositoryPath)
+		}
+		if b.CACertPath != "" {
+			protected = append(protected, b.CACertPath)
+		}
 	}
 	for _, root := range roots {
 		canonical, err := filepath.EvalSymlinks(root)

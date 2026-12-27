@@ -85,6 +85,18 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 			json.NewEncoder(w).Encode(agentwire.GrantResponse{Format: 1, Envelope: []byte("sealed-envelope")})
 			return
 		}
+		if strings.HasPrefix(r.URL.Path, "/rest/") {
+			if r.URL.Path == "/rest/v1/repositories/repo/snapshots/" {
+				w.Header().Set("Location", "/redirect-target")
+				w.WriteHeader(302)
+				return
+			}
+			if r.URL.Path != "/rest/v1/repositories/repo/config" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Range") != "bytes=0-1" {
+				t.Error("unexpected repository request", r.URL.Path)
+			}
+			w.Write([]byte("object"))
+			return
+		}
 		if r.URL.Path != "/api/v1/agent/offers" {
 			t.Error("unexpected controller path")
 		}
@@ -137,6 +149,28 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	beforeForeign := calls.Load()
 	if _, e = client.Grant(context.Background(), foreignOffer); e == nil || calls.Load() != beforeForeign {
 		t.Fatal("foreign offer requested a grant")
+	}
+	// The repository handler reaches only the bound repository and hands no
+	// local header, query or redirect on.
+	object := func(target string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", target, nil)
+		for _, name := range []string{"Authorization", "Cookie", "Forwarded", "X-Forwarded-For"} {
+			r.Header.Set(name, "local")
+		}
+		r.Header.Set("Range", "bytes=0-1")
+		w := httptest.NewRecorder()
+		client.Repository().ServeHTTP(w, r)
+		return w
+	}
+	if w := object("/config"); w.Code != 200 || w.Body.String() != "object" {
+		t.Fatal("bound repository object not delivered", w.Code)
+	}
+	if w := object("/snapshots/"); w.Code != 502 || w.Header().Get("Location") != "" {
+		t.Fatal("repository redirect passed on", w.Code)
+	}
+	beforeQuery := calls.Load()
+	if w := object("/config?create=true"); w.Code != 404 || calls.Load() != beforeQuery {
+		t.Fatal("ambiguous repository request sent", w.Code)
 	}
 	// The public API shares the actual encrypted-PKI mTLS transport, caps
 	// concurrent monitors, and releases slots after caller cancellation.
@@ -213,6 +247,9 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	}
 	if _, e = client.Poll(context.Background()); e == nil {
 		t.Fatal("closed client reused")
+	}
+	if w := object("/config"); w.Code != 502 {
+		t.Fatal("closed client still reaches the repository", w.Code)
 	}
 	bad := cfg
 	bad.ControllerURL = "https://user:password@localhost/"

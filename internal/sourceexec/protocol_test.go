@@ -52,6 +52,31 @@ func TestBoundedLauncherPlanAndLiteralArguments(t *testing.T) {
 	}
 }
 
+func TestChannelPlanNamesOnlyThePrivateSocket(t *testing.T) {
+	p := testPlan(t)
+	p.Instance = strings.Repeat("b", 32)
+	p.ChannelConfigSHA256 = strings.Repeat("c", 64)
+	raw, e := json.Marshal(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = DecodePlan(raw, time.Now()); e != nil {
+		t.Fatal(e)
+	}
+	for _, args := range [][]string{arguments(p), manifestArguments(p)} {
+		if args[1] != "--repo" || args[2] != "rest:http+unix:///proc/self/fd/7/native.sock:/" {
+			t.Fatal("channel plan names another repository", args[2])
+		}
+	}
+	for _, digest := range []string{"c", strings.Repeat("C", 64), strings.Repeat("c", 63) + "/"} {
+		p.ChannelConfigSHA256 = digest
+		raw, _ = json.Marshal(p)
+		if _, e = DecodePlan(raw, time.Now()); e == nil {
+			t.Fatal("invalid channel digest accepted", digest)
+		}
+	}
+}
+
 func TestHeartbeatCannotSwitchExecutionRewindOrSkip(t *testing.T) {
 	p := testPlan(t)
 	h := Heartbeat{Format: 1, ExecutionID: p.Offer.ExecutionID, Sequence: 2, LeaseUntil: p.Offer.LeaseUntil.Add(time.Second)}

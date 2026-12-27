@@ -12,6 +12,7 @@ import (
 	"ur-backupos/internal/backuptags"
 	"ur-backupos/internal/literalpaths"
 	"ur-backupos/internal/processwatch"
+	"ur-backupos/internal/repochannel"
 	"ur-backupos/internal/sourcemanifest"
 	"ur-backupos/internal/sourceprofile"
 	"ur-backupos/internal/strictjson"
@@ -35,7 +36,19 @@ type Plan struct {
 	// repository identity. It attributes the manifest only; the launcher never
 	// learns or checks it against the repository.
 	NativeRepositoryID string `json:"native_repository_id,omitempty"`
+	// ChannelConfigSHA256 marks a network repository: the repository role holds
+	// only a private channel, whose configuration object must have this digest.
+	ChannelConfigSHA256 string `json:"channel_config_sha256,omitempty"`
 }
+
+// repositoryAddress names the repository role; it never carries an endpoint.
+func repositoryAddress(p Plan) string {
+	if p.ChannelConfigSHA256 != "" {
+		return repochannel.Address("/proc/self/fd/7")
+	}
+	return "/proc/self/fd/7"
+}
+
 type Heartbeat = processwatch.Heartbeat
 
 func DecodePlan(data []byte, now time.Time) (Plan, error) {
@@ -44,6 +57,9 @@ func DecodePlan(data []byte, now time.Time) (Plan, error) {
 		return Plan{}, ErrPlan
 	}
 	if p.NativeRepositoryID != "" && !nativeRepositoryID(p.NativeRepositoryID) {
+		return Plan{}, ErrPlan
+	}
+	if p.ChannelConfigSHA256 != "" && !restoreDigest(p.ChannelConfigSHA256) {
 		return Plan{}, ErrPlan
 	}
 	if p.Instance != "" {
@@ -84,7 +100,7 @@ func manifestBinding(p Plan) sourcemanifest.Binding {
 // manifestArguments backs up only the private manifest file, relative to the
 // runtime working directory, with the execution tags plus the manifest role.
 func manifestArguments(p Plan) []string {
-	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}
+	args := []string{"restic", "--repo", repositoryAddress(p), "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}
 	tags, _ := backuptags.NewManifest(p.Instance, p.Offer.PolicyID, p.Offer.JobID, p.Offer.ExecutionID)
 	for _, tag := range tags {
 		args = append(args, "--tag", tag)
@@ -104,7 +120,7 @@ func literalPattern(path string) string {
 	return literalpaths.LiteralPattern(filepath.ToSlash(path))
 }
 func arguments(p Plan) []string {
-	args := []string{"restic", "--repo", "/proc/self/fd/7", "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}
+	args := []string{"restic", "--repo", repositoryAddress(p), "--password-file", "/proc/self/fd/5", "--json", "--no-cache", "backup", "--host", p.Profile.SourceID}
 	if p.Instance == "" {
 		args = append(args, "--tag", "urbackupos-source-v1", "--tag", "urbackupos-execution:"+p.Offer.ExecutionID)
 	} else {

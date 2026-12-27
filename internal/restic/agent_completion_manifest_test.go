@@ -27,7 +27,7 @@ func TestAgentManifestRejectsScopeBeforeNativeOperation(t *testing.T) {
 	}{
 		{name: "local control", want: ErrUnavailable},
 		{name: "REST", backend: "rest", want: ErrIdentity},
-		{name: "S3", backend: "s3", want: ErrIdentity},
+		{name: "S3", backend: "s3", want: ErrUnavailable},
 		{name: "old format", alter: func(b *sourcemanifest.Binding) { b.Format = 1 }, want: ErrIdentity},
 		{name: "count differs", alter: func(b *sourcemanifest.Binding) { b.Entries = 2 }, want: ErrIdentity},
 		{name: "foreign instance", alter: func(b *sourcemanifest.Binding) { b.Instance = strings.Repeat("d", 32) }, want: ErrIdentity},

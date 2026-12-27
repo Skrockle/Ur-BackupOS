@@ -27,6 +27,7 @@ const MaxObjectBytes int64 = 64 << 20
 
 type Binding struct{ SourceID, RepositoryID string }
 type Gateway struct {
+	backends   map[string]http.Handler
 	socket     string
 	socketInfo os.FileInfo
 	bindings   map[string]Binding
@@ -74,8 +75,66 @@ func New(socket string, bindings []Binding) (*Gateway, error) {
 		}}
 	return g, nil
 }
-func (g *Gateway) Close() { g.cancel(); g.transport.CloseIdleConnections() }
+
+// Backend is one appliance-side repository behind the gateway. Its handler
+// receives only "/config", "/<kind>/" and "/<kind>/<id>" of that repository.
+type Backend struct {
+	Binding
+	Handler http.Handler
+}
+
+// NewBackends serves repositories from handlers inside this process instead
+// of a separate native service. The caller owns and closes the backends.
+func NewBackends(backends []Backend) (*Gateway, error) {
+	if len(backends) < 1 || len(backends) > 32 {
+		return nil, errors.New("invalid native bindings")
+	}
+	g := &Gateway{backends: map[string]http.Handler{}, bindings: map[string]Binding{}, inflight: make(chan struct{}, 16)}
+	for _, b := range backends {
+		if !identifiers.Valid(b.SourceID) || !identifiers.Valid(b.RepositoryID) || b.Handler == nil {
+			return nil, errors.New("invalid native binding")
+		}
+		if _, exists := g.bindings[b.RepositoryID]; exists {
+			return nil, errors.New("duplicate native repository")
+		}
+		g.bindings[b.RepositoryID], g.backends[b.RepositoryID] = b.Binding, b.Handler
+	}
+	g.ctx, g.cancel = context.WithCancel(context.Background())
+	return g, nil
+}
+func (g *Gateway) Close() {
+	g.cancel()
+	if g.transport != nil {
+		g.transport.CloseIdleConnections()
+	}
+}
+
+// acquire takes one transfer slot. Several computers may legitimately exceed
+// the budget of in-process backends for a moment, so those requests wait.
+func (g *Gateway) acquire(ctx context.Context) bool {
+	select {
+	case g.inflight <- struct{}{}:
+		return true
+	default:
+	}
+	if g.backends == nil {
+		return false
+	}
+	timer := time.NewTimer(time.Minute)
+	defer timer.Stop()
+	select {
+	case g.inflight <- struct{}{}:
+		return true
+	case <-ctx.Done():
+	case <-g.ctx.Done():
+	case <-timer.C:
+	}
+	return false
+}
 func (g *Gateway) socketCurrent() bool {
+	if g.backends != nil {
+		return true
+	}
 	info, e := os.Lstat(g.socket)
 	return e == nil && info.Mode()&os.ModeSocket != 0 && privatefs.PrivateOwned(info) && os.SameFile(info, g.socketInfo)
 }
@@ -181,13 +240,11 @@ func (g *Gateway) ServeAgent(w http.ResponseWriter, r *http.Request, principal a
 		http.Error(w, "native backend unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	select {
-	case g.inflight <- struct{}{}:
-		defer func() { <-g.inflight }()
-	default:
+	if !g.acquire(r.Context()) {
 		http.Error(w, "native backend busy", http.StatusServiceUnavailable)
 		return
 	}
+	defer func() { <-g.inflight }()
 	// The shared management server has short default body/write deadlines.
 	// Only an authorized bounded native request receives its longer IO window.
 	deadline := time.Now().Add(5 * time.Minute)
@@ -204,6 +261,17 @@ func (g *Gateway) ServeAgent(w http.ResponseWriter, r *http.Request, principal a
 	defer stop()
 	r = r.Clone(ctx)
 	r.Body = http.MaxBytesReader(w, r.Body, MaxObjectBytes)
+	if g.backends != nil {
+		// Only native protocol inputs reach the backend, as with the proxy.
+		inner := &http.Request{Method: r.Method, URL: &url.URL{Path: "/" + suffix}, Proto: r.Proto, ProtoMajor: r.ProtoMajor, ProtoMinor: r.ProtoMinor, Header: make(http.Header), Body: r.Body, ContentLength: r.ContentLength, Host: "native.invalid"}
+		for _, name := range []string{"Accept", "Range"} {
+			if value := r.Header.Get(name); value != "" {
+				inner.Header.Set(name, value)
+			}
+		}
+		g.backends[id].ServeHTTP(w, inner.WithContext(ctx))
+		return
+	}
 	proxy := &httputil.ReverseProxy{Transport: g.transport, ErrorLog: log.New(io.Discard, "", 0),
 		Rewrite: func(p *httputil.ProxyRequest) {
 			p.SetURL(&url.URL{Scheme: "http", Host: "native.invalid"})
