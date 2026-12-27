@@ -7,10 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 
+	"ur-backupos/internal/objectrepo"
 	"ur-backupos/internal/restic"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
@@ -236,5 +238,28 @@ func TestSourcePolicyScopesPrefix(t *testing.T) {
 	}
 	if strings.Contains(doc, `"arn:aws:s3:::b/*"`) || strings.Contains(doc, "DeleteBucket") || strings.Contains(doc, "PutBucket") {
 		t.Fatalf("policy too wide: %s", doc)
+	}
+}
+
+// The console creates a repository below one of the fixed prefixes. Its locks
+// must be removable, everything else in the bucket stays append-only.
+func TestSourcePolicyReleasesOnlyLocksOfCreatedRepositories(t *testing.T) {
+	var doc struct {
+		Statement []struct{ Action, Resource []string }
+	}
+	if e := json.Unmarshal(SourcePolicy("b", ""), &doc); e != nil {
+		t.Fatal(e)
+	}
+	want := []string{"arn:aws:s3:::b/locks/*"}
+	for _, prefix := range objectrepo.CreatedPrefixes() {
+		want = append(want, "arn:aws:s3:::b/"+prefix+"/locks/*")
+	}
+	if len(want) != 6 || !slices.Equal(doc.Statement[2].Resource, want) {
+		t.Fatal(doc.Statement[2].Resource)
+	}
+	for _, s := range doc.Statement[:2] {
+		if slices.Contains(s.Action, "s3:DeleteObject") {
+			t.Fatal("delete outside the locks")
+		}
 	}
 }

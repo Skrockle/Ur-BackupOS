@@ -1,0 +1,27 @@
+# Agent eines Linux-Rechners. Der Name nach dem @ ist der Benutzer, dem die
+# gesicherten Dateien gehoeren; als root verweigert der Launcher die Arbeit.
+# Einrichtung: deploy/agent/README.md
+[Unit]
+Description=Ur-BackupOS agent (%i)
+After=network-online.target local-fs.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/urbackupos-agent/agent.json
+
+[Service]
+Type=simple
+User=%i
+ExecStart=/usr/libexec/urbackupos/urbackupos-agent --config /var/lib/urbackupos-agent/agent.json
+Restart=always
+RestartSec=30s
+# Der Agent wartet beim Beenden auf seinen Unterprozess.
+TimeoutStopSec=60s
+UMask=0077
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+# Bewusst keine Mount-Optionen (ProtectSystem, PrivateTmp): Der Launcher prueft
+# Verzeichnisse und Mounts der Quelle selbst.
+
+[Install]
+WantedBy=multi-user.target

@@ -1,11 +1,85 @@
 package server
 
 import (
+	"crypto/tls"
 	"crypto/x509"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
+
+// separateConsole is a server whose console has its own listener; the session
+// belongs to its administrator. f.URL is the console, api the agents' address.
+func separateConsole(t *testing.T, change func(*Config)) (f *browserFixture, s catalogBrowserSession, api string) {
+	t.Helper()
+	web := freeLoopback(t)
+	f = browserFixtureWithConfig(t, false, false, func(c *Config) {
+		c.WebListen, c.BrowserOrigin = web, "https://"+web
+		c.TestPasswordLogin = &TestPasswordLogin{Username: "admin", Password: "s3cret-test", ClientFingerprint: c.Clients[0].Fingerprint}
+		if change != nil {
+			change(c)
+		}
+	})
+	api, f.URL = strings.TrimPrefix(f.URL, "https://"), "https://"+web
+	roots := x509.NewCertPool()
+	roots.AppendCertsFromPEM(f.ca.certPEM)
+	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}
+	t.Cleanup(tr.CloseIdleConnections)
+	s.client = &http.Client{Transport: tr, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var res *http.Response
+	var err error
+	for i := 0; i < 50; i++ {
+		r, _ := http.NewRequest("POST", f.URL+"/admin/login", strings.NewReader(url.Values{"username": {"admin"}, "password": {"s3cret-test"}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", f.URL)
+		if res, err = s.client.Do(r); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err != nil || res.StatusCode != 303 {
+		t.Fatal("login on web listener", err)
+	}
+	res.Body.Close()
+	s.cookies = res.Cookies()
+	for _, c := range s.cookies {
+		if c.Name == csrfCookieName {
+			s.csrf = c.Value
+		}
+	}
+	return f, s, api
+}
+
+// The agent interface does not exist on the console's listener.
+func TestAgentConfigUsesTheAgentListener(t *testing.T) {
+	f, admin, api := separateConsole(t, nil)
+	fresh := issue(t, &f.ca, 90, x509.ExtKeyUsageClientAuth, false)
+	code, body := catalogBrowserCall(t, f, admin, "POST", "/admin/agents/connect", url.Values{"csrf": {admin.csrf}, "source": {"hidden"}, "target": {"hidden"}, "certificate": {string(fresh.certPEM)}})
+	if code != 200 || !strings.Contains(body, "https://"+api+"/api/v1/identities/enroll") || !strings.Contains(body, "&#34;controller_urls&#34;: [\n    &#34;https://"+api+"&#34;") || strings.Contains(body, "https://"+strings.TrimPrefix(f.URL, "https://")) {
+		t.Fatal("agent sent to the console listener", code)
+	}
+}
+
+// Without a server CA the certificate itself is the anchor. One that agents
+// would refuse gives no token and no configuration, only its reason.
+func TestAgentInvitationNeedsAUsableServerCertificate(t *testing.T) {
+	f, admin, _ := separateConsole(t, nil)
+	fresh := issue(t, &f.ca, 90, x509.ExtKeyUsageClientAuth, false)
+	invite := func() (int, string) {
+		return catalogBrowserCall(t, f, admin, "POST", "/admin/agents/connect", url.Values{"csrf": {admin.csrf}, "source": {"hidden"}, "target": {"hidden"}, "certificate": {string(fresh.certPEM)}})
+	}
+	good := f.server.browser.agentEndpoint
+	f.server.browser.agentEndpoint = func(now time.Time) (AgentEndpoint, error) { return good(now.Add(20 * 365 * 24 * time.Hour)) }
+	if code, body := invite(); code != 503 || !strings.Contains(body, "would refuse the certificate") || strings.Contains(body, "/enroll") {
+		t.Fatal("unusable certificate not shown", code)
+	}
+	f.server.browser.agentEndpoint = good
+	if code, body := invite(); code != 200 || !strings.Contains(body, "BEGIN CERTIFICATE") {
+		t.Fatal("old appliance cannot invite", code)
+	}
+}
 
 func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
 	f := liveBrowserFixture(t)

@@ -168,6 +168,12 @@ func (v browserView) Status(state string) string {
 		return v.Text("Fehlgeschlagen")
 	case "succeeded":
 		return v.Text("Abgeschlossen")
+	case "active":
+		return v.Text("Aktiv")
+	case "pending":
+		return v.Text("Einladung offen")
+	case "revoked":
+		return v.Text("Widerrufen")
 	}
 	return state
 }

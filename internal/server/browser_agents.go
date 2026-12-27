@@ -19,10 +19,12 @@ type browserAgentsView struct {
 	Certificate       string
 	ID, Token, Expiry string
 	Command           string
-	Config            string
+	Config, ServerCA  string
 	policies          []state.Policy
 	Agents            []browserAgent
 	Plans             *browserPlansView
+	Computers         *browserComputersView // the page that sets one up
+	CanSetup          bool
 }
 
 type browserAgent struct{ ID, Source, Target, State string }
@@ -75,6 +77,7 @@ func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c s
 			}
 		}
 	}
+	view.CanSetup = b.computers != nil
 	if b.plans != nil {
 		view.Plans = plansView(v, b.plans.status())
 	}
@@ -99,6 +102,10 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 			return http.StatusConflict, "Das Zertifikat gehört bereits zu einer festen Identität."
 		}
 	}
+	endpoint, err := b.agentEndpoint(now)
+	if err != nil {
+		return computerError(errAgentEndpoint)
+	}
 	p := access.Principal{ID: id, Role: access.Agent, SourceIDs: []string{view.Source}, RepositoryIDs: []string{view.Target}}
 	token, err := b.store.InviteIdentity(r.Context(), p, cert, now)
 	if err != nil {
@@ -110,15 +117,16 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 		expiry = cert.NotAfter()
 	}
 	view.Expiry = v.Date(expiry)
-	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.host + "/api/v1/identities/enroll"
-	view.Config = b.agentConfigTemplate(id, view)
+	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' " + endpoint.URLs[0] + "/api/v1/identities/enroll"
+	view.ServerCA = string(endpoint.ServerCAPEM)
+	view.Config = b.agentConfigTemplate(id, endpoint.URLs, view)
 	return http.StatusOK, ""
 }
 
 // agentConfigTemplate is the protected local agent configuration with
 // everything the console knows filled in. Paths and values that only exist on
 // the agent machine stay marked placeholders; no secret is part of it.
-func (b *browserUI) agentConfigTemplate(id string, view *browserAgentsView) string {
+func (b *browserUI) agentConfigTemplate(id string, urls []string, view *browserAgentsView) string {
 	policies := []string{}
 	for _, p := range view.policies {
 		if p.SourceID == view.Source && p.TargetID == view.Target {
@@ -127,7 +135,7 @@ func (b *browserUI) agentConfigTemplate(id string, view *browserAgentsView) stri
 	}
 	const dir = "/etc/urbackupos-agent/"
 	cfg := map[string]any{
-		"controller_url":       "https://" + b.host,
+		"controller_urls":      urls,
 		"server_ca_file":       dir + "server-ca.pem",
 		"client_ca_file":       dir + "client-ca.pem",
 		"request_directory":    dir + "request",
