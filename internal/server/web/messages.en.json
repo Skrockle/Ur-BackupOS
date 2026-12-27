@@ -999,5 +999,9 @@
   "Administrator oder Backup-Operator nötig": "Administrator or backup operator required",
   "Entsteht beim Einrichten eines Rechners": "Created when a computer is set up",
   "Backup mit Restoreziel": "Backup with a restore destination",
-  "Kein Backup gehört zu einem Restoreziel Ihres Bereichs": "No backup belongs to a restore destination in your scope"
+  "Kein Backup gehört zu einem Restoreziel Ihres Bereichs": "No backup belongs to a restore destination in your scope",
+  "Rechner und Seiten suchen": "Search machines and pages",
+  "Strg K": "Ctrl K",
+  "Treffer": "Results",
+  "Nichts gefunden": "Nothing found"
 }

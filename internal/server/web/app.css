@@ -49,13 +49,26 @@ main:focus-visible{outline:0}
 .areas .short{display:none}
 .bar-tools{display:flex;align-items:center;gap:8px;margin-left:auto}
 .bar-tools form{margin:0}
-.bar-tools form button,.display-settings>summary{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid rgb(255 255 255/.45);background:none;color:inherit;font-weight:500;white-space:nowrap;cursor:pointer}
-.bar-tools form button:hover,.display-settings>summary:hover,.display-settings[open]>summary{background:rgb(255 255 255/.14);filter:none}
+.find,.bar-tools form button,.display-settings>summary{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid rgb(255 255 255/.45);background:none;color:inherit;font-weight:500;white-space:nowrap;cursor:pointer}
+.find:hover,.bar-tools form button:hover,.display-settings>summary:hover,.display-settings[open]>summary{background:rgb(255 255 255/.14);filter:none}
 .stage h1{padding:26px 0 28px;max-width:20em}
 .pages{display:flex;flex-wrap:wrap;gap:0 28px}
 .pages a{display:flex;align-items:center;min-height:44px;color:var(--color-field-muted);text-decoration:none;font-weight:500;border-block:3px solid transparent}
 .pages a:hover{color:inherit}
 .pages a[aria-current]{color:inherit;border-bottom-color:currentColor}
+
+.find svg{width:18px;height:18px}
+.find kbd{margin-left:12px;font:13px var(--font-sans);color:var(--color-field-muted)}
+.palette{width:min(620px,calc(100vw - 24px));max-height:76vh;margin:12vh auto auto;padding:0;overflow:hidden}
+.palette input{min-height:58px;border:0;border-bottom:1px solid var(--color-border);padding:0 18px;font-size:18px}
+.palette input:focus-visible{outline:0;border-bottom-color:var(--color-primary);box-shadow:inset 0 -2px 0 var(--color-primary)}
+.palette ul{max-height:52vh;overflow:auto;padding:6px;list-style:none}
+.palette li{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:44px;padding:8px 12px;cursor:pointer;overflow-wrap:anywhere}
+.palette li span{color:var(--color-muted);text-align:right}
+.palette li:hover{background:var(--color-surface)}
+.palette [aria-selected=true]{background:var(--color-primary);color:var(--color-on-primary)}
+.palette [aria-selected=true] span{color:inherit}
+.palette p{margin:0;padding:18px;color:var(--color-muted)}
 
 .display-settings{position:relative}
 .display-settings>summary{list-style:none}
@@ -335,9 +348,13 @@ dialog p{margin-top:10px}
 .nights{--nights:21}
 .nights [data-hide=wide]{display:none}
 .brand{margin-right:8px}
+.find span,.find kbd{display:none}
+.find{width:44px;justify-content:center}
 .areas a{padding:0 10px}
 }
 @media(max-width:900px){
+.areas .long{display:none}
+.areas .short{display:block}
 .areas a{padding:0 7px;font-stretch:90%}
 .bar-tools form button,.display-settings>summary{padding:0 9px;font-stretch:90%}
 }
@@ -352,8 +369,7 @@ body{padding-bottom:var(--areas-height)}
 .stage .areas :focus-visible{outline-color:var(--color-primary);outline-offset:-3px}
 .areas a:hover{color:var(--color-text)}
 .areas a[aria-current]{color:var(--color-primary);border-top-color:currentColor;font-weight:600}
-.areas svg,.areas .short{display:block}
-.areas .long{display:none}
+.areas svg{display:block}
 .stage h1{padding:14px 0 20px}
 .stage-top{padding:14px 0 18px}
 .figures{gap:10px 26px}
