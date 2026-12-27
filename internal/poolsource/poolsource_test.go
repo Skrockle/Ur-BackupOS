@@ -40,6 +40,7 @@ type fakeEngine struct {
 	buckets                   map[string]int
 	everSecret                []string
 	userBeforeQuota, replaced bool
+	offline                   int
 }
 
 func newFakeEngine() *fakeEngine {
@@ -72,6 +73,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Quota uint64 }
 		json.Unmarshal(body, &in)
 		f.quota[bucket] = in.Quota
+	case op == "info":
+		out = map[string]any{"info": map[string]any{"backend": map[string]any{"onlineDisks": 8 - f.offline, "offlineDisks": f.offline, "unknownDisks": 0}}}
 	case op == "list-canned-policies":
 		out = f.policies
 	case op == "add-canned-policy":
@@ -551,4 +554,36 @@ func TestClientRefusesWrongPlans(t *testing.T) {
 	if _, err := f.advance(f.store, false); err == nil {
 		t.Fatal("source accepted for a second target")
 	}
+}
+
+// The engine refuses a new bucket while a disk is missing, but keeps traces of
+// the attempt that make the name unusable for good. The helper must not try.
+func TestNewSourceWaitsForAllDisks(t *testing.T) {
+	f := newFixture(t)
+	f.engine.offline = 1
+	if _, err := f.advance(f.store, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.handle() {
+		t.Fatal("a new source was created while a disk is missing")
+	}
+	if len(f.engine.buckets) != 0 || len(f.engine.policies) != 0 || len(f.engine.users) != 0 {
+		t.Fatal("engine changed", f.engine.buckets)
+	}
+	if status := f.seen[len(f.seen)-2]; !strings.Contains(status, "disks") {
+		t.Fatal("reason missing:", status)
+	}
+	f.engine.offline = 0
+	f.finish()
+	// An existing source can still renew its user.
+	f.engine.offline = 2
+	p, err := f.helper.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := p.EnsureStorage(context.Background(), rustfsiam.StorageSpec{SourceID: f.plan.SourceID, Endpoint: testEndpoint, CACertPath: "/unused", RetentionDays: f.plan.RetentionDays, QuotaBytes: f.plan.QuotaBytes, ReplaceUser: true}, func(string) {})
+	if err != nil {
+		t.Fatal("existing source refused:", err)
+	}
+	keys.Clear()
 }

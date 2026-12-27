@@ -47,6 +47,8 @@ Bucketname: `ubos-s-<Quelle>`. Ist das kein gültiger Bucketname, etwa wegen ein
 
 **Ein Ziel je Quelle**: Der Tresor speichert je Ziel nur ein Schlüsselpaar und ein Passwort. Zwei Rechner brauchen deshalb zwei Ziele vom Typ S3. Der Server lehnt eine zweite Quelle für dasselbe Ziel ab, bevor der Helfer etwas anlegt. Die Weboberfläche soll das Ziel je Rechner selbst anlegen.
 
+**Neue Quelle nur mit allen Platten**: Fehlt eine Platte, lehnt RustFS 1.0.7 jeden neuen Bucket mit 503 ab, auch bei nur einer fehlenden Platte. Ein Rest des Versuchs bleibt aber in seinen Systemdaten und wird bei der Rückkehr der Platte sogar nachgezogen. Danach meldet jede Anlage unter diesem Namen dauerhaft „NoSuchBucket“. Im Labor beobachtet am 27. Dezember 2026, bei einer im Betrieb gezogenen Platte und nach einem Start mit fehlenden Platten. Der Helfer fragt deshalb vor der ersten Anlage einer Quelle den Zustand der Platten ab und legt nichts an, wenn eine fehlt. Vorhandene Quellen sind nicht betroffen. Ein bereits verbrannter Name lässt sich damit nicht retten; der Rechner braucht dann einen anderen Namen.
+
 ### Quota-Helfer
 
 `urbackupos-quota` ist jetzt Teil der Nutzlast und zeigt auf die Pfade der Appliance statt auf Laborpfade. Neue Appliances erhalten `quota_spool_dir` in `server.json`. Bestehende Appliances behalten ihre Datei; dort fehlt das Feld „Speicherlimit“ weiterhin. Installationen mit anderen Pfaden brauchen ein Drop-in für `ExecStart`.
@@ -65,6 +67,7 @@ Bucketname: `ubos-s-<Quelle>`. Ist das kein gültiger Bucketname, etwa wegen ein
 ## Nachweise
 
 - `internal/poolsource`: Abbruch an jedem einzelnen Aufruf an RustFS, jeweils vor und nach der Wirkung sowie mit dauerhaft fehlendem RustFS; danach genau ein Benutzer, dessen Schlüssel zum Tresor passen. Dazu Abbruch zwischen beiden Tresoreinträgen, verlorene und fremde Antwort, falsche Anfragen und Pläne. Die Test-Engine zitiert in jeder Fehlermeldung alle Schlüssel; Status, Protokoll und Spool dürfen keinen enthalten.
+- `TestNewSourceWaitsForAllDisks`: Bei fehlender Platte wird nichts angelegt, nach der Rückkehr gelingt es; eine vorhandene Quelle bleibt bedienbar.
 - `internal/state`: `TestEnsureVaultResumesAndNeverReplacesAKey`.
 - `internal/nativelab`: `TestPoolSourceHelferGegenRustFS` startet das echte Helferprogramm gegen RustFS 1.0.7-ubos.2 auf Loopback. Zwei Quellen, abgebrochener Bucket, verlorene Antwort, `restic init` mit den eigenen Schlüsseln, HTTP 403 im fremden Bucket, Limit zurückgelesen, fremder Bucket mit Daten abgelehnt. Nur synthetische Daten.
 - Offen: Lauf der Units im Image unter SELinux, volles Limit während einer Sicherung, unabhängige Sicherheitsabnahme.
