@@ -280,7 +280,7 @@ func TestComputerInvitationBindsTheKeyOfTheRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal("lost file cannot be created again", err)
 	}
-	cert, err := access.VerifyClientPEM(chain, f.roots, now)
+	cert, err := access.VerifyAgentPEM(chain, f.roots, now)
 	if err != nil {
 		t.Fatal(err)
 	}
