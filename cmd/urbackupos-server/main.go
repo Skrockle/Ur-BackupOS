@@ -87,15 +87,20 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return runAudit(ctx, args, out)
 	}
 	if len(args) == 0 || args[0] != "serve" {
-		return errors.New("usage: urbackupos-server serve --config <absolute-private-config.json>")
+		return errors.New("usage: urbackupos-server serve --config <absolute-private-config.json> [--appliance]")
 	}
 	flags := flag.NewFlagSet("server", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("config", "", "owner-only server configuration")
+	appliance := flags.Bool("appliance", false, "add the settings every appliance has")
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || !filepath.IsAbs(*path) {
 		return errors.New("invalid server arguments")
 	}
-	cfg, err := readServerConfig(*path)
+	read := readServerConfig
+	if *appliance {
+		read = readApplianceConfig
+	}
+	cfg, err := read(*path)
 	if err != nil {
 		return err
 	}

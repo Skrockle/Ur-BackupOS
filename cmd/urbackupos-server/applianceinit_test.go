@@ -82,7 +82,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, applianceConfig+".new")); !os.IsNotExist(err) {
 		t.Fatal("temporary configuration left behind")
 	}
-	cfg, err := readServerConfig(filepath.Join(dir, applianceConfig))
+	cfg, err := readApplianceConfig(filepath.Join(dir, applianceConfig))
 	if err != nil {
 		t.Fatal(err)
 	}
