@@ -89,6 +89,14 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" || cfg.NetworkSpoolDir != "/var/lib/urbackupos-network" {
 		t.Fatalf("pool page not configured: %+v", cfg)
 	}
+	if cfg.AgentPlans == nil || cfg.AgentPlans.Directory != filepath.Join(dir, "plans") || cfg.AgentPlans.RuntimeDirectory != filepath.Join(dir, "plan-runtime") || cfg.AgentPlans.VaultIdentity != filepath.Join(dir, "vault-key/identity.txt") {
+		t.Fatalf("agent plans not configured: %+v", cfg.AgentPlans)
+	}
+	for _, p := range []string{"plans", "plan-runtime/completion/tmp", "plan-runtime/tools", "vault-key/identity.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, p)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if got, err := os.ReadFile(filepath.Join(dir, applianceRecoveryRecipient)); err != nil || !strings.HasPrefix(string(got), "age1") {
 		t.Fatalf("recovery recipient missing: %v", err)
 	}

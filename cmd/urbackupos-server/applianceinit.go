@@ -138,6 +138,12 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	if err = store.EnsureVault(ctx, state.LocalVaultCaller(), path("vault-key")); err != nil {
 		return report, "", err
 	}
+	// One bundle per plan; the server takes new ones over by restarting itself
+	// (docs/architecture/2026-12-27-pool-plan-takeover.md).
+	plans := server.AgentPlans{Directory: path("plans"), RuntimeDirectory: path("plan-runtime"), ProgramDirectory: "/usr/libexec/urbackupos", VaultIdentity: path("vault-key/identity.txt")}
+	if err = server.InitializeAgentPlans(plans); err != nil {
+		return report, "", err
+	}
 	// The root key is sealed to a recovery identity that exists only here and
 	// on the console notice: the appliance cannot sign a new intermediate
 	// without the operator.
@@ -266,6 +272,7 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		QuotaSpoolDir: "/var/lib/urbackupos-quota",
 		// Address of the appliance through the root helper urbackupos-network.
 		NetworkSpoolDir: "/var/lib/urbackupos-network",
+		AgentPlans:      &plans,
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),

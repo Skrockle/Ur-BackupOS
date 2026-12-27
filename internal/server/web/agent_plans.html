@@ -1,0 +1,4 @@
+{{define "agent-plans"}}<section class="panel" aria-labelledby="ap-list"><h2 id="ap-list">{{$.Text "Pläne der Rechner"}}</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="{{$.Text "Pläne der Rechner"}}"><table><caption class="sr-only">{{$.Text "Pläne der Rechner"}}</caption>
+<thead><tr><th scope="col">{{$.Text "Backupplan"}}</th><th scope="col">{{$.Text "Zustand"}}</th></tr></thead>
+<tbody>{{range .Agents.Plans.Rows}}<tr data-plan="{{.ID}}"><td>{{.ID}}</td><td><span class="job-state" data-state="{{.State}}">{{.Text}}</span></td></tr>{{end}}</tbody></table></div></section>{{end}}

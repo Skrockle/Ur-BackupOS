@@ -34,6 +34,7 @@ type browserUI struct {
 	host                   string
 	recovery, managed      bool
 	jobs                   *localJobService
+	plans                  *agentPlanOwner
 	storageObservationFile string
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 	diskObserver           storageprov.Runner

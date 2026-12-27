@@ -20,7 +20,8 @@ type Router struct {
 	policies map[string]int
 	kinds    map[string]bool
 	scope    state.ClaimScope
-	phase    atomic.Uint32 // 0: new, 1: recovery started/failed, 2: all recovered
+	agent    map[string]bool // policies whose backups another owner executes
+	phase    atomic.Uint32   // 0: new, 1: recovery started/failed, 2: all recovered
 }
 
 // NewRouter requires disjoint policies and identical kind sets. ClaimScope is a
@@ -30,7 +31,7 @@ func NewRouter(children ...Adapter) (*Router, error) {
 	if len(children) < 1 || len(children) > 8 {
 		return nil, ErrRouting
 	}
-	r := &Router{children: append([]Adapter(nil), children...), policies: map[string]int{}, kinds: map[string]bool{}}
+	r := &Router{children: append([]Adapter(nil), children...), policies: map[string]int{}, kinds: map[string]bool{}, agent: map[string]bool{}}
 	restrictedRestores := false
 	for i, child := range children {
 		if child == nil {
@@ -59,6 +60,8 @@ func NewRouter(children ...Adapter) (*Router, error) {
 		}
 		r.scope.Restores = append(r.scope.Restores, scope.Restores...)
 		r.scope.Catalogs = append(r.scope.Catalogs, scope.Catalogs...)
+		r.scope.RestoreOnly = append(r.scope.RestoreOnly, scope.RestoreOnly...)
+		r.AgentPolicies(scope.RestoreOnly...)
 		if i == 0 {
 			for _, kind := range scope.Kinds {
 				r.kinds[kind] = true
@@ -88,6 +91,7 @@ func NewRouter(children ...Adapter) (*Router, error) {
 	}
 	sort.Strings(r.scope.PolicyIDs)
 	sort.Strings(r.scope.Kinds)
+	sort.Strings(r.scope.RestoreOnly)
 	sort.Slice(r.scope.Restores, func(i, j int) bool {
 		a, b := r.scope.Restores[i], r.scope.Restores[j]
 		if a.PolicyID == b.PolicyID {
@@ -106,6 +110,15 @@ func NewRouter(children ...Adapter) (*Router, error) {
 		return nil, ErrRouting
 	}
 	return r, nil
+}
+
+// AgentPolicies names policies whose backups the agent dispatch owner executes.
+// Their unfinished backups are no inventory conflict of this router; an
+// unfinished restore without an adapter stays one. Call it before Recover.
+func (r *Router) AgentPolicies(ids ...string) {
+	for _, id := range ids {
+		r.agent[id] = true
+	}
 }
 
 func (r *Router) ClaimScope() state.ClaimScope {
@@ -128,6 +141,9 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 			return ErrRouting
 		}
 		seen[c.ID] = true
+		if r.agent[c.PolicyID] && c.Kind != "restore" {
+			continue
+		}
 		index, ok := r.policies[c.PolicyID]
 		if !ok || !r.kinds[c.Kind] {
 			if c.State == "running" || c.State == "reconciling" || c.Reconciling {

@@ -85,6 +85,10 @@ func protectAgentCompletion(cfg Config, c AgentCompletionJobs, store *state.Stor
 	return nil
 }
 
+func completionConfig(c AgentCompletionJobs, store *state.Store) native.Config {
+	return native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings}
+}
+
 func newAgentCompletion(cfg Config, store *state.Store, witness *auditnet.Client, recovery bool) (*agentCompletionService, error) {
 	if cfg.AgentCompletion == nil {
 		return nil, nil
@@ -96,7 +100,7 @@ func newAgentCompletion(cfg Config, store *state.Store, witness *auditnet.Client
 	if err := protectAgentCompletion(cfg, c, store, witness); err != nil {
 		return nil, err
 	}
-	verifier, err := native.OpenAgentCompletion(context.Background(), native.Config{Store: store, Binary: c.Binary, RuntimeDirectory: c.RuntimeDirectory, VaultIdentity: c.VaultIdentity, Bindings: c.Bindings})
+	verifier, err := native.OpenAgentCompletion(context.Background(), completionConfig(c, store))
 	if err != nil {
 		return nil, errors.New("provisioned agent completion verification unavailable")
 	}

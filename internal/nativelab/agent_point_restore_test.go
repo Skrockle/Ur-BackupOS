@@ -42,7 +42,7 @@ import (
 // and a server started with a restore-only LocalJobs binding restores the point
 // through /api/v1/restores (preview + create). A queued backup job of the same
 // agent policy must stay unclaimed by the local runner.
-func TestNativeAgentPointProductRestore(t *testing.T) { runAgentPointProductRestore(t, nil) }
+func TestNativeAgentPointProductRestore(t *testing.T) { runAgentPointProductRestore(t, nil, false) }
 
 // TestNativeAgentPointProductRestoreAusRustFS moves the finished repository
 // into RustFS and removes the local one: the product restore then reads the
@@ -50,10 +50,10 @@ func TestNativeAgentPointProductRestore(t *testing.T) { runAgentPointProductRest
 func TestNativeAgentPointProductRestoreAusRustFS(t *testing.T) {
 	env := newS3AdapterlaufEnv(t)
 	s3EnsureBucket(t, env)
-	runAgentPointProductRestore(t, &env)
+	runAgentPointProductRestore(t, &env, false)
 }
 
-func runAgentPointProductRestore(t *testing.T, pool *s3AdapterlaufEnv) {
+func runAgentPointProductRestore(t *testing.T, pool *s3AdapterlaufEnv, plans bool) {
 	f := newSourceLauncher(t)
 	metadata := newProductRestoreMetadata(t, f.plan.Profile.Root)
 	targetKind := "local"
@@ -226,6 +226,12 @@ func runAgentPointProductRestore(t *testing.T, pool *s3AdapterlaufEnv) {
 		restoreBinding.S3SecretKey = &state.VaultReference{ID: "pool-secret", Version: 1}
 		must(os.RemoveAll(f.l.repo))
 		must(os.Mkdir(f.l.repo, 0o700))
+	}
+	if plans {
+		recipient, e := secrets.ReadRecipient(filepath.Join(agentKeys, "recipient.txt"))
+		must(e)
+		runAgentPlansRestore(t, f, s, metadata, server.AgentPlan{PolicyID: "daily", AgentID: "agent", AgentRecipient: recipient, SourcePath: restoreBinding.SourcePath, Endpoint: restoreBinding.Endpoint, CACertPath: restoreBinding.CACertPath, Bucket: restoreBinding.Bucket, Prefix: restoreBinding.Prefix, Password: restoreBinding.Password, AccessKey: *restoreBinding.S3AccessKey, SecretKey: *restoreBinding.S3SecretKey, NativeRepositoryID: nativeConfig.ID, NativeConfigSHA256: configDigest}, filepath.Join(serverKeys, "identity.txt"))
+		return
 	}
 	must(restorebinding.Initialize(restoreRegistry, []restorebinding.Registration{{ID: "restore-volume", PolicyID: "daily", SourceID: "source", RepositoryID: "repo", Root: restoreParent}}, []string{controllerDir, filepath.Join(serverKeys, "identity.txt"), runtimeDir, f.l.repo, f.l.bin, os.Getenv("URBACKUPOS_NATIVE_SOURCE_EXEC_BIN"), scratchDir}))
 	must(s.Close())

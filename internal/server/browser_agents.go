@@ -22,6 +22,7 @@ type browserAgentsView struct {
 	Config            string
 	policies          []state.Policy
 	Agents            []browserAgent
+	Plans             *browserPlansView
 }
 
 type browserAgent struct{ ID, Source, Target, State string }
@@ -73,6 +74,9 @@ func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c s
 				view.Agents = append(view.Agents, browserAgent{ID: m.ID, Source: strings.Join(m.SourceIDs, ", "), Target: strings.Join(m.RepositoryIDs, ", "), State: v.Status(m.State)})
 			}
 		}
+	}
+	if b.plans != nil {
+		view.Plans = plansView(v, b.plans.status())
 	}
 	b.render(w, status, v)
 }
