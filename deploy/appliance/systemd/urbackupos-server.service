@@ -1,7 +1,7 @@
 [Unit]
 Description=Ur-BackupOS server
-After=network-online.target local-fs.target systemd-tmpfiles-setup.service urbackupos-directories.service urbackupos-setup.service
-Wants=network-online.target urbackupos-directories.service
+After=network-online.target local-fs.target systemd-tmpfiles-setup.service urbackupos-directories.service urbackupos-setup.service modprobe@dm_mod.service
+Wants=network-online.target urbackupos-directories.service modprobe@dm_mod.service
 RequiresMountsFor=/srv/ubos
 # Ohne eingerichtete Konfiguration startet der Dienst nicht und meldet keinen
 # Fehler. Die Ersteinrichtung (urbackupos-setup.service) legt die Datei an.
@@ -36,6 +36,10 @@ ProtectControlGroups=true
 CapabilityBoundingSet=~CAP_SYS_TIME CAP_WAKE_ALARM
 DevicePolicy=closed
 DeviceAllow=char-rtc r
+# lsblk zeigt eine geoeffnete Platte nur, wenn der Dienst ihren Geraeteknoten
+# ueberhaupt nachschlagen darf. "m" erlaubt genau das, aber weder Lesen noch
+# Schreiben. Der Name gilt erst, wenn das Kernelmodul geladen ist (modprobe@).
+DeviceAllow=block-device-mapper m
 ProtectHostname=true
 RestrictSUIDSGID=true
 RestrictRealtime=true
