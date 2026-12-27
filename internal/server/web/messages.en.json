@@ -1325,5 +1325,6 @@
   "Defekte Sektoren": "Bad sectors",
   "ersetzt": "replaced",
   "unlesbar": "unreadable",
-  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized",
+  "Plan arbeitet mit der neuen restic-Version": "Plan uses the new restic version"
 }

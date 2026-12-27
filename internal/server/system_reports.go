@@ -100,6 +100,8 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Neustart oder Ausschalten: abgebrochen")
 	case "power-failed":
 		return v.Text("Neustart oder Ausschalten: nicht ausgeführt")
+	case liftSubject:
+		return v.Text("Plan arbeitet mit der neuen restic-Version")
 	case "diagnostics-download":
 		return v.Text("Diagnosepaket heruntergeladen")
 	case "certificate-server":

@@ -864,6 +864,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	if cfg.AgentPlans != nil && !recoveryAdmin {
 		services := openAgentPlans(cfg, persistent, witnessClient, nativePlanOpener)
 		plans = newAgentPlanOwner(cfg, persistent, witnessClient, services)
+		plans.trial = updates.trial
 		jobService, completion, dispatch, objects = services.jobs, services.completion, services.dispatch, services.objects
 		if services.gateway != nil {
 			repositories = services.gateway

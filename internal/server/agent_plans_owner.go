@@ -54,6 +54,12 @@ type agentPlanOwner struct {
 
 	// busy delays the restart while a computer is being set up.
 	busy func() bool
+	// trial: a new version is not confirmed yet, nothing may change.
+	trial func() bool
+	// lifts moves plans to the current engine; empty when all have it.
+	lifts     []planLift
+	liftPause time.Duration
+	current   func(AgentPlans) (engine, launcher, digest string, err error)
 
 	create sync.Mutex // held while a bundle is written; the restart waits for it
 	mu     sync.Mutex
@@ -63,7 +69,7 @@ type agentPlanOwner struct {
 }
 
 func newAgentPlanOwner(cfg Config, store *state.Store, witness *auditnet.Client, services *planServices) *agentPlanOwner {
-	return &agentPlanOwner{cfg: cfg, store: store, witness: witness, services: services, ready: storageReady, initialize: initializeNativePlan, tools: nativePlanOpener.tools, poll: time.Second, phase: PlansWaiting, notify: make(chan struct{}, 1)}
+	return &agentPlanOwner{cfg: cfg, store: store, witness: witness, services: services, ready: storageReady, initialize: initializeNativePlan, tools: nativePlanOpener.tools, poll: time.Second, lifts: outdatedPlans(*cfg.AgentPlans, services), liftPause: 10 * time.Minute, current: installCurrent, phase: PlansWaiting, notify: make(chan struct{}, 1)}
 }
 
 func (o *agentPlanOwner) status() PlanStatus {
@@ -96,8 +102,14 @@ func (o *agentPlanOwner) add(ctx context.Context, caller state.VaultCaller, plan
 	if err := createAgentPlan(ctx, o.cfg, o.store, o.witness, plan, o.initialize, o.tools); err != nil {
 		return err
 	}
+	o.restart(plan.PolicyID)
+	return nil
+}
+
+// restart lets no new job start; run ends as soon as none is running.
+func (o *agentPlanOwner) restart(plan string) {
 	o.mu.Lock()
-	o.added = append(o.added, plan.PolicyID)
+	o.added = append(o.added, plan)
 	sort.Strings(o.added)
 	o.mu.Unlock()
 	o.store.PauseIntake()
@@ -105,7 +117,6 @@ func (o *agentPlanOwner) add(ctx context.Context, caller state.VaultCaller, plan
 	case o.notify <- struct{}{}:
 	default:
 	}
-	return nil
 }
 
 // run returns ErrRestart when the process should start again, or an error when
@@ -182,6 +193,9 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 		}
 	}
 	o.setPhase(PlansActive)
+	lifted := make(chan struct{})
+	go func() { defer close(lifted); o.lift(ctx) }()
+	defer func() { cancel(); <-lifted }()
 	select {
 	case <-ctx.Done():
 		return

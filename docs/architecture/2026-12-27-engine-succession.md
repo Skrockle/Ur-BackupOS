@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Claude im Auftrag von Justus. Status: vorläufig entschieden, Teil 1 umgesetzt.
+- 27. Dezember 2026, Claude im Auftrag von Justus. Status: vorläufig entschieden, Teile 1 und 2 umgesetzt.
 - Schritt 6 der [Systemupdates](2026-12-27-system-updates.md); dort stehen Optionen und Wahl (Option A). REQ-OPS-002, REQ-SELF-001; SEC-018, SEC-019, SEC-023; #33.
 - Problem: Das Programm kannte genau eine restic-Version. Nach einem Update mit einer anderen wären alle Pläne gesperrt und alle vorhandenen Sicherungen unlesbar gewesen.
 
@@ -14,10 +14,17 @@
    - `nativeexec.ReadableRestics` nennt getrennt davon, wessen Sicherungen lesbar sind. Aus dieser Liste wird nie etwas gestrichen.
    - Einrichtung neuer Rechner und Prüfung fertiger Sicherungen verwenden immer die aktuelle Engine.
    - Die Version nennt signiert, welche älteren Engines sie weiterführt (`restic_from`). Der Update-Helfer lehnt sie vor dem Schreiben ab, wenn die installierte Engine oder die eines vorhandenen Plans fehlt.
-2. **Offen: Pläne anheben**, erst nach bestätigtem Update, mit neuem Beleg neben dem alten. Dazu gehört das Neuanlegen auf neuer Systemplatte: Eine Konfigurationsdatei enthält den Launcher, aber nicht die Engine.
+2. **Umgesetzt: Pläne ziehen nach.**
+   - Erst nach bestätigtem Update, und nur wenn kein Auftrag offen ist. Während der Probezeit ändert sich nichts.
+   - Der laufende Server liest vorher jede Sicherungsliste mit alter und neuer Engine. Beide Ausgaben müssen Byte für Byte gleich sein, denn Belege früherer Wiederherstellungen sind an sie gebunden. Sonst bleibt der Plan bei seiner Version und der Server versucht es nach zehn Minuten wieder.
+   - Danach stehen ein Eintrag im Protokoll und ein neuer Beleg `config.next` neben dem alten. Nur Engine und Launcher dürfen sich unterscheiden.
+   - Der Server startet neu, wie nach einem neuen Plan. Vor dem Öffnen legt er den alten Beleg als `config-replaced-…` beiseite und setzt den neuen ein. Ein Abbruch dazwischen wird beim nächsten Start zu Ende geführt. Wird der neue Beleg abgelehnt, bleibt der alte gültig, und es folgt kein weiterer Neustart.
+   - Die Plandatei bleibt unverändert. Ihr Launcher gilt nur noch, solange keine Laufzeit besteht.
+   - Neu angelegte Wiederherstellungsverzeichnisse auf neuer Systemplatte bekommen Engine und Launcher der laufenden Version. Der Launcher aus der Konfigurationsdatei könnte die neue Engine nicht starten.
+   - Pläne aus der Zeit vor #161 behalten ihre Regel für fremde Eigentümer. Auch sie steht in den Belegen früherer Wiederherstellungen; wer die neue Regel will, richtet den Rechner neu ein.
 3. **Offen: neue restic-Version** aufnehmen und qualifizieren.
 
-Bis 2 und 3 fertig sind, enthält die Liste nur die heutige Version. Am Verhalten ändert sich damit nichts.
+Bis 3 fertig ist, enthält die Liste nur die heutige Version. Am Verhalten ändert sich damit nichts.
 
 ## Verpflichtende Sicherheitsbewertung
 
@@ -25,12 +32,13 @@ Bis 2 und 3 fertig sind, enthält die Liste nur die heutige Version. Am Verhalte
 2. **Vertrauensgrenzen:** Die Listen stehen im signierten Programm. Beleg und Plan liegen beim Server; der Update-Helfer liest daraus nur Prüfsummen und folgt keinem Link nach außen.
 3. **Angreifer und Fehler:** Ein geänderter Beleg kann nur zwischen geprüften Engines wählen; die übrigen Bindungen müssen trotzdem stimmen. Version und Prüfsumme müssen zusammenpassen. Eine fehlende private Kopie sperrt den Plan, es gibt keinen Ersatz durch eine andere Engine.
 4. **Rechte und Secrets:** keine neuen.
-5. **Datenerhalt:** Es wird nichts umgeschrieben. Der alte Slot öffnet nach einem Rückfall dieselben Laufzeiten.
+5. **Datenerhalt:** Kein Beleg wird umgeschrieben oder gelöscht. Bis zur Bestätigung öffnet der alte Slot nach einem Rückfall dieselben Laufzeiten; danach gibt es keinen Rückfall mehr.
 6. **Wiederherstellung:** Sicherungen früherer Versionen bleiben lesbar.
 7. **Verworfen:** Belege beim Update umschreiben; Prüfung lockern.
-8. **Restrisiko:** Eine Lücke in der alten Engine bleibt für alte Pläne wirksam, bis sie angehoben sind.
+8. **Restrisiko:** Eine Lücke in der alten Engine bleibt für alte Pläne wirksam, bis sie nachgezogen sind. Kann ein Plan nicht nachziehen, steht das nur im Dienstprotokoll.
 
 ## Nachweis und Freigabe
 
 - Tests: Laufzeit behält ihre Engine, unbekannte und falsch gepaarte Engine gesperrt; Sicherungen älterer Versionen lesbar, fremde nicht; Annahme je nach installierter Engine und Engines der Pläne; Link statt Beleg übergangen.
-- Nicht geprüft: echter Wechsel zwischen zwei restic-Versionen. Er folgt mit Teil 3.
+- Tests zum Nachziehen: Einsetzen mit und ohne Abbruch, unvollständiger Beleg übergangen, jede andere Änderung und eine belegte Laufzeit abgelehnt; Warten auf die Bestätigung, Wiederholung nach Fehler, Neustart, kein Neustart bei abgelehntem Beleg.
+- Nicht geprüft: der Vergleich und der Wechsel mit zwei echten restic-Versionen. Beides folgt mit Teil 3.

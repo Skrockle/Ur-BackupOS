@@ -18,7 +18,7 @@ Ablauf:
 - Der Server muss stehen; `state.Open` hält die exklusive Sperre.
 - Planbündel, Registrierung und Zustand müssen zusammenpassen. `plan/` und `registry/` werden nur gelesen.
 - Existiert `restore-registry`, `restore-target`, `restore-runtime` oder `restore-scratch`, wird abgelehnt.
-- Der im Plan festgelegte Launcher muss vorhanden sein: unter seiner Prüfsumme in `plan-runtime/tools` (so liefert ihn die Konfigurationsdatei) oder als gleiches Programm im Image. Sonst `ErrPlanLauncher`, ohne etwas anzulegen. Der Plan wird nie auf ein anderes Programm umgestellt.
+- Die neuen Verzeichnisse bekommen restic und Launcher der laufenden Version ([Übergang auf eine neue restic-Version](2026-12-27-engine-succession.md)). Fehlt eines davon: `ErrPlanLauncher`, ohne etwas anzulegen.
 - Startbeleg `restore-rebuild` schreiben, Ordner anlegen, Beleg in `restore-rebuilt-<Zeit>` umbenennen. Solange der Startbeleg da ist, öffnet der Server den Plan nicht.
 - Nach einem Abbruch läuft die Funktion erneut. Reste des Abbruchs wandern nach `restore-interrupted-<Zeit>`; gelöscht wird nichts.
 - Die Ziel-ID bleibt `restore-<Plan>`.
