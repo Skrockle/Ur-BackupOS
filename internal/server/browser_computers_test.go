@@ -15,7 +15,7 @@ func computerConsole(t *testing.T) (*browserFixture, catalogBrowserSession, stri
 	t.Helper()
 	root := testsupport.TempDir(t)
 	at := func(name string) string { return filepath.Join(root, name) }
-	plans := AgentPlans{Directory: at("plans"), RuntimeDirectory: at("runtime"), ProgramDirectory: at("programs"), VaultIdentity: at("vault/identity.txt"), Setup: &PoolSetup{SpoolDirectory: at("spool"), Endpoint: "https://127.0.0.1:9120", CACertPath: at("ca.pem")}}
+	plans := AgentPlans{Directory: at("plans"), RuntimeDirectory: at("runtime"), ProgramDirectory: at("programs"), VaultIdentity: at("vault/identity.txt"), Setup: &PoolSetup{SpoolDirectory: at("spool"), Endpoint: "https://127.0.0.1:9120", CACertPath: at("ca.pem"), RecoveryRecipient: at("recipient.txt")}}
 	if err := InitializeAgentPlans(plans); err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +98,18 @@ func TestComputerPageStartsAndContinuesASetup(t *testing.T) {
 	if code, _ := call("POST", "/admin/agents/setup/resume", url.Values{"id": {"unknown"}}); code != 404 {
 		t.Fatal("unknown setup", code)
 	}
-	if code, _ := call("GET", "/admin/agents/setup/resume", nil); code != 405 {
-		t.Fatal("setup continued by GET", code)
+	for _, action := range []string{"resume", "rescue", "file"} {
+		if code, _ := call("GET", "/admin/agents/setup/"+action, nil); code != 405 {
+			t.Fatal("action by GET", action, code)
+		}
+	}
+	for _, action := range []string{"rescue", "file"} {
+		if code, _ := call("POST", "/admin/agents/setup/"+action, url.Values{"id": {"laptop"}}); code != 503 {
+			t.Fatal("file of an unfinished setup", action, code)
+		}
+		if code, _ := call("POST", "/admin/agents/setup/"+action, url.Values{"id": {"../laptop"}}); code != 404 {
+			t.Fatal("unknown setup", action, code)
+		}
 	}
 	f.server.browser.computers.work.Wait()
 	if code, _ := call("POST", "/admin/agents/setup", form); code != 409 {

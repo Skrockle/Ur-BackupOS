@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,8 +50,8 @@ func newComputerFixture(t *testing.T) *computerFixture {
 	}
 	base := filepath.Dir(f.cfg.StateDir)
 	at := func(name string) string { return filepath.Join(base, name) }
-	f.cfg.AgentPlans.Setup = &PoolSetup{SpoolDirectory: at("spool"), Endpoint: "https://127.0.0.1:9120", CACertPath: f.cfg.ClientCAFile}
-	for _, name := range []string{"offline", "appliance", "computer"} {
+	f.cfg.AgentPlans.Setup = &PoolSetup{SpoolDirectory: at("spool"), Endpoint: "https://127.0.0.1:9120", CACertPath: f.cfg.ClientCAFile, RecoveryRecipient: at("recovery/recipient.txt")}
+	for _, name := range []string{"offline", "appliance", "computer", "recovery"} {
 		must(secrets.InitializeIdentity(at(name)))
 	}
 	must(pki.InitializeRoot(at("root"), at("offline/recipient.txt")))
@@ -291,6 +294,102 @@ func TestComputerInvitationBindsTheKeyOfTheRequest(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	if _, _, err := o.invite(ctx, admin, "laptop", now.Add(11*time.Minute)); !errors.Is(err, errComputerConnected) {
+		t.Fatal("connected computer invited again", err)
+	}
+}
+
+// The rescue bundle comes first and opens only with the recovery key; the
+// setup file carries exactly the stored plan and connects this computer.
+func TestComputerFilesInTheirOrder(t *testing.T) {
+	f := newComputerFixture(t)
+	ctx, admin := context.Background(), state.LocalVaultCaller()
+	base := filepath.Dir(f.cfg.StateDir)
+	if err := pki.InitializeServerCA(filepath.Join(base, "server-ca"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	cert, key, err := pki.IssueServer(filepath.Join(base, "server-ca"), netip.MustParseAddr("127.0.0.1"), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.cfg.Listen, f.cfg.ServerCAFile = "127.0.0.1:9300", filepath.Join(base, "server-ca/ca.pem")
+	f.cfg.CertificateFile, f.cfg.KeyFile, f.cfg.ClientCAFile = filepath.Join(base, "s.pem"), filepath.Join(base, "s-key.pem"), filepath.Join(base, "root/ca.pem")
+	if err := errors.Join(os.WriteFile(f.cfg.CertificateFile, cert, 0o600), os.WriteFile(f.cfg.KeyFile, key, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	o := f.owner()
+	if err := o.begin(ctx, admin, f.setup); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, o)
+	now := time.Now()
+	if _, err := o.setupFile(ctx, admin, "laptop", now); !errors.Is(err, errRescueMissing) {
+		t.Fatal("setup file without rescue bundle", err)
+	}
+	operator := state.VaultCaller{Principal: access.Principal{ID: "operator", Role: access.BackupOperator}}
+	if _, err := o.rescue(ctx, operator, "laptop"); err == nil || o.rescued("laptop") {
+		t.Fatal("rescue bundle without administrator")
+	}
+	sealed, err := o.rescue(ctx, admin, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(sealed, []byte(f.passwords[0])) {
+		t.Fatal("password readable")
+	}
+	open := func(who string) (r computerRescue, err error) {
+		identity, err := secrets.ReadIdentity(filepath.Join(base, who, "identity.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := secrets.Unseal(sealed, identity)
+		if err == nil {
+			err = json.Unmarshal(plain, &r)
+		}
+		return r, err
+	}
+	if _, err := open("appliance"); err == nil {
+		t.Fatal("rescue bundle opens with a key of the appliance")
+	}
+	if r, err := open("recovery"); err != nil || r.Password != f.passwords[0] || r.Bucket != rustfsiam.SourceBucket("laptop") || r.Prefix != "r1" {
+		t.Fatal("rescue bundle incomplete", err)
+	}
+	if _, err := o.setupFile(ctx, operator, "laptop", now); err == nil {
+		t.Fatal("setup file without administrator")
+	}
+	var files []agentsetup.Setup
+	for i := range 2 {
+		at := now.Add(time.Duration(i) * 11 * time.Minute)
+		data, err := o.setupFile(ctx, admin, "laptop", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, err := agentsetup.DecodeSetup(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(data, []byte(f.passwords[0])) || bytes.Contains(data, []byte("PRIVATE KEY")) {
+			t.Fatal("secret in the setup file")
+		}
+		files = append(files, s)
+	}
+	s := files[1]
+	plan, _ := readAgentPlan(*f.cfg.AgentPlans, "laptop")
+	// The server confirms only backups that carry its own instance.
+	info, err := f.store.AuditStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Instance != info.Instance || s.Instance != files[0].Instance || s.Token == files[0].Token || s.ControllerURLs[0] != "https://127.0.0.1:9300" || s.LauncherSHA256 != plan.LauncherSHA256 || s.NativeRepositoryID != plan.NativeRepositoryID || s.Binding.PolicyIDs[0] != "laptop" || s.SourcePath != f.setup.SourcePath {
+		t.Fatal("setup file does not match the plan")
+	}
+	client, err := access.VerifyClientPEM([]byte(s.Certificate), f.roots, now.Add(12*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.EnrollIdentity(ctx, s.Token, client, now.Add(12*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := o.setupFile(ctx, admin, "laptop", now.Add(30*time.Minute)); !errors.Is(err, errComputerConnected) {
 		t.Fatal("connected computer invited again", err)
 	}
 }

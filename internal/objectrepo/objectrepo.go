@@ -635,3 +635,8 @@ func (r *Repository) Inspect(ctx context.Context) (config []byte, used bool, err
 	}
 	return config, true, nil
 }
+
+// CreatedPrefixes are the only places where the console creates a repository
+// in the bucket of a source. An interrupted attempt keeps its place because
+// object lock protects it; the storage key may release locks below each one.
+func CreatedPrefixes() []string { return []string{"r1", "r2", "r3", "r4", "r5"} }

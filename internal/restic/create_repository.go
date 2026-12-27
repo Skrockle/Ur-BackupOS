@@ -6,16 +6,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"time"
 
+	"ur-backupos/internal/objectrepo"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
 )
-
-// maxRepositoryPrefixes bounds the interrupted attempts in one bucket.
-const maxRepositoryPrefixes = 5
 
 // ErrRepositoryExists reports a repository the stored password cannot open.
 var ErrRepositoryExists = errors.New("bucket holds a repository with another password")
@@ -38,7 +35,7 @@ type repositoryInitializer struct {
 // an interrupted attempt is left alone and the next prefix is used.
 func CreateObjectRepository(ctx context.Context, store *state.Store, binary, runtimeDirectory, vaultIdentity string, b Binding) (CreatedRepository, error) {
 	none := CreatedRepository{}
-	b.Prefix, b.RepositoryKind = "r1", "s3"
+	b.Prefix, b.RepositoryKind = objectrepo.CreatedPrefixes()[0], "s3"
 	if store == nil || !validS3Binding(b) {
 		return none, ErrUnavailable
 	}
@@ -106,8 +103,7 @@ func CreateObjectRepository(ctx context.Context, store *state.Store, binary, run
 }
 
 func createRepository(i repositoryInitializer) (CreatedRepository, error) {
-	for n := 1; n <= maxRepositoryPrefixes; n++ {
-		prefix := fmt.Sprintf("r%d", n)
+	for _, prefix := range objectrepo.CreatedPrefixes() {
 		config, used, err := i.inspect(prefix)
 		if err != nil {
 			return CreatedRepository{}, err

@@ -2,8 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -114,13 +112,16 @@ func (o *computerSetupOwner) setupFile(ctx context.Context, caller state.VaultCa
 	if err != nil {
 		return nil, errors.New("client CA unavailable")
 	}
+	// Only backups tagged with the server's own instance are ever confirmed.
+	status, err := o.store.AuditStatus(ctx)
+	if err != nil {
+		return nil, errors.New("server instance unavailable")
+	}
 	chain, token, err := o.invite(ctx, caller, name, now)
 	if err != nil {
 		return nil, err
 	}
-	// The instance tags this computer's snapshots and must survive a new file.
-	instance := sha256.Sum256([]byte("urbackupos-instance\x00" + name + "\x00" + request.Fingerprint()))
-	file := agentsetup.Setup{Format: 1, Fingerprint: request.Fingerprint(), ControllerURLs: endpoint.URLs, ServerCA: string(endpoint.ServerCAPEM), ClientCA: string(clientCA), Certificate: string(chain), Token: token, AgentID: c.agent(), Instance: hex.EncodeToString(instance[:16]),
+	file := agentsetup.Setup{Format: 1, Fingerprint: request.Fingerprint(), ControllerURLs: endpoint.URLs, ServerCA: string(endpoint.ServerCAPEM), ClientCA: string(clientCA), Certificate: string(chain), Token: token, AgentID: c.agent(), Instance: status.Instance,
 		Binding:            agentwire.Binding{SourceID: c.source(), RepositoryID: c.repository(), PolicyIDs: []string{c.policy()}},
 		NativeRepositoryID: plan.NativeRepositoryID, NativeConfigSHA256: plan.NativeConfigSHA256, SourcePath: c.SourcePath, LauncherSHA256: plan.LauncherSHA256}
 	if err = file.Validate(); err != nil {
