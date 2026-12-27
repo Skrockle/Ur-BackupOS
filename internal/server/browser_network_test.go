@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"net/http/httptest"
 	"net/netip"
 	"net/url"
 	"os"
@@ -8,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"ur-backupos/internal/state"
 )
 
 func TestNetworkPageHandsOverOnlyValidChangesAndConfirmsAtTheNewAddress(t *testing.T) {
@@ -62,7 +66,7 @@ func TestNetworkPageHandsOverOnlyValidChangesAndConfirmsAtTheNewAddress(t *testi
 		}
 	}
 	status := func(state, digest, expires string) {
-		data := `{"state":"` + state + `","config":{"interface":"enp1s0","mode":"static","address":"192.168.1.30/24"},"digest":"` + digest + `","address":"192.168.1.30","at":"2026-12-27T00:00:00Z","expires_at":"` + expires + `"}`
+		data := `{"actor":"bootstrap-admin","state":"` + state + `","config":{"interface":"enp1s0","mode":"static","address":"192.168.1.30/24"},"digest":"` + digest + `","address":"192.168.1.30","at":"2026-12-27T00:00:00Z","expires_at":"` + expires + `"}`
 		if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(data), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -110,5 +114,73 @@ func TestNetworkPageWaitsForRunningJobsAndExplainsAMissingSetup(t *testing.T) {
 	admin := catalogBrowserLogin(t, f, "admin")
 	if code, body := catalogBrowserCall(t, f, admin, "GET", "/admin/system/network", nil); code != 200 || !strings.Contains(body, "not set up on this system") || strings.Contains(body, "/admin/system/network/apply") {
 		t.Fatal(code)
+	}
+}
+
+func TestNetworkChangesAreRecordedWithTheirOutcomeOrNotMade(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.NetworkSpoolDir = dir })
+	b := f.server.browser
+	b.network.current = func(netip.Addr) (string, netip.Prefix, error) {
+		return "enp1s0", netip.MustParsePrefix("192.168.1.20/24"), nil
+	}
+	admin := catalogBrowserLogin(t, f, "admin")
+	apply := url.Values{"csrf": {admin.csrf}, "mode": {"static"}, "address": {"192.168.1.30/24"}, "gateway": {""}, "dns": {""}}
+	if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/system/network/apply", apply); code != 200 {
+		t.Fatal(code)
+	}
+	report := func(state string, at time.Time, more string) {
+		data := `{"actor":"bootstrap-admin","state":"` + state + `","config":{"interface":"enp1s0","mode":"static","address":"192.168.1.30/24"},"digest":"d","at":"` + at.UTC().Format(time.RFC3339Nano) + `"` + more + `}`
+		if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	audit := func() string {
+		_, body := catalogBrowserCall(t, f, admin, "GET", "/admin/audit", nil)
+		return body
+	}
+	look := func() string {
+		ctx, stop := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); b.watchSystem(ctx, time.Millisecond) }()
+		time.Sleep(50 * time.Millisecond)
+		stop()
+		<-done
+		return audit()
+	}
+	now := time.Now()
+	report("trial", now, `,"expires_at":"`+now.Add(time.Minute).UTC().Format(time.RFC3339)+`"`)
+	if body := look(); !strings.Contains(body, "Network: try") || !strings.Contains(body, "192.168.1.30/24") || strings.Contains(body, "System change finished") {
+		t.Fatal(body)
+	}
+	report("trial", now, `,"expires_at":"`+now.Add(-time.Second).UTC().Format(time.RFC3339)+`"`)
+	if body := look(); strings.Count(body, "Network: not confirmed, the old setting applies") != 1 {
+		t.Fatal(body)
+	}
+	report("saved", now, "")
+	look() // a second server start sees the same report
+	if body := look(); strings.Count(body, "Network: permanently active") != 1 {
+		t.Fatal(body)
+	}
+	// Without a record there is no change.
+	request := filepath.Join(dir, "request.json")
+	if err := os.Remove(request); err != nil {
+		t.Fatal(err)
+	}
+	report("saved", now, "")
+	if err := f.server.state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	v := browserView{Language: "de"}
+	r := httptest.NewRequest("POST", "/admin/system/network/apply", nil)
+	r.PostForm = apply
+	if code := b.networkApply(r, state.LocalVaultCaller(), &v, &browserNetworkView{Interface: "enp1s0"}, networkStatus{}); code != 503 {
+		t.Fatal("change without a record", code)
+	}
+	if _, err := os.Stat(request); err == nil {
+		t.Fatal("request written without a record")
 	}
 }

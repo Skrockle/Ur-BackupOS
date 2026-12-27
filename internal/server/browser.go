@@ -338,11 +338,11 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	if r.URL.Path == "/admin/setup/firewall" || r.URL.Path == "/admin/setup/firewall/apply" || r.URL.Path == "/admin/setup/firewall/confirm" {
-		b.firewallPage(w, r, v, fail)
+		b.firewallPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system/network" || strings.HasPrefix(r.URL.Path, "/admin/system/network/") {
-		b.networkPage(w, r, v, fail)
+		b.networkPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/targets/quota" {
@@ -674,7 +674,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			if !e.Accepted {
 				result = "abgelehnt"
 			}
-			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, e.Action, e.Subject, e.JobID, v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, auditAction(v, e), auditSubject(v, e), auditDetail(e), v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
 		}
 	case "/admin/identity-audit":
 		if !v.CanManage {

@@ -745,5 +745,17 @@
   "Gateway": "Gateway",
   "DNS-Server (bis zu drei, einer pro Zeile)": "DNS servers (up to three, one per line)",
   "Fingerabdruck der Server-CA": "Server CA fingerprint",
-  "An einer neuen Adresse warnt der Browser erneut. Stammt das Zertifikat von dieser CA, ist es dieselbe Appliance.": "At a new address the browser warns again. If the certificate comes from this CA, it is the same appliance."
+  "An einer neuen Adresse warnt der Browser erneut. Stammt das Zertifikat von dieser CA, ist es dieselbe Appliance.": "At a new address the browser warns again. If the certificate comes from this CA, it is the same appliance.",
+  "Die Änderung konnte nicht protokolliert werden und wurde nicht ausgeführt.": "The change could not be recorded in the audit log and was not made.",
+  "Systemänderung angefordert": "System change requested",
+  "Systemänderung beendet": "System change finished",
+  "Netzwerk: erproben": "Network: try",
+  "Netzwerk: dauerhaft übernehmen": "Network: keep permanently",
+  "Netzwerk: zurücknehmen": "Network: revert",
+  "Netzwerk: dauerhaft aktiv": "Network: permanently active",
+  "Netzwerk: zurückgenommen": "Network: reverted",
+  "Netzwerk: nicht bestätigt, alte Einstellung gilt": "Network: not confirmed, the old setting applies",
+  "Netzwerk: fehlgeschlagen": "Network: failed",
+  "Firewall: erproben": "Firewall: try",
+  "Firewall: dauerhaft übernehmen": "Firewall: keep permanently"
 }

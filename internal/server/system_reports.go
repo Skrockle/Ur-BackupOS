@@ -1,0 +1,102 @@
+package server
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"ur-backupos/internal/state"
+)
+
+// systemNotRecorded: a change that the audit ledger does not hold is not made.
+const systemNotRecorded = "Die Änderung konnte nicht protokolliert werden und wurde nicht ausgeführt."
+
+// systemReport is the outcome of a system change as its root helper reported
+// it. The helper only knows the actor from the request of this server.
+type systemReport struct {
+	actor  string
+	change state.SystemChange
+	ok     bool
+	at     time.Time
+}
+
+// systemReporter is a handoff to a root helper that reports outcomes.
+type systemReporter interface{ report() (systemReport, bool) }
+
+func (b *browserUI) systemReporters() (out []systemReporter) {
+	if b.network != nil {
+		out = append(out, b.network)
+	}
+	return out
+}
+
+// watchSystem records the outcomes of the helpers. The change itself may have
+// restarted this server, so the first look happens at once.
+func (b *browserUI) watchSystem(ctx context.Context, every time.Duration) {
+	reporters := b.systemReporters()
+	last := make([]systemReport, len(reporters))
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		for i, reporter := range reporters {
+			r, ok := reporter.report()
+			if ok && r != last[i] && b.store.CompleteSystemChange(ctx, r.actor, r.change, r.ok, r.at) == nil {
+				last[i] = r
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func auditAction(v browserView, e state.VaultEvent) string {
+	switch e.Action {
+	case "system.requested":
+		return v.Text("Systemänderung angefordert")
+	case "system.completed":
+		return v.Text("Systemänderung beendet")
+	}
+	return e.Action
+}
+
+func auditSubject(v browserView, e state.VaultEvent) string {
+	if !strings.HasPrefix(e.Action, "system.") {
+		return e.Subject
+	}
+	switch e.Subject {
+	case "network-apply":
+		return v.Text("Netzwerk: erproben")
+	case "network-confirm":
+		return v.Text("Netzwerk: dauerhaft übernehmen")
+	case "network-revert":
+		return v.Text("Netzwerk: zurücknehmen")
+	case "network-saved":
+		return v.Text("Netzwerk: dauerhaft aktiv")
+	case "network-reverted":
+		return v.Text("Netzwerk: zurückgenommen")
+	case "network-expired":
+		return v.Text("Netzwerk: nicht bestätigt, alte Einstellung gilt")
+	case "network-failed":
+		return v.Text("Netzwerk: fehlgeschlagen")
+	case "firewall-apply":
+		return v.Text("Firewall: erproben")
+	case "firewall-confirm":
+		return v.Text("Firewall: dauerhaft übernehmen")
+	}
+	return e.Subject
+}
+
+// auditDetail shows the address of a network change the way it was entered.
+func auditDetail(e state.VaultEvent) string {
+	if !strings.HasPrefix(e.Subject, "network-") || !strings.HasPrefix(e.Action, "system.") {
+		return e.JobID
+	}
+	part := strings.Split(strings.TrimPrefix(e.JobID, "static-"), "-")
+	if len(part) != 5 {
+		return strings.ToUpper(e.JobID)
+	}
+	return strings.Join(part[:4], ".") + "/" + part[4]
+}
