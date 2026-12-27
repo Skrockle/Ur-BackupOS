@@ -115,12 +115,12 @@ func TestRevocationEndsRunningWorkAndRenewal(t *testing.T) {
 }
 
 // Ten years are behind eight computers; a ninth renews every day of the year
-// that follows. Nothing is full and no certificate from before works again.
+// that follows (a month with the race detector). Nothing is full and no certificate from before works again.
 func TestDailyRenewalAfterTenYears(t *testing.T) {
 	s, dir := testStore(t)
 	seed(t, s)
 	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Second)
-	fillYears(t, s, 10, now)
+	fillYears(t, s, volumeYears, now)
 	if _, err := s.db.Exec("PRAGMA synchronous=OFF"); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,11 @@ func TestDailyRenewalAfterTenYears(t *testing.T) {
 		t.Fatal(err)
 	}
 	var old []string
-	for day := 1; day <= 365; day++ {
+	days := 365
+	if volumeYears < 10 {
+		days = 30
+	}
+	for day := 1; day <= days; day++ {
 		at := now.Add(time.Duration(day) * 24 * time.Hour)
 		next := testCredentialFor(t, int64(day+2), at, agentLifetime)
 		if token, err = s.BeginRotation(ctx, cert.Fingerprint(), next, at); err != nil {
@@ -144,7 +148,7 @@ func TestDailyRenewalAfterTenYears(t *testing.T) {
 		}
 		old, cert = append(old, cert.Fingerprint()), next
 	}
-	end := now.Add(365 * 24 * time.Hour)
+	end := now.Add(time.Duration(days) * 24 * time.Hour)
 	for _, fp := range old {
 		if _, err = s.AuthenticateIdentity(ctx, fp, end); err == nil {
 			t.Fatal("replaced certificate works again")
