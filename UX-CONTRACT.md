@@ -143,6 +143,10 @@ Quelle: [Dienste](docs/architecture/2026-12-27-services-page.md). Nur Administra
 
 Quelle: [Zertifikate](docs/architecture/2026-12-27-certificates-page.md). Nur Administratoren. Erneuern startet die Verwaltung nach laufenden Aufträgen neu; bis dahin gilt das alte Zertifikat, und die Seite sagt das. Die Ausstellung für Rechner braucht den Schlüssel vom Papier und einen App-Code; ein falscher Schlüssel ändert nichts. 30 Tage vor einem Ablauf führt die Übersicht einen offenen Punkt.
 
+## Diagnostics contract
+
+Quelle: [Diagnosepaket](docs/architecture/2026-12-27-diagnostics-package.md). Nur Administratoren. Kein Herunterladen ohne Vorschau; beide zeigen dieselben Bytes. Nichts wird verschickt oder auf der Platte abgelegt. Nach 30 Minuten oder einem Neustart ist das Paket weg.
+
 ## Local measurement contract
 
 Quelle: [Kapazität und Systemleistung](docs/architecture/2026-12-27-local-measurements.md). „Frei“ ist, was Backups noch belegen können, nach Abzug der Parität. Die Zahl kommt aus den Dateisystemen der Datenplatten und sagt nichts darüber, ob der Speicherdienst läuft. Die Übersicht führt „Speicher“ als Einrichtungsschritt, bis es einen Pool gibt.

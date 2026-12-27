@@ -103,6 +103,14 @@ async function main() {
     await accessibility(page, 'German dark certificates');
     await page.screenshot({ path: path.join(output, 'certificates-desktop.png'), fullPage: true });
     checks.push('certificates: validity from the files in use');
+    await page.goto(fixture.url + '/admin/system/diagnostics');
+    await expect(page.getByRole('link', { name: /^Herunterladen/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Erstellen und ansehen', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Vollständiger Inhalt' })).toContainText('"state_schema"');
+    await accessibility(page, 'German dark diagnostics');
+    await page.screenshot({ path: path.join(output, 'diagnostics-desktop.png'), fullPage: true });
+    await expect(page.getByRole('link', { name: /^Herunterladen/ })).toBeVisible();
+    checks.push('diagnostics: complete content shown before the download');
     await page.goto(fixture.url + '/admin/system/updates');
     await expect(page.getByRole('region', { name: 'Appliance', exact: true })).toContainText('1.0.1');
     await expect(page.getByRole('button', { name: 'Jetzt starten', exact: true })).toBeVisible();

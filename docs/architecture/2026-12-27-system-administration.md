@@ -106,7 +106,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 | Messwerte, Temperatur, SMART | Seite, [Werte direkt aus dem Kernel](2026-12-27-local-measurements.md) | Temperatur und SMART; smartmontools ist nicht im Image |
 | Zertifikate | ACME per DNS-01, nur über Konfigurationsdatei | [Ablauf und Erneuern](2026-12-27-certificates-page.md); offen: eigenes Zertifikat |
 | Rettungsbündel herunterladen | verschlüsselt, root-eigen unter `/srv/ubos/rescue` | Kopie über Helfer, Herunterladen mit erneutem zweiten Faktor |
-| Diagnosepaket | `support-summary` als Befehl auf einer Kopie des Zustands | Paket mit bereinigtem Protokollauszug, Vorschau, kein Versand |
+| Diagnosepaket | `support-summary` als Befehl auf einer Kopie des Zustands | [Paket mit bereinigtem Protokollauszug, Vorschau, kein Versand](2026-12-27-diagnostics-package.md) |
 
 ## Stufe 3: nach v1, auf echter Hardware
 

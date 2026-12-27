@@ -216,6 +216,10 @@ Eine Tabelle mit fester Reihenfolge: Dienst, Zustand als Wort, seit wann, Aktion
 
 Eine Tabelle: Name, Zustand, gültig bis, Erneuerung, Aktionen. „Erneuern“ steht nur in der Zeile, die sich hier erneuern lässt; die Zertifizierungsstelle hat stattdessen „Herunterladen“. Wartet ein neues Zertifikat auf den Neustart, steht das als Hinweis darüber und in der Zeile. Das Formular mit dem Schlüssel vom Papier ist ein eigener Abschnitt am Ende.
 
+## Diagnose — 27 December 2026
+
+Ein Knopf „Erstellen und ansehen“, danach die Anzahl je Teil und der vollständige Inhalt in einem scrollbaren Feld mit fester Höhe. „Herunterladen“ mit Größe ist erst dann die Hauptaktion.
+
 ## Konfiguration — 27 December 2026
 
 Die Seite „Konfiguration“ hat drei Bereiche: die Sicherungsdatei, die Prüfung des Papierschlüssels und das Zurückspielen. Liegt eine fertige Datei bereit, ist „Herunterladen“ mit Größe der Hauptknopf und „Neu erstellen“ tritt als `secondary` zurück. Während der Helfer arbeitet, steht dort nur der Zustand und „Aktualisieren“. Die Übersicht führt einen offenen Punkt mit Link, solange keine aktuelle Datei heruntergeladen wurde.

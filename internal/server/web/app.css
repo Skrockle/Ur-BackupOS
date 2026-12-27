@@ -98,6 +98,8 @@ main>.page-tools+*,main>.page-meta+*{margin-top:var(--space-lg)}
 .status-tag{color:var(--color-muted);font-size:14px}
 .status-tag[data-state=failed]{color:var(--color-danger);font-weight:600}
 td .actions{margin:0}
+.diagnostics{margin-top:8px;max-height:480px;overflow:auto;border:1px solid var(--color-border);padding:12px}
+.diagnostics pre{margin:0;font-size:13px;line-height:1.5}
 .page-tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px}
 .page-meta{color:var(--color-muted);font-size:14px}
 .breadcrumbs{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;overflow-wrap:anywhere}
