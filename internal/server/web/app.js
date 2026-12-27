@@ -142,3 +142,51 @@ document.querySelectorAll('[data-nights]').forEach(grid => {
   window.matchMedia('(max-width:759.98px)').addEventListener('change', start);
   start();
 });
+
+// Search over the computers and pages the server listed for this viewer.
+// Nothing typed here is sent or stored.
+const palette = document.querySelector('[data-find-dialog]');
+if (palette) {
+  const input = palette.querySelector('input');
+  const items = [...palette.querySelectorAll('[data-href]')];
+  const none = palette.querySelector('[data-find-none]');
+  const button = document.querySelector('[data-find]');
+  let found = [], current = 0;
+  const mark = index => {
+    current = index;
+    items.forEach(item => item.setAttribute('aria-selected', String(item === found[index])));
+    if (found[index]) { input.setAttribute('aria-activedescendant', found[index].id); found[index].scrollIntoView({ block: 'nearest' }); }
+    else input.removeAttribute('aria-activedescendant');
+  };
+  const search = () => {
+    const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+    found = items.filter(item => words.every(word => item.textContent.toLowerCase().includes(word))).slice(0, 12);
+    items.forEach(item => { item.hidden = !found.includes(item); });
+    none.hidden = found.length > 0;
+    mark(0);
+  };
+  const open = () => {
+    if (document.querySelector('dialog[open]')) return;
+    input.value = ''; palette.showModal(); search(); input.focus();
+  };
+  const go = item => { if (item) { palette.close(); window.location.assign(item.dataset.href); } };
+  button.hidden = false;
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) button.querySelector('kbd').textContent = '⌘ K';
+  button.addEventListener('click', open);
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); open(); }
+  });
+  input.addEventListener('input', search);
+  input.addEventListener('keydown', event => {
+    if (event.isComposing) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (found.length) mark((current + (event.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length);
+    }
+    if (event.key === 'Enter') { event.preventDefault(); go(found[current]); }
+  });
+  palette.addEventListener('click', event => {
+    if (event.target === palette) palette.close();
+    else go(event.target.closest('[data-href]'));
+  });
+}

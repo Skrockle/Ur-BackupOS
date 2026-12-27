@@ -99,6 +99,7 @@ type browserView struct {
 	Machines                                                               *browserMachinesView
 	Machine                                                                *browserMachineView
 	Restore                                                                *browserRestoreView
+	FindMachines                                                           []browserFindItem
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -360,6 +361,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			return
 		}
 	}
+	v.FindMachines = b.findMachines(r.Context(), v)
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, v, fail)
 		return
