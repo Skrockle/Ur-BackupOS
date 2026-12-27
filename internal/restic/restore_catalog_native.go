@@ -27,7 +27,7 @@ func (a *Adapter) loadRestoreCatalog(ctx context.Context, claim state.Claim, b B
 		}
 		return native.Stdout, nil
 	}
-	return loadOwnedRestoreCatalog(ctx, b.SourcePath, point.SnapshotID(), b.RestoreOnly, load)
+	return loadOwnedRestoreCatalog(ctx, b.SourcePath, point.SnapshotID(), b.ServiceOwner, load)
 }
 
 func loadNativeRestoreCatalog(ctx context.Context, source, snapshotID string, load func(kind, selector string) ([]byte, error)) (*restoreCatalog, error) {

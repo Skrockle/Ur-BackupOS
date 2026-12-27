@@ -447,6 +447,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 						} else {
 							detail.Facts = append(detail.Facts, browserFact{Label: "Sicherungspunkt", Value: intent.PointJobID, Href: "/admin/jobs/detail?id=" + url.QueryEscape(intent.PointJobID)}, browserFact{Label: "Restoreziel", Value: intent.DestinationID}, browserFact{Label: "Angelegt", Value: v.Date(intent.Created)})
 							detail.Selection = append([]string(nil), intent.Paths...)
+							detail.Facts = append(detail.Facts, b.restoredOwnerFacts(r.Context(), c, *v, id)...)
 						}
 					}
 				}

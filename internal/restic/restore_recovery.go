@@ -105,10 +105,6 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 		return proof, nil, ErrUncertain
 	}
 	plan := a.restorePlan(b, c, request, destination, start.TargetIdentity, request.PointReference, digest)
-	if plan.ServiceOwner && restorePlanDigest(plan) != start.PlanDigest {
-		// Started before the service user could own restored files.
-		plan.ServiceOwner = false
-	}
 	if restorePlanDigest(plan) != start.PlanDigest {
 		return proof, nil, ErrUncertain
 	}

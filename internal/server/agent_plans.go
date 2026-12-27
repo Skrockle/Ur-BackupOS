@@ -79,6 +79,9 @@ type planRecord struct {
 	NativeRepositoryID string               `json:"native_repository_id"`
 	NativeConfigSHA256 string               `json:"native_config_sha256"`
 	LauncherSHA256     string               `json:"launcher_sha256"`
+	// ServiceOwner: restored files belong to the service user. Plans from
+	// before keep a launcher that does not know it and stay without.
+	ServiceOwner bool `json:"service_owner,omitempty"`
 }
 
 func (r planRecord) binding() native.Binding {
@@ -165,7 +168,7 @@ func (c AgentPlans) launcherDigest() (string, error) {
 func (c AgentPlans) profile(cfg Config, r planRecord) Config {
 	paths := c.plan(r.PolicyID)
 	restore := r.binding()
-	restore.RestoreOnly = true
+	restore.RestoreOnly, restore.ServiceOwner = true, r.ServiceOwner
 	cfg.AgentPlans = nil
 	cfg.AgentDispatch = c.dispatch(paths.registry())
 	cfg.AgentCompletion = c.completionJobs([]native.Binding{r.binding()})
@@ -551,6 +554,7 @@ func createAgentPlan(ctx context.Context, cfg Config, store *state.Store, witnes
 			return errors.New("interrupted setup not moved aside")
 		}
 	}
+	r.ServiceOwner = true
 	if r.LauncherSHA256, err = c.launcherDigest(); err != nil {
 		return err
 	}

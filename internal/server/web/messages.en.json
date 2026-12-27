@@ -892,5 +892,9 @@
   "Firewall: übernommen": "Firewall: applied",
   "Firewall: fehlgeschlagen": "Firewall: failed",
   "Weboberfläche": "Web interface",
-  "Übernehmen": "Apply"
+  "Übernehmen": "Apply",
+  "Eigentümer der Dateien": "Owner of the files",
+  "Dienstbenutzer der Appliance": "Service user of the appliance",
+  "abweichend von der Sicherung": "different from the backup",
+  "Entfernte Sonderrechte (setuid, setgid, sticky)": "Removed special permissions (setuid, setgid, sticky)"
 }

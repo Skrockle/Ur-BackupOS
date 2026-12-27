@@ -118,11 +118,8 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		if err != nil {
 			return err
 		}
-		if catalog.ServiceOwner && !e.plan.ServiceOwner {
-			if len(catalog.Special) != 0 {
-				return ErrIdentity
-			}
-			catalog.ServiceOwner = false
+		if catalog.ServiceOwner != e.plan.ServiceOwner {
+			return ErrIdentity
 		}
 		rootMetadata, err := directoryMetadata(catalog.Root)
 		if err != nil || objectDigest(rootMetadata) != rootRecord.MetadataDigest {
