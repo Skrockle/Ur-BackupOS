@@ -27,13 +27,17 @@ func TestRestoreDetailNamesTheOwnerDeviation(t *testing.T) {
 	c := &receiptAdapter{modelJobOwner: modelJobOwner{done: make(chan struct{})}, id: "c", receipt: native.RestoreReceipt{ServiceOwner: true, OwnersChanged: 207, ModesCleared: 2}}
 	b := &browserUI{jobs: &localJobService{adapter: newRoutedJobAdapter(a, a, c)}}
 	defer b.jobs.adapter.Close()
+	notice := ""
 	facts := func(language, id string) []browserFact {
-		return b.restoredOwnerFacts(context.Background(), state.LocalVaultCaller(), browserView{Language: language}, id)
+		v := browserView{Language: language}
+		got := b.restoredOwnerFacts(context.Background(), state.LocalVaultCaller(), &v, id)
+		notice = v.Text(v.Notice)
+		return got
 	}
-	if got := facts("en", "c"); len(got) != 2 || got[0].Value != "Service user of the appliance · 207 different from the backup" || got[1].Value != "2" {
-		t.Fatal(got)
+	if got := facts("en", "c"); len(got) != 2 || got[0].Value != "Service user of the appliance · 207 different from the backup" || got[1].Value != "2" || notice != "The files no longer belong to their original users." {
+		t.Fatal(got, notice)
 	}
-	if got := facts("de", "a"); got != nil {
+	if got := facts("de", "a"); got != nil || notice != "" {
 		t.Fatal("unchanged restore shows a deviation", got)
 	}
 	if got := facts("de", "unknown"); got != nil {

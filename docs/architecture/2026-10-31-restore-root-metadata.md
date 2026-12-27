@@ -38,7 +38,7 @@ Primärquellen, gegen den fixierten lokalen Quellstand geprüft: [restic cat v0.
 
 ## Nachtrag 27. Dezember 2026: Eigentümer auf der Appliance (#33, #17)
 
-**Status: vorbereitet, nicht freigegeben. Der Nachtrag lockert für ein Profil die Regel „Fremde Eigentümer verweigern“; das entscheidet der Projektinhaber.**
+**Status: entschieden. Justus hat am 27. Dezember 2026 auf die Frage „Darf eine Wiederherstellung ohne die ursprünglichen Dateieigentümer als fertig gelten?“ „Ja, aber deutlich anzeigen“ gewählt. Der Nachtrag lockert dafür die Regel „Fremde Eigentümer verweigern“, nur für Wiederherstellungen auf der Appliance.**
 
 Anlass: Auf der Appliance läuft der Server als eigener Dienstbenutzer, gesicherte Dateien gehören dem Benutzer des Rechners. Im Laborlauf endete deshalb jede Wiederherstellung ohne Ergebnis, obwohl alle 206 Dateien stimmten. Ursache war zuerst die Engine: Der abgeschottete Prozess kennt nur den Dienstbenutzer. Der Kernel beantwortet das Setzen eines unbekannten Eigentümers dort mit EINVAL statt EPERM; restic übergeht nur EPERM und endete mit Code 1. Die Eigentümerprüfung danach hätte ebenfalls abgelehnt.
 
@@ -50,7 +50,7 @@ Gilt nur, wenn das unveränderliche Runtimemanifest `service_owner` an einem `re
 2. **Prüfung:** Jede Datei im Ziel muss genau dem Dienstbenutzer und seiner Gruppe gehören. Nur der gespeicherte Eigentümer darf davon abweichen. Typ, Inhalt, Größe, Rechte, Zeiten, Links und erweiterte Attribute werden unverändert exakt geprüft.
 3. **Sonderrechte:** setuid, setgid und sticky galten für den gespeicherten Eigentümer. Ein wiederhergestelltes setuid-Programm liefe sonst mit den Rechten des Dienstbenutzers. Der Prüfer entfernt genau die gespeicherten Sonderrechte vor der Prüfung am gehaltenen Dateideskriptor. Die Server-Unit verbietet das Setzen solcher Rechte ohnehin (`RestrictSUIDSGID`); restic lässt die Einträge dann bei 0600 oder 0700. Genau dieser Zustand wird bei Einträgen mit gespeicherten Sonderrechten auf die übrigen gespeicherten Rechte gesetzt, kein anderer. Ein Sonderrecht, das nicht in der Sicherung steht, bleibt ein Fehler und wird nicht repariert.
 4. **Abschluss der Sicherung:** Die Abschlussprüfung eines Plans mit dieser Regel liest Quellen mit Sonderrechten jetzt ebenfalls. Vorher lehnte sie den Katalog ab; der Auftrag blieb auf „Läuft“ und sperrte die Quelle. Das Manifest enthält keine Rechte, der Vergleich von Pfad, Art, Größe und Linkziel ist unverändert. Ohne die Regel bleibt es beim alten Verhalten.
-5. **Beleg:** Der Abschlussbeleg nennt `service_owner`, die Zahl der Einträge mit anderem Eigentümer und die Zahl der Einträge mit entfernten Sonderrechten. Die Konsole zeigt beides im Auftrag.
+5. **Beleg:** Der Abschlussbeleg nennt `service_owner`, die Zahl der Einträge mit anderem Eigentümer und die Zahl der Einträge mit entfernten Sonderrechten. Die Konsole zeigt beides im Auftrag und weist dort oben mit einer Meldung darauf hin.
 
 ### Sicherheitsbewertung
 

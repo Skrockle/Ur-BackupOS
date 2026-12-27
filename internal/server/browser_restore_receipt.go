@@ -32,7 +32,8 @@ func (s *localJobService) restoreReceipt(ctx context.Context, caller state.Vault
 }
 
 // restoredOwnerFacts names what differs from the backup by intention.
-func (b *browserUI) restoredOwnerFacts(ctx context.Context, caller state.VaultCaller, v browserView, id string) []browserFact {
+// A changed owner also becomes the notice of the page.
+func (b *browserUI) restoredOwnerFacts(ctx context.Context, caller state.VaultCaller, v *browserView, id string) []browserFact {
 	receipt := b.jobs.restoreReceipt(ctx, caller, id)
 	if receipt == nil || !receipt.ServiceOwner {
 		return nil
@@ -40,6 +41,7 @@ func (b *browserUI) restoredOwnerFacts(ctx context.Context, caller state.VaultCa
 	owner := v.Text("Dienstbenutzer der Appliance")
 	if receipt.OwnersChanged > 0 {
 		owner += " · " + v.Number(receipt.OwnersChanged) + " " + v.Text("abweichend von der Sicherung")
+		v.Notice = "Die Dateien gehören nicht mehr den ursprünglichen Benutzern."
 	}
 	facts := []browserFact{{Label: "Eigentümer der Dateien", Value: owner}}
 	if receipt.ModesCleared > 0 {

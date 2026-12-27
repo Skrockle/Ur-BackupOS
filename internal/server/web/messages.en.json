@@ -947,6 +947,7 @@
   "Eigentümer der Dateien": "Owner of the files",
   "Dienstbenutzer der Appliance": "Service user of the appliance",
   "abweichend von der Sicherung": "different from the backup",
+  "Die Dateien gehören nicht mehr den ursprünglichen Benutzern.": "The files no longer belong to their original users.",
   "Entfernte Sonderrechte (setuid, setgid, sticky)": "Removed special permissions (setuid, setgid, sticky)",
   "Noch kein Rechner registriert": "No machine registered yet",
   "Rechnern sind gesichert": "machines are protected",
