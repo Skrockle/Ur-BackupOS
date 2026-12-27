@@ -37,6 +37,7 @@ func applianceSettings() server.Config {
 		// Configuration backup through the root helper urbackupos-config.
 		ConfigDir:      configbackup.Directory,
 		ConfigSpoolDir: configbackup.Spool,
+		ConfigKeyDir:   configbackup.KeyDirectory,
 		// System performance, read from the kernel by the server itself.
 		LocalMetrics: true,
 		// Notifications by mail and webhook, sealed with the key of the vault.

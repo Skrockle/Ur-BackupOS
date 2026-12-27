@@ -79,7 +79,7 @@ func system(log io.Writer) (*helper, error) {
 	h := &helper{
 		spool: sysupdate.Directory, requests: sysupdate.Spool, own: "/srv/ubos/system/update", share: "/usr/share/urbackupos",
 		bootID: strings.TrimSpace(string(id)), now: func() time.Time { return time.Now().UTC() }, log: log,
-		disk: disk, run: command, state: asServer, health: console{"/srv/ubos/server/server.json"},
+		disk: disk, run: command, state: asServer, health: sysupdate.Console{Config: "/srv/ubos/server/server.json"},
 	}
 	return h, h.connect()
 }

@@ -163,7 +163,7 @@ func TestUpdateThroughTheConsole(t *testing.T) {
 		}
 	}
 	full := f.server.browser.updates.free
-	f.server.browser.updates.free = func(string) (uint64, error) { return updateReserve + 5, nil }
+	f.server.browser.updates.free = func(string) (uint64, error) { return uploadReserve + 5, nil }
 	if code, body := upload(token, file); code != 422 || !strings.Contains(body, "does not have enough space") {
 		t.Fatal(code, body)
 	}

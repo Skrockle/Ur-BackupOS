@@ -1,13 +1,16 @@
 //go:build linux
 
 // urbackupos-config is the narrow root helper that writes the configuration
-// backup (docs/architecture/2026-12-27-config-backup.md). Only root can read
+// backup and puts one back (docs/architecture/2026-12-27-config-backup.md). Only root can read
 // the disk keys; the server gets nothing but the encrypted file.
 //
-//	urbackupos-config handle   (one request of the server)
+//	urbackupos-config handle    one request of the server for a backup
+//	urbackupos-config restore   one request of the server to put one back
+//	urbackupos-config settle    at boot, before anything uses the state
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -15,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -36,8 +40,11 @@ func main() {
 }
 
 func run(args []string, l layout, clock func() time.Time, stderr io.Writer) int {
+	if len(args) == 1 && (args[0] == "restore" || args[0] == "settle") {
+		return runRestore(args[0], l, clock, stderr)
+	}
 	if len(args) != 1 || args[0] != "handle" {
-		fmt.Fprintln(stderr, "usage: urbackupos-config handle")
+		fmt.Fprintln(stderr, "usage: urbackupos-config handle|restore|settle")
 		return 2
 	}
 	st := configbackup.Status{State: configbackup.Failed, Reason: "request"}
@@ -53,6 +60,22 @@ func run(args []string, l layout, clock func() time.Time, stderr io.Writer) int 
 		return 1
 	}
 	if err != nil {
+		return 1
+	}
+	return 0
+}
+
+func runRestore(step string, l layout, clock func() time.Time, stderr io.Writer) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	r, err := appliance(l, clock, stderr)
+	if err == nil && step == "settle" {
+		err = r.settle()
+	} else if err == nil {
+		err = r.handle(ctx)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
 	return 0
