@@ -39,8 +39,8 @@ const (
 // ConsoleAccount is what the administration may show: no hash and no secret.
 type ConsoleAccount struct {
 	access.Principal
-	Factor, Disabled bool
-	LockedUntil      time.Time // zero unless too many attempts failed
+	Factor, Onetime, Disabled bool
+	LockedUntil               time.Time // zero unless too many attempts failed
 }
 
 // OnetimePassword has 99 bits of entropy in four groups of five characters
@@ -74,7 +74,7 @@ func (s *Store) ConsoleAccounts(ctx context.Context, c VaultCaller, now time.Tim
 		if err != nil || !p.Allows(access.ManageIdentities, access.Scope{}) {
 			return errIdentity
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT a.identity_id,a.totp_confirmed,a.locked_until FROM console_accounts a JOIN identities i ON i.id=a.identity_id WHERE i.state='active' ORDER BY a.identity_id LIMIT 257")
+		rows, err := tx.QueryContext(ctx, "SELECT a.identity_id,a.totp_confirmed,EXISTS(SELECT 1 FROM console_onetime o WHERE o.identity_id=a.identity_id),a.locked_until FROM console_accounts a JOIN identities i ON i.id=a.identity_id WHERE i.state='active' ORDER BY a.identity_id LIMIT 257")
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (s *Store) ConsoleAccounts(ctx context.Context, c VaultCaller, now time.Tim
 		for rows.Next() {
 			var a ConsoleAccount
 			var locked int64
-			if err = rows.Scan(&a.ID, &a.Factor, &locked); err != nil {
+			if err = rows.Scan(&a.ID, &a.Factor, &a.Onetime, &locked); err != nil {
 				return err
 			}
 			if a.Disabled = locked == accountDisabled; !a.Disabled && locked > now.Unix() {
@@ -107,21 +107,32 @@ func (s *Store) ConsoleAccounts(ctx context.Context, c VaultCaller, now time.Tim
 	return out, nil
 }
 
-// stepUp asks the signed-in account for a fresh code before a critical change.
-// A wrong code counts like a failed sign-in. ok is false when the caller must
-// commit the counters and refuse.
-func stepUp(ctx context.Context, tx *sql.Tx, id, credential, code string, now time.Time) (ok bool, err error) {
-	var secret string
-	var confirmed int
+// stepUp checks a proof inside the transaction of the critical change. A wrong
+// one counts like a failed sign-in. ok is false when the caller must commit the
+// counters and refuse.
+func stepUp(ctx context.Context, tx *sql.Tx, id, credential string, proof consoleProof, now time.Time) (ok bool, err error) {
+	var secret, hash string
+	var factor bool
 	var last, failures, locked int64
-	if err = tx.QueryRowContext(ctx, "SELECT totp_secret,totp_confirmed,totp_last_step,failures,locked_until FROM console_accounts WHERE identity_id=? AND credential=?", id, credential).Scan(&secret, &confirmed, &last, &failures, &locked); err != nil || confirmed != 1 {
+	if err = tx.QueryRowContext(ctx, "SELECT totp_secret,totp_confirmed,password_hash,totp_last_step,failures,locked_until FROM console_accounts WHERE identity_id=? AND credential=?", id, credential).Scan(&secret, &factor, &hash, &last, &failures, &locked); err != nil {
+		return false, errIdentity
+	}
+	if onetime, err := onetimePassword(ctx, tx, id); err != nil || onetime {
 		return false, errIdentity
 	}
 	if locked > now.Unix() {
 		return false, nil
 	}
-	if step, match := matchTOTP(secret, code, now); match && int64(step) > last {
-		_, err = tx.ExecContext(ctx, "UPDATE console_accounts SET failures=0,totp_last_step=? WHERE identity_id=?", int64(step), id)
+	if factor {
+		step, match := matchTOTP(secret, proof.given, now)
+		if ok = match && int64(step) > last; ok {
+			last = int64(step)
+		}
+	} else {
+		ok = proof.password && proof.hash == hash
+	}
+	if ok {
+		_, err = tx.ExecContext(ctx, "UPDATE console_accounts SET failures=0,totp_last_step=? WHERE identity_id=?", last, id)
 		return err == nil, err
 	}
 	failures, locked = failures+1, 0
@@ -132,31 +143,6 @@ func stepUp(ctx context.Context, tx *sql.Tx, id, credential, code string, now ti
 		return false, err
 	}
 	return false, identityDenial(ctx, tx, now)
-}
-
-// ConfirmConsoleCode asks a signed-in account for its second factor once more,
-// before a step that a stolen session must not take. The step itself is
-// recorded by RequestSystemChange.
-func (s *Store) ConfirmConsoleCode(ctx context.Context, credential, code string, now time.Time) error {
-	if s.schema < 22 || !validTime(now) || !validFingerprint(credential) {
-		return errIdentity
-	}
-	ok := false
-	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		p, err := authenticateIdentity(ctx, tx, credential, now)
-		if err != nil {
-			return errIdentity
-		}
-		ok, err = stepUp(ctx, tx, p.ID, credential, code, now)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return ErrConsoleLogin
-	}
-	return nil
 }
 
 // endSessions replaces the console credential. Sessions hold the old one, so
@@ -198,10 +184,10 @@ func setAccountRights(ctx context.Context, tx *sql.Tx, p access.Principal) error
 }
 
 // ChangeConsoleAccount is the way of the web console: the caller is a signed-in
-// administrator with a second factor, checked again inside the write
+// administrator who repeats the own proof, checked again inside the write
 // transaction. Create and reset return a one-time password, which exists
 // nowhere else; the first sign-in replaces it.
-func (s *Store) ChangeConsoleAccount(ctx context.Context, c VaultCaller, code string, action AccountAction, target access.Principal, now time.Time) (string, error) {
+func (s *Store) ChangeConsoleAccount(ctx context.Context, c VaultCaller, given string, action AccountAction, target access.Principal, now time.Time) (string, error) {
 	if s.schema < 22 || !validTime(now) || c.local || c.Bootstrap || c.job != nil || !validFingerprint(c.Fingerprint) || !validID(target.ID) || target.ID == "local-admin" {
 		return "", errIdentity
 	}
@@ -223,6 +209,7 @@ func (s *Store) ChangeConsoleAccount(ctx context.Context, c VaultCaller, code st
 			return "", err
 		}
 	}
+	proof := s.consoleProof(ctx, c.Fingerprint, given)
 	rejected := false
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		rejected = false
@@ -233,7 +220,7 @@ func (s *Store) ChangeConsoleAccount(ctx context.Context, c VaultCaller, code st
 		if err != nil || actor.ID != c.Principal.ID || !actor.Allows(access.ManageIdentities, access.Scope{}) {
 			return errIdentity
 		}
-		ok, err := stepUp(ctx, tx, actor.ID, c.Fingerprint, code, now)
+		ok, err := stepUp(ctx, tx, actor.ID, c.Fingerprint, proof, now)
 		if err != nil {
 			return err
 		}
@@ -277,6 +264,9 @@ func applyAccountChange(ctx context.Context, tx *sql.Tx, actor string, action Ac
 		if _, err := tx.ExecContext(ctx, "UPDATE console_accounts SET password_hash=?,totp_secret='',totp_confirmed=0,totp_last_step=0,failures=0,locked_until=CASE locked_until WHEN ? THEN locked_until ELSE 0 END WHERE identity_id=?", hash, accountDisabled, target.ID); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO console_onetime VALUES(?)", target.ID); err != nil {
+			return err
+		}
 		if err := endSessions(ctx, tx, target.ID, now); err != nil {
 			return err
 		}
@@ -296,7 +286,8 @@ func applyAccountChange(ctx context.Context, tx *sql.Tx, actor string, action Ac
 }
 
 // ChangeOwnPassword replaces the password of a signed-in account. It needs the
-// old one and a fresh code, and it ends every session of the account.
+// old one and, with a second factor, a fresh code. It ends every session of
+// the account.
 func (s *Store) ChangeOwnPassword(ctx context.Context, credential, old, code, password string, now time.Time) error {
 	if s.schema < 22 || !validFingerprint(credential) || !validTime(now) || len(old) > 256 {
 		return errIdentity
@@ -309,6 +300,11 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, credential, old, code, pa
 		return errIdentity
 	}
 	known := checkPassword(current, old)
+	proof := consoleProof{given: code, hash: current, password: known}
+	if !known {
+		// A wrong password counts like a wrong code, whatever the code was.
+		proof.given = ""
+	}
 	hash, err := hashPassword(password)
 	if err != nil {
 		return err
@@ -327,11 +323,7 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, credential, old, code, pa
 		if err = tx.QueryRowContext(ctx, "SELECT password_hash FROM console_accounts WHERE identity_id=?", p.ID).Scan(&stored); err != nil || stored != current {
 			return errIdentity
 		}
-		if !known {
-			// A wrong password counts like a wrong code, whatever the code was.
-			code = ""
-		}
-		ok, err := stepUp(ctx, tx, p.ID, credential, code, now)
+		ok, err := stepUp(ctx, tx, p.ID, credential, proof, now)
 		if err != nil {
 			return err
 		}
@@ -363,8 +355,8 @@ func (s *Store) ChangeOwnPassword(ctx context.Context, credential, old, code, pa
 var ErrNoAdministrator = errors.New("no active administrator account of that name")
 
 // RescueAdministrator is the way back in from the device itself, after the
-// recovery key: a one-time password, a new second factor at the next sign-in,
-// no lockout and no open session. Only an existing administrator qualifies;
+// recovery key: a one-time password, no second factor, no lockout and no open
+// session. Only an existing administrator qualifies;
 // the names of those come back in any case.
 func (s *Store) RescueAdministrator(ctx context.Context, id string, now time.Time) (password string, administrators []string, err error) {
 	if s.schema < 22 || !validTime(now) || !validID(id) {
