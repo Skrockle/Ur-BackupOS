@@ -74,7 +74,7 @@ func compareRestoreTar(ctx context.Context, input io.Reader, c *restoreCatalog, 
 		// The pinned dumper leaves Header.Format unspecified. Go's writer
 		// rounds mtime to seconds and drops atime/ctime in this mode. Required
 		// exact times are therefore checked from native Nodes against target FDs.
-		if h.Uid < 0 || h.Gid < 0 || uint64(h.Uid) != uint64(*node.UID) || uint64(h.Gid) != uint64(*node.GID) || h.Mode != int64(node.Mode.Perm()) || !h.ModTime.Equal(node.ModTime.Round(time.Second)) || !h.AccessTime.IsZero() {
+		if h.Uid < 0 || h.Gid < 0 || uint64(h.Uid) != uint64(*node.UID) || uint64(h.Gid) != uint64(*node.GID) || h.Mode != int64(uint32(node.Mode.Perm())|c.Special[name]) || !h.ModTime.Equal(node.ModTime.Round(time.Second)) || !h.AccessTime.IsZero() {
 			return facts, ErrIdentity
 		}
 		switch node.Type {

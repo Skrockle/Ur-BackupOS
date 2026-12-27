@@ -1,21 +1,33 @@
 package server
 
 import (
+	"cmp"
 	"net/http"
+	"slices"
 	"time"
+
+	"ur-backupos/internal/state"
 )
+
+const maxUsageMachines = 8
 
 type browserStorageView struct {
 	ObservedAt, Total, Free, HealAt, HealStatus string
-	Online, Missing, Replacement                int
-	Devices                                     []browserStorageDevice
-	Pool                                        *browserStoragePool
+	// Read, Write and Sum add up the devices; empty when one is unknown.
+	Read, Write                  string
+	Sum                          *browserStorageDevice
+	Usage                        []browserStorageUsage
+	Online, Missing, Replacement int
+	Devices                      []browserStorageDevice
+	Pool                         *browserStoragePool
+	Health                       *browserPoolHealth
 }
 
 // browserStoragePool is the engine level view. Every value the engine did not
 // report stays empty and renders as unknown.
 type browserStoragePool struct {
 	Engine, Status, ReadQuorum, WriteQuorum, Missing, Unavailable string
+	Parity, Protection                                            string
 	Buckets, Objects, DataSize, Usable                            string
 	Sets                                                          []browserStorageSet
 	Recovery                                                      *browserRecovery
@@ -103,9 +115,16 @@ type browserStorageDevice struct {
 	UsedPct           int
 	HasUsage          bool
 	Read, Write       string
+	Level             int // top of the fill in the column, 0 to 100
 }
 
-func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+// browserStorageUsage is what one computer occupies.
+type browserStorageUsage struct {
+	Name, Href, Size string
+	Pct              int
+}
+
+func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	if !v.CanStorage {
 		fail(http.StatusForbidden, "Speicher benötigt Administratorrechte.")
 		return
@@ -123,6 +142,9 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 	v.Section = "storage"
 	v.Storage = &browserStorageView{}
 	v.Storage.HealStatus = v.Text("Nicht unabhängig geprüft")
+	if b.poolHealth != nil {
+		v.Storage.Health = poolHealthView(v, b.poolHealth.health(r.Context()))
+	}
 	if b.storageObservationFile == "" {
 		v.Notice = "Keine lokale Speicherbeobachtung konfiguriert."
 		b.render(w, http.StatusOK, v)
@@ -139,9 +161,9 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 	if now.Sub(obs.ObservedAt) > storageObservationLifetime {
 		v.Notice = "Speicherbeobachtung ist veraltet."
 	} else {
-		if c := obs.Capacity; c != nil {
-			v.Storage.Total = v.size(float64(*c.Total))
-			v.Storage.Free = v.size(float64(*c.Free))
+		if free, total, ok := obs.capacity(); ok {
+			v.Storage.Total, v.Storage.Free = v.size(total), v.size(free)
+			v.Headline = v.Storage.Free + " " + v.Text("von") + " " + v.Storage.Total + " " + v.Text("frei")
 		}
 		for _, device := range obs.Devices {
 			d := browserStorageDevice{Slot: device.Slot, Replacement: *device.Replacement, StateKey: device.State, Model: device.Model}
@@ -172,6 +194,7 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 				d.HasUsage = true
 				d.Used = v.size(float64(*device.SizeBytes - *device.FreeBytes))
 				d.UsedPct = int((*device.SizeBytes - *device.FreeBytes) * 100 / *device.SizeBytes)
+				d.Level = 100 - d.UsedPct
 			}
 			if d.Replacement {
 				v.Storage.Replacement++
@@ -181,6 +204,10 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 	}
 	if obs.Pool != nil && now.Sub(obs.ObservedAt) <= storageObservationLifetime {
 		v.Storage.Pool = poolView(v, obs)
+		v.Storage.Usage = b.storageUsage(r, c, v, obs.Pool)
+	}
+	if now.Sub(obs.ObservedAt) <= storageObservationLifetime {
+		v.Storage.sum(v, obs.Devices)
 	}
 	if heal := obs.Heal; heal != nil {
 		v.Storage.HealAt = v.Date(heal.CheckedAt)
@@ -194,6 +221,106 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, v browse
 		}
 	}
 	b.render(w, http.StatusOK, v)
+}
+
+// capacity is what a backup can still use. Without a stated capacity it is the
+// usable size the engine reports times the free share of its online disks.
+func (o storageObservation) capacity() (free, total float64, ok bool) {
+	if o.Capacity != nil {
+		return float64(*o.Capacity.Free), float64(*o.Capacity.Total), true
+	}
+	if o.Pool == nil || o.Pool.UsableBytes == nil || len(o.Devices) == 0 {
+		return 0, 0, false
+	}
+	var raw, open float64
+	for _, d := range o.Devices {
+		if d.State == "missing" {
+			continue
+		}
+		if d.SizeBytes == nil || d.FreeBytes == nil {
+			return 0, 0, false
+		}
+		raw, open = raw+float64(*d.SizeBytes), open+float64(*d.FreeBytes)
+	}
+	if raw <= 0 {
+		return 0, 0, false
+	}
+	total = float64(*o.Pool.UsableBytes)
+	return total * open / raw, total, true
+}
+
+// sum adds up the disks that are there. One unknown value leaves its total out.
+func (s *browserStorageView) sum(v browserView, devices []storageDevice) {
+	var size, free, read, write uint64
+	devices = slices.DeleteFunc(slices.Clone(devices), func(d storageDevice) bool { return d.State == "missing" })
+	sized, readable, writable := len(devices) > 0, len(devices) > 0, len(devices) > 0
+	for _, d := range devices {
+		if d.SizeBytes != nil && d.FreeBytes != nil {
+			size, free = size+*d.SizeBytes, free+*d.FreeBytes
+		} else {
+			sized = false
+		}
+		if d.ReadBps != nil {
+			read += *d.ReadBps
+		} else {
+			readable = false
+		}
+		if d.WriteBps != nil {
+			write += *d.WriteBps
+		} else {
+			writable = false
+		}
+	}
+	if readable {
+		s.Read = v.size(float64(read)) + "/s"
+	}
+	if writable {
+		s.Write = v.size(float64(write)) + "/s"
+	}
+	if sized && size > 0 {
+		s.Sum = &browserStorageDevice{Size: v.size(float64(size)), Free: v.size(float64(free)), Used: v.size(float64(size - free)), UsedPct: int((size - free) * 100 / size)}
+	}
+}
+
+// storageUsage lists the computers whose buckets nobody else uses, the largest
+// first. What cannot be told apart stays in one line.
+func (b *browserUI) storageUsage(r *http.Request, c state.VaultCaller, v browserView, pool *storagePool) []browserStorageUsage {
+	data, err := b.machineData(r, c)
+	if err != nil || pool.DataBytes == nil || *pool.DataBytes == 0 {
+		return nil
+	}
+	observed, _ := b.observedBuckets()
+	type item struct {
+		name  string
+		bytes uint64
+	}
+	var items []item
+	var known uint64
+	for _, m := range data.machines {
+		if size, ok := data.size(b, m.ID, observed); ok {
+			items, known = append(items, item{m.ID, size}), known+size
+		}
+	}
+	if len(items) == 0 || known > *pool.DataBytes {
+		return nil // nothing to tell apart, or measured at different times
+	}
+	slices.SortStableFunc(items, func(a, b item) int { return cmp.Compare(b.bytes, a.bytes) })
+	if len(items) > maxUsageMachines {
+		items = items[:maxUsageMachines]
+	}
+	rest := *pool.DataBytes
+	line := func(name, href string, bytes uint64) browserStorageUsage {
+		return browserStorageUsage{Name: name, Href: href, Size: v.size(float64(bytes)), Pct: int(float64(bytes) / float64(*pool.DataBytes) * 100)}
+	}
+	var out []browserStorageUsage
+	for _, i := range items {
+		rest -= i.bytes
+		out = append(out, line(i.name, "/admin/sources/detail?id="+i.name, i.bytes))
+	}
+	if rest > 0 {
+		out = append(out, line(v.Text("Übrige"), "", rest))
+	}
+	return out
 }
 
 func yesNo(v browserView, b *bool) string {
@@ -244,6 +371,7 @@ func poolView(v browserView, obs storageObservation) *browserStoragePool {
 	for _, d := range obs.Devices {
 		bySlot[d.Slot] = d
 	}
+	parity, confirmed := -1, true
 	for i, set := range p.Sets {
 		s := browserStorageSet{Name: v.Text("Set") + " " + v.Number(i+1), Members: v.Number(len(set.Slots)), Parity: v.Text("Nicht bestätigt")}
 		var raw, used, smallest uint64
@@ -270,11 +398,27 @@ func poolView(v browserView, obs storageObservation) *browserStoragePool {
 		}
 		if set.Parity != nil {
 			s.Parity = v.Number(*set.Parity)
+			if parity < 0 || *set.Parity < parity {
+				parity = *set.Parity
+			}
+		} else {
+			confirmed = false
 		}
 		if len(p.Sets) == 1 && p.UsableBytes != nil {
 			s.Usable = out.Usable
+		} else if len(p.Sets) == 1 {
+			out.Usable = s.Usable
 		}
 		out.Sets = append(out.Sets, s)
+	}
+	// The weakest set decides how many disks may fail.
+	out.Parity = v.Text("Nicht bestätigt")
+	if confirmed && parity >= 0 {
+		out.Parity = v.Number(parity)
+		out.Protection = out.Parity + " " + v.Text("Platten")
+		if parity == 1 {
+			out.Protection = out.Parity + " " + v.Text("Platte")
+		}
 	}
 	return out
 }

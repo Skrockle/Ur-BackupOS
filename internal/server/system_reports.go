@@ -33,6 +33,9 @@ func (b *browserUI) systemReporters() (out []systemReporter) {
 	if b.hostSetup != nil {
 		out = append(out, b.hostSetup)
 	}
+	if b.updates != nil {
+		out = append(out, b.updates)
+	}
 	return out
 }
 
@@ -95,6 +98,24 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Neustart oder Ausschalten: abgebrochen")
 	case "power-failed":
 		return v.Text("Neustart oder Ausschalten: nicht ausgeführt")
+	case "update-check":
+		return v.Text("Update: Paket prüfen")
+	case "update-checked":
+		return v.Text("Update: Paket ist gültig")
+	case "update-prepare":
+		return v.Text("Update: neue Version vorbereiten")
+	case "update-prepared":
+		return v.Text("Update: neue Version ist vorbereitet")
+	case "update-start":
+		return v.Text("Update: starten")
+	case "update-cancel":
+		return v.Text("Update: Start abgebrochen")
+	case "update-confirmed":
+		return v.Text("Update: neue Version läuft")
+	case "update-returned":
+		return v.Text("Update: zur vorherigen Version zurückgekehrt")
+	case "update-failed":
+		return v.Text("Update: fehlgeschlagen")
 	case "user-create":
 		return v.Text("Benutzer: angelegt")
 	case "user-rights":
@@ -131,6 +152,9 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 
 // auditDetail shows the address of a network change the way it was entered.
 func auditDetail(e state.VaultEvent) string {
+	if strings.HasPrefix(e.Subject, "update-") {
+		return strings.ReplaceAll(e.JobID, "-", ".")
+	}
 	if !strings.HasPrefix(e.Subject, "network-") || !strings.HasPrefix(e.Action, "system.") {
 		return e.JobID
 	}
