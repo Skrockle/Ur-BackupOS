@@ -245,7 +245,7 @@ func TestWrongCodesLockTheAccountAndOwnPasswordEndsSessions(t *testing.T) {
 func TestRescueAtTheDeviceReopensOnlyAdministrators(t *testing.T) {
 	a, old := newAccountTest(t)
 	ctx := context.Background()
-	if err := a.s.CreateConsoleAccount(ctx, access.Principal{ID: "pruefer", Role: access.Auditor}, "ein startpasswort", a.now); err != nil {
+	if err := a.s.CreateConsoleAccount(ctx, access.Principal{ID: "pruefer", Role: access.BackupOperator, SourceIDs: []string{"nas-1"}, RepositoryIDs: []string{"local-1"}}, "ein startpasswort", a.now); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"pruefer", "niemand"} {
