@@ -88,9 +88,9 @@ func (s *Sockets) Listen(name, address string) (net.Listener, error) {
 		return nil, err
 	}
 	if tcp, ok := l.(*net.TCPListener); ok {
-		if f, err := tcp.File(); err == nil {
-			_ = s.send("FDSTORE=1\nFDNAME="+name, int(f.Fd()))
-			_ = f.Close()
+		// Not File().Fd(): that makes the socket itself blocking.
+		if raw, err := tcp.SyscallConn(); err == nil {
+			_ = raw.Control(func(fd uintptr) { _ = s.send("FDSTORE=1\nFDNAME="+name, int(fd)) })
 		}
 	}
 	return l, nil

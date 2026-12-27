@@ -146,3 +146,27 @@ func TestWithoutSystemdNothingChanges(t *testing.T) {
 		l.Close()
 	}
 }
+
+// Passing the socket on must leave it non-blocking: else Accept sits in the
+// kernel, and Close and with it the end of the service wait for a connection.
+func TestStopDoesNotWaitForAConnection(t *testing.T) {
+	path, _, _ := manager(t)
+	for _, s := range []*Sockets{{}, {notify: path}} {
+		l, err := s.Listen("web", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			_, _ = l.Accept()
+			close(done)
+		}()
+		time.Sleep(100 * time.Millisecond)
+		go l.Close()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("Accept outlives Close")
+		}
+	}
+}
