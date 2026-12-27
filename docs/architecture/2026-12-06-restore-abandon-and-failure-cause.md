@@ -51,4 +51,4 @@ Beide Befehle verlangten einen Abschnitt `local_jobs`. Die Appliance richtet Rec
 - `restore-orphan-aside` sucht die Box in den Zielordnern aller lesbaren Pläne. Die Executionkennung ist zufällig, höchstens ein Plan hat sie.
 - Alle Prüfungen bleiben: gestoppter Server, genau diese Execution, kein bekannter Abschluss, keine veröffentlichten nativen Sperren, nichts wird gelöscht.
 
-Sicherheitsbewertung: keine neuen Rechte, kein Netzwerkweg, keine neue Autorität; nur die Herkunft des Profils ist neu. Nachweis: `TestAbandonRestoreOfAnAppliancePlan` (vorher rot) und Labor in qemu.
+Sicherheitsbewertung: keine neuen Rechte, kein Netzwerkweg, keine neue Autorität; nur die Herkunft des Profils ist neu. Nachweis: `TestAbandonRestoreOfAnAppliancePlan` (vorher rot). Labor in qemu: zwei hängende Wiederherstellungen aufgegeben, ein zweiter Aufruf meldet „already“, Journal und Box liegen beiseite; danach lief der Plan weiter und eine neue Wiederherstellung schloss ab.
