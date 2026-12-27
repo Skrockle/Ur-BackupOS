@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS request for a copy of the configuration
+
+[Path]
+PathChanged=/var/lib/urbackupos-config/copy-request.json
+Unit=urbackupos-config-copy.service
+
+[Install]
+WantedBy=multi-user.target

@@ -53,6 +53,8 @@ type configHandoff struct {
 	upload  sync.Mutex // one upload at a time
 	askedMu sync.Mutex
 	asked   configbackup.RestoreRequest
+
+	copied configbackup.CopyRequest // the watcher's last request
 }
 
 // configRecord remembers which state a file holds.
@@ -69,6 +71,7 @@ type browserConfigView struct {
 	KeyGood                       bool
 	Restore                       *browserConfigRestoreView
 	Release                       *browserConfigRelease
+	Copies                        *browserConfigCopies
 }
 
 func newConfigHandoff(dir, requests string, store *state.Store, plans *AgentPlans, pool *poolHandoff) (*configHandoff, error) {
@@ -91,6 +94,8 @@ func configFormFields(path string) ([]string, bool) {
 		return []string{"csrf", "code", "content"}, true
 	case configReleasePath:
 		return []string{"csrf", "locked"}, true
+	case configCopyPath:
+		return []string{"csrf", "copy", "key"}, true
 	}
 	return []string{"csrf", "code", "key"}, strings.HasPrefix(path, configPath+"/")
 }
@@ -272,6 +277,8 @@ func (b *browserUI) configPage(w http.ResponseWriter, r *http.Request, c state.V
 		typed := r.PostForm.Get("key")
 		status, v.Error = h.checkKey(typed)
 		view.KeyGood = v.Error == ""
+	case "restore/copy":
+		status, v.Error = b.configCopyCheck(r, c, v, now)
 	case "restore/apply":
 		status, v.Error = b.configApply(r, c, v, now)
 	case "restore/discard":
@@ -315,6 +322,7 @@ func (b *browserUI) configView(ctx context.Context, w http.ResponseWriter, statu
 		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
 		return
 	}
+	b.configCopiesView(&v)
 	b.render(w, status, v)
 }
 

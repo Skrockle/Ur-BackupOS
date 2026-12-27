@@ -126,6 +126,14 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'config-checked.png'), fullPage: true });
     await back.getByRole('button', { name: 'Verwerfen' }).click();
     await expect(async () => { await page.goto(fixture.url + '/admin/system/config'); await expect(back.getByLabel('Datei', { exact: true })).toBeVisible({ timeout: 500 }); }).toPass();
+    const copies = page.locator('section', { has: page.locator('#config-copies') });
+    await copies.getByLabel('Kopie', { exact: true }).selectOption('20261226T140000Z.age');
+    await copies.getByLabel('Schlüssel vom Papier').fill('AGE-SECRET-KEY-1TEST');
+    await copies.getByRole('button', { name: 'Kopie prüfen' }).click();
+    await expect(async () => { await page.goto(fixture.url + '/admin/system/config'); await expect(back).toContainText('nas-keller', { timeout: 500 }); }).toPass();
+    await expect(copies.getByLabel('Kopie', { exact: true })).toHaveCount(0);
+    await back.getByRole('button', { name: 'Verwerfen' }).click();
+    await expect(async () => { await page.goto(fixture.url + '/admin/system/config'); await expect(back.getByLabel('Datei', { exact: true })).toBeVisible({ timeout: 500 }); }).toPass();
     checks.push('configuration restore: computers released once, upload with key, checked content shown, discarded');
     await page.screenshot({ path: path.join(output, 'config-desktop.png'), fullPage: true });
     const downloading = page.waitForEvent('download');

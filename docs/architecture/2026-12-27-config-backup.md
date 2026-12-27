@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritt 1 (Herunterladen) und Schritt 2 ([Zurückspielen](2026-12-27-config-restore.md)) sind gebaut, automatische Kopien fehlen. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritt 1 (Herunterladen) und Schritt 2 ([Zurückspielen](2026-12-27-config-restore.md)) und Schritt 3 (automatische Kopien) sind gebaut. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
 - REQ-SELF-001, REQ-SELF-002, REQ-CLIENT-001; SEC-003, SEC-008, SEC-010, SEC-016, SEC-019.
 - Problem: Geht die Systemplatte kaputt, sind die acht Datenplatten noch da, aber niemand kann sie öffnen. Schlüssel der Platten, Repository-Passwörter, Konten und Pläne liegen nur auf der Systemplatte. Das Rettungsbündel liegt ebenfalls dort und lässt sich nicht herunterladen.
 - `vault-export` und `vault-restore` sichern nur Zustand und Tresorschlüssel. Ein damit hergestellter Zustand bleibt gesperrt, bis ein Auditzeuge den Widerrufsstand bestätigt. Die Appliance hat keinen Zeugen und käme aus dieser Sperre nicht heraus.
@@ -80,10 +80,20 @@ Fertige Wiederherstellungen im Verlauf verweisen danach auf Dateien, die es auf 
 
 ### Automatische Kopien
 
-Alle 15 Minuten nach einer Änderung, sonst täglich:
+Höchstens alle 15 Minuten nach einer Änderung oder einem fertigen Auftrag, sonst täglich:
 
 - **auf dem Gerät**, die letzten zehn: hilft gegen eine falsche Änderung, nicht gegen eine kaputte Systemplatte;
-- **im Pool**, eigener Bucket: Eine einmal heruntergeladene Datei öffnet den Pool, und dort liegt der neueste Stand. Beim Zurückspielen bietet die Seite ihn an.
+- **im Pool**, eigener Bucket `ubos-config`: die letzten zehn und je Tag die letzte, 30 Tage lang. Eine einmal heruntergeladene Datei öffnet den Pool, und dort liegt der neueste Stand. Nach dem Zurückspielen nennt die Seite eine neuere Kopie.
+
+Regeln:
+
+- Kopien sind immer an den Papierschlüssel verschlüsselt. Zum Zurückspielen wird er wieder verlangt; danach gilt derselbe Weg wie für eine hochgeladene Datei.
+- Alle Kopien an einem Ort belegen höchstens 1 GiB. Sind weniger als 5 % des Pools frei, kommt keine neue hinein; der Platz gehört den Backups. Gelöscht werden nur Kopien mit dem eigenen Namensmuster in diesem Bucket, nie Backups.
+- Solange Rechner nach einem Zurückspielen auf die Freigabe warten, wird nur gelistet. Sonst könnten neue Kopien die des verlorenen Geräts verdrängen.
+- Der Bucket entsteht nur mit allen Platten. Vorher bleibt die Kopie auf dem Gerät und wird nachgereicht.
+- Liegt die letzte Kopie mehr als 48 Stunden zurück, zeigt die Übersicht einen offenen Punkt.
+- Den Zugang zum Speicherdienst liest nur der Root-Helfer `urbackupos-config copy`. Er erreicht nur Loopback, der Server bekommt den Zugang nicht.
+- Restrisiko: Der Bucket hat keine Löschsperre. Wer root auf dem Gerät ist, kann Kopien löschen. Die heruntergeladene Datei bleibt davon unberührt.
 
 Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschlüssel bleibt er zu. Deshalb die Warnung auf der Übersicht.
 
@@ -119,4 +129,13 @@ Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschl
 - qemu mit dem Appliance-Image, SELinux ohne Meldungen: über die Seite erstellt (unter einer Sekunde, 19 KB ohne Pool), heruntergeladen und mit dem Papierschlüssel vom ersten Start geöffnet. Falscher App-Code und falscher Papierschlüssel werden abgelehnt.
 - Noch nicht geprüft: Datei eines Geräts mit echtem Pool.
 
-Geklärt mit Schritt 2: Die Freigabe der Rechner braucht keine Schemaänderung. Offen bis Schritt 3: Neuere Sicherungen, die der alte Stand nicht kennt, sind nicht auswählbar.
+Geklärt mit Schritt 2: Die Freigabe der Rechner braucht keine Schemaänderung. Neuere Sicherungen, die der alte Stand nicht kennt, sind nicht auswählbar. Eine neuere Kopie aus dem Pool listet alles bis zu ihrem Zeitpunkt; was danach entstand, bleibt im Pool, fehlt aber in der Liste. Die Seite sagt das vor und nach dem Zurückspielen.
+
+Nachweis zu Schritt 3 am 27. Dezember 2026:
+
+- Tests: Anzahl und Größe je Ort, zurückgestellte Uhr, fehlende Platte, nicht erreichbarer und fast voller Pool, Link statt Ordner, Kopie ohne ihren Pool, Pausen des Servers, Rechte und Formularschutz der Seite.
+- Browserprobe: 560 Ansichten ohne Befund, dazu Auswahl und Prüfung einer Kopie.
+- qemu, neue Systemplatte, acht alte Datenplatten: alte Datei zurückgespielt, freigegeben, neues Backup; die nächste Kopie lag 15 Minuten nach der ersten im Pool. Danach wieder eine neue Systemplatte mit derselben alten Datei: Die Seite nannte die neuere Kopie, sie ließ sich mit dem Papierschlüssel zurückspielen. Das Backup, das die Datei nicht kannte, stand wieder in der Liste und ließ sich wiederherstellen. LUKS-Kennungen aller Platten unverändert.
+- qemu, Pool aus acht neuen Platten zu 640 MB: Start ohne Platte 3 vor der ersten Kopie. Die Seite nannte die fehlende Platte, die Kopie blieb auf dem Gerät. Mit allen Platten lag sie beim nächsten Versuch im Pool. Danach füllte ein Backup den Pool auf 96 %. Die nächste Kopie blieb auf dem Gerät, die beiden im Pool blieben liegen, und die Seite nannte den Grund.
+- qemu, neue Systemplatte mit dem endgültigen Stand: Nach dem Zurückspielen der alten Datei war die neuere Kopie aus dem Pool vorausgewählt, nicht die jüngere Kopie des leeren Geräts. Sie ließ sich zurückspielen.
+- Nicht in qemu geprüft: Bereinigung nach 30 Tagen.

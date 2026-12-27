@@ -157,6 +157,11 @@ func (r *restorer) handle(ctx context.Context) error {
 			err = refusal("key")
 			break
 		}
+		if req.Copy != "" {
+			if err = r.fetch(ctx, req.Copy); err != nil {
+				break
+			}
+		}
 		err = r.check(ctx, &st, string(key))
 	case configbackup.ActionApply:
 		err = r.apply(ctx, &st, req.Content)
@@ -224,6 +229,10 @@ func (r *restorer) check(ctx context.Context, st *configbackup.RestoreStatus, ke
 	keep, err := r.keepPool(m.Pool)
 	if err != nil {
 		return err
+	}
+	if m.Info.Copy && m.Pool && !keep {
+		// Its rescue bundle is missing; the file from outside has to come first.
+		return refusal("nopool")
 	}
 	// The state joins the server directory; both belong to the server user.
 	if err = os.Rename(filepath.Join(in, "state"), filepath.Join(in, "server/state")); err != nil {
@@ -298,7 +307,7 @@ func (r *restorer) address() string {
 }
 
 func (r *restorer) busy(ctx context.Context) bool {
-	for _, unit := range append([]string{"urbackupos-config.service"}, hostpower.BusyUnits...) {
+	for _, unit := range append([]string{"urbackupos-config.service", "urbackupos-config-copy.service"}, hostpower.BusyUnits...) {
 		if unit == ownRestoreUnit {
 			continue
 		}

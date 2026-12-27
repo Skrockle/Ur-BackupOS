@@ -24,14 +24,16 @@ import (
 
 type restoreLab struct {
 	*restorer
-	t      *testing.T
-	key    string
-	now    time.Time
-	calls  []string
-	answer string
-	active string // a busy unit
-	fail   string // a call that fails
-	probed error
+	t       *testing.T
+	key     string
+	now     time.Time
+	calls   []string
+	answer  string
+	active  string // a busy unit
+	fail    string // a call that fails
+	probed  error
+	keepOut bool
+	copy    string // a stored copy instead of the uploaded file
 }
 
 const oldCredentials = "RUSTFS_ACCESS_KEY=old\n"
@@ -88,7 +90,7 @@ func (l *restoreLab) call(name string) error {
 func (l *restoreLab) ask(action, content string) configbackup.RestoreStatus {
 	l.t.Helper()
 	l.now = l.now.Add(time.Second)
-	req := configbackup.RestoreRequest{Action: action, Actor: "admin", At: l.now, Content: content}
+	req := configbackup.RestoreRequest{Action: action, Actor: "admin", At: l.now, Content: content, Copy: l.copy}
 	if err := spool.Write(filepath.Join(l.spool, configbackup.RestoreRequestFile), req, 0o600); err != nil {
 		l.t.Fatal(err)
 	}
@@ -98,7 +100,7 @@ func (l *restoreLab) ask(action, content string) configbackup.RestoreStatus {
 	err := l.handle(context.Background())
 	st := l.status()
 	// A refusal that the page explains is no failed unit.
-	explained := st.State == configbackup.Failed && slices.Contains([]string{"key", "newer", "pool", "request"}, st.Reason)
+	explained := st.State == configbackup.Failed && slices.Contains([]string{"key", "newer", "pool", "nopool", "copy", "request"}, st.Reason)
 	busy := st.State == configbackup.Failed && st.Reason == "busy" // an open restore is a failure, a running task is not
 	if !busy && (err == nil) != (st.State == configbackup.Done || explained) || !st.Asked.Equal(req.At) || st.Actor != "admin" {
 		l.t.Fatalf("%v %+v", err, st)
@@ -313,6 +315,12 @@ func TestUnits(t *testing.T) {
 	if s := read("urbackupos-config-restore.path"); !strings.Contains(s, "PathChanged="+configbackup.Spool+"/"+configbackup.RestoreRequestFile+"\n") {
 		t.Error("request not watched")
 	}
+	if s := read("urbackupos-config-copy.path"); !strings.Contains(s, "PathChanged="+configbackup.Spool+"/"+configbackup.CopyRequestFile+"\n") {
+		t.Error("copy request not watched")
+	}
+	if s := read("urbackupos-config-copy.service"); !strings.Contains(s, " copy\n") || !strings.Contains(s, "\nReadWritePaths="+configbackup.Directory+"\n") || !strings.Contains(s, "\nIPAddressDeny=any\nIPAddressAllow=127.0.0.1\n") {
+		t.Error("copy unit")
+	}
 	if s := read(ownRestoreUnit); !strings.Contains(s, "\nReadWritePaths=/srv/ubos "+configbackup.KeyDirectory+"\n") || !strings.Contains(s, " restore\n") {
 		t.Error("restore unit")
 	}
@@ -326,7 +334,7 @@ func TestUnits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, unit := range []string{"urbackupos-config-restore.path", "urbackupos-config-settle.service"} {
+	for _, unit := range []string{"urbackupos-config-copy.path", "urbackupos-config-restore.path", "urbackupos-config-settle.service"} {
 		if !strings.Contains(string(image), " "+unit+" ") {
 			t.Error("not enabled:", unit)
 		}

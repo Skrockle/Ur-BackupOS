@@ -41,6 +41,7 @@ type browserConfigOffer struct {
 
 type browserConfigRelease struct {
 	Created, Name string
+	Newer         string // a copy in the pool that is newer than this state
 	Computers     []browserReleaseRow
 	Blocked       []string
 }
@@ -78,7 +79,10 @@ func offered(st configbackup.RestoreStatus, now time.Time) bool {
 }
 
 func (h *configHandoff) restoreAsk(action, actor, content string, now time.Time) error {
-	req := configbackup.RestoreRequest{Action: action, Actor: actor, At: now, Content: content}
+	return h.restoreRequest(configbackup.RestoreRequest{Action: action, Actor: actor, At: now, Content: content})
+}
+
+func (h *configHandoff) restoreRequest(req configbackup.RestoreRequest) error {
 	if err := spool.Write(filepath.Join(h.spool, configbackup.RestoreRequestFile), req, 0o600); err != nil {
 		return err
 	}
@@ -113,6 +117,10 @@ func configRestoreReason(reason string) string {
 		return "Diese Konfiguration ist an einen unabhängigen Nachweis gebunden und lässt sich hier nicht zurückspielen."
 	case "pool":
 		return "Auf diesem Gerät gibt es schon einen anderen Pool. Er bleibt unverändert."
+	case "nopool":
+		return "Diese Kopie braucht den vorhandenen Pool. Zuerst die heruntergeladene Datei zurückspielen."
+	case "copy":
+		return "Die Kopie ist nicht erreichbar. Pool prüfen."
 	case "busy":
 		return "Eine andere Systemaufgabe oder ein Auftrag läuft noch."
 	case "start":
