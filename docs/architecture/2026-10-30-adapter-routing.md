@@ -27,7 +27,7 @@ Tests zuerst: mehrfache Adapterzuordnung, kopierte Fähigkeiten, uneindeutige Ko
 
 ## Nachtrag 27. Dezember 2026: Sperre eines einzelnen Plans (#33, #17)
 
-**Status: vorbereitet, nicht freigegeben. Der Nachtrag ändert Punkt 3 der Sicherheitsbewertung und zwei Regeln in AGENTS.md; das entscheidet der Projektinhaber.**
+**Status: entschieden. Justus hat am 27. Dezember 2026 auf die Frage „Soll ein ungeklärter Auftrag nur noch den betroffenen Rechner sperren?“ „Nur den betroffenen Rechner“ gewählt. Der Nachtrag ändert dafür Punkt 3 der Sicherheitsbewertung und zwei Regeln in AGENTS.md. Beschädigte oder nicht zuordenbare Nachweise sperren weiterhin alles.**
 
 Anlass: Im Laborlauf der Appliance endete die Wiederherstellung eines Rechners ohne Ergebnis. Nach dem Neustart des Servers bekam auch jeder andere Rechner keine Sicherung mehr. Eine fehlgeschlagene Prüfung an einem Ziel nahm damit allen anderen Rechnern den Schutz.
 
