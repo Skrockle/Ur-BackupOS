@@ -46,5 +46,6 @@ Das Image enthielt keine Zertifizierungsstellen: `/etc/pki/ca-trust/extracted` e
 
 - Tests mit örtlichem Mail- und Webhook-Empfänger: jedes Ereignis genau einmal, Unbekannt, Wartezeiten, Wiederholung, abgeschaltete Regel, verlorener Zustand, versiegelte und verschobene Geheimnisse, Rollen, Formularschutz, ungültige Angaben, falsches Passwort, nicht vertrautes Zertifikat, Umleitung und gesperrte Adressen.
 - Browserprobe der Seite in allen Breiten und Farben.
-- Offen: Lauf im Appliance-Image in qemu mit Testempfänger. An echte Empfänger ist nichts verschickt worden.
+- Lauf des Appliance-Images in qemu mit einem Testempfänger für Mail und Webhook: Ein falsches Passwort wurde mit verständlicher Meldung abgelehnt, ebenso die eigene Adresse als Webhook-Ziel. Die Testnachricht kam auf beiden Wegen an. Nach einem Start ohne eine der acht Datenplatten kam nach gut sechs Minuten „Eine Platte fehlt, Platz s3“ einmal per Mail und einmal per Webhook an. Das Image enthielt dafür nachträglich die Test-CA des Empfängers.
+- An echte Empfänger ist nichts verschickt worden.
 - Nicht enthalten: „Anmeldung gesperrt“, „Update verfügbar“, Wochenbericht, eigene Zertifizierungsstelle für den Mailserver.
