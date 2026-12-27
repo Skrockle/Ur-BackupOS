@@ -87,7 +87,7 @@ type NativeLauncher struct {
 	// Remote reaches a repository behind the appliance. RepositoryPath is then
 	// an own private directory for the channel, and RemoteConfigSHA256 pins the
 	// repository configuration the launcher checks before every run.
-	Remote             http.Handler
+	Remote             func(execution string) http.Handler
 	RemoteConfigSHA256 string
 	RepositoryPath     string
 	RuntimeDir         string
@@ -146,6 +146,8 @@ type Runner struct {
 	mu            sync.Mutex
 	seen          map[string]bool
 	order         []string
+	// unsent keeps terminal reports the controller did not take yet.
+	unsent map[string]agentwire.Status
 }
 
 // New validates the complete protected local run configuration.
@@ -179,6 +181,7 @@ func New(cfg Config) (*Runner, error) {
 		manifest:      cfg.Manifest,
 		reobserve:     5 * time.Second,
 		seen:          map[string]bool{},
+		unsent:        map[string]agentwire.Status{},
 	}, nil
 }
 
@@ -206,6 +209,8 @@ func (r *Runner) Loop(ctx context.Context, pollInterval time.Duration) error {
 					return ctx.Err()
 				}
 				if r.remembered(offer.ExecutionID) {
+					// The controller still waits for this run, but it is over.
+					r.resend(ctx, offer)
 					continue
 				}
 				if e := r.Execute(ctx, offer); e != nil && !errors.Is(e, ErrDeferred) && !errors.Is(e, ErrRefused) {
@@ -254,6 +259,11 @@ func (r *Runner) Execute(ctx context.Context, offer agentwire.Offer) error {
 		// next watchdog observation re-fetches instead of repeating the
 		// grant inline.
 		r.forget(offer.ExecutionID)
+	}
+	if errors.Is(e, ErrRefused) {
+		// Never repeated by this process: say so instead of leaving the job
+		// waiting for a run that does not exist.
+		r.report(ctx, offer, phaseFailed, 2, errorCodeNativeFailure)
 	}
 	return e
 }
@@ -461,7 +471,24 @@ func (r *Runner) report(ctx context.Context, offer agentwire.Offer, phase string
 	select {
 	case <-ctx.Done():
 	case <-time.After(reportRetryDelay):
-		r.reportFn(ctx, offer, status)
+		if r.reportFn(ctx, offer, status) == nil || phase == phaseScanning {
+			return
+		}
+		r.mu.Lock()
+		r.unsent[offer.ExecutionID] = status
+		r.mu.Unlock()
+	}
+}
+
+// resend repeats a terminal report that got lost, identical to the first one.
+func (r *Runner) resend(ctx context.Context, offer agentwire.Offer) {
+	r.mu.Lock()
+	status, lost := r.unsent[offer.ExecutionID]
+	r.mu.Unlock()
+	if lost && r.reportFn(ctx, offer, status) == nil {
+		r.mu.Lock()
+		delete(r.unsent, offer.ExecutionID)
+		r.mu.Unlock()
 	}
 }
 
@@ -499,6 +526,7 @@ func (r *Runner) remember(execution string) bool {
 	r.order = append(r.order, execution)
 	if len(r.order) > maxRemembered {
 		delete(r.seen, r.order[0])
+		delete(r.unsent, r.order[0])
 		r.order = r.order[1:]
 	}
 	return true

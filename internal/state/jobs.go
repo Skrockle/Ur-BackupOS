@@ -54,6 +54,8 @@ type Outcome struct {
 	// Stats is what the engine measured for a committed backup: display only,
 	// nil when unknown. It never decides about the outcome.
 	Stats *BackupStats
+	// lastAttempt overrides the attempt after which an absent outcome fails.
+	lastAttempt int
 }
 
 func randomID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
@@ -470,6 +472,10 @@ func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, 
 		execution := current.ExecutionID
 		epoch := s.epoch
 		ref := current.Reference
+		last := 3
+		if o.lastAttempt != 0 {
+			last = o.lastAttempt
+		}
 		if o.Status == Committed {
 			ref = o.Reference
 		}
@@ -477,7 +483,7 @@ func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, 
 			if o.Status == Committed {
 				state = "succeeded"
 				ref = o.Reference
-			} else if o.Status == RejectedBeforeStart || current.Attempt >= 3 {
+			} else if o.Status == RejectedBeforeStart || current.Attempt >= last {
 				state = "failed"
 			} else {
 				state = "queued"

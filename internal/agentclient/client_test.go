@@ -91,7 +91,7 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 				w.WriteHeader(302)
 				return
 			}
-			if r.URL.Path != "/rest/v1/repositories/repo/config" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Range") != "bytes=0-1" {
+			if r.URL.Path != "/rest/v1/repositories/repo/config" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Range") != "bytes=0-1" || r.Header.Get("X-Urbackupos-Execution") != offer.ExecutionID {
 				t.Error("unexpected repository request", r.URL.Path)
 			}
 			w.Write([]byte("object"))
@@ -138,6 +138,10 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	}
 	status := agentwire.Status{ProtocolVersion: 1, JobID: offer.JobID, ExecutionID: offer.ExecutionID, Sequence: 1, Phase: "uploading"}
 	must(client.Report(context.Background(), offer, status))
+	// A run is longer than the lease it was offered with; its end still counts.
+	finished := offer
+	finished.LeaseUntil = time.Now().Add(-time.Hour).UTC()
+	must(client.Report(context.Background(), finished, status))
 	// The grant request names only the offered execution; the bounded envelope
 	// is returned unopened. A foreign offer never reaches the network.
 	envelope, e := client.Grant(context.Background(), offer)
@@ -154,12 +158,12 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 	// local header, query or redirect on.
 	object := func(target string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("GET", target, nil)
-		for _, name := range []string{"Authorization", "Cookie", "Forwarded", "X-Forwarded-For"} {
+		for _, name := range []string{"Authorization", "Cookie", "Forwarded", "X-Forwarded-For", "X-Urbackupos-Execution"} {
 			r.Header.Set(name, "local")
 		}
 		r.Header.Set("Range", "bytes=0-1")
 		w := httptest.NewRecorder()
-		client.Repository().ServeHTTP(w, r)
+		client.Repository(offer.ExecutionID).ServeHTTP(w, r)
 		return w
 	}
 	if w := object("/config"); w.Code != 200 || w.Body.String() != "object" {

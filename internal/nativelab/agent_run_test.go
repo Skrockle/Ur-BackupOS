@@ -298,7 +298,7 @@ func TestNativeAgentRunTiesWatchGrantLauncherAndServerCompletion(t *testing.T) {
 	must(os.Mkdir(filepath.Join(runtimeDir, "tmp"), 0o700))
 	verifier, e := native.OpenAgentCompletion(ctx, native.Config{Store: s, Binary: f.l.bin, RuntimeDirectory: runtimeDir, VaultIdentity: filepath.Join(serverKeys, "identity.txt"), Bindings: []native.Binding{{PolicyID: "daily", SourceID: "source", RepositoryID: "repo", NativeRepositoryID: repoConfig.ID, NativeConfigSHA256: hex.EncodeToString(configSum[:]), SourcePath: f.plan.Profile.Root, RepositoryPath: f.l.repo, Password: state.VaultReference{ID: "repository-password", Version: 1}}}})
 	must(e)
-	completed, e := verifier.VerifyCompletion(ctx, claim)
+	completed, e := verifier.VerifyCompletion(ctx, claim, false)
 	must(e)
 	verified := completed.Data
 	if len(verified.SnapshotID) != 64 || verified.SnapshotID != points[0].ID {

@@ -28,7 +28,9 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/load"
 	"ur-backupos/internal/pki"
+	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/rustfsiam"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/server"
@@ -124,7 +126,7 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 	// for every request in its spool.
 	serving, stop := context.WithCancel(ctx)
 	restarts, ended := 0, make(chan error, 1)
-	go func() {
+	serve := func(serving context.Context) {
 		for {
 			listener, e := net.Listen("tcp", api)
 			if e == nil {
@@ -140,7 +142,8 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 			}
 			restarts++
 		}
-	}()
+	}
+	go serve(serving)
 	go func() {
 		for serving.Err() == nil {
 			if _, e := os.Lstat(at("spool/request.json")); e == nil {
@@ -307,26 +310,71 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 	point := strings.TrimPrefix(location, "/admin/jobs/detail?id=")
 	finished(point)
 	step("backup committed")
-	body, e := json.Marshal(map[string]any{"id": "back", "point_job_id": point, "destination_id": "restore-" + name, "paths": []string{"."}})
-	must(e)
-	response, e := apiClient.Post("https://"+api+"/api/v1/restores", "application/json", bytes.NewReader(body))
-	must(e)
-	response.Body.Close()
-	if response.StatusCode != http.StatusAccepted {
-		t.Fatal("restore refused", response.StatusCode)
+	restore := func(id string) {
+		t.Helper()
+		body, e := json.Marshal(map[string]any{"id": id, "point_job_id": point, "destination_id": "restore-" + name, "paths": []string{"."}})
+		must(e)
+		response, e := apiClient.Post("https://"+api+"/api/v1/restores", "application/json", bytes.NewReader(body))
+		must(e)
+		response.Body.Close()
+		if response.StatusCode != http.StatusAccepted {
+			t.Fatal("restore refused", response.StatusCode)
+		}
+		finished(id)
+		boxes, e := filepath.Glob(filepath.Join(plans.Directory, name, "restore-target", "restore-*"))
+		must(e)
+		if len(boxes) != 1 {
+			t.Fatal("restore boxes", len(boxes))
+		}
+		got, e := manifest(boxes[0])
+		must(e)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal("restored files differ", len(got), len(want))
+		}
 	}
-	finished("back")
+	restore("back")
 	step("restore finished")
-	boxes, e := filepath.Glob(filepath.Join(plans.Directory, name, "restore-target", "restore-*"))
-	must(e)
-	if len(boxes) != 1 {
-		t.Fatal("restore boxes", len(boxes))
+	stop()
+	if e := <-ended; e != nil {
+		t.Fatal(e)
 	}
-	got, e := manifest(boxes[0])
-	must(e)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatal("restored files differ", len(got), len(want))
+
+	// A new system disk: state, plan and registration are back, the restore
+	// directories are not, and a restore was running when they were saved.
+	if store, e = state.Open(ctx, at("state")); e != nil {
+		t.Fatal(e)
 	}
+	planDir := filepath.Join(plans.Directory, name)
+	destinations, e := restorebinding.Open(filepath.Join(planDir, "restore-registry"), []string{store.Directory(), plans.VaultIdentity, plans.RuntimeDirectory, cfg.KeyFile, filepath.Join(planDir, "registry"), filepath.Join(planDir, "restore-runtime"), filepath.Join(planDir, "restore-scratch")})
+	must(e)
+	destination, e := destinations.Lookup("restore-"+name, name)
+	must(e)
+	must(store.CreateRestoreSelection(ctx, state.LocalVaultCaller(), "open", point, []string{"."}, destination))
+	open, e := store.ClaimNextObservedScoped(ctx, time.Now().UTC(), 1, time.Minute, load.Sample{}, state.ClaimScope{PolicyIDs: []string{name}, Kinds: []string{"restore"}})
+	must(e)
+	must(store.Resolve(ctx, open, time.Now().UTC(), state.Outcome{JobID: open.ID, ExecutionID: open.ExecutionID, Status: state.Unknown}))
+	must(store.Close())
+	for _, lost := range []string{"restore-registry", "restore-target", "restore-runtime", "restore-scratch"} {
+		must(os.RemoveAll(filepath.Join(planDir, lost)))
+	}
+	must(os.RemoveAll(filepath.Join(plans.RuntimeDirectory, "completion")))
+	rebuilt, e := server.RebuildPlanRestore(ctx, cfg, name)
+	must(e)
+	if len(rebuilt.Open) != 1 || rebuilt.Open[0].JobID != "open" {
+		t.Fatal("open restore not named", rebuilt)
+	}
+	if _, e := server.RebuildPlanRestore(ctx, cfg, name); e == nil {
+		t.Fatal("finished rebuild repeated")
+	}
+	if left, e := server.AbandonRestore(ctx, cfg, "open", open.ExecutionID, "new system disk"); e != nil || left.Server != "ready-to-start" {
+		t.Fatal(left, e)
+	}
+	serving, stop = context.WithCancel(ctx)
+	defer stop()
+	go serve(serving)
+	login()
+	restore("again")
+	step("restore on the new system disk finished")
 	stop()
 	if e := <-ended; e != nil {
 		t.Fatal(e)

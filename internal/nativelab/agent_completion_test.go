@@ -137,7 +137,7 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 		}
 		// The launcher manifest names the omitted file: the exact comparison
 		// refuses the partial point and no evidence exists to resolve it.
-		if result, err := verifier.VerifyCompletion(ctx, claim); !errors.Is(err, native.ErrIdentity) || result != (native.VerifiedAgentManifest{}) {
+		if result, err := verifier.VerifyCompletion(ctx, claim, false); !errors.Is(err, native.ErrIdentity) || result != (native.VerifiedAgentManifest{}) {
 			t.Fatal("partial point matched its launcher manifest", err)
 		}
 	}
@@ -161,14 +161,14 @@ func testNativeAgentCompletion(t *testing.T, omit bool) {
 	if e != nil || proof.Snapshot != verified || len(proof.SelectionDigest) != 64 {
 		t.Fatal("complete native contents were not verified", e)
 	}
-	completed, e := verifier.VerifyCompletion(ctx, claim)
+	completed, e := verifier.VerifyCompletion(ctx, claim, false)
 	must(e)
 	if completed.Data != verified || completed.Manifest.SnapshotID != manifestID || completed.Entries < 2 {
 		t.Fatal("launcher manifest evidence differs", completed)
 	}
 	// A second manifest snapshot of the same execution is ambiguous: fenced.
 	second := backupLauncherManifest(t, f, audit.Instance, claim, source, repoConfig.ID)
-	if result, err := verifier.VerifyCompletion(ctx, claim); err == nil || result != (native.VerifiedAgentManifest{}) {
+	if result, err := verifier.VerifyCompletion(ctx, claim, false); err == nil || result != (native.VerifiedAgentManifest{}) {
 		t.Fatal("duplicate manifest snapshots were accepted", err)
 	}
 	f.run(t, 0, "forget", second)

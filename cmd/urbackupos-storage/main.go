@@ -11,8 +11,10 @@
 //	urbackupos-storage bundle-verify request.json
 //	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
 //	urbackupos-storage rustfs-init DIR CA-OUT (loopback credentials + TLS for rustfs.service, once)
-//	urbackupos-storage rustfs-run DIR ARGS... (exec the pinned engine with the credentials from DIR)
-//	urbackupos-storage pool-open POOL-FILE KEY-DIR MOUNT-ROOT (boot: open and mount the slots, one at a time)
+//	urbackupos-storage rustfs-run DIR MOUNT-ROOT ARGS... (exec the pinned engine with the credentials from DIR)
+//	urbackupos-storage pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST (boot: open and mount the slots, one at a time)
+//	urbackupos-storage pool-slots POOL-FILE SLOT-LIST (public list of the slots for the display, no keys)
+//	urbackupos-storage pool-ready MOUNT-ROOT (exit 0 when the engine may start on these slots)
 package main
 
 import (
@@ -78,8 +80,28 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 4 && args[0] == "pool-open" {
-		res, err := storageprov.OpenPool(context.Background(), runner{}, args[1], args[2], args[3])
+	if len(args) == 3 && args[0] == "pool-slots" {
+		if err := storageprov.PublishSlots(args[1], args[2]); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 5 && args[0] == "pool-open" {
+		// Before the first disk opens, so that a missing one has a name. The
+		// list is for the display only and never keeps the pool closed.
+		if err := storageprov.PublishSlots(args[1], args[4]); err != nil {
+			fmt.Fprintln(stderr, "warning: slot list:", err)
+		}
+		ctx := context.Background()
+		res, err := storageprov.StartPool(ctx, runner{}, storageprov.HostSlots{}, args[1], args[2], args[3], storageprov.PoolStart{Grace: time.Minute, Step: 10 * time.Second})
+		if res.Degraded {
+			// This run still fails so that systemd keeps looking for the disk;
+			// the queued start waits until this run has ended.
+			if _, serr := (runner{}).Run(ctx, nil, "systemctl", "--no-block", "start", "rustfs.service"); serr != nil {
+				fmt.Fprintln(stderr, "error: storage service could not be started")
+			}
+		}
 		enc := json.NewEncoder(stdout)
 		_ = enc.Encode(res)
 		if err != nil {
@@ -88,8 +110,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if len(args) >= 2 && args[0] == "rustfs-run" {
-		return rustfsRun(args[1], args[2:], stderr)
+	if len(args) == 2 && args[0] == "pool-ready" {
+		missing, err := storageprov.CheckSlots(storageprov.HostSlots{}, args[1])
+		if err != nil {
+			fmt.Fprintln(stderr, "storage engine stays off:", err)
+			return 1
+		}
+		if len(missing) != 0 {
+			fmt.Fprintln(stderr, "storage engine starts without disks:", strings.Join(missing, ", "))
+		}
+		return 0
+	}
+	if len(args) >= 3 && args[0] == "rustfs-run" {
+		return rustfsRun(args[1], args[2], args[3:], stderr)
 	}
 	if len(args) == 3 && args[0] == "rustfs-init" {
 		created, err := storageprov.InitRustFS(args[1], args[2], time.Now())
@@ -101,7 +134,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "rotate" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR ARGS... | pool-open POOL-FILE KEY-DIR MOUNT-ROOT")
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR MOUNT-ROOT ARGS... | pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST | pool-slots POOL-FILE SLOT-LIST | pool-ready MOUNT-ROOT")
 		return 2
 	}
 	info, err := os.Stat(args[1])
@@ -193,10 +226,16 @@ const rustfsEngine = "/usr/libexec/urbackupos/rustfs"
 
 // rustfsRun replaces itself with the engine and hands it the maintenance
 // identity in its environment. It refuses to start without valid credentials,
-// so RustFS never falls back to its built-in defaults.
-func rustfsRun(dir string, engineArgs []string, stderr io.Writer) int {
+// so RustFS never falls back to its built-in defaults, and unless every slot
+// is a mounted disk or a protected placeholder, so it never writes to the
+// system disk.
+func rustfsRun(dir, mountRoot string, engineArgs []string, stderr io.Writer) int {
 	env, err := rustfsEnv(dir, os.Environ())
 	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	if _, err := storageprov.CheckSlots(storageprov.HostSlots{}, mountRoot); err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}

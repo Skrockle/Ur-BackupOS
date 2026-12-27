@@ -165,3 +165,31 @@ func TestObservePoolHealth(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishSlots(t *testing.T) {
+	dir := testsupport.TempDir(t)
+	pool, list := filepath.Join(dir, "pool.json"), filepath.Join(dir, "slots.json")
+	_, slots := healthPool()
+	if err := writePoolFile(pool, slots); err != nil {
+		t.Fatal(err)
+	}
+	if err := PublishSlots(pool, list); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readSlotList(list); err != nil || len(got) != PoolSlots {
+		t.Fatal(got, err)
+	}
+	if info, err := os.Stat(list); err != nil || info.Mode().Perm() != 0o644 {
+		t.Fatal("list is not readable for the web interface", err)
+	}
+	// A damaged pool file must not leave the old names behind.
+	if err := os.WriteFile(pool, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := PublishSlots(pool, list); err == nil {
+		t.Fatal("damaged pool file published")
+	}
+	if _, err := os.Lstat(list); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("outdated list kept")
+	}
+}
