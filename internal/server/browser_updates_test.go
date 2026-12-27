@@ -234,7 +234,7 @@ func TestUpdateThroughTheConsole(t *testing.T) {
 	}
 	waitFor(t, "the ledger", func() bool {
 		_, audit := catalogBrowserCall(t, f, admin, "GET", "/admin/audit", nil)
-		return strings.Contains(audit, "Update: start cancelled") && strings.Contains(audit, "Update: failed") && strings.Contains(audit, "1.0.2")
+		return strings.Contains(audit, "Update: start cancelled") && strings.Contains(audit, "Update: failed") && strings.Contains(audit, "Update: package is valid") && strings.Contains(audit, "1.0.2")
 	})
 	auditor := catalogBrowserLogin(t, f, "auditor")
 	if code, _ := catalogBrowserCall(t, f, auditor, "GET", "/admin/system/updates", nil); code != 403 {

@@ -31,3 +31,9 @@ Nicht vorhanden, weil Funktion oder Daten fehlen: verfügbare Version aus dem Ne
 7. **Verworfen:** Hochladen in Teilen mit eigenem Browserprogramm (mehr Code, gelockerte Inhaltsrichtlinie); eigene Warteschlange neben dem Neustart.
 8. **Restrisiken:** Wird eine zu große Datei trotz der Prüfung im Browser geschickt, bricht die Verbindung ab, statt eine Meldung zu zeigen. Ein Zustandswechsel eines Agenten während der Probe verzögert sich um höchstens deren Dauer.
 
+## Nachweise
+
+- Servertests: Reihenfolge der Schritte, fehlender und falscher Formularschutz, falsch aufgebautes und zu großes Hochladen, Warten auf einen laufenden Auftrag, Abbruch, Ablehnung durch den Helfer, zweiter Faktor falsch und doppelt, Sperren während der Probe.
+- qemu mit dem Image aus diesem Stand, Testschlüsseln und Bedienung nur über die Oberfläche: Eine fremde und eine beschädigte Datei werden abgelehnt. Das echte Paket (578 MiB) ist nach 8 Sekunden hochgeladen und nach 3 Sekunden geprüft, der andere Slot nach 54 Sekunden geschrieben. Vom Start bis zum bestätigten Update vergehen 74 Sekunden. Eine Änderung während der Probe wird abgelehnt.
+- Browserprobe: 360 bis 1440 px, vier Farben, hell und dunkel, WCAG A/AA ohne Befund.
+- Nicht geprüft: Hochladen über ein langsames Netz, Agenten während der Probe, echte Hardware.

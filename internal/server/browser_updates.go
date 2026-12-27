@@ -472,6 +472,10 @@ func (b *browserUI) updateStep(ctx context.Context, c state.VaultCaller, actor, 
 }
 
 func (b *browserUI) updateAsk(ctx context.Context, c state.VaultCaller, actor, action, detail string) (int, string) {
+	// The next request replaces the answer that watchSystem may not have seen.
+	if last, ok := b.updates.report(); ok {
+		_ = b.store.CompleteSystemChange(ctx, last.actor, last.change, last.ok, last.at)
+	}
 	if b.store.RequestSystemChange(ctx, c, state.SystemChange{Subject: "update-" + action, Detail: detail}) != nil {
 		return http.StatusServiceUnavailable, systemNotRecorded
 	}
