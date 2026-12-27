@@ -50,7 +50,8 @@ Als fehlend gilt nur eine Platte, deren Datenträger nicht da ist. Fehlender Sch
    - Was bei fehlenden Platten geschrieben wird, liegt nur auf den übrigen. Bei sechs Platten gibt es für neue Daten keine Reserve, bis die Platten zurück und nachgezogen sind.
    - Im Labor beobachtet: Mit sieben Platten geschriebene Daten waren nicht lesbar, als s4 zurück, aber noch nicht nachgezogen war und zugleich zwei andere Platten fehlten. RustFS meldete einen Fehler statt falscher Daten. Nach Rückkehr der Platten waren alle Daten gleich.
    - RustFS schreibt laufend Fehlerzeilen über die Platzhalter, `pool-open` alle 30 Sekunden eine Meldung.
-   - Eine deutliche Warnung in der Weboberfläche ist nicht Teil dieses Branches.
+   - Die Weboberfläche nennt eine fehlende Platte auf der Appliance bisher nirgends. Ohne Warnung fällt der Betrieb ohne Reserve nicht auf. Sie sollte vor oder mit diesem Start kommen.
+   - Neue Rechner lassen sich erst wieder einrichten, wenn alle Platten da sind. RustFS lehnt neue Buckets schon bei einer fehlenden Platte ab ([Speicher-Helfer](2026-12-27-pool-source-helper.md)).
    - Keine Betriebsfreigabe.
 
 ## Nachweis und Freigabe
@@ -67,4 +68,5 @@ Als fehlend gilt nur eine Platte, deren Datenträger nicht da ist. Fehlender Sch
 | 6, dann s2 und s5 im Betrieb zurück | nach 40 s eingehängt, derselbe RustFS-Prozess, alle Daten gleich, Teile auf s2 und s5 nachgebaut |
 | 5 (s1, s2, s5 fehlen) | kein Start, keine Platzhalter; nach Rückkehr von s1 Start mit sechs Platten, alle Daten gleich |
 
+- Eingerichteter Rechner nach einem Kaltstart mit sechs Platten (s1, s4 fehlen): Sicherung abgeschlossen. Die Wiederherstellung brachte alle Dateien gleich zurück (622 Vergleichszeilen: Inhalt, Rechte, Zeiten, Links). Ihr Auftrag blieb auf „Abgleich erforderlich“, weil die Dateien einem anderen Benutzer als dem Dienst gehören; diese bekannte Grenze hat nichts mit den Platten zu tun ([Rechner einrichten](2026-12-27-computer-setup.md)).
 - Bei sechs Platten zusätzlich die Systemplatte ohne Einhängungen betrachtet: alle acht Slotverzeichnisse leer. Schreibversuch als root auf den Platzhalter: verweigert. Keine SELinux-Ablehnung.
