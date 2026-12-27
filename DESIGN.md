@@ -135,7 +135,7 @@ Gemeinsames Template für alle Seiten, eindeutiger Dokumenttitel. `browser_nav.g
 | Bereich | Seiten |
 | --- | --- |
 | Übersicht | Übersicht |
-| Rechner | Quellen, Backuppläne, Jobpools, Aufträge, Agent anbinden |
+| Rechner | Rechner, Backuppläne, Jobpools, Aufträge, Agent anbinden |
 | Speicher | Speicher, Pool, Sicherungsziele |
 | Wiederherstellen | Wiederherstellung vorbereiten mit Dateikatalog und Vorschau |
 | System | Systemleistung, Firewall, Energie, Identitäten, Schlüssel-Metadaten, Sicherheitsnachweise |
@@ -146,6 +146,8 @@ Ein Punkt ohne Berechtigung wird nicht angezeigt; ein Bereich ohne erlaubte Seit
 **Raster der Nächte** (`browser_nights.go`, `overview.html`): Die Kopffläche der Übersicht zeigt je Rechner eine Zeile und je Nacht ein Feld, 30 Nächte, bis 1080px 21, unter 760px 10. Eine Nacht geht von Mittag bis Mittag in der eingestellten Zeitzone und trägt das Datum des Abends. Bei mehreren Plänen zählt das schlechteste Ergebnis. Jeder Zustand hat eine eigene Form: volle Fläche gesichert, Kreuz fehlgeschlagen, Rahmen Abgleich, Schraffur läuft, Strich keine Daten, Balken darunter „daraus wiederhergestellt“. Nächte ohne Auftrag sind „keine Daten“, nie Erfolg oder Fehler. Jedes Feld ist ein Link mit vollständigem Text; das Raster ist ein Tabstopp, Pfeiltasten bewegen den Fokus. Felder sind 44px hoch, in der Breite teilen sie sich den Platz. Größe, Dauer, Fortschritt und Erreichbarkeit fehlen, solange der Server sie nicht speichert.
 
 Darunter stehen Handlungsbedarf, dann aktive und geplante Aufträge. Die Einrichtungsliste erscheint nur, solange ein Schritt offen ist: ohne Rechner zuerst, sonst zuletzt.
+
+**Rechner** (`browser_machines.go`, `machines.html`): Die Kopffläche der Liste trägt Zählfelder als Filter und die Aktionen „Quelle registrieren“ und „Rechner anbinden“. Spalten sind Zustand, 14 Nächte als Streifen, letztes Backup, nächster Lauf, System und Verbindung, sortierbar über die Spaltenköpfe. „Im Pool“ erscheint nur, wenn die Buckets eines Rechners gemessen sind und kein anderer Rechner hineinschreibt. Unter 760px wird jede Zeile zu einem Block mit beschrifteten Werten. Die Detailseite zeigt dieselben Nächte groß; ein Feld wählt den Auftrag darunter. „Jetzt sichern“ steht nur an Plänen, die laufen können. Wiederherstellungspunkte und Verlauf teilen sich eine Tabelle mit 25 Zeilen je Seite.
 
 ### Forms and overlays
 

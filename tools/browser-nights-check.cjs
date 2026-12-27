@@ -72,6 +72,42 @@ async function main() {
     await row('web-01').locator('.night').last().click();
     await page.waitForURL('**/admin/sources/detail?id=web-01');
     checks.push('arrow keys, one tab stop, readout; a cell opens its job or its computer');
+
+    const steady = async (url, name) => {
+      await page.goto(fixture.url + url);
+      for (const width of [1440, 1080, 760, 759, 390, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' overflow at ' + width);
+        const low = await page.evaluate(() => [...document.querySelectorAll('main button:not(.info),main .button,main .list-tabs a,.stage a,.stage button:not(.info)')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.outerHTML.slice(0, 90)));
+        assert.deepEqual(low, [], name + ' control height at ' + width);
+        if ([1440, 760, 360].includes(width)) await page.screenshot({ path: path.join(output, name + '-' + width + '.png'), fullPage: true });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      for (const theme of ['dark', 'light']) for (const palette of ['kobalt', 'tanne', 'pflaume', 'graphit']) {
+        await page.evaluate(([t, p]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.palette = p; }, [theme, palette]);
+        await accessibility(name + ' ' + theme + ' ' + palette);
+        if (theme === 'light' && palette === 'tanne') await page.screenshot({ path: path.join(output, name + '-light-tanne.png'), fullPage: true });
+      }
+    };
+    await steady('/admin/sources', 'machines');
+    await page.getByRole('link', { name: /^Handlungsbedarf/ }).click();
+    await expect(page.locator('[data-machine]')).toHaveCount(3);
+    await page.getByRole('link', { name: 'Letztes Backup' }).click();
+    await expect(page.locator('th[aria-sort=ascending]')).toHaveText(/Letztes Backup/);
+    await expect(page.locator('[data-machine]')).toHaveCount(3);
+    await expect(page.locator('[data-machine]').first()).toHaveAttribute('data-machine', 'web-01');
+    await page.locator('[data-machine=erp-buchhaltung] a').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'erp-buchhaltung' })).toBeVisible();
+    await steady('/admin/sources/detail?id=erp-buchhaltung', 'machine');
+    await page.locator('.night').nth(20).click();
+    await expect(page.locator('.night[aria-current=true]')).toHaveCount(1);
+    await expect(page.locator('main .job-state').first()).toHaveText('Abgeschlossen');
+    await page.getByRole('link', { name: /^Verlauf/ }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(25);
+    await page.getByRole('link', { name: 'Nächste Seite' }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await steady('/admin/sources/detail?id=web-01', 'machine-empty');
+    checks.push('computers: filter, sort, detail, night selection, history, 360 to 1440 px, four colours');
     assert.deepEqual(problems, []);
     console.log(JSON.stringify({ result: 'passed', checks: checks.length, browser: browser.version() }));
   } finally {
