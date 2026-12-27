@@ -22,7 +22,9 @@
 | Inhalt | Quelle |
 | --- | --- |
 | Zustand | native SQLite-Sicherung bei laufendem Server, geprüft |
-| Servereinstellungen, Zertifizierungsstellen, Tresorschlüssel, Pläne | `/srv/ubos/server` |
+| Servereinstellungen, Zertifizierungsstellen, Tresorschlüssel | `/srv/ubos/server` |
+| Je Plan nur `plan` und `registry` | `/srv/ubos/server/plans` |
+| Der im Plan festgelegte Launcher | `/srv/ubos/server/plan-runtime/tools` |
 | Name, Zeit, Firewall, Netzwerk | `/srv/ubos/system`, ohne den Updateteil |
 | Zugänge des Speicherdienstes | `/srv/ubos/rustfs`, `rustfs-ca.pem` |
 | Poolbeschreibung und Plattenschlüssel | `/srv/ubos/pool`, `/srv/ubos/keys` |
@@ -64,6 +66,19 @@ Alle Löschläufe bleiben angehalten, bis neuere Sicherungen im Pool mit dem alt
 - **Schema:** Ein älteres Schema wird über die geprüfte Umstellung gehoben, ein neueres abgelehnt.
 - **Konten:** Passwörter und Konten gelten wie im alten Stand, auch später gelöschte. Die Seite zeigt nach dem Zurückspielen die Konten zur Prüfung. Sitzungen enden immer.
 
+### Pläne und offene Aufträge
+
+Das Wiederherstellungsziel jedes Plans ist an Gerätenummer und Inode seines Ordners gebunden (`privatefs.DirectoryIdentity`). Kopiert auf eine neue Systemplatte wäre der Plan gesperrt.
+
+1. Tresor und Tresorschlüssel zurückspielen. Der Server steht.
+2. Launcher gegen die Prüfsumme im Plan prüfen. Stimmt sie nicht, wird die Datei abgelehnt.
+3. Je Plan `plan` und `registry` gegen den Zustand prüfen, dann die vier Restore-Ordner neu anlegen. Ist einer schon da, verweigert die Funktion. Sie entsteht getrennt in `internal/server/agent_plans.go`.
+4. Server und Pool starten. Wiederherstellungen, die beim Sichern offen waren, enden über `server.AbandonRestore`. Das greift nur bei `running` und `reconciling` mit abgelaufener Lease und verweigert bei bekanntem Commit oder vermerkter Ablehnung; diese Fälle deckt die Funktion aus Punkt 3 mit ab. Bisher nur aus dem Code gelesen, in qemu zu erproben.
+
+Offene Sicherungsaufträge deckt das nicht ab. Das hängt am Umbau für [unterbrochene Sicherungen](2026-12-27-agent-interrupted-backup.md).
+
+Fertige Wiederherstellungen im Verlauf verweisen danach auf Dateien, die es auf dem neuen Gerät nicht gibt. Die Auftragsseite sagt das.
+
 ### Automatische Kopien
 
 Alle 15 Minuten nach einer Änderung, sonst täglich:
@@ -98,6 +113,4 @@ Offen, siehe Schritt 2. Vor dem Bau zu klären:
 
 - Wie der Abgleich neuere Sicherungen findet, die der alte Stand nicht kennt, und ob sie danach auswählbar sind.
 - Ob die Freigabe der Rechner eine Schemaänderung braucht. Falls ja, ist es Schema 25.
-- **Pläne lassen sich nicht einfach kopieren.** Das Wiederherstellungsziel jedes Plans ist an Gerätenummer und Inode seines Ordners gebunden (`privatefs.DirectoryIdentity`). Auf einer neuen Systemplatte stimmt beides nicht, der Plan wäre gesperrt. Die Datei enthält deshalb je Plan nur `plan` und `registry`; Ziel und Wiederherstellungslaufzeit legt das Zurückspielen neu an. Dafür braucht `internal/server/agent_plans.go` eine eigene Funktion.
-- Wiederherstellungen, die beim Sichern offen waren, gehören zum alten Ziel. Sie müssen nach dem Zurückspielen nachweisbar als nicht ausgeführt enden, statt alle Aufträge anzuhalten.
 - `deploy/appliance/systemd/rustfs.service` und `urbackupos-pool-open.service` bleiben unverändert; der Helfer startet sie nur.
