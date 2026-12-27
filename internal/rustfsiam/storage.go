@@ -79,6 +79,17 @@ func (p Provisioner) EnsureStorage(ctx context.Context, spec StorageSpec, progre
 			return SourceKeys{}, step("too many sources on this pool")
 		}
 	}
+	if !known {
+		// The engine refuses a new bucket while a disk is missing, but what it
+		// keeps of the attempt makes the bucket name unusable for good.
+		complete, err := p.Admin.DisksComplete(ctx)
+		if err != nil {
+			return SourceKeys{}, err
+		}
+		if !complete {
+			return SourceKeys{}, step("a new source needs all disks of the pool; a disk is missing")
+		}
+	}
 	users, err := p.Admin.Users(ctx)
 	if err != nil {
 		return SourceKeys{}, err

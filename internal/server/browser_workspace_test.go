@@ -90,8 +90,8 @@ func TestBrowserConfigurationFlowScopeCSRFAndPersistence(t *testing.T) {
 		t.Fatal("persistent plan detail", code)
 	}
 	post("/admin/plans/new", invalid, 422)
-	if code, body = request(admin, "GET", "/admin/sources/detail?id=new-nas", nil); code != 200 || !strings.Contains(body, "Last confirmed backup") || !strings.Contains(body, "Unknown") || !strings.Contains(body, "No jobs") {
-		t.Fatal("source detail must show unknown last backup and no jobs", code)
+	if code, body = request(admin, "GET", "/admin/sources/detail?id=new-nas", nil); code != 200 || !strings.Contains(body, "Last backup") || !strings.Contains(body, "none yet") || !strings.Contains(body, "No backup yet") {
+		t.Fatal("source detail must show that there is no backup", code)
 	}
 	// Valid legacy configurations may have multiple schedules for one policy.
 	// Details must show every time rather than silently replacing the first one.

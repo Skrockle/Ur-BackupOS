@@ -72,6 +72,107 @@ async function main() {
     await row('web-01').locator('.night').last().click();
     await page.waitForURL('**/admin/sources/detail?id=web-01');
     checks.push('arrow keys, one tab stop, readout; a cell opens its job or its computer');
+
+    const steady = async (url, name) => {
+      await page.goto(fixture.url + url);
+      for (const width of [1440, 1080, 760, 759, 390, 360]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' overflow at ' + width);
+        const low = await page.evaluate(() => [...document.querySelectorAll('main button:not(.info),main .button,main .list-tabs a,.stage a,.stage button:not(.info)')].filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.outerHTML.slice(0, 90)));
+        assert.deepEqual(low, [], name + ' control height at ' + width);
+        if ([1440, 760, 360].includes(width)) await page.screenshot({ path: path.join(output, name + '-' + width + '.png'), fullPage: true });
+      }
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      for (const theme of ['dark', 'light']) for (const palette of ['kobalt', 'tanne', 'pflaume', 'graphit']) {
+        await page.evaluate(([t, p]) => { document.documentElement.dataset.theme = t; document.documentElement.dataset.palette = p; }, [theme, palette]);
+        await accessibility(name + ' ' + theme + ' ' + palette);
+        if (theme === 'light' && palette === 'tanne') await page.screenshot({ path: path.join(output, name + '-light-tanne.png'), fullPage: true });
+      }
+    };
+    await steady('/admin/sources', 'machines');
+    await page.getByRole('link', { name: /^Handlungsbedarf/ }).click();
+    await expect(page.locator('[data-machine]')).toHaveCount(3);
+    await page.getByRole('link', { name: 'Letztes Backup' }).click();
+    await expect(page.locator('th[aria-sort=ascending]')).toHaveText(/Letztes Backup/);
+    await expect(page.locator('[data-machine]')).toHaveCount(3);
+    await expect(page.locator('[data-machine]').first()).toHaveAttribute('data-machine', 'web-01');
+    await page.locator('[data-machine=erp-buchhaltung] a').click();
+    await expect(page.getByRole('heading', { level: 1, name: 'erp-buchhaltung' })).toBeVisible();
+    await steady('/admin/sources/detail?id=erp-buchhaltung', 'machine');
+    await page.locator('.night').nth(20).click();
+    await expect(page.locator('.night[aria-current=true]')).toHaveCount(1);
+    await expect(page.locator('main .job-state').first()).toHaveText('Abgeschlossen');
+    await page.getByRole('link', { name: /^Verlauf/ }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(25);
+    await page.getByRole('link', { name: 'Nächste Seite' }).click();
+    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await steady('/admin/sources/detail?id=web-01', 'machine-empty');
+    await steady('/admin/restores/new', 'restore-missing');
+    await expect(page.locator('main')).toContainText('Entsteht beim Einrichten eines Rechners');
+    await expect(page.locator('main form')).toHaveCount(0);
+    checks.push('computers: filter, sort, detail, night selection, history, 360 to 1440 px, four colours');
+
+    await steady('/admin/storage', 'storage');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('11,9 TB von 24,0 TB frei');
+    await expect(page.locator('.bay a')).toHaveCount(8);
+    await page.locator('.bay a').nth(2).click();
+    await expect(page.locator('tr:target')).toContainText('Fehlend');
+    await expect(page.getByRole('region', { name: 'Plattenersatz' })).toContainText('slot 3 offline');
+    await expect(page.locator('main form')).toHaveCount(0);
+    await steady('/admin/storage/pool', 'pool');
+    await page.goto(fixture.url + '/admin/storage/pool');
+    for (let i = 0; i < 8; i++) await page.getByRole('checkbox', { name: 'FREE000' + i }).check();
+    await page.getByRole('button', { name: 'Plan erstellen' }).click();
+    await expect(page.getByRole('region', { name: 'Plan', exact: true }).first()).toContainText('FREE0007');
+    await expect(page.getByRole('button', { name: 'Datenträger formatieren und Pool anlegen' })).toBeVisible();
+    await expect(page.getByLabel(/Zur Bestätigung eintippen/)).toHaveValue('');
+    for (const width of [1440, 760, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'pool plan overflow at ' + width);
+      await page.screenshot({ path: path.join(output, 'pool-plan-' + width + '.png'), fullPage: true });
+    }
+    await accessibility('pool plan');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    checks.push('storage: disks as columns, table with sums, usage, replacement, 360 to 1440 px, four colours');
+
+    await page.goto(fixture.url + '/admin/overview');
+    const search = page.getByRole('combobox', { name: 'Rechner und Seiten suchen' });
+    const hits = page.getByRole('option');
+    await page.keyboard.press('Control+k');
+    await expect(search).toBeFocused();
+    await expect(hits).toHaveCount(12);
+    await search.fill('erp');
+    await expect(hits).toHaveCount(1);
+    await accessibility('search');
+    await page.screenshot({ path: path.join(output, 'search-1440.png') });
+    await search.fill('zzz');
+    await expect(page.getByText('Nichts gefunden')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(search).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(search).not.toBeVisible();
+    await page.keyboard.press('Control+k');
+    await expect(search).toHaveValue('');
+    await search.fill('system');
+    await page.keyboard.press('ArrowDown');
+    await expect(hits.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await search.fill('firewall');
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/admin/setup/firewall');
+    for (const width of [1080, 390, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'search overflow at ' + width);
+      await page.getByRole('button', { name: 'Rechner und Seiten suchen', exact: true }).click();
+      await search.fill('db');
+      await page.screenshot({ path: path.join(output, 'search-' + width + '.png') });
+      const box = await hits.first().boundingBox();
+      assert(box.height >= 43.5 && box.x >= 0 && box.x + box.width <= width, 'hit size at ' + width);
+      if (width > 360) await page.keyboard.press('Escape');
+    }
+    await hits.first().click();
+    await page.waitForURL('**/admin/sources/detail?id=db-01');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    checks.push('search: Ctrl+K, filter, arrow keys, Enter, Escape, click, 360 to 1440 px');
     assert.deepEqual(problems, []);
     console.log(JSON.stringify({ result: 'passed', checks: checks.length, browser: browser.version() }));
   } finally {
