@@ -45,4 +45,5 @@ Ein Gerät ohne Teil 1 lehnt ein Update mit restic 0.20.0 ab. Es braucht zuerst 
 
 - Tests: Laufzeit behält ihre Engine, unbekannte und falsch gepaarte Engine gesperrt; Sicherungen älterer Versionen lesbar, fremde nicht; Annahme je nach installierter Engine und Engines der Pläne; Link statt Beleg übergangen.
 - Tests zum Nachziehen: Einsetzen mit und ohne Abbruch, unvollständiger Beleg übergangen, jede andere Änderung und eine belegte Laufzeit abgelehnt; Warten auf die Bestätigung, Wiederholung nach Fehler, Neustart, kein Neustart bei abgelehntem Beleg.
-- Nicht geprüft: der Vergleich und der Wechsel mit zwei echten restic-Versionen. Beides folgt mit Teil 3.
+- qemu mit SELinux, nur Testschlüssel: Gerät mit restic 0.19.1, Pool, Rechner und Sicherungen auf ein Paket mit restic 0.20.0 und neuerem Kernel aktualisiert. Nach der Bestätigung verglich der Server die Listen und zog den Plan nach; der alte Beleg liegt daneben. Danach fertig: Backup und Wiederherstellung mit altem Agenten, Backup mit neuem Agenten und alter Einrichtung, Wiederherstellung eines Punkts von vor dem Update, neuer Rechner mit restic 0.20.0.
+- Nicht in qemu geprüft: ein verbundener Rechner wechselt sein restic. Die Oberfläche bietet für ihn keine neue Einrichtungsdatei an; er bleibt bei 0.19.1.

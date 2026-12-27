@@ -39,4 +39,4 @@ Wird der Dienst gestoppt statt neu gestartet, gibt systemd die Sockets frei. Ohn
 - `internal/server`: Eine Anfrage auf einer schon angenommenen Verbindung wird während des Endes beantwortet.
 - `cmd/urbackupos-agent`: Die Einrichtung wartet auf einen Server, der nicht antwortet, und verbraucht ihre Einladung dabei nur einmal.
 - `cmd/urbackupos-server`: Die Unit enthält die nötigen Zeilen.
-- qemu mit SELinux: **PROBE**
+- qemu mit SELinux: ein neuer Verbindungsversuch alle 0,2 Sekunden, während die Appliance den Plan eines neuen Rechners übernimmt. Keiner schlug fehl, einer wartete 4,0 Sekunden. Rettungsbündel, Einrichtungsdatei und `urbackupos-agent install` liefen ohne Wartezeit von Hand durch. Keine neue SELinux-Ablehnung.

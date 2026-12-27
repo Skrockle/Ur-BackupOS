@@ -66,5 +66,5 @@ Der Befehl `appliance-bundle-signatures` führt zuerst die vollständige Dateive
   | Strom weg, während der neue Stand geprüft wird | Neustart mit altem Kernel, Zustand zurückgespielt, Aufträge frei |
 
   Im Journal keine neuen SELinux-Ablehnungen und keine Kernelfehler.
-- **Startprobe des frischen Images in qemu:** STARTPROBE
+- **Startprobe des frischen Images in qemu:** bestanden. SELinux erzwingend, Firewall aktiv, kein SSH; danach über die Weboberfläche Pool aus acht Platten, Rechner, Backup und Wiederherstellung mit restic 0.20.0.
 - **Nicht geprüft:** echte Hardware, Secure Boot
