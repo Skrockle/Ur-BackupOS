@@ -42,6 +42,7 @@ const (
 	notifyDisk    notifyEvent = "disk"
 	notifySmart   notifyEvent = "disk-health"
 	notifyStorage notifyEvent = "storage"
+	notifyRecords notifyEvent = "records"
 	notifyCert    notifyEvent = "certificate"
 )
 
@@ -56,6 +57,7 @@ var notifyEvents = []struct {
 	{notifyDisk, "Platte fehlt"},
 	{notifySmart, "Platte auffällig"},
 	{notifyStorage, "Speicher zu 80 % belegt"},
+	{notifyRecords, "Verzeichnis zu 80 % belegt"},
 	{notifyCert, "Zertifikat läuft in 30 Tagen ab"},
 }
 
@@ -420,6 +422,25 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 		}
 		if used >= 77 {
 			held = append(held, "storage/80")
+		}
+	}
+	if use, err := n.ui.ledgers(ctx, now); err != nil {
+		silent = append(silent, string(notifyRecords)+"/")
+	} else {
+		for _, u := range use {
+			key, used := u.Name+"-80", u.Percent()
+			if used >= 95 {
+				key = u.Name + "-95"
+			}
+			if u.Warn() {
+				found = append(found, notifyCondition{Event: notifyRecords, Key: key, Text: func(v browserView) (string, string) { return ledgerText(v, u) }})
+			}
+			if used >= 77 {
+				held = append(held, string(notifyRecords)+"/"+u.Name+"-80")
+			}
+			if used >= 92 {
+				held = append(held, string(notifyRecords)+"/"+u.Name+"-95")
+			}
 		}
 	}
 	for _, c := range n.certificates {
