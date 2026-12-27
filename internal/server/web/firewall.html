@@ -1,13 +1,12 @@
-{{define "firewall"}}
-<section class="panel" aria-labelledby="fw-state"><div class="section-heading"><h2 id="fw-state">{{$.Text "Zugang zur Konsole"}}</h2><span class="status-tag">{{.Firewall.State}}</span></div>
-<dl class="detail-facts"><div><dt>{{$.Text "Port"}}</dt><dd>{{.Firewall.Port}}</dd></div>{{if .Firewall.Rules}}<div><dt>{{$.Text "Aktive Regeln"}}</dt><dd>{{range .Firewall.Rules}}<code>{{.}}</code><br>{{end}}</dd></div>{{end}}{{if .Firewall.Expires}}<div><dt>{{$.Text "Test endet"}}</dt><dd>{{.Firewall.Expires}}</dd></div>{{end}}</dl>
-{{if .Firewall.Trial}}<form action="/admin/setup/firewall/confirm" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{.CSRF}}"><div class="actions"><button type="submit">{{$.Text "Dauerhaft übernehmen"}}</button></div></form>{{end}}
-{{if .Firewall.ErrorShown}}<p class="notice" role="alert">{{.Firewall.ErrorShown}}</p>{{end}}</section>
-<section class="panel" aria-labelledby="fw-form"><div class="h-info"><h2 id="fw-form">{{$.Text "Wer darf zugreifen?"}}</h2>{{template "info" ($.Text "Die neue Regel gilt zuerst nur zwei Minuten. Läuft sie aus, bevor sie bestätigt wird, gilt wieder der alte Zustand. Ein Aussperren ist so nicht möglich.")}}</div>
+{{define "firewall"}}{{if .Firewall.Ready}}
+<section class="panel" aria-labelledby="fw-state"><div class="section-heading"><h2 id="fw-state">{{$.Text "Zugang"}}</h2><span class="status-tag">{{.Firewall.State}}</span></div>
+<dl class="detail-facts">{{range .Firewall.Ports}}<div><dt>{{.Label}} ({{.Number}})</dt><dd>{{range .Active}}{{.}}<br>{{else}}{{$.Text "Alle Netze"}}{{end}}</dd></div>{{end}}</dl>
+{{if .Firewall.Failed}}<p class="notice" role="alert">{{$.Text "Die letzte Änderung wurde nicht übernommen. Es gilt die angezeigte Regel."}}</p>{{end}}</section>
+<section class="panel configuration" aria-labelledby="fw-form"><div class="h-info"><h2 id="fw-form">{{$.Text "Wer darf zugreifen?"}}</h2>{{template "info" ($.Text "Alles andere ist von außen gesperrt. Agenten in nicht erlaubten Netzen können nicht mehr sichern. Das Netz dieses Browsers muss für die Weboberfläche erlaubt bleiben.")}}</div>
 <form action="/admin/setup/firewall/apply" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{.CSRF}}">
-<fieldset class="field"><legend>{{$.Text "Bereich"}}</legend>
-<label><input type="radio" name="scope" value="networks" {{if eq .Firewall.Scope "networks"}}checked{{end}}> {{$.Text "Nur diese Netze"}}</label>
-<label><input type="radio" name="scope" value="anywhere" {{if eq .Firewall.Scope "anywhere"}}checked{{end}}> {{$.Text "Alle Netze"}}</label></fieldset>
-<div class="field"><label for="fw-networks">{{$.Text "Netze (CIDR, eines pro Zeile)"}}</label><textarea id="fw-networks" name="networks" rows="4" placeholder="192.168.1.0/24">{{.Firewall.Networks}}</textarea></div>
-<div class="actions"><button type="submit">{{$.Text "Test starten"}}</button></div></form></section>
-{{end}}
+{{range .Firewall.Ports}}<fieldset class="field"><legend>{{.Label}} ({{.Number}})</legend>
+<label><input type="radio" name="{{.Name}}" value="all" {{if .All}}checked{{end}}> {{$.Text "Alle Netze"}}</label>
+<label><input type="radio" name="{{.Name}}" value="networks" {{if not .All}}checked{{end}}> {{$.Text "Nur diese Netze"}}</label></fieldset>
+<div class="field"><label for="fw-{{.Name}}">{{.Label}}: {{$.Text "Netze (CIDR, eines pro Zeile)"}}</label><textarea id="fw-{{.Name}}" name="{{.Name}}_networks" rows="3" maxlength="400" spellcheck="false" placeholder="192.168.1.0/24">{{.Networks}}</textarea></div>{{end}}
+<div class="actions"><button type="submit">{{$.Text "Übernehmen"}}</button></div></form></section>
+{{end}}{{end}}

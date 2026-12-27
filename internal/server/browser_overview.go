@@ -259,19 +259,8 @@ func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
 		return v.Number(n) + " " + what
 	}
 	if b.firewall != nil && v.CanManage {
-		done, detail := false, v.Text("Nicht eingerichtet")
-		if st, ok := b.firewall.readStatus(); ok {
-			switch st.effective(time.Now()) {
-			case "expired":
-				detail = v.Text("Test abgelaufen")
-			case "confirmed":
-				done, detail = true, v.Text("Dauerhaft aktiv")
-			case "trial":
-				detail = v.Text("Test läuft")
-			default:
-				detail = v.Text("Fehlgeschlagen")
-			}
-		}
+		st, known := b.firewall.readStatus()
+		detail, done := firewallState(v, st, known), known && st.State != "failed"
 		add("Zugang", detail, "/admin/setup/firewall", done)
 	}
 	if b.storageObservationFile != "" && v.CanStorage {

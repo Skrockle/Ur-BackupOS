@@ -270,6 +270,8 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		PoolMountRoot:          "/mnt/ubos-pool",
 		// Bucket limits through the root helper urbackupos-quota.
 		QuotaSpoolDir: "/var/lib/urbackupos-quota",
+		// Networks for console and agents through the root helper urbackupos-firewall.
+		FirewallSpoolDir: "/var/lib/urbackupos-firewall",
 		// Address of the appliance through the root helper urbackupos-network.
 		NetworkSpoolDir: "/var/lib/urbackupos-network",
 		// Restart and power off through the root helper urbackupos-power.

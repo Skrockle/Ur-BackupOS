@@ -47,7 +47,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 
 - Der Server prüft Rolle, Sitzung und CSRF, schreibt den Auditeintrag und legt eine kleine typisierte Anfrage in ein privates Verzeichnis. Eine `.path`-Unit startet einen schmalen Root-Helfer. Der prüft alles **selbst noch einmal**, führt nur feste Programme mit festen Argumenten aus und schreibt eine Statusdatei.
 - Eine Aufgabe, ein Helfer. Keine freien Befehle, Pfade, Unit-Namen oder Konfigurationstexte aus dem Web.
-- Was sich selbst aussperren kann (Netz, Firewall), gilt 120 Sekunden auf Probe und fällt ohne Bestätigung zurück. Erst die Bestätigung schreibt dauerhaft. Ein Stromausfall in der Probe führt zum alten Stand.
+- Was sich selbst aussperren kann und vorher nicht prüfbar ist (Netz), gilt 120 Sekunden auf Probe und fällt ohne Bestätigung zurück. Erst die Bestätigung schreibt dauerhaft. Ein Stromausfall in der Probe führt zum alten Stand.
 - Dauerhafte Systemeinstellungen liegen root-eigen unter `/srv/ubos/system/`, nicht unter `/etc`. Eine Unit setzt sie bei jedem Start um. So gelten sie nach einem Slotwechsel weiter und stehen später in der Konfigurationssicherung. Ist `/srv/ubos` nicht verfügbar, gelten DHCP und die Grundregel der Firewall.
 - Nur Administratoren dürfen ändern. Prüfer dürfen den Stand lesen.
 
@@ -81,7 +81,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 5. Firewall
 
 - Auf der Appliance spricht der Helfer nftables und verwaltet nur die eigene Tabelle `ubos_filter`. Kein zusätzliches firewalld, denn zwei Verwalter desselben Regelwerks widersprechen sich.
-- Bedienung und Probe bleiben: erlaubte Netze je Port 9300 (Agenten) und 9301 (Web). Das neue Regelwerk wird als Ganzes geprüft und in einem Schritt geladen. Der eigene Zugang muss enthalten sein.
+- Erlaubte Netze je Port 9300 (Agenten) und 9301 (Web). Das neue Regelwerk wird als Ganzes geprüft und in einem Schritt geladen. Der eigene Zugang muss enthalten sein, deshalb entfällt die Probe. [Umgesetzt](2026-12-27-firewall-nftables.md).
 
 ### 6. Notfallmenü an der lokalen Konsole
 
@@ -124,7 +124,7 @@ Bündelung und VLAN (REQ-NET-001 bleibt bis dahin nur für den Einzelport erfül
 | Neustart, Ausschalten | Abbruch laufender Sicherungen; Dauerneustart als Ausfall | Warten auf null laufende Ausführungen, Anfrage gilt nur für den laufenden Systemstart, Audit |
 | Name und Zeit | Falsche Uhr macht TOTP und Zertifikate ungültig oder verkürzt Schutzfristen | Uhr nicht von Hand stellbar, Abweichung sichtbar, große Sprünge nur beim Start |
 | Benutzer | Rechteausweitung, Verlust des letzten Administrators, Einmalpasswort im Protokoll | frische Rollenprüfung im selben Schreibvorgang, Sperre für das letzte Konto, Anzeige nur einmal |
-| Firewall | Aussperren, versehentliches Öffnen | feste Ports, Regelwerk als Ganzes, Probe, eigener Zugang muss enthalten sein |
+| Firewall | Aussperren, versehentliches Öffnen | feste Ports, Regelwerk als Ganzes, eigener Zugang muss enthalten sein |
 | Notfallmenü | Fremder am Gerät übernimmt die Verwaltung | Papierschlüssel für alles, was Zugang verschafft; Wartezeit nach Fehlversuchen; Audit |
 | Protokoll | Geheimnisse oder Steuerzeichen in Meldungen | feste Dienstliste, Längen- und Mengengrenze, Ausgabe nur als Text |
 
