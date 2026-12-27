@@ -19,7 +19,7 @@ Ablauf (`urbackupos-setup.service`, als Dienstbenutzer `urbackupos`, nur solange
 2. Zustand `state/` (Schema aktuell), Appliance-Schlüssel `appliance-key/` (age).
 3. Wurzel-CA `root-ca/` (auditiert, Schlüssel verschlüsselt an den Wiederherstellungsschlüssel), Zwischen-CA-Anfrage `intermediate-request/` (Schlüssel verschlüsselt an den Appliance-Schlüssel), Zwischen-CA `intermediate/` (auditiert). Der Wiederherstellungsschlüssel liegt nur im RAM-Arbeitsbereich `/run/urbackupos-setup` und wird nach der Ausstellung gelöscht.
 4. Ein Status-Client `status-client/` als Pflicht-Bootstrapclient der Konfiguration (24 h gültig, für eine spätere lokale Zustandsprobe).
-5. Webzertifikat `web-tls/`: selbst signiert für die IP, zwei Jahre. Der Browser warnt; der SHA-256 steht auf der Anzeige zum Vergleich. ACME (Stufe 5) ersetzt es später.
+5. Webzertifikat `web-tls/`: für die IP, zwei Jahre, seit dem 27. Dezember aus der eigenen [Server-CA](2026-12-27-server-ca.md) statt selbst signiert. Der Browser warnt; der SHA-256 steht auf der Anzeige zum Vergleich. ACME (Stufe 5) ersetzt es später.
 6. Konsolenkonto `admin` (Administrator) mit Einmalpasswort (20 Zeichen, rund 100 Bit). Der zweite Faktor (TOTP) wird bei der ersten Anmeldung eingerichtet.
 7. `server.json` zuletzt und atomar: API/Agenten `IP:9300` (mTLS), Weboberfläche `IP:9301`, `managed_identities`, `console_accounts`, `client_issuer`.
 8. Anzeige: Adresse, Zertifikats-SHA-256, Konto, Einmalpasswort, Wiederherstellungsschlüssel. Sie geht auf `tty1` und `/dev/console` und vor die Anmeldeaufforderung (`/run/issue.d`, verschwindet beim Neustart), nicht ins Journal. Die JSON-Ausgabe ins Journal enthält keine Geheimnisse.
@@ -35,7 +35,7 @@ Das Image öffnet zusätzlich TCP 9300 und 9301 in der nftables-Grundregel.
 5. Datenerhalt: keine Backupdaten betroffen.
 6. Wiederherstellung: Verlust des Papierschlüssels: Agentenzertifikate laufen weiter, bis die Zwischen-CA nach einem Jahr abläuft; danach neue Wurzel und neue Einladung aller Agenten. Verlust des Konsolenfaktors: `console-account-reset` braucht Shellzugang (im Image noch nicht vorgesehen, offener Punkt).
 7. Gegenmaßnahmen und Alternativen: siehe Optionen. Verworfen: Wurzelschlüssel unverschlüsselt oder an den Appliance-Schlüssel verschlüsselt (dann wäre er nicht offline im Sinne des Plans).
-8. Restrisiken: Anzeige bleibt bis zum Neustart vor der Anmeldeaufforderung sichtbar. Dienstbereich noch unverschlüsselt (LUKS folgt). Selbst signiertes Webzertifikat bis ACME. Feste IP aus dem ersten DHCP-Lease: ändert sich die Adresse, startet der Server nicht mehr (Netzwerkseite/Neueinrichtung offen; DHCP-Reservierung empfohlen). Kein Shellzugang für Rücksetzen. Keine Betriebsfreigabe.
+8. Restrisiken: Anzeige bleibt bis zum Neustart vor der Anmeldeaufforderung sichtbar. Dienstbereich noch unverschlüsselt (LUKS folgt). Selbst signiertes Webzertifikat bis ACME. Feste IP aus dem ersten DHCP-Lease: ändert sich die Adresse, zieht der Server sie seit dem 27. Dezember beim nächsten Start mit ([Server-CA](2026-12-27-server-ca.md)); Netzwerkseite offen, DHCP-Reservierung weiter empfohlen. Kein Shellzugang für Rücksetzen. Keine Betriebsfreigabe.
 
 ## Nachweis und Freigabe
 

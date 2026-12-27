@@ -12,7 +12,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -44,7 +43,11 @@ type launcherConfig struct {
 }
 
 type agentConfig struct {
-	ControllerURL      string            `json:"controller_url"`
+	// ControllerURL is the single address of the controller. ControllerURLs
+	// lists up to four addresses of the same controller instead; every one is
+	// checked against the same server CA.
+	ControllerURL      string            `json:"controller_url,omitempty"`
+	ControllerURLs     []string          `json:"controller_urls,omitempty"`
 	ServerCAFile       string            `json:"server_ca_file"`
 	ClientCAFile       string            `json:"client_ca_file"`
 	RequestDirectory   string            `json:"request_directory"`
@@ -103,7 +106,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if e != nil {
 		return e
 	}
-	client, e := agentclient.New(agentclient.Config{ControllerURL: cfg.ControllerURL, ServerCAFile: cfg.ServerCAFile, ClientCAFile: cfg.ClientCAFile, RequestDirectory: cfg.RequestDirectory, IdentityFile: cfg.IdentityFile, CertificateFile: cfg.CertificateFile, Binding: cfg.Binding})
+	client, e := agentclient.New(agentclient.Config{ControllerURL: cfg.ControllerURL, ControllerURLs: cfg.ControllerURLs, ServerCAFile: cfg.ServerCAFile, ClientCAFile: cfg.ClientCAFile, RequestDirectory: cfg.RequestDirectory, IdentityFile: cfg.IdentityFile, CertificateFile: cfg.CertificateFile, Binding: cfg.Binding})
 	if e != nil {
 		return errors.New("bounded agent transport unavailable")
 	}
@@ -199,7 +202,7 @@ func readAgentConfig(path string) (agentConfig, error) {
 }
 
 func validAgentConfig(cfg agentConfig) bool {
-	if !controllerURL(cfg.ControllerURL) || !cfg.Binding.Valid() || !backuptags.ValidRandom(cfg.Instance) || !digest64(cfg.NativeRepositoryID) || !digest64(cfg.NativeConfigSHA256) {
+	if _, e := agentclient.Controllers(cfg.ControllerURL, cfg.ControllerURLs); e != nil || !cfg.Binding.Valid() || !backuptags.ValidRandom(cfg.Instance) || !digest64(cfg.NativeRepositoryID) || !digest64(cfg.NativeConfigSHA256) {
 		return false
 	}
 	if cfg.MaximumMillis < 1 || cfg.MaximumMillis > int64(7*24*time.Hour/time.Millisecond) || cfg.WatchMillis < 1 || cfg.WatchMillis > int64(7*24*time.Hour/time.Millisecond) || cfg.PollMillis < 1000 || cfg.PollMillis > int64(time.Hour/time.Millisecond) {
@@ -224,11 +227,6 @@ func validAgentConfig(cfg agentConfig) bool {
 		}
 	}
 	return len(cfg.Launcher.LauncherSHA256) == 64
-}
-
-func controllerURL(value string) bool {
-	u, e := url.Parse(value)
-	return e == nil && u.Scheme == "https" && u.Hostname() != "" && u.Host != "" && u.User == nil && u.RawQuery == "" && !u.ForceQuery && u.Fragment == "" && u.Opaque == "" && u.RawPath == "" && (u.Path == "" || u.Path == "/")
 }
 
 func privatePath(path string) bool {

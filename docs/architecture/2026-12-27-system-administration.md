@@ -9,6 +9,8 @@
 
 ### Stand heute (am Quelltext geprüft)
 
+Nachtrag: Adresswechsel beim Start und Serverzertifikat sind mit der [Server-CA](2026-12-27-server-ca.md) gelöst; die Tabelle zeigt den Stand davor.
+
 | Thema | Stand |
 | --- | --- |
 | Netzwerk | NetworkManager ist im Image, eine eigene Netzkonfiguration nicht; es gilt sein DHCP-Standard. Die Ersteinrichtung verlangt genau eine private IPv4-Adresse und schreibt sie fest in `server.json` (`listen`, `web_listen`, `browser_origin`). |
