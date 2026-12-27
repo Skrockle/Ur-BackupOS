@@ -67,4 +67,4 @@ Als fehlend gilt nur eine Platte, deren Datenträger nicht da ist. Fehlender Sch
 | 6, dann s2 und s5 im Betrieb zurück | nach 40 s eingehängt, derselbe RustFS-Prozess, alle Daten gleich, Teile auf s2 und s5 nachgebaut |
 | 5 (s1, s2, s5 fehlen) | kein Start, keine Platzhalter; nach Rückkehr von s1 Start mit sechs Platten, alle Daten gleich |
 
-- Bei sieben Platten zusätzlich die Systemplatte ohne Einhängungen betrachtet: Alle geprüften Slotverzeichnisse waren leer. Keine SELinux-Ablehnung.
+- Bei sechs Platten zusätzlich die Systemplatte ohne Einhängungen betrachtet: alle acht Slotverzeichnisse leer. Schreibversuch als root auf den Platzhalter: verweigert. Keine SELinux-Ablehnung.
