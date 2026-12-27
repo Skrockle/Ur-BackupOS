@@ -20,7 +20,7 @@ import (
 
 // accountFixture is a console with an enrolled administrator "chef". Its codes
 // up to now are unused, so the tests need not wait for the clock.
-func accountFixture(t *testing.T) (*browserFixture, string, string) {
+func accountFixture(t *testing.T, more ...func(*Config)) (*browserFixture, string, string) {
 	t.Helper()
 	web, secret := freeLoopback(t), ""
 	ctx := context.Background()
@@ -48,6 +48,9 @@ func accountFixture(t *testing.T) (*browserFixture, string, string) {
 			t.Fatal(err)
 		}
 		c.WebListen, c.BrowserOrigin, c.ConsoleAccounts = web, "https://"+web, true
+		for _, set := range more {
+			set(c)
+		}
 	}, false)
 	return f, "https://" + web, secret
 }

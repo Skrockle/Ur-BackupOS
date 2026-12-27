@@ -7,7 +7,7 @@ const axe=require('axe-core');
 const fx=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const b=await chromium.launch({headless:true});
 const pal=['kobalt','tanne','pflaume','graphit'];
-const paths=['/admin/overview','/admin/sources','/admin/sources/detail?id=alpha','/admin/plans','/admin/jobs','/admin/storage','/admin/storage/pool','/admin/targets','/admin/sources/new','/admin/energy','/admin/vault','/admin/system','/admin/agents/connect','/admin/system/network','/admin/system/power','/admin/setup/firewall','/admin/identities'];
+const paths=['/admin/overview','/admin/sources','/admin/sources/detail?id=alpha','/admin/plans','/admin/jobs','/admin/storage','/admin/storage/pool','/admin/targets','/admin/sources/new','/admin/energy','/admin/vault','/admin/system','/admin/agents/connect','/admin/system/network','/admin/system/power','/admin/system/updates','/admin/setup/firewall','/admin/identities'];
 const vps=[[1440,1000],[1024,768],[768,1024],[760,900],[759,900],[640,500],[390,844],[360,800]];
 const problems=[];let n=0;const shots=process.argv[3];if(shots)fs.mkdirSync(shots,{recursive:true,mode:0o700});
 const pair=fx.certificates.admin;

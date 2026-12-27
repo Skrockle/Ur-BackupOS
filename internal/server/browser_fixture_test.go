@@ -20,6 +20,7 @@ import (
 	"ur-backupos/internal/hostmetrics"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/sysupdate"
 	"ur-backupos/internal/testsupport"
 )
 
@@ -208,12 +209,11 @@ func TestBrowserLiveFixture(t *testing.T) {
 	if err := os.Chmod(network, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	power := t.TempDir()
-	if err := os.Chmod(power, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	updates, enable := updateDirs(t)
+	updates.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", "fixture")
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
-		c.StorageObservationFile, c.NetworkSpoolDir, c.PowerSpoolDir = path, network, power
+		enable(c)
+		c.StorageObservationFile, c.NetworkSpoolDir = path, network
 	}, true)
 	f.StorageFile = path
 	attachSyntheticHostMetrics(t, f)

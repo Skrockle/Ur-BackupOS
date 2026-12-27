@@ -190,3 +190,24 @@ if (palette) {
     else go(event.target.closest('[data-href]'));
   });
 }
+
+// The server refuses a file that does not fit in the middle of the upload; the
+// browser then shows no answer. So the size is checked before.
+document.querySelectorAll('input[type=file][data-max-bytes]').forEach(input => {
+  const form = input.form;
+  const hint = document.getElementById(input.getAttribute('aria-describedby'));
+  const check = () => {
+    const file = input.files[0];
+    return !file ? input.dataset.missing : file.size > Number(input.dataset.maxBytes) ? input.dataset.tooLarge : '';
+  };
+  const show = problem => {
+    hint.textContent = problem;
+    if (problem) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+  };
+  input.addEventListener('change', () => show(check()));
+  form.addEventListener('submit', event => {
+    const problem = check();
+    show(problem);
+    if (problem) { event.preventDefault(); event.stopImmediatePropagation(); input.focus(); }
+  }, true);
+});

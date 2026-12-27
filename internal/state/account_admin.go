@@ -134,6 +134,31 @@ func stepUp(ctx context.Context, tx *sql.Tx, id, credential, code string, now ti
 	return false, identityDenial(ctx, tx, now)
 }
 
+// ConfirmConsoleCode asks a signed-in account for its second factor once more,
+// before a step that a stolen session must not take. The step itself is
+// recorded by RequestSystemChange.
+func (s *Store) ConfirmConsoleCode(ctx context.Context, credential, code string, now time.Time) error {
+	if s.schema < 22 || !validTime(now) || !validFingerprint(credential) {
+		return errIdentity
+	}
+	ok := false
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		p, err := authenticateIdentity(ctx, tx, credential, now)
+		if err != nil {
+			return errIdentity
+		}
+		ok, err = stepUp(ctx, tx, p.ID, credential, code, now)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrConsoleLogin
+	}
+	return nil
+}
+
 // endSessions replaces the console credential. Sessions hold the old one, so
 // none of them opens anything again, not even the enrollment of a new factor.
 func endSessions(ctx context.Context, tx *sql.Tx, id string, now time.Time) error {
