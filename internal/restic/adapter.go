@@ -108,30 +108,15 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 		// The adapter owner resolves the opaque S3 credentials once for its
 		// lifetime: the startup inventory (Recover) reads the native snapshot
 		// identity of every bound repository under the owner's authority.
-		creds := &s3Credentials{}
-		pairs := []struct {
-			ref    state.VaultReference
-			target *[]byte
-		}{{*b.S3AccessKey, &creds.AccessKey}, {*b.S3SecretKey, &creds.SecretKey}}
-		for _, pair := range pairs {
-			err := c.Store.UseOwnerSecret(context.Background(), pair.ref, c.VaultIdentity, func(reader io.Reader) error {
-				value, e := io.ReadAll(io.LimitReader(reader, maxS3CredentialBytes+1))
-				if e != nil {
-					return ErrUnavailable
-				}
-				if len(value) < 1 || len(value) > maxS3CredentialBytes || bytes.ContainsAny(value, "\r\n\x00") {
-					return ErrUnavailable
-				}
-				*pair.target = append([]byte(nil), value...)
-				return nil
-			})
-			if err != nil || len(*pair.target) < 1 {
-				cancel()
-				e.binary.Close()
-				guard.Close()
-				root.Close()
-				return nil, ErrIdentity
-			}
+		creds, err := readS3Credentials(b, func(ref state.VaultReference, consume func(io.Reader) error) error {
+			return c.Store.UseOwnerSecret(context.Background(), ref, c.VaultIdentity, consume)
+		})
+		if err != nil {
+			cancel()
+			e.binary.Close()
+			guard.Close()
+			root.Close()
+			return nil, ErrIdentity
 		}
 		a.s3Owner[b.PolicyID] = creds
 	}
@@ -329,27 +314,36 @@ const maxS3CredentialBytes = 128
 // manifest, the repository address, argv or logs (SEC-008); the caller owns
 // the returned values and must clear them after use.
 func (a *Adapter) s3VaultCredentials(ctx context.Context, c state.Claim, b Binding) (*s3Credentials, error) {
+	return jobS3Credentials(ctx, a.config.Store, a.config.VaultIdentity, c, b)
+}
+
+func jobS3Credentials(ctx context.Context, store *state.Store, vaultIdentity string, c state.Claim, b Binding) (*s3Credentials, error) {
 	if !s3Repository(b) {
 		return nil, nil
 	}
+	return readS3Credentials(b, func(ref state.VaultReference, consume func(io.Reader) error) error {
+		return store.UseJobSecret(ctx, c, ref, vaultIdentity, consume)
+	})
+}
+
+// readS3Credentials reads both keys through one released-secret accessor.
+func readS3Credentials(b Binding, use func(state.VaultReference, func(io.Reader) error) error) (*s3Credentials, error) {
 	creds := &s3Credentials{}
-	pairs := []struct {
+	for _, pair := range []struct {
 		ref    state.VaultReference
 		target *[]byte
-	}{{*b.S3AccessKey, &creds.AccessKey}, {*b.S3SecretKey, &creds.SecretKey}}
-	for _, pair := range pairs {
-		err := a.config.Store.UseJobSecret(ctx, c, pair.ref, a.config.VaultIdentity, func(reader io.Reader) error {
+	}{{*b.S3AccessKey, &creds.AccessKey}, {*b.S3SecretKey, &creds.SecretKey}} {
+		err := use(pair.ref, func(reader io.Reader) error {
 			value, e := io.ReadAll(io.LimitReader(reader, maxS3CredentialBytes+1))
-			if e != nil {
+			if e != nil || len(value) < 1 || len(value) > maxS3CredentialBytes || bytes.ContainsAny(value, "\r\n\x00") {
 				return ErrUnavailable
 			}
-			if len(value) < 1 || len(value) > maxS3CredentialBytes || bytes.ContainsAny(value, "\r\n\x00") {
-				return ErrUnavailable
-			}
-			*pair.target = append([]byte(nil), value...)
+			*pair.target = value
 			return nil
 		})
-		if err != nil || pair.target == nil || len(*pair.target) < 1 {
+		if err != nil || len(*pair.target) < 1 {
+			clear(creds.AccessKey)
+			clear(creds.SecretKey)
 			return nil, ErrUnavailable
 		}
 	}

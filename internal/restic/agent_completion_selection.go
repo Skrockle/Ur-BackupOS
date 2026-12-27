@@ -105,13 +105,13 @@ func (v *AgentCompletion) VerifySelection(ctx context.Context, c state.Claim, ex
 		return empty, ErrIdentity
 	}
 	// The binding map is immutable after Open. Reject foreign expectations
-	// and non-local backends before verify can open the Vault or engine.
+	// before verify can open the Vault or engine.
 	binding, ok := v.bindings[c.PolicyID]
-	if !ok || binding.RepositoryKind != "" || expected.PolicyID != binding.PolicyID || expected.SourceID != binding.SourceID || expected.RepositoryID != binding.RepositoryID || expected.NativeRepositoryID != binding.NativeRepositoryID {
+	if !ok || binding.RepositoryKind != "" && !s3Repository(binding) || expected.PolicyID != binding.PolicyID || expected.SourceID != binding.SourceID || expected.RepositoryID != binding.RepositoryID || expected.NativeRepositoryID != binding.NativeRepositoryID {
 		return empty, ErrIdentity
 	}
-	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, proof VerifiedAgentSnapshot) error {
-		return v.compareSelection(operation, c, b, password, proof.SnapshotID, expected.Entries)
+	verified, err := v.verify(ctx, c, func(operation context.Context, b Binding, password []byte, creds *s3Credentials, proof VerifiedAgentSnapshot) error {
+		return v.compareSelection(operation, c, b, password, creds, proof.SnapshotID, expected.Entries)
 	})
 	if err != nil {
 		return empty, err
@@ -119,7 +119,7 @@ func (v *AgentCompletion) VerifySelection(ctx context.Context, c state.Claim, ex
 	return AgentSelectionVerification{Snapshot: verified, SelectionDigest: objectDigest(expected)}, nil
 }
 
-func (v *AgentCompletion) compareSelection(ctx context.Context, c state.Claim, b Binding, password []byte, snapshot string, entries []AgentSelectionEntry) error {
+func (v *AgentCompletion) compareSelection(ctx context.Context, c state.Claim, b Binding, password []byte, creds *s3Credentials, snapshot string, entries []AgentSelectionEntry) error {
 	args := []string{"dump", "--archive", "tar", snapshot + ":" + b.SourcePath, "/"}
 	if b.SourcePath == "/" || !validNativeDump(args) {
 		return ErrIdentity
@@ -132,7 +132,7 @@ func (v *AgentCompletion) compareSelection(ctx context.Context, c state.Claim, b
 		if !current() {
 			return nil, ErrUnavailable
 		}
-		r, err := v.engine.invoke(ctx, b, password, nil, time.Time{}, "cat", kind, id)
+		r, err := v.engine.invoke(ctx, b, password, creds, time.Time{}, "cat", kind, id)
 		if !r.Quiet {
 			return nil, ErrUncertain
 		}
@@ -167,7 +167,7 @@ func (v *AgentCompletion) compareSelection(ctx context.Context, c state.Claim, b
 		return ErrUnavailable
 	}
 	mismatch := false
-	r, err := v.engine.invokeStream(ctx, b, password, nil, func(input io.Reader) error {
+	r, err := v.engine.invokeStream(ctx, b, password, creds, func(input io.Reader) error {
 		_, err := compareRestoreTar(ctx, input, catalog, func(name string, _ nativeTreeNode, data io.Reader) (string, error) {
 			h := sha256.New()
 			if _, err := io.Copy(h, data); err != nil {

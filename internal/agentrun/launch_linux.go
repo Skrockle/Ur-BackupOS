@@ -12,6 +12,7 @@ import (
 	"ur-backupos/internal/agentwire"
 	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/repochannel"
 	"ur-backupos/internal/sourceexec"
 	"ur-backupos/internal/sourceprofile"
 )
@@ -32,7 +33,14 @@ func (l NativeLauncher) Prepare(binding agentwire.Binding) (sourceexec.Plan, err
 	if e != nil {
 		return sourceexec.Plan{}, ErrRefused
 	}
-	return sourceexec.Plan{Format: 1, Profile: profile, Binding: binding}, nil
+	plan := sourceexec.Plan{Format: 1, Profile: profile, Binding: binding}
+	if l.Remote != nil {
+		if l.RemoteConfigSHA256 == "" {
+			return sourceexec.Plan{}, ErrRefused
+		}
+		plan.ChannelConfigSHA256 = l.RemoteConfigSHA256
+	}
+	return plan, nil
 }
 
 type nativeExecution struct {
@@ -72,7 +80,7 @@ type launcherCommand func(context.Context, *os.File, *os.File, *os.File, *os.Fil
 func (l NativeLauncher) start(ctx context.Context, plan sourceexec.Plan, password, control *os.File, command launcherCommand) (Execution, error) {
 	defer password.Close()
 	defer control.Close()
-	if password == nil || control == nil || !plan.Binding.Valid() {
+	if password == nil || control == nil || !plan.Binding.Valid() || (l.Remote != nil) != (plan.ChannelConfigSHA256 != "") || plan.ChannelConfigSHA256 != l.RemoteConfigSHA256 {
 		return nil, ErrRefused
 	}
 	handle, e := sourceprofile.Open(l.ProfileDir, plan.Binding, l.Protected)
@@ -126,6 +134,14 @@ func (l NativeLauncher) start(ctx context.Context, plan sourceexec.Plan, passwor
 		return fail()
 	}
 	execution.files = append(execution.files, guard)
+	if l.Remote != nil {
+		// The held runtime guard makes this execution the only channel owner.
+		channel, e := repochannel.Open(l.RepositoryPath, l.Remote)
+		if e != nil {
+			return fail()
+		}
+		execution.files = append([]io.Closer{channel}, execution.files...)
+	}
 	cmd, e := command(ctx, launcherFile, engine, password, root, repository, scratch, control, guard, l.RuntimeDir)
 	if e != nil {
 		return fail()

@@ -128,8 +128,13 @@ func protectLocalJobsFor(cfg Config, c LocalJobs, witness *auditnet.Client, rece
 	if cfg.AuditWitnessFile != "" {
 		protected = append(protected, cfg.AuditWitnessFile)
 	}
+	// The S3 CA is a trust anchor: it stays outside every worker root.
+	for _, b := range c.Bindings {
+		if b.CACertPath != "" {
+			protected = append(protected, b.CACertPath)
+		}
+	}
 	if c.S3 != nil {
-		// The S3 CA is a trust anchor: it stays outside every worker root.
 		for _, b := range c.S3.Bindings {
 			if b.CACertPath != "" {
 				protected = append(protected, b.CACertPath)

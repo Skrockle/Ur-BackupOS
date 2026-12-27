@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"net/http"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -83,8 +84,13 @@ type NativeLauncher struct {
 	EnginePath     string
 	ProfileDir     string
 	Protected      []string
-	RepositoryPath string
-	RuntimeDir     string
+	// Remote reaches a repository behind the appliance. RepositoryPath is then
+	// an own private directory for the channel, and RemoteConfigSHA256 pins the
+	// repository configuration the launcher checks before every run.
+	Remote             http.Handler
+	RemoteConfigSHA256 string
+	RepositoryPath     string
+	RuntimeDir         string
 }
 
 // Config owns the protected local agent run configuration. All ports and

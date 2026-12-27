@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"ur-backupos/internal/access"
@@ -31,6 +32,7 @@ import (
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
 	"ur-backupos/internal/netguard"
+	"ur-backupos/internal/objectrepo"
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/restgateway"
 	"ur-backupos/internal/restreceiver"
@@ -108,6 +110,7 @@ type Server struct {
 	web           *http.Server
 	receiver      *restreceiver.Receiver
 	repositories  *restgateway.Gateway
+	objects       []*objectrepo.Repository
 	http          *http.Server
 	state         *state.Store
 	witness       *auditnet.Client
@@ -436,9 +439,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		release := sync.OnceFunc(func() { <-inflight })
 		select {
 		case inflight <- struct{}{}:
-			defer func() { <-inflight }()
+			defer release()
 		default:
 			http.Error(w, "server busy", http.StatusServiceUnavailable)
 			return
@@ -550,10 +554,13 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				http.Error(w, "route not found", http.StatusNotFound)
 				return
 			}
-			if !receiver.Available() {
+			if receiver != nil && !receiver.Available() {
 				http.Error(w, "native receiver unavailable", http.StatusServiceUnavailable)
 				return
 			}
+			// Object transfers run on the gateway's own budget. Holding a common
+			// slot here would let one backup starve the heartbeats of all.
+			release()
 			repositories.ServeAgent(w, r, principal)
 			return
 		}
@@ -692,6 +699,18 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 	}
+	objects, gateway, err := openAgentRepositories(cfg, persistent, receiver)
+	if err != nil {
+		return nil, err
+	}
+	if gateway != nil {
+		repositories = gateway
+	}
+	defer func() {
+		if err != nil {
+			closeAgentRepositories(objects, gateway)
+		}
+	}()
 	if cfg.AgentDispatch != nil {
 		dispatch, err = newAgentDispatch(cfg, persistent, recoveryAdmin)
 		if err != nil {
@@ -738,7 +757,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
 		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
-	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, receiver: receiver, repositories: repositories, objects: objects, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -816,7 +835,7 @@ func (s *Server) Close() error {
 		err = errors.Join(err, s.jobs.Close())
 	}
 	if s.repositories != nil {
-		s.repositories.Close()
+		closeAgentRepositories(s.objects, s.repositories)
 	}
 	if s.receiver != nil {
 		err = errors.Join(err, s.receiver.Close())

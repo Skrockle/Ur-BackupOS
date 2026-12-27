@@ -63,6 +63,9 @@ func restoreMatches(p RestorePlan, f inherited) bool {
 	if err != nil || identity != p.TargetIdentity {
 		return false
 	}
+	if p.Channel {
+		return channelMatches(f, channelObject{"config", p.NativeConfigSHA256, 64 << 10}, channelObject{"snapshots/" + p.SnapshotID, p.SnapshotID, 2 << 20})
+	}
 	repository, err := os.OpenRoot(fmt.Sprintf("/proc/self/fd/%d", f.at(7).Fd()))
 	if err != nil {
 		return false

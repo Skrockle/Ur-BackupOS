@@ -4,12 +4,20 @@ package sourceexec
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/repochannel"
 )
 
 func restoreTestPlan() RestorePlan {
@@ -113,4 +121,95 @@ func TestPrivateRestoreFormatTwoKeepsLiteralSelectionAndLegacyBoundary(t *testin
 	if _, err := DecodeRestorePlan(data, time.Now()); err != nil || !reflect.DeepEqual(restoreArguments(p), restoreArguments(base)) {
 		t.Fatal("v2 whole-root command changed", err)
 	}
+}
+
+// A network repository changes only the repository address: no endpoint,
+// credential or CA path can reach the restore process through its plan.
+func TestRestoreChannelChangesOnlyTheRepositoryAddress(t *testing.T) {
+	local, channel := restoreTestPlan(), restoreTestPlan()
+	channel.Channel = true
+	raw, _ := json.Marshal(local)
+	if strings.Contains(string(raw), "channel") {
+		t.Fatal("local plan digest input changed")
+	}
+	want, got := restoreArguments(local), restoreArguments(channel)
+	if len(want) != len(got) || want[2] != "/repository" || got[2] != "rest:http+unix:///repository/native.sock:/" {
+		t.Fatal("unexpected repository address", got)
+	}
+	want[2] = got[2]
+	if !reflect.DeepEqual(want, got) {
+		t.Fatal("channel changed another argument", got)
+	}
+}
+
+func channelRole(t *testing.T, objects map[string]string) inherited {
+	t.Helper()
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0o700); e != nil {
+		t.Fatal(e)
+	}
+	held, e := os.Open(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { held.Close() })
+	path := fmt.Sprintf("/proc/self/fd/%d/%s", held.Fd(), repochannel.Name)
+	listener, e := net.Listen("unix", path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Chmod(path, 0o600); e != nil {
+		t.Fatal(e)
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, ok := objects[r.URL.Path]
+		if !ok {
+			w.WriteHeader(404)
+			return
+		}
+		io.WriteString(w, data)
+	})}
+	done := make(chan struct{})
+	go func() { server.Serve(listener); close(done) }()
+	t.Cleanup(func() { server.Close(); <-done })
+	var f inherited
+	f.files[7] = held
+	return f
+}
+
+func TestRestoreChannelBindsConfigurationAndSnapshot(t *testing.T) {
+	digest := func(value string) string {
+		sum := sha256.Sum256([]byte(value))
+		return hex.EncodeToString(sum[:])
+	}
+	p := restoreTestPlan()
+	p.Channel, p.NativeConfigSHA256, p.SnapshotID = true, digest("config"), digest("snapshot")
+	snapshot := "/snapshots/" + p.SnapshotID
+	if !restoreChannelMatches(p, channelRole(t, map[string]string{"/config": "config", snapshot: "snapshot"})) {
+		t.Fatal("bound repository refused")
+	}
+	for name, objects := range map[string]map[string]string{
+		"foreign configuration": {"/config": "other", snapshot: "snapshot"},
+		"changed snapshot":      {"/config": "config", snapshot: "changed"},
+		"missing snapshot":      {"/config": "config"},
+		"oversized snapshot":    {"/config": "config", snapshot: strings.Repeat("x", 2<<20+1)},
+	} {
+		if restoreChannelMatches(p, channelRole(t, objects)) {
+			t.Error("accepted", name)
+		}
+	}
+	empty, e := os.Open(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer empty.Close()
+	var f inherited
+	f.files[7] = empty
+	if restoreChannelMatches(p, f) {
+		t.Fatal("missing channel accepted")
+	}
+}
+
+func restoreChannelMatches(p RestorePlan, f inherited) bool {
+	return channelMatches(f, channelObject{"config", p.NativeConfigSHA256, 64 << 10}, channelObject{"snapshots/" + p.SnapshotID, p.SnapshotID, 2 << 20})
 }

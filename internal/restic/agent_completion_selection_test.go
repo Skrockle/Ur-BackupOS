@@ -65,7 +65,7 @@ func TestAgentSelectionRejectsScopeBeforeNativeOperation(t *testing.T) {
 	}{
 		{name: "local control", want: ErrUnavailable},
 		{name: "REST", backend: "rest", want: ErrIdentity},
-		{name: "S3", backend: "s3", want: ErrIdentity},
+		{name: "S3", backend: "s3", want: ErrUnavailable},
 		{name: "unsupported backend", backend: "unknown", want: ErrIdentity},
 		{name: "foreign source", alter: func(s *AgentSelection) { s.SourceID = "other" }, want: ErrIdentity},
 		{name: "foreign repository", alter: func(s *AgentSelection) { s.RepositoryID = "other" }, want: ErrIdentity},
