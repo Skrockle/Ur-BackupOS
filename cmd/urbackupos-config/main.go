@@ -43,8 +43,11 @@ func run(args []string, l layout, clock func() time.Time, stderr io.Writer) int 
 	if len(args) == 1 && (args[0] == "restore" || args[0] == "settle") {
 		return runRestore(args[0], l, clock, stderr)
 	}
+	if len(args) == 1 && args[0] == "copy" {
+		return l.runCopy(clock, stderr)
+	}
 	if len(args) != 1 || args[0] != "handle" {
-		fmt.Fprintln(stderr, "usage: urbackupos-config handle|restore|settle")
+		fmt.Fprintln(stderr, "usage: urbackupos-config handle|copy|restore|settle")
 		return 2
 	}
 	st := configbackup.Status{State: configbackup.Failed, Reason: "request"}
@@ -99,19 +102,16 @@ func (l layout) handle(st *configbackup.Status, clock func() time.Time) error {
 	st.State = configbackup.Failed
 	// Only the copy that root made at the first start decides who can read.
 	st.Reason = "recipient"
-	recipient, err := spool.Read(filepath.Join(l.root, "rescue/recipient.txt"), 1<<10)
+	recipient, err := l.recipient()
 	if err != nil {
-		return errors.New("recovery key unknown")
-	}
-	st.Reason = "content"
-	info := configbackup.Info{Created: now.Truncate(time.Second)}
-	if system, err := sysupdate.ReadSystem(l.share); err == nil {
-		info.Version = system.Name
-	}
-	if info.Name, err = os.Hostname(); err != nil {
 		return err
 	}
-	size, sum, err := l.write(strings.TrimSpace(string(recipient)), info)
+	st.Reason = "content"
+	info, err := l.info(now)
+	if err != nil {
+		return err
+	}
+	size, sum, err := l.write(recipient, info)
 	if errors.Is(err, syscall.ENOSPC) {
 		st.Reason = "space"
 	}
@@ -120,6 +120,24 @@ func (l layout) handle(st *configbackup.Status, clock func() time.Time) error {
 	}
 	*st = configbackup.Status{State: configbackup.Done, Actor: req.Actor, Asked: req.At, Size: size, SHA256: sum}
 	return nil
+}
+
+func (l layout) recipient() (string, error) {
+	recipient, err := spool.Read(filepath.Join(l.root, "rescue/recipient.txt"), 1<<10)
+	if err != nil {
+		return "", errors.New("recovery key unknown")
+	}
+	return strings.TrimSpace(string(recipient)), nil
+}
+
+func (l layout) info(now time.Time) (configbackup.Info, error) {
+	info := configbackup.Info{Created: now.Truncate(time.Second)}
+	if system, err := sysupdate.ReadSystem(l.share); err == nil {
+		info.Version = system.Name
+	}
+	var err error
+	info.Name, err = os.Hostname()
+	return info, err
 }
 
 // write puts the finished file in place in one step. The directory belongs to

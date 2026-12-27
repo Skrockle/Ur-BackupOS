@@ -14,7 +14,7 @@ import (
 // identities, console accounts and stored keys. Renewed certificates, sign-ins
 // and backups leave it alone. It carries no value, only their digest.
 func (s *Store) ConfigurationMark(ctx context.Context) (string, error) {
-	queries := []string{
+	return s.mark(ctx, []string{
 		"SELECT id FROM sources ORDER BY id",
 		"SELECT id FROM targets ORDER BY id",
 		"SELECT id FROM policies ORDER BY id",
@@ -22,7 +22,16 @@ func (s *Store) ConfigurationMark(ctx context.Context) (string, error) {
 		"SELECT identity_id||' '||password_hash||' '||totp_secret FROM console_accounts ORDER BY identity_id",
 		"SELECT recipient FROM vault_config",
 		"SELECT secret_id||' '||version FROM vault_versions ORDER BY secret_id,version",
-	}
+	})
+}
+
+// HistoryMark changes with every finished job. A copy of the configuration
+// from before does not list that job.
+func (s *Store) HistoryMark(ctx context.Context) (string, error) {
+	return s.mark(ctx, []string{"SELECT COUNT(*)||' '||COALESCE(MAX(finished),0) FROM job_times"})
+}
+
+func (s *Store) mark(ctx context.Context, queries []string) (string, error) {
 	sum := sha256.New()
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
 		sum.Reset()

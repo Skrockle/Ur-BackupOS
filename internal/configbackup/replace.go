@@ -39,10 +39,12 @@ type RestoreRequest struct {
 	Actor   string    `json:"actor"`
 	At      time.Time `json:"at"`
 	Content string    `json:"content,omitempty"`
+	// Copy names a stored copy to check instead of an uploaded file.
+	Copy string `json:"copy,omitempty"`
 }
 
 // RestoreStatus is the answer. Reason: space | key | content | newer | witness
-// | pool | busy | start | interrupted | request.
+// | pool | nopool | copy | busy | start | interrupted | request.
 type RestoreStatus struct {
 	Action  string    `json:"action"`
 	Actor   string    `json:"actor,omitempty"`

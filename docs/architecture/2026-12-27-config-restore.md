@@ -51,7 +51,7 @@ Scheitert etwas vor dem letzten Schritt, kommt der bisherige Stand zurück und d
 6. **Wiederherstellung:** neue Systemplatte, Datei, Papierschlüssel und Datenplatten genügen.
 7. **Rückrollschutz:** Geräte mit externem Zeugen lehnen ab. Ohne Zeugen zeigt der erste Auditeintrag Zeitpunkt und Prüfsumme des Standes. Die Freigabe der Rechner macht den Verlust späterer Sperren sichtbar, sie ersetzt keinen Zeugen.
 8. **Restrisiken:**
-   - Sicherungen nach dem Erstellen der Datei liegen weiter im Repository, stehen aber nicht in der Liste und lassen sich in der Oberfläche nicht auswählen. Das behebt Schritt 3 mit Kopien im Pool.
+   - Sicherungen nach dem Erstellen der Datei liegen weiter im Repository, stehen aber nicht in der Liste und lassen sich in der Oberfläche nicht auswählen. Eine neuere [Kopie aus dem Pool](2026-12-27-config-backup.md#automatische-kopien) verkleinert die Lücke.
    - Passwörter, Konten und Sperren gelten wie in der Datei, auch später gelöschte Konten.
    - Zwei Geräte mit demselben Stand dürfen nicht gleichzeitig laufen. Das erkennt das neue Gerät nicht; die Seite sagt es vor dem Bestätigen.
    - Der Papierschlüssel läuft einmal durch Browser und Server.

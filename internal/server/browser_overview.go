@@ -115,6 +115,9 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	if point, ok := b.configPoint(ctx, *v); ok {
 		v.Summary.Open = append(v.Summary.Open, point)
 	}
+	if point, ok := b.configCopyPoint(*v, now); ok {
+		v.Summary.Open = append(v.Summary.Open, point)
+	}
 	v.Summary.Steps = b.setupSteps(ctx, *v)
 	v.Summary.SetupOpen = slices.ContainsFunc(v.Summary.Steps, func(s browserSetupStep) bool { return !s.Done })
 	v.Summary.Running = runningRows(*v, jobs)

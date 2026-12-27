@@ -1082,6 +1082,15 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		go func() { defer close(done); s.browser.watchSystem(systemCtx, 5*time.Second) }()
 		defer func() { cancel(); <-done }()
 	}
+	if s.browser != nil && !s.browser.recovery && s.browser.config != nil {
+		copyCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.browser.watchCopies(copyCtx, configCopyLook, func(message string) { fmt.Fprintln(os.Stderr, "server:", message) })
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	if s.browser != nil && !s.browser.recovery && s.browser.notify != nil {
 		notifyCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})

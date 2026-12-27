@@ -77,12 +77,15 @@ type Info struct {
 	Created time.Time `json:"created"`
 	Version string    `json:"version"`
 	Name    string    `json:"name"`
+	// Copy: made without anyone asking, so the rescue bundle is not in it.
+	Copy bool `json:"copy,omitempty"`
 }
 
 type Manifest struct {
 	Format int  `json:"format"`
 	Info   Info `json:"info"`
-	// Pool tells whether the device had a pool; then its rescue bundle is in.
+	// Pool tells whether the device had a pool; then its rescue bundle is in,
+	// except in a copy.
 	Pool  bool   `json:"pool"`
 	Files []File `json:"files"`
 }
@@ -162,6 +165,9 @@ func Create(w io.Writer, recipient, root, snapshot string, info Info) (Manifest,
 	names, err := collect(r)
 	if err != nil {
 		return Manifest{}, err
+	}
+	if info.Copy {
+		names = slices.DeleteFunc(names, func(name string) bool { return strings.HasPrefix(name, "rescue/ubos-") })
 	}
 	enc, err := age.Encrypt(w, to)
 	if err != nil {
@@ -367,7 +373,11 @@ func (m Manifest) check() error {
 		return errContent
 	}
 	// Without all of these the disks stay closed on a new device.
-	if m.Pool && (keys == 0 || bundles != 1 || !have["rustfs/credentials.env"] || !have["rustfs-ca.pem"]) {
+	want := 1
+	if m.Info.Copy {
+		want = 0
+	}
+	if m.Pool && (keys == 0 || bundles != want || !have["rustfs/credentials.env"] || !have["rustfs-ca.pem"]) {
 		return errors.New("pool without its keys or rescue bundle")
 	}
 	return nil

@@ -236,7 +236,9 @@ func TestConfigurationIsPutBackThroughTheConsole(t *testing.T) {
 			t.Fatal(name, code)
 		}
 		for _, d := range []string{dir, keys} {
-			if left, _ := os.ReadDir(d); len(left) != 0 {
+			left, _ := os.ReadDir(d)
+			// The automatic copies work at the same time.
+			if left = slices.DeleteFunc(left, func(e os.DirEntry) bool { return strings.HasPrefix(e.Name(), "cop") }); len(left) != 0 {
 				t.Fatal(name, "left", left)
 			}
 		}
@@ -315,6 +317,11 @@ func answerRestoreRequests(t *testing.T, dir string) {
 			case <-stop:
 				return
 			case <-time.After(200 * time.Millisecond):
+			}
+			var made configbackup.CopyRequest
+			if data, err := os.ReadFile(filepath.Join(dir, configbackup.CopyRequestFile)); err == nil && json.Unmarshal(data, &made) == nil {
+				c := []configbackup.Copy{{Name: "20261226T140000Z.age", Size: 21_300}, {Name: "20261227T080000Z.age", Size: 21_800}}
+				_ = spool.Write(filepath.Join(dir, configbackup.CopyStatusFile), configbackup.CopyStatus{Action: made.Action, State: configbackup.Done, Asked: made.At, At: time.Now().UTC(), Local: c[1:], Pool: c}, 0o600)
 			}
 			var r configbackup.RestoreRequest
 			data, err := os.ReadFile(filepath.Join(dir, configbackup.RestoreRequestFile))
