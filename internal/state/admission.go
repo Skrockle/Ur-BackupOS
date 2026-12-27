@@ -36,6 +36,10 @@ func loadAdmission(ctx context.Context, db schemaReader, c *Claim) error {
 	if err := db.QueryRowContext(ctx, "SELECT start_before FROM execution_admissions WHERE job_id=? AND execution_id=?", c.ID, c.ExecutionID).Scan(&deadline); err != nil {
 		return errAdmission
 	}
+	return setAdmission(c, deadline)
+}
+
+func setAdmission(c *Claim, deadline sql.NullInt64) error {
 	if !deadline.Valid {
 		return nil
 	}

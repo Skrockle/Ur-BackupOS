@@ -649,7 +649,9 @@ func (s *Store) JobRecord(ctx context.Context, id string) (Claim, bool, error) {
 func (s *Store) claims(ctx context.Context, which string, arg any) ([]Claim, error) {
 	var result []Claim
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON j.id=r.job_id "+which, arg)
+		// One query for all: asking for the admission of every job on its own
+		// took more than half of the time.
+		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+",a.job_id IS NOT NULL,a.start_before FROM jobs j JOIN job_runs r ON j.id=r.job_id LEFT JOIN execution_admissions a ON a.job_id=r.job_id AND a.execution_id=r.execution_id "+which, arg)
 		if err != nil {
 			return err
 		}
@@ -657,26 +659,24 @@ func (s *Store) claims(ctx context.Context, which string, arg any) ([]Claim, err
 		for rows.Next() {
 			var c Claim
 			var lease int64
-			if err = rows.Scan(&c.ID, &c.PolicyID, &c.State, &c.Kind, &c.ArchiveTargetID, &c.Attempt, &c.ExecutionID, &c.Token, &c.Epoch, &lease, &c.Reference); err != nil {
+			var admitted bool
+			var deadline sql.NullInt64
+			if err = rows.Scan(&c.ID, &c.PolicyID, &c.State, &c.Kind, &c.ArchiveTargetID, &c.Attempt, &c.ExecutionID, &c.Token, &c.Epoch, &lease, &c.Reference, &admitted, &deadline); err != nil {
 				return err
 			}
 			c.LeaseUntil = time.Unix(0, lease).UTC()
 			c.Reconciling = c.State == "reconciling"
-			result = append(result, c)
-		}
-		rowErr := rows.Err()
-		rows.Close()
-		if rowErr != nil {
-			return rowErr
-		}
-		if s.schema >= 10 {
-			for i := range result {
-				if err = loadAdmission(ctx, tx, &result[i]); err != nil {
+			if c.ExecutionID != "" {
+				if !admitted {
+					return errAdmission
+				}
+				if err = setAdmission(&c, deadline); err != nil {
 					return err
 				}
 			}
+			result = append(result, c)
 		}
-		return nil
+		return rows.Err()
 	})
 	return result, err
 }
