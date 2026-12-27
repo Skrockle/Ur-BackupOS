@@ -1077,9 +1077,10 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		defer func() { cancel(); <-done }()
 	}
 	if s.browser != nil && !s.browser.recovery && len(s.browser.systemReporters()) != 0 {
+		reporters := s.browser.systemReporters()
 		systemCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
-		go func() { defer close(done); s.browser.watchSystem(systemCtx, 5*time.Second) }()
+		go func() { defer close(done); s.browser.watchSystem(systemCtx, reporters, 5*time.Second) }()
 		defer func() { cancel(); <-done }()
 	}
 	if s.browser != nil && !s.browser.recovery && s.browser.config != nil {
