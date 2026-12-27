@@ -89,10 +89,23 @@ func expectOK(op string, status int, body []byte, err error) error {
 		return fmt.Errorf("%w: %s: %v", ErrAdmin, op, err)
 	}
 	if status != http.StatusOK {
-		return fmt.Errorf("%w: %s: HTTP %d: %s", ErrAdmin, op, status, reason(body))
+		return &StatusError{Op: op, Status: status, reason: reason(body)}
 	}
 	return nil
 }
+
+// StatusError is an ErrAdmin with the operation and the HTTP status. Its text
+// carries the engine reason, which may quote a request; Op and Status never do.
+type StatusError struct {
+	Op     string
+	Status int
+	reason string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("%v: %s: HTTP %d: %s", ErrAdmin, e.Op, e.Status, e.reason)
+}
+func (e *StatusError) Unwrap() error { return ErrAdmin }
 
 func reason(body []byte) string {
 	if len(body) > 160 {
@@ -106,18 +119,24 @@ func reason(body []byte) string {
 	}, string(body))
 }
 
-// PolicyExists reports whether a canned policy with this name exists.
-func (a *Admin) PolicyExists(ctx context.Context, name string) (bool, error) {
+// Policies reads all canned policies by name.
+func (a *Admin) Policies(ctx context.Context) (map[string]json.RawMessage, error) {
 	status, body, err := a.do(ctx, http.MethodGet, "list-canned-policies", nil, nil)
 	if err = expectOK("list-canned-policies", status, body, err); err != nil {
-		return false, err
+		return nil, err
 	}
 	var policies map[string]json.RawMessage
-	if json.Unmarshal(body, &policies) != nil {
-		return false, fmt.Errorf("%w: list-canned-policies: unreadable answer", ErrAdmin)
+	if json.Unmarshal(body, &policies) != nil || policies == nil {
+		return nil, fmt.Errorf("%w: list-canned-policies: unreadable answer", ErrAdmin)
 	}
+	return policies, nil
+}
+
+// PolicyExists reports whether a canned policy with this name exists.
+func (a *Admin) PolicyExists(ctx context.Context, name string) (bool, error) {
+	policies, err := a.Policies(ctx)
 	_, ok := policies[name]
-	return ok, nil
+	return ok, err
 }
 
 // AddPolicy stores a canned policy document under name.
@@ -132,19 +151,32 @@ func (a *Admin) RemovePolicy(ctx context.Context, name string) error {
 	return expectOK("remove-canned-policy", status, body, err)
 }
 
+// Users reads all users with the policy bound to each; an empty value means
+// a user without a policy.
+func (a *Admin) Users(ctx context.Context) (map[string]string, error) {
+	status, body, err := a.do(ctx, http.MethodGet, "list-users", nil, nil)
+	if err = expectOK("list-users", status, body, err); err != nil {
+		return nil, err
+	}
+	var users map[string]struct {
+		PolicyName string `json:"policyName"`
+	}
+	if json.Unmarshal(body, &users) != nil || users == nil {
+		return nil, fmt.Errorf("%w: list-users: unreadable answer", ErrAdmin)
+	}
+	out := make(map[string]string, len(users))
+	for key, user := range users {
+		out[key] = user.PolicyName
+	}
+	return out, nil
+}
+
 // UserExists reports whether a user with this access key exists, from the
 // engine's user list.
 func (a *Admin) UserExists(ctx context.Context, accessKey string) (bool, error) {
-	status, body, err := a.do(ctx, http.MethodGet, "list-users", nil, nil)
-	if err = expectOK("list-users", status, body, err); err != nil {
-		return false, err
-	}
-	var users map[string]json.RawMessage
-	if json.Unmarshal(body, &users) != nil {
-		return false, fmt.Errorf("%w: list-users: unreadable answer", ErrAdmin)
-	}
+	users, err := a.Users(ctx)
 	_, ok := users[accessKey]
-	return ok, nil
+	return ok, err
 }
 
 // AddUser creates an enabled user. On the /rustfs admin path the body is

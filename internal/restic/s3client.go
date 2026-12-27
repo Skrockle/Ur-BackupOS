@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -208,4 +209,81 @@ func ProvisionS3Bucket(ctx context.Context, endpoint, caPath string, access, sec
 	}
 	p := &s3Provisioner{endpoint: endpoint, caPath: caPath, access: string(access), secret: string(secret)}
 	return p.provision(ctx, bucket, &contract)
+}
+
+// ErrS3BucketInUse and ErrS3BucketLock name why an existing bucket is refused.
+var (
+	ErrS3BucketInUse = errors.New("bucket already holds data")
+	ErrS3BucketLock  = errors.New("bucket lacks the contracted object lock")
+)
+
+// EnsureS3Bucket is ProvisionS3Bucket for a resumable owner: it also finishes
+// a bucket whose creation was interrupted before the retention rule was set.
+// With requireEmpty an existing bucket must hold no object version at all, so
+// a foreign bucket under the same name is never adopted. A bucket without the
+// rule is only completed while it is empty: objects written before the rule
+// would stay unprotected.
+func EnsureS3Bucket(ctx context.Context, endpoint, caPath string, access, secret []byte, bucket string, contract S3ObjectLockContract, requireEmpty bool) error {
+	if !s3EndpointValid(endpoint) || !s3BucketValid(bucket) || !s3ObjectLockContractValid(contract) || len(access) < 1 || len(secret) < 1 {
+		return ErrUnavailable
+	}
+	p := &s3Provisioner{endpoint: endpoint, caPath: caPath, access: string(access), secret: string(secret)}
+	return p.ensure(ctx, bucket, &contract, requireEmpty)
+}
+
+func (p *s3Provisioner) ensure(ctx context.Context, bucket string, contract *S3ObjectLockContract, requireEmpty bool) error {
+	exists, err := p.bucketExists(ctx, bucket)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return p.provision(ctx, bucket, contract)
+	}
+	status, body, err := p.request(ctx, "GET", "/"+bucket, []s3QueryPair{{Key: "object-lock"}}, nil, nil)
+	if err != nil {
+		return err
+	}
+	enabled, _ := s3XMLText(body, "ObjectLockEnabled")
+	if status != 200 || enabled != "Enabled" {
+		return ErrS3BucketLock
+	}
+	_, ruled := s3XMLText(body, "Mode")
+	if !ruled || requireEmpty {
+		if err = p.verifyEmpty(ctx, bucket); err != nil {
+			return err
+		}
+	}
+	if !ruled {
+		status, _, err = p.request(ctx, "PUT", "/"+bucket, []s3QueryPair{{Key: "object-lock"}}, nil,
+			s3ObjectLockConfigXML(contract.Mode, contract.Days))
+		if err != nil {
+			return err
+		}
+		if status != 200 {
+			return fmt.Errorf("object lock configuration: HTTP %d", status)
+		}
+	}
+	if err = p.verifyLock(ctx, bucket, contract); err != nil {
+		return ErrS3BucketLock
+	}
+	return nil
+}
+
+// verifyEmpty lists object versions and delete markers, not only current
+// objects: hidden versions are data too.
+func (p *s3Provisioner) verifyEmpty(ctx context.Context, bucket string) error {
+	status, body, err := p.request(ctx, "GET", "/"+bucket, []s3QueryPair{{Key: "versions"}, {Key: "max-keys", Value: "1"}}, nil, nil)
+	if err != nil {
+		return err
+	}
+	truncated, listed := s3XMLText(body, "IsTruncated")
+	if status != 200 || !listed {
+		return fmt.Errorf("list versions of %s: HTTP %d", bucket, status)
+	}
+	_, version := s3XMLText(body, "VersionId")
+	_, key := s3XMLText(body, "Key")
+	if truncated != "false" || version || key {
+		return ErrS3BucketInUse
+	}
+	return nil
 }

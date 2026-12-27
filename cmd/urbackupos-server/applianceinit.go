@@ -167,6 +167,11 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	if err = secrets.InitializeIdentity(path("appliance-key")); err != nil {
 		return report, "", err
 	}
+	// The vault has its own key: replacing it must not touch the key that
+	// protects the intermediate CA (docs/architecture/2026-12-27-pool-web-setup.md).
+	if err = store.EnsureVault(ctx, state.LocalVaultCaller(), path("vault-key")); err != nil {
+		return report, "", err
+	}
 	// The root key is sealed to a recovery identity that exists only here and
 	// on the console notice: the appliance cannot sign a new intermediate
 	// without the operator.
@@ -276,6 +281,8 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		StorageDiskObservation: true,
 		PoolSpoolDir:           "/var/lib/urbackupos-pool",
 		PoolMountRoot:          "/mnt/ubos-pool",
+		// Bucket limits through the root helper urbackupos-quota.
+		QuotaSpoolDir: "/var/lib/urbackupos-quota",
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),

@@ -27,8 +27,8 @@ import (
 )
 
 const (
-	minQuota = 1_000_000_000
-	maxQuota = 1_000_000_000_000_000
+	minQuota = rustfsiam.MinBucketQuota
+	maxQuota = rustfsiam.MaxBucketQuota
 )
 
 type request struct {
