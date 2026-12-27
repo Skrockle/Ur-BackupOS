@@ -2,8 +2,6 @@ package rustfsiam
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -17,7 +15,13 @@ import (
 // step that failed after the engine changes were rolled back.
 var ErrProvision = errors.New("s3 source provisioning rejected")
 
-func step(what string) error { return fmt.Errorf("%w: %s", ErrProvision, what) }
+// StepError is an ErrProvision with a fixed text that never quotes the engine.
+type StepError string
+
+func (e StepError) Error() string { return ErrProvision.Error() + ": " + string(e) }
+func (StepError) Unwrap() error   { return ErrProvision }
+
+func step(what string) error { return StepError(what) }
 
 // Request names one source, its S3 target and the bucket layout. Credentials
 // are never part of the request.
@@ -48,7 +52,7 @@ type Result struct {
 // PolicyName, AccessKeySecretID and SecretKeySecretID derive the fixed names
 // of one source, so a second run for the same source is refused instead of
 // creating a parallel identity.
-func PolicyName(source string) string        { return "ubos-src-" + source }
+func PolicyName(source string) string        { return policyNameStart + source }
 func AccessKeySecretID(source string) string { return "s3-ak-" + source }
 func SecretKeySecretID(source string) string { return "s3-sk-" + source }
 
@@ -63,12 +67,14 @@ type Store interface {
 }
 
 // Provisioner carries the maintenance identity. BucketProvision replaces the
-// bucket step in tests; nil uses restic.ProvisionS3Bucket.
+// bucket step in tests; nil uses restic.ProvisionS3Bucket, and for
+// EnsureStorage restic.EnsureS3Bucket.
 type Provisioner struct {
 	Admin             *Admin
 	MaintenanceAccess []byte
 	MaintenanceSecret []byte
 	BucketProvision   func(ctx context.Context, endpoint, caPath string, access, secret []byte, bucket string, contract restic.S3ObjectLockContract) error
+	BucketEnsure      func(ctx context.Context, endpoint, caPath string, access, secret []byte, bucket string, contract restic.S3ObjectLockContract, requireEmpty bool) error
 	Random            func([]byte) (int, error)
 }
 
@@ -78,13 +84,23 @@ func validRequest(r Request) bool {
 		restic.S3ObjectLockContractValid(r.ObjectLock)
 }
 
-func randomHex(read func([]byte) (int, error), n int) (string, error) {
-	seed := make([]byte, n)
-	defer clear(seed)
-	if _, err := read(seed); err != nil {
-		return "", err
+// Registered checks that the state knows the source and an S3 target.
+func Registered(ctx context.Context, store Store, source, repository string) error {
+	snap, err := store.Snapshot(ctx)
+	if err != nil {
+		return step("state unavailable")
 	}
-	return hex.EncodeToString(seed), nil
+	var sourceOK, targetOK bool
+	for _, s := range snap.Sources {
+		sourceOK = sourceOK || s.ID == source
+	}
+	for _, t := range snap.Targets {
+		targetOK = targetOK || (t.ID == repository && t.Kind == "s3")
+	}
+	if !sourceOK || !targetOK {
+		return step("source or S3 target not registered")
+	}
+	return nil
 }
 
 // Provision creates the per-source identity: bucket with object lock (or a
@@ -95,29 +111,14 @@ func (p Provisioner) Provision(ctx context.Context, store Store, r Request) (res
 	if !validRequest(r) || p.Admin == nil || len(p.MaintenanceAccess) < 1 || len(p.MaintenanceSecret) < 1 {
 		return res, ErrProvision
 	}
-	snap, err := store.Snapshot(ctx)
-	if err != nil {
-		return res, step("state unavailable")
-	}
-	var sourceOK, targetOK bool
-	for _, s := range snap.Sources {
-		sourceOK = sourceOK || s.ID == r.SourceID
-	}
-	for _, t := range snap.Targets {
-		targetOK = targetOK || (t.ID == r.RepositoryID && t.Kind == "s3")
-	}
-	if !sourceOK || !targetOK {
-		return res, step("source or S3 target not registered")
+	if err = Registered(ctx, store, r.SourceID, r.RepositoryID); err != nil {
+		return res, err
 	}
 	caller := state.LocalVaultCaller()
-	vault, err := store.ListVault(ctx, caller)
-	if err != nil {
-		return res, step("vault unavailable")
-	}
-	for _, s := range vault {
-		if s.ID == AccessKeySecretID(r.SourceID) || s.ID == SecretKeySecretID(r.SourceID) {
-			return res, step("source already has S3 keys in the vault")
-		}
+	if _, complete, refErr := SourceKeyReferences(ctx, store, caller, r.SourceID, r.RepositoryID); refErr != nil {
+		return res, refErr
+	} else if complete {
+		return res, step("source already has S3 keys in the vault")
 	}
 	policy := PolicyName(r.SourceID)
 	exists, err := p.Admin.PolicyExists(ctx, policy)
@@ -134,23 +135,9 @@ func (p Provisioner) Provision(ctx context.Context, store Store, r Request) (res
 	if err = bucket(ctx, r.Endpoint, r.CACertPath, p.MaintenanceAccess, p.MaintenanceSecret, r.Bucket, r.ObjectLock); err != nil {
 		return res, fmt.Errorf("%w: bucket with object lock: %v", ErrProvision, err)
 	}
-	read := p.Random
-	if read == nil {
-		read = rand.Read
-	}
-	suffix, err := randomHex(read, 8)
-	if err != nil {
-		return res, ErrProvision
-	}
-	accessKey := "ubos" + suffix
-	secretText, err := randomHex(read, 20)
-	if err != nil {
-		return res, ErrProvision
-	}
-	secretKey := []byte(secretText)
-	defer clear(secretKey)
-
-	var policyAdded, userAdded bool
+	var keys SourceKeys
+	defer func() { keys.Clear() }()
+	var policyAdded bool
 	defer func() {
 		if err == nil {
 			return
@@ -159,8 +146,8 @@ func (p Provisioner) Provision(ctx context.Context, store Store, r Request) (res
 		// reason for the failure.
 		cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		if userAdded {
-			err = errors.Join(err, p.Admin.RemoveUser(cleanup, accessKey))
+		if len(keys.Access) > 0 {
+			err = errors.Join(err, p.Admin.RemoveUser(cleanup, string(keys.Access)))
 		}
 		if policyAdded {
 			err = errors.Join(err, p.Admin.RemovePolicy(cleanup, policy))
@@ -170,39 +157,13 @@ func (p Provisioner) Provision(ctx context.Context, store Store, r Request) (res
 		return res, err
 	}
 	policyAdded = true
-	taken, err := p.Admin.UserExists(ctx, accessKey)
+	if keys, err = p.createUser(ctx, r.SourceID, policy); err != nil {
+		return res, err
+	}
+	refs, err := StoreSourceKeys(ctx, store, caller, r.SourceID, r.RepositoryID, keys)
 	if err != nil {
-		return res, err
-	}
-	if taken {
-		err = step("generated access key already taken")
-		return res, err
-	}
-	if err = p.Admin.AddUser(ctx, accessKey, secretKey); err != nil {
-		return res, err
-	}
-	userAdded = true
-	if err = p.Admin.AttachPolicy(ctx, accessKey, policy); err != nil {
-		return res, err
-	}
-	bound, err := p.Admin.UserPolicy(ctx, accessKey)
-	if err != nil {
-		return res, err
-	}
-	if bound != policy {
-		err = step("engine reports a different policy for the new user")
-		return res, err
-	}
-	ak := state.VaultSecret{ID: AccessKeySecretID(r.SourceID), SourceID: r.SourceID, RepositoryID: r.RepositoryID, Purpose: "s3-access-key"}
-	sk := state.VaultSecret{ID: SecretKeySecretID(r.SourceID), SourceID: r.SourceID, RepositoryID: r.RepositoryID, Purpose: "s3-secret-key"}
-	if err = store.PutVaultSecret(ctx, caller, ak, 0, []byte(accessKey)); err != nil {
-		err = step("storing the access key in the vault")
-		return res, err
-	}
-	if err = store.PutVaultSecret(ctx, caller, sk, 0, secretKey); err != nil {
-		err = step("storing the secret key in the vault (access key entry " + ak.ID + " stays and must be replaced)")
 		return res, err
 	}
 	return Result{SourceID: r.SourceID, RepositoryID: r.RepositoryID, Policy: policy, Endpoint: r.Endpoint, Bucket: r.Bucket, Prefix: r.Prefix,
-		AccessKey: state.VaultReference{ID: ak.ID, Version: 1}, SecretKey: state.VaultReference{ID: sk.ID, Version: 1}, ObjectLock: r.ObjectLock}, nil
+		AccessKey: refs.Access, SecretKey: refs.Secret, ObjectLock: r.ObjectLock}, nil
 }

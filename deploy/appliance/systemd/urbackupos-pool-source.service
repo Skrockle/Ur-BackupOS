@@ -1,0 +1,38 @@
+[Unit]
+Description=UrBackupOS pool source helper (bucket, quota, policy and user of one source)
+RequiresMountsFor=/srv/ubos
+After=rustfs.service
+
+[Service]
+Type=oneshot
+# Arguments: private spool, engine endpoint, engine CA, maintenance key file
+# (root only). The server never reads the key file; new S3 keys leave the
+# helper only encrypted to the vault recipient
+# (docs/architecture/2026-12-27-pool-source-helper.md).
+ExecStart=/usr/libexec/urbackupos/urbackupos-pool-source handle /var/lib/urbackupos-pool-source https://127.0.0.1:9120 /srv/ubos/rustfs-ca.pem /srv/ubos/rustfs/maintenance.key
+TimeoutStartSec=3min
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-pool-source
+# State, vault key, disk keys and data slots are none of this helper's business.
+InaccessiblePaths=-/mnt -/srv/ubos/server -/srv/ubos/keys -/srv/ubos/rescue -/srv/ubos/pool
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+# Root without its other powers: only access to the private spool of the server.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+# The storage engine listens on loopback only.
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
