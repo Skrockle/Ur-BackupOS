@@ -121,33 +121,38 @@ func (s *Store) CreateConsoleAccount(ctx context.Context, p access.Principal, pa
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM identities WHERE id=?", p.ID).Scan(&exists); err != nil || exists != 0 {
 			return errIdentity
 		}
-		for _, table := range [][2]any{{"identities", maxIdentities}, {"identity_credentials", maxIdentityCredentials}} {
-			if err := identityCapacity(ctx, tx, table[0].(string), table[1].(int)); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO identities(id,role,state) VALUES(?,?,'active')", p.ID, string(p.Role)); err != nil {
-			return errIdentity
-		}
-		for _, id := range p.SourceIDs {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO identity_sources VALUES(?,?)", p.ID, id); err != nil {
-				return errIdentity
-			}
-		}
-		for _, id := range p.RepositoryIDs {
-			if _, err := tx.ExecContext(ctx, "INSERT INTO identity_repositories VALUES(?,?)", p.ID, id); err != nil {
-				return errIdentity
-			}
-		}
-		credential := newConsoleCredential(p.ID)
-		if _, err := tx.ExecContext(ctx, "INSERT INTO identity_credentials(fingerprint,identity_id,not_before,not_after) VALUES(?,?,?,?)", credential, p.ID, now.Unix(), now.Add(consoleCredential).Unix()); err != nil {
-			return errIdentity
-		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO console_accounts(identity_id,credential,password_hash,created) VALUES(?,?,?,?)", p.ID, credential, hash, now.Unix()); err != nil {
-			return errIdentity
-		}
-		return addIdentityEvent(ctx, tx, "local-admin", p.ID, "identity.enrolled", now, false)
+		return insertConsoleAccount(ctx, tx, "local-admin", p, hash, now)
 	})
+}
+
+// insertConsoleAccount writes a checked principal that does not exist yet.
+func insertConsoleAccount(ctx context.Context, tx *sql.Tx, actor string, p access.Principal, hash string, now time.Time) error {
+	for _, table := range [][2]any{{"identities", maxIdentities}, {"identity_credentials", maxIdentityCredentials}} {
+		if err := identityCapacity(ctx, tx, table[0].(string), table[1].(int)); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO identities(id,role,state) VALUES(?,?,'active')", p.ID, string(p.Role)); err != nil {
+		return errIdentity
+	}
+	for _, id := range p.SourceIDs {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO identity_sources VALUES(?,?)", p.ID, id); err != nil {
+			return errIdentity
+		}
+	}
+	for _, id := range p.RepositoryIDs {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO identity_repositories VALUES(?,?)", p.ID, id); err != nil {
+			return errIdentity
+		}
+	}
+	credential := newConsoleCredential(p.ID)
+	if _, err := tx.ExecContext(ctx, "INSERT INTO identity_credentials(fingerprint,identity_id,not_before,not_after) VALUES(?,?,?,?)", credential, p.ID, now.Unix(), now.Add(consoleCredential).Unix()); err != nil {
+		return errIdentity
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO console_accounts(identity_id,credential,password_hash,created) VALUES(?,?,?,?)", p.ID, credential, hash, now.Unix()); err != nil {
+		return errIdentity
+	}
+	return addIdentityEvent(ctx, tx, actor, p.ID, "identity.enrolled", now, false)
 }
 
 // ResetConsoleAccount is the trusted LOCAL recovery: new password, second
