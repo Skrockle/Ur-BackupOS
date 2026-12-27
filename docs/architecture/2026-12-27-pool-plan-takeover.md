@@ -39,7 +39,7 @@ Der Server liest die Bündel nur beim Start und prüft jedes mit denselben Regel
 
 1. Nach dem Schreiben des Bündels nimmt der Speicherzustand keinen neuen Auftrag mehr an (`Store.PauseIntake`). Die Sperre gilt nur in diesem Prozess und endet mit ihm.
 2. Angebote, zu denen noch kein Schlüssel ausgegeben wurde, gehen zurück in die Warteschlange. Sonst hielte ein ausgeschalteter Rechner die Übernahme auf.
-3. Sobald kein Auftrag läuft und kein Bündel geschrieben wird, endet der Prozess mit Code 75. Die Unit startet ihn dafür neu (`RestartForceExitStatus=75`).
+3. Sobald kein Auftrag läuft und kein Bündel geschrieben wird, endet der Prozess mit Code 75. Die Unit startet ihn dafür neu (`RestartForceExitStatus=75`). Die Ports bleiben dabei [offen](2026-12-27-restart-without-gap.md).
 
 Laufende Sicherungen und Wiederherstellungen werden nicht abgebrochen.
 

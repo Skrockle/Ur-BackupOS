@@ -29,6 +29,7 @@ import (
 	"ur-backupos/internal/acmecert"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/buildinfo"
+	"ur-backupos/internal/heldsocket"
 	"ur-backupos/internal/hostmetrics"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
@@ -145,6 +146,7 @@ type Config struct {
 }
 
 type Server struct {
+	sockets       *heldsocket.Sockets
 	followAddress bool
 	web           *http.Server
 	receiver      *restreceiver.Receiver
@@ -1171,7 +1173,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	}
 	webDone := make(chan error, 1)
 	if s.web != nil {
-		webListener, err := net.Listen("tcp", s.web.Addr)
+		webListener, err := s.sockets.Listen("web", s.web.Addr)
 		if err != nil {
 			_ = listener.Close()
 			return errors.New("web listener unavailable")
@@ -1281,8 +1283,12 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 	return shutdownErr
 }
 
+// UseSockets takes the listening sockets that systemd held since the last end
+// of the service.
+func (s *Server) UseSockets(sockets *heldsocket.Sockets) { s.sockets = sockets }
+
 func (s *Server) Run(ctx context.Context) error {
-	listener, err := net.Listen("tcp", s.http.Addr)
+	listener, err := s.sockets.Listen("api", s.http.Addr)
 	if err != nil {
 		return errors.Join(errors.New("server listener unavailable"), s.Close())
 	}
