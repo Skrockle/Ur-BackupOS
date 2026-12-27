@@ -50,6 +50,7 @@ type fakeTransport struct {
 	watched     []agentwire.Offer
 	pollOffers  []agentwire.Offer
 	renew       bool
+	renewAfter  int // renew only from the call after this one on
 	currentErr  error
 	failAfter   int
 	currentCall int
@@ -88,7 +89,7 @@ func (f *fakeTransport) current(offer agentwire.Offer) (agentwire.Offer, error) 
 		return agentwire.Offer{}, errors.New("watchdog stopped")
 	}
 	current := offer
-	if f.renew {
+	if f.renew && f.currentCall > f.renewAfter {
 		current.LeaseUntil = offer.LeaseUntil.Add(time.Minute)
 	}
 	return current, nil
@@ -339,6 +340,7 @@ func newFixture(t *testing.T, change func(*fixture)) fixture {
 	if e != nil {
 		t.Fatal(e)
 	}
+	runner.reobserve = 300 * time.Millisecond
 	f.runner = runner
 	t.Cleanup(launcher.finish)
 	return f
@@ -408,6 +410,30 @@ func TestExecuteRefusesGrantWithoutSameExecutionLeaseOrDigest(t *testing.T) {
 		}
 		if e := f.runner.Execute(context.Background(), f.offer); !errors.Is(e, ErrRefused) {
 			t.Fatal(name, "refused grant repeated", e)
+		}
+	}
+}
+
+// The controller may renew the lease between the observation and the delivery.
+// The single grant must not be lost: the agent observes again, then opens it.
+func TestExecuteOpensGrantOfARenewedLeaseAfterObservingIt(t *testing.T) {
+	for name, renew := range map[string]bool{"observed": true, "never observed": false} {
+		f := newFixture(t, nil)
+		renewed := f.offer
+		renewed.LeaseUntil = f.offer.LeaseUntil.Add(time.Minute)
+		key, e := age.ParseX25519Identity(f.identity)
+		if e != nil {
+			t.Fatal(e)
+		}
+		f.grant.data = sealedGrant(t, key, renewed, "agent", strings.Repeat("7", 64), strings.Repeat("8", 64), "synthetic-repository-password")
+		f.transport.renew, f.transport.renewAfter = renew, 2
+		go func() { time.Sleep(50 * time.Millisecond); f.launcher.finish() }()
+		e = f.runner.Execute(context.Background(), f.offer)
+		if renew && (e != nil || f.launcher.started() != 1 || !f.launcher.plan.Offer.LeaseUntil.Equal(renewed.LeaseUntil)) || !renew && (!errors.Is(e, ErrRefused) || f.launcher.started() != 0) {
+			t.Fatal(name, e, f.launcher.started())
+		}
+		if f.grant.granted() != 1 {
+			t.Fatal(name, "grant fetched again", f.grant.granted())
 		}
 	}
 }

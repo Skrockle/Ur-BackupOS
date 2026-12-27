@@ -21,3 +21,9 @@ Freigabe wird an der erfolgreichen Transaktion linearisiert. Ein bereits berecht
 Positiv: echte age-Übergabe nur an registrierten Empfänger, exakte Kontext-/Repo-Prüfung und tatsächliche native Sicherung/Restore mit daraus gewonnener Pipe. Negativ: nicht registrierter/fremder/revozierter Agent, fehlender oder fremder Dispatch, falscher Token/Epoche/Lease, falsche Policy/Repo/Purpose/Version/Empfänger, Replay gegen andere Ausführung, Korruption, Recovery und voller Audit. Registrierung nach Wiederöffnung unverändert, keine Überschreibung. Kein Schemawechsel; vorhandene Vault-/Dispatch-/Backupformate bleiben bestehen. Rückfall verwirft den Grant, erhält Vault und unbekannte Jobzustände; kein automatisches Unlock/Retry.
 
 Netzwerkendpunkt, öffentliche Provisionierung, tatsächlicher Source-Jobowner mit Start-/Pool-/Helperqualifikation und unabhängiger Backendabschluss bleiben offen. Kein AP03/AP04/AP05-/v1-Abschluss aus diesem Baustein.
+
+## Nachtrag 27. Dezember 2026: Frist zwischen Beobachtung und Freigabe erneuert (#13, #17)
+
+Der Server erneuert die Frist eines laufenden Auftrags regelmäßig. Fiel eine Erneuerung zwischen die Beobachtung des Agenten und die Freigabe, trug die Hülle eine spätere Frist als beobachtet. Der Agent lehnte sie ab. Die Freigabe gibt es je Ausführung nur einmal, die Sicherung blieb deshalb hängen.
+
+Die Prüfregel bleibt: Eine Hülle mit späterer Frist als beobachtet wird nicht geöffnet. Der Agent beobachtet jetzt bis zu fünf Sekunden über dieselbe mTLS-Verbindung weiter. Erst wenn dieselbe Ausführung mit einer späteren Frist bestätigt ist, prüft er die Hülle erneut. Jede andere Abweichung bleibt eine endgültige Ablehnung, und eine zweite Freigabe wird nie angefordert. Nachweis: `TestExecuteOpensGrantOfARenewedLeaseAfterObservingIt`.
