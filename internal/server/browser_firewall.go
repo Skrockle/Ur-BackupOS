@@ -106,8 +106,10 @@ func firewallState(v browserView, st firewallStatus, known bool) string {
 	switch {
 	case !known:
 		return v.Text("Unbekannt")
+	case st.State == "saved" && st.Policy.Web.All && st.Policy.Agents.All:
+		return v.Text("Alle Netze")
 	case st.State == "saved":
-		return v.Text("Eingeschränkt oder angepasst")
+		return v.Text("Eingeschränkt")
 	case st.State == "default":
 		return v.Text("Grundregel")
 	}

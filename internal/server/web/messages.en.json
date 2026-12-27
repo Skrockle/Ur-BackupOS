@@ -881,7 +881,7 @@
   "Benutzer: entsperrt": "User: unblocked",
   "Benutzer: entfernt": "User: removed",
   "Benutzer: eigenes Passwort geändert": "User: own password changed",
-  "Eingeschränkt oder angepasst": "Restricted or adjusted",
+  "Eingeschränkt": "Restricted",
   "Grundregel": "Default rule",
   "Die letzte Änderung wurde nicht übernommen. Es gilt die angezeigte Regel.": "The last change was not applied. The rule shown is in force.",
   "Alles andere ist von außen gesperrt. Agenten in nicht erlaubten Netzen können nicht mehr sichern. Das Netz dieses Browsers muss für die Weboberfläche erlaubt bleiben.": "Everything else is blocked from outside. Agents in networks that are not allowed can no longer back up. The network of this browser must stay allowed for the web interface.",

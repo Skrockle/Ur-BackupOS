@@ -52,7 +52,7 @@ func TestFirewallPageWritesOnlyValidatedRequestsAndShowsStatus(t *testing.T) {
 	if !strings.Contains(string(raw), `"client":"127.0.0.1"`) || !strings.Contains(string(raw), "127.0.0.0/8") || !strings.Contains(string(raw), `"actor":"bootstrap-admin"`) {
 		t.Fatal(string(raw))
 	}
-	for state, want := range map[string]string{"saved": "Restricted or adjusted", "default": "Default rule", "failed": "The last change was not applied"} {
+	for state, want := range map[string]string{"saved": "Restricted", "default": "Default rule", "failed": "The last change was not applied"} {
 		status := `{"state":"` + state + `","policy":{"web":{"all":false,"networks":["10.1.0.0/16"]},"agents":{"all":true}},"at":"` + time.Now().UTC().Format(time.RFC3339) + `"}`
 		if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o644); err != nil {
 			t.Fatal(err)

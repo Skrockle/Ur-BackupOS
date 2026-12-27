@@ -40,3 +40,5 @@ Ein Testsystem auf Rocky mit firewalld kann die Seite mit diesem Stand nicht meh
 ## Nachweis
 
 - Tests: Regelwerk je Netz und Port, zu breite Netze, freie Texte, unbekannte Felder, Aussperren, fehlgeschlagenes Laden und Speichern, kaputte Datei, fremde Rolle.
+- qemu mit dem Image aus diesem Stand, Bedienung nur über die Weboberfläche: Beim ersten Start sind beide Ports offen. Ein Netz ohne den eigenen Browser wird abgelehnt. Mit einem fremden Netz für Agenten ist 9300 zu und 9301 offen, auch nach einem harten Neustart. „Alle Netze“ öffnet 9300 wieder. Keine SELinux-Ablehnung, keine fehlgeschlagene Unit.
+- Nicht geprüft: IPv6-Verbindungen und echte Hardware.
