@@ -86,7 +86,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" || cfg.NetworkSpoolDir != "/var/lib/urbackupos-network" || cfg.PowerSpoolDir != "/var/lib/urbackupos-power" || cfg.FirewallSpoolDir != "/var/lib/urbackupos-firewall" || cfg.HostSpoolDir != "/var/lib/urbackupos-host" || cfg.JournalSocket != "/run/urbackupos-journal.sock" {
+	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" || cfg.NetworkSpoolDir != "/var/lib/urbackupos-network" || cfg.PowerSpoolDir != "/var/lib/urbackupos-power" || cfg.FirewallSpoolDir != "/var/lib/urbackupos-firewall" || cfg.HostSpoolDir != "/var/lib/urbackupos-host" || cfg.UpdateDir != "/srv/ubos/update" || cfg.UpdateSpoolDir != "/var/lib/urbackupos-sysupdate" || cfg.JournalSocket != "/run/urbackupos-journal.sock" {
 		t.Fatalf("pool page not configured: %+v", cfg)
 	}
 	if cfg.AgentPlans == nil || cfg.AgentPlans.Directory != filepath.Join(dir, "plans") || cfg.AgentPlans.RuntimeDirectory != filepath.Join(dir, "plan-runtime") || cfg.AgentPlans.VaultIdentity != filepath.Join(dir, "vault-key/identity.txt") {
@@ -106,6 +106,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.QuotaSpoolDir, cfg.NetworkSpoolDir, cfg.PowerSpoolDir, cfg.FirewallSpoolDir, cfg.HostSpoolDir = cfg.PoolSpoolDir, cfg.PoolSpoolDir, cfg.PoolSpoolDir, cfg.PoolSpoolDir, cfg.PoolSpoolDir
+	cfg.UpdateDir, cfg.UpdateSpoolDir = cfg.PoolSpoolDir, cfg.PoolSpoolDir
 	// The vault has its own key, apart from the key of the intermediate CA.
 	vaultKey, err := secrets.ReadRecipient(filepath.Join(dir, "vault-key/recipient.txt"))
 	if err != nil {

@@ -112,6 +112,29 @@ async function main() {
     await expect(page.locator('main form')).toHaveCount(0);
     checks.push('computers: filter, sort, detail, night selection, history, 360 to 1440 px, four colours');
 
+    await steady('/admin/storage', 'storage');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('11,9 TB von 24,0 TB frei');
+    await expect(page.locator('.bay a')).toHaveCount(8);
+    await page.locator('.bay a').nth(2).click();
+    await expect(page.locator('tr:target')).toContainText('Fehlend');
+    await expect(page.getByRole('region', { name: 'Plattenersatz' })).toContainText('slot 3 offline');
+    await expect(page.locator('main form')).toHaveCount(0);
+    await steady('/admin/storage/pool', 'pool');
+    await page.goto(fixture.url + '/admin/storage/pool');
+    for (let i = 0; i < 8; i++) await page.getByRole('checkbox', { name: 'FREE000' + i }).check();
+    await page.getByRole('button', { name: 'Plan erstellen' }).click();
+    await expect(page.getByRole('region', { name: 'Plan', exact: true }).first()).toContainText('FREE0007');
+    await expect(page.getByRole('button', { name: 'Datenträger formatieren und Pool anlegen' })).toBeVisible();
+    await expect(page.getByLabel(/Zur Bestätigung eintippen/)).toHaveValue('');
+    for (const width of [1440, 760, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'pool plan overflow at ' + width);
+      await page.screenshot({ path: path.join(output, 'pool-plan-' + width + '.png'), fullPage: true });
+    }
+    await accessibility('pool plan');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    checks.push('storage: disks as columns, table with sums, usage, replacement, 360 to 1440 px, four colours');
+
     await page.goto(fixture.url + '/admin/overview');
     const search = page.getByRole('combobox', { name: 'Rechner und Seiten suchen' });
     const hits = page.getByRole('option');

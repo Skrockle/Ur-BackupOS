@@ -85,6 +85,8 @@ flowchart LR
   CHECK[urbackupos-check<br/>implementiert: lokale Modellprüfung]
   MODEL[Eigene Modelle: implementiert<br/>Clientqualifikation, Speicherplanung,<br/>Archivabhängigkeiten, striktes JSON]
   RELEASE[urbackupos-release<br/>implementiert: Entwicklungskanal signieren]
+  SYSRELEASE[urbackupos-sysrelease<br/>implementiert: Updatepaket der Appliance packen und signieren]
+  SYSUPDATE[urbackupos-sysupdate<br/>implementiert: Root-Helfer für Updates über zwei Slots]
   CI[GitHub Actions: extern<br/>unsere Workflows implementiert]
   GH[GitHub Releases: extern<br/>signiertes Entwicklungsrelease]
   UPDATE[urbackupos-update<br/>implementiert: verifizieren,<br/>aktivieren und lokal zurückfallen]

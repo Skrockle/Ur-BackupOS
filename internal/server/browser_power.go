@@ -15,6 +15,7 @@ import (
 	"ur-backupos/internal/spool"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/strictjson"
+	"ur-backupos/internal/sysupdate"
 )
 
 const (
@@ -32,6 +33,7 @@ type powerHandoff struct {
 	dir, bootID string
 	booted      time.Time
 	store       *state.Store
+	updates     *updateHandoff // an update waits for the jobs the same way
 
 	mu      sync.Mutex
 	pending *powerRequest
@@ -46,17 +48,24 @@ type powerRequest struct {
 type browserPowerView struct {
 	Ready, Sent   bool
 	Booted, Since string
-	Waiting, Ask  string // restart or off
+	Waiting, Ask  string // restart, off or update
 	Running       []string
 	More          int
 	ActiveCount   int
 	Problem       string
 }
 
+// powerUpdate is the third reason to let the jobs run dry: the switch to a
+// prepared version, which the helper urbackupos-sysupdate carries out.
+const powerUpdate = "update"
+
 // powerSubject is the name in the audit ledger.
 func powerSubject(action string) string {
-	if action == hostpower.Off {
+	switch action {
+	case hostpower.Off:
 		return "power-off"
+	case powerUpdate:
+		return "update-start"
 	}
 	return "power-restart"
 }
@@ -135,6 +144,15 @@ func (h *powerHandoff) step(ctx context.Context, now time.Time, recall func(cont
 	if p == nil {
 		return
 	}
+	if !p.sent.IsZero() && p.action == powerUpdate {
+		if h.updates.refused(p.sent) { // the page shows the reason, watchSystem records it
+			h.pending = nil
+			h.store.ReleaseIntake()
+		} else if now.Sub(p.sent) > powerAnswer {
+			h.giveUp(ctx, now, "Das System hat nicht auf die Anfrage reagiert. Es läuft unverändert weiter.")
+		}
+		return
+	}
 	if !p.sent.IsZero() {
 		st, ok := h.readStatus()
 		if ok && st.State == hostpower.Failed && st.BootID == h.bootID && !st.At.Before(p.sent) {
@@ -156,6 +174,14 @@ func (h *powerHandoff) step(ctx context.Context, now time.Time, recall func(cont
 	if drained, err := h.store.Drained(ctx, now); err != nil || !drained {
 		return
 	}
+	if p.action == powerUpdate {
+		if h.updates.send(sysupdate.ActionStart, p.actor, now) != nil {
+			h.giveUp(ctx, now, "Anfrage konnte nicht abgelegt werden.")
+			return
+		}
+		p.sent = now
+		return
+	}
 	request := hostpower.Request{Action: p.action, Actor: p.actor, BootID: h.bootID, At: now}
 	if spool.Write(filepath.Join(h.dir, "request.json"), request, 0o600) != nil {
 		h.giveUp(ctx, now, "Anfrage konnte nicht abgelegt werden.")
@@ -166,7 +192,11 @@ func (h *powerHandoff) step(ctx context.Context, now time.Time, recall func(cont
 
 // giveUp lets jobs run again; the page explains why.
 func (h *powerHandoff) giveUp(ctx context.Context, now time.Time, problem string) {
-	_ = h.store.CompleteSystemChange(ctx, h.pending.actor, state.SystemChange{Subject: "power-failed", Detail: powerSubject(h.pending.action)}, false, now)
+	change := state.SystemChange{Subject: "power-failed", Detail: powerSubject(h.pending.action)}
+	if h.pending.action == powerUpdate {
+		change = state.SystemChange{Subject: "update-failed"}
+	}
+	_ = h.store.CompleteSystemChange(ctx, h.pending.actor, change, false, now)
 	h.pending, h.problem = nil, problem
 	h.store.ReleaseIntake()
 }
@@ -175,6 +205,9 @@ func (h *powerHandoff) start(ctx context.Context, c state.VaultCaller, actor, ac
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.pending != nil {
+		if h.pending.action == powerUpdate {
+			return http.StatusConflict, "Ein Update ist schon angefordert."
+		}
 		return http.StatusConflict, "Ein Neustart oder Ausschalten ist schon angefordert."
 	}
 	if h.store.RequestSystemChange(ctx, c, state.SystemChange{Subject: powerSubject(action)}) != nil {
@@ -183,6 +216,12 @@ func (h *powerHandoff) start(ctx context.Context, c state.VaultCaller, actor, ac
 	h.store.HoldIntake()
 	h.pending, h.problem = &powerRequest{action: action, actor: actor, since: time.Now().UTC()}, ""
 	return http.StatusOK, ""
+}
+
+func (h *powerHandoff) waiting() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.pending != nil
 }
 
 func (h *powerHandoff) cancel(ctx context.Context, c state.VaultCaller) (int, string) {
@@ -194,7 +233,11 @@ func (h *powerHandoff) cancel(ctx context.Context, c state.VaultCaller) (int, st
 	if !h.pending.sent.IsZero() {
 		return http.StatusConflict, "Das System fährt schon herunter."
 	}
-	if h.store.RequestSystemChange(ctx, c, state.SystemChange{Subject: "power-cancel", Detail: powerSubject(h.pending.action)}) != nil {
+	change := state.SystemChange{Subject: "power-cancel", Detail: powerSubject(h.pending.action)}
+	if h.pending.action == powerUpdate {
+		change = state.SystemChange{Subject: "update-cancel"}
+	}
+	if h.store.RequestSystemChange(ctx, c, change) != nil {
 		return http.StatusServiceUnavailable, systemNotRecorded
 	}
 	h.pending = nil
@@ -244,10 +287,19 @@ func (b *browserUI) powerPage(w http.ResponseWriter, r *http.Request, c state.Va
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
 		return
 	}
-	snapshot, err := b.store.Snapshot(r.Context())
-	if err != nil {
+	if err := b.powerState(r.Context(), v, view); err != nil {
 		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
 		return
+	}
+	b.render(w, status, v)
+}
+
+// powerState fills in the running jobs and what waits for them.
+func (b *browserUI) powerState(ctx context.Context, v browserView, view *browserPowerView) error {
+	h := b.power
+	snapshot, err := b.store.Snapshot(ctx)
+	if err != nil {
+		return err
 	}
 	for _, row := range visibleBrowserJobs(snapshot, v.Principal) {
 		if row.Cells[2] == "running" {
@@ -265,5 +317,5 @@ func (b *browserUI) powerPage(w http.ResponseWriter, r *http.Request, c state.Va
 		view.Waiting, view.Since, view.Sent = h.pending.action, v.Date(h.pending.since), !h.pending.sent.IsZero()
 	}
 	h.mu.Unlock()
-	b.render(w, status, v)
+	return nil
 }

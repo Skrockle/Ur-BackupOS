@@ -23,6 +23,7 @@ import (
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/server"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/sysupdate"
 )
 
 // Appliance first start (#33, docs/architecture/2026-12-20-appliance-first-start.md).
@@ -276,6 +277,9 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		NetworkSpoolDir: "/var/lib/urbackupos-network",
 		// Restart and power off through the root helper urbackupos-power.
 		PowerSpoolDir: "/var/lib/urbackupos-power",
+		// Updates through the root helper urbackupos-sysupdate.
+		UpdateDir:      sysupdate.Directory,
+		UpdateSpoolDir: sysupdate.Spool,
 		// Name, time zone and time servers through urbackupos-host.
 		HostSpoolDir: "/var/lib/urbackupos-host",
 		// System journal through the reader urbackupos-journal.

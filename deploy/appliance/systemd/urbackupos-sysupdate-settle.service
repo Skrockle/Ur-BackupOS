@@ -1,0 +1,30 @@
+[Unit]
+Description=UrBackupOS update: keep the new version or return
+RequiresMountsFor=/srv/ubos /boot/efi
+After=urbackupos-server.service urbackupos-sysupdate-boot.service rustfs.service
+# Fails only while a new version is on trial. The boot loader has used up the
+# single attempt, so the restart brings the old version back.
+FailureAction=reboot
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-sysupdate settle
+TimeoutStartSec=15min
+NoNewPrivileges=true
+UMask=0022
+RuntimeDirectory=urbackupos-sysupdate
+RuntimeDirectoryMode=0700
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ubos/update /srv/ubos/system /srv/ubos/server /boot/efi
+PrivateTmp=true
+PrivateNetwork=false
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

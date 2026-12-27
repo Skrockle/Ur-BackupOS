@@ -113,6 +113,11 @@ type Config struct {
 	// PowerSpoolDir enables restart and power off: the private 0700 directory
 	// shared with the root helper urbackupos-power.
 	PowerSpoolDir string `json:"power_spool_dir,omitempty"`
+	// UpdateDir and UpdateSpoolDir enable updates of the appliance: private
+	// 0700 directories shared with the root helper urbackupos-sysupdate, for the
+	// package with the last answer and for the requests. They need PowerSpoolDir.
+	UpdateDir      string `json:"update_dir,omitempty"`
+	UpdateSpoolDir string `json:"update_spool_dir,omitempty"`
 	// HostSpoolDir enables name, time zone and time servers: the private 0700
 	// directory shared with the root helper urbackupos-host.
 	HostSpoolDir string `json:"host_spool_dir,omitempty"`
@@ -294,6 +299,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, err
 		}
 	}
+	var updates *updateHandoff
+	if cfg.UpdateDir != "" || cfg.UpdateSpoolDir != "" {
+		if persistent == nil || cfg.PowerSpoolDir == "" {
+			return nil, errors.New("updates require persistent state and the power helper")
+		}
+		if updates, err = newUpdateHandoff(cfg.UpdateDir, cfg.UpdateSpoolDir); err != nil {
+			return nil, err
+		}
+	}
 	var witnessClient *auditnet.Client
 	if cfg.AuditWitnessFile != "" {
 		if persistent == nil {
@@ -329,7 +343,8 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			recoveryFingerprint = info.Grant.Admin
 		}
 	}
-	if witnessClient != nil && !recoveryAdmin {
+	// On trial nothing is published: after a return the witness would be ahead.
+	if witnessClient != nil && !recoveryAdmin && !updates.trial() {
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		complete := false
@@ -461,6 +476,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			if browser.power, err = newPowerHandoff(cfg.PowerSpoolDir, persistent); err != nil {
 				return nil, err
 			}
+			browser.updates, browser.power.updates = updates, updates
 		}
 		if cfg.HostMetrics != nil {
 			sampler, samplerErr := newHostMetricsSampler(cfg.HostMetrics)
@@ -487,6 +503,12 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			defer release()
 		default:
 			http.Error(w, "server busy", http.StatusServiceUnavailable)
+			return
+		}
+		if r.Method != http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/") && updates.trial() {
+			// A renewed certificate or a report would be lost with a return.
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "a new version is on trial", http.StatusServiceUnavailable)
 			return
 		}
 		if recoveryAdmin {
@@ -945,7 +967,7 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 					return
 				}
 				cycle, cancelCycle := context.WithTimeout(workerCtx, 25*time.Second)
-				for attempt := 0; attempt < 8; attempt++ {
+				for attempt := 0; attempt < 8 && !(s.browser != nil && s.browser.updates.trial()); attempt++ {
 					if s.state.PublishAudit(cycle, s.witness) != nil {
 						break
 					}
