@@ -1,0 +1,13 @@
+[Unit]
+Description=UrBackupOS journal reader (socket of the console)
+
+[Socket]
+ListenStream=/run/urbackupos-journal.sock
+# Nur der Serverbenutzer darf fragen.
+SocketUser=urbackupos
+SocketMode=0600
+Accept=yes
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

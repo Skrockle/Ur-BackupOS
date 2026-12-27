@@ -145,6 +145,11 @@ meter::-webkit-meter-inner-element{display:block;height:100%}
 meter::-webkit-meter-bar{height:100%;border:0;border-radius:0;background:var(--color-surface)}
 meter::-webkit-meter-optimum-value{border-radius:0;background:var(--color-primary)}
 meter::-moz-meter-bar{border-radius:0;background:var(--color-primary)}
+.journal-filter{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 20px;padding-bottom:18px}
+.journal-filter .field{margin:0;flex:0 1 14rem}
+.journal td{height:36px}
+.journal td:first-child{white-space:nowrap;font-weight:400}
+.journal td:last-child{max-width:none;min-width:18rem;overflow-wrap:anywhere}
 .pagination{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding-top:18px}
 .empty,.setup-empty{padding:24px 0;border-top:1px solid var(--color-border);color:var(--color-muted)}
 .setup-empty a{display:inline-flex;align-items:center;min-height:44px}
