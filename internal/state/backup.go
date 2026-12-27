@@ -16,11 +16,11 @@ import (
 // Backup creates a standalone verified SQLite copy in a new private directory.
 // A returned error must never be interpreted as successful publication.
 func (s *Store) Backup(ctx context.Context, destination string) error {
-	return s.backup(ctx, destination, 16384)
+	return s.backup(ctx, destination, maxDatabasePages)
 }
 
 func (s *Store) backup(ctx context.Context, destination string, maxPages int) error {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -32,7 +32,14 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	if err := s.acquire(ctx); err != nil {
 		return err
 	}
-	defer s.release()
+	held := true
+	release := func() {
+		if held {
+			held = false
+			s.release()
+		}
+	}
+	defer release()
 	if err := os.Mkdir(destination, 0700); err != nil {
 		return errors.New("backup destination must be new")
 	}
@@ -60,11 +67,14 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	if err = copyOnline(ctx, s.db, u.String()); err != nil {
 		return errors.New("native online backup not confirmed")
 	}
+	// The copy is complete; checking it needs nothing of the running state.
+	schema := s.schema
+	release()
 	check, err := connect(stage, true)
 	if err != nil {
 		return errors.New("open backup for verification")
 	}
-	err = validateVersion(ctx, check, s.schema)
+	err = validateVersion(ctx, check, schema)
 	closeErr := check.Close()
 	if err != nil || closeErr != nil {
 		return errors.New("backup verification failed")
@@ -127,7 +137,7 @@ func runBackup(ctx context.Context, backup nativeBackup) (result error) {
 			result = errors.Join(result, backup.Finish())
 		}
 	}()
-	for steps := 0; steps < 2048; steps++ {
+	for steps := 0; steps < maxDatabasePages/16+1; steps++ {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

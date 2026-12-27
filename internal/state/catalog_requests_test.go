@@ -237,6 +237,7 @@ func TestCatalogSemanticCorruptionBlocksReopen(t *testing.T) {
 	}
 }
 func TestCatalogRequestAuditQuotaRollsBackJobAndIntent(t *testing.T) {
+	lowLedgers(t)
 	s, _, r, b := restoreRequestFixture(t)
 	ctx := context.Background()
 	tx, err := s.db.Begin()
@@ -248,7 +249,7 @@ func TestCatalogRequestAuditQuotaRollsBackJobAndIntent(t *testing.T) {
 	if tx.QueryRow("SELECT coalesce(max(seq),0) FROM vault_events").Scan(&last) != nil {
 		t.Fatal("audit fixture")
 	}
-	for sequence := last + 1; sequence <= maxVaultEvents; sequence++ {
+	for sequence := last + 1; sequence <= int(maxVaultEvents); sequence++ {
 		if _, err := tx.Exec("INSERT INTO vault_events VALUES(?,1900000000,'local-admin','','','browser.login',1)", sequence); err != nil {
 			t.Fatal(err)
 		}

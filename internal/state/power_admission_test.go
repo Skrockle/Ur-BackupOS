@@ -18,7 +18,7 @@ func TestPowerAdmissionConfirmsDurableAuditAndVerifiedBackup(t *testing.T) {
 	s, _, _ := vaultFixture(t)
 	defer s.Close()
 	ctx := context.Background()
-	if err := s.NoteIdentityDenial(ctx, time.Now().UTC()); err != nil {
+	if err := s.NoteIdentityDenial(ctx, Denied{}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	info, err := s.AuditStatus(ctx)

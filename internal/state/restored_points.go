@@ -26,7 +26,7 @@ func (s *Store) RestoredPoints(ctx context.Context) (map[string]bool, error) {
 		return nil, errors.New("read restored points")
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT q.point_job_id FROM restore_requests q JOIN job_runs r ON r.job_id=q.job_id WHERE r.kind='restore' AND r.state='succeeded' LIMIT ?", maxObjects)
+	rows, err := tx.QueryContext(ctx, "SELECT DISTINCT q.point_job_id FROM restore_requests q JOIN job_runs r ON r.job_id=q.job_id WHERE r.kind='restore' AND r.state='succeeded' LIMIT ?", maxJobs)
 	if err != nil {
 		return nil, errors.New("read restored points")
 	}

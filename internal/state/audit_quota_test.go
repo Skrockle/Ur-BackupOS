@@ -13,6 +13,7 @@ import (
 // tenths of any quota, so approaching limits become visible before mutations
 // block.
 func TestAuditQuotaUsageCountsAndAlarm(t *testing.T) {
+	lowLedgers(t)
 	s, _, _ := vaultFixture(t)
 	defer s.Close()
 	ctx := context.Background()

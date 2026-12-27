@@ -75,7 +75,7 @@ Die Agentrolle liest ausschließlich vollständig zugewiesene Jobobjekte und eig
 
 Lokale Befehle benötigen den exklusiven Controllerlock; während laufendem Server steht der oben beschriebene administrative HTTPS-Endpunkt bereit. Widerruf ist dauerhaft, wiederholbarer Widerruf erzeugt keine Reaktivierung. Ausgabe/Audit enthalten validierte Kennungen, feste Aktionen und Zeiten, keine Tokens, privaten Schlüssel, CSR-/Requesttexte oder CA-Geheimnisse. Nicht registrierte/abgewiesene Protokollversuche werden begrenzt aggregiert gezählt; das ist noch kein vollständiges externes, personenbezogenes Forensikprotokoll.
 
-Grenzen: 256 Identitäten, 1024 Credentials/Einladungen und 8192 Ereignisse. Historische/abgelaufene Zeilen werden nicht automatisch gelöscht oder wiederverwendet. Voller Ereignisbereich blockiert neue Aufnahme/Rotation. Widerruf bleibt möglich und hält Actor/Zeitpunkt zusätzlich dauerhaft im Identitätsdatensatz fest; dieser Datensatz wird im Auditexport mit ausgegeben. Echte Datenträgerfehler bestätigen keinen Commit. Auditrotation, externe Ablage, Reserven und vollständige Wiederherstellungsqualifikation bleiben offen.
+Grenzen: 256 Identitäten; Ausweise, Einladungen und Ereignisse nach [Protokolle reichen zehn Jahre](../architecture/2026-12-27-ledger-limits.md). Historische/abgelaufene Zeilen werden nicht automatisch gelöscht oder wiederverwendet. Voller Ereignisbereich blockiert neue Aufnahme/Rotation. Widerruf bleibt möglich und hält Actor/Zeitpunkt zusätzlich dauerhaft im Identitätsdatensatz fest; dieser Datensatz wird im Auditexport mit ausgegeben. Echte Datenträgerfehler bestätigen keinen Commit. Auditrotation, externe Ablage, Reserven und vollständige Wiederherstellungsqualifikation bleiben offen.
 
 ## Tatsächliche Nachweise
 

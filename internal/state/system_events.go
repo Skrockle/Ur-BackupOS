@@ -78,12 +78,9 @@ func (s *Store) CompleteSystemChange(ctx context.Context, actor string, change S
 
 // systemEventsOpen refuses a store in recovery and a ledger without room.
 func systemEventsOpen(ctx context.Context, tx *sql.Tx, room int) error {
-	var pending, count int
+	var pending int
 	if tx.QueryRowContext(ctx, "SELECT coalesce(max(recovery_pending),0) FROM vault_config").Scan(&pending) != nil || pending != 0 {
 		return errVault
 	}
-	if tx.QueryRowContext(ctx, "SELECT count(*) FROM vault_events").Scan(&count) != nil || count > maxVaultEvents-room {
-		return errVault
-	}
-	return nil
+	return vaultRoom(ctx, tx, "system.requested", int64(room))
 }

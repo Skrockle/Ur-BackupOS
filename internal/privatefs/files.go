@@ -13,7 +13,7 @@ import (
 )
 
 const maxFile = 64 << 10
-const maxBoundedFile = 80 << 20
+const maxBoundedFile = 244 << 20
 
 // Destination resolves a trusted parent without following the destination leaf.
 func Destination(path string) (string, error) {

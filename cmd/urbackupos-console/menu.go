@@ -23,7 +23,7 @@ import (
 	"ur-backupos/internal/spool"
 )
 
-type files struct{ recipient, config, serverDir, notice, setup, hostname string }
+type files struct{ recipient, config, serverDir, notice, setup, hostname, full string }
 
 type menu struct {
 	in        *bufio.Reader
@@ -157,6 +157,9 @@ func (m *menu) screen(ready bool, found []netip.Addr) {
 		m.say("Dienst / Service:  laeuft / running")
 	} else {
 		m.say("Dienst / Service:  laeuft nicht / not running")
+	}
+	if _, err := os.Lstat(m.files.full); err == nil {
+		m.say("PROTOKOLL VOLL: Sicherungen stehen still\nLOG FULL: backups have stopped")
 	}
 	m.say(rule)
 }

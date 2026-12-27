@@ -59,6 +59,7 @@ func TestEveryJobKindSharesResourceProtection(t *testing.T) {
 }
 
 func TestClaimLimitAndDuplicateAtFullCapacity(t *testing.T) {
+	lowLedgers(t)
 	s, _ := testStore(t)
 	seed(t, s)
 	ctx := context.Background()
