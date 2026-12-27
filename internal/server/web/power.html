@@ -1,6 +1,7 @@
 {{define "power"}}{{if .Power.Ready}}{{if .Power.Problem}}<p class="notice" role="alert">{{$.Text .Power.Problem}}</p>{{end}}
-{{if .Power.Waiting}}<section class="panel" aria-labelledby="power-wait"><h2 id="power-wait">{{if eq .Power.Waiting "off"}}{{$.Text "Ausschalten angefordert"}}{{else}}{{$.Text "Neustart angefordert"}}{{end}}</h2>
-{{if .Power.Sent}}<p>{{if eq .Power.Waiting "off"}}{{$.Text "Die Appliance schaltet sich jetzt aus. Einschalten geht nur am Gerät."}}{{else}}{{$.Text "Die Appliance startet neu. In wenigen Minuten die Seite neu laden und wieder anmelden."}}{{end}}</p>
+{{if .Power.Waiting}}<section class="panel" aria-labelledby="power-wait"><h2 id="power-wait">{{if eq .Power.Waiting "update"}}{{$.Text "Update angefordert"}}{{else if eq .Power.Waiting "off"}}{{$.Text "Ausschalten angefordert"}}{{else}}{{$.Text "Neustart angefordert"}}{{end}}</h2>
+{{if eq .Power.Waiting "update"}}<div class="actions"><a class="button" href="/admin/system/updates">{{$.Text "Updates"}}</a></div>
+{{else if .Power.Sent}}<p>{{if eq .Power.Waiting "off"}}{{$.Text "Die Appliance schaltet sich jetzt aus. Einschalten geht nur am Gerät."}}{{else}}{{$.Text "Die Appliance startet neu. In wenigen Minuten die Seite neu laden und wieder anmelden."}}{{end}}</p>
 {{else}}<p>{{$.Text "Laufende Aufträge werden zu Ende geführt, neue starten nicht. Danach geht es von selbst weiter."}}</p>{{template "power-jobs" .}}
 <div class="actions"><a class="button" href="/admin/system/power">{{$.Text "Aktualisieren"}}</a><form action="/admin/system/power/cancel" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="secondary" type="submit">{{$.Text "Abbrechen"}}</button></form></div>{{end}}</section>
 {{else if .Power.Ask}}<section class="panel" aria-labelledby="power-ask"><h2 id="power-ask">{{if eq .Power.Ask "off"}}{{$.Text "Appliance ausschalten?"}}{{else}}{{$.Text "Appliance neu starten?"}}{{end}}</h2>

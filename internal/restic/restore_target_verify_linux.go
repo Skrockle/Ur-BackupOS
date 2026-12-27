@@ -82,7 +82,7 @@ func restoreLinkXattrs(root *os.Root, name string, held unix.Stat_t) (map[string
 	return attrs, nil
 }
 
-func inspectRestoreNode(root *os.Root, name string, node nativeTreeNode) (unix.Stat_t, error) {
+func inspectRestoreNode(root *os.Root, name string, node nativeTreeNode, serviceOwner bool) (unix.Stat_t, error) {
 	var st unix.Stat_t
 	f, err := restoreOpenNode(root, name, node)
 	if err != nil {
@@ -99,7 +99,7 @@ func inspectRestoreNode(root *os.Root, name string, node nativeTreeNode) (unix.S
 	if node.Type == "symlink" {
 		kind = unix.S_IFLNK
 	}
-	if st.Mode&unix.S_IFMT != kind || st.Uid != uint32(os.Geteuid()) || st.Uid != *node.UID || st.Gid != *node.GID || st.Mode&07777 != uint32(node.Mode.Perm()) || st.Mtim.Sec != node.ModTime.Unix() || st.Mtim.Nsec != int64(node.ModTime.Nanosecond()) || node.Type == "file" && (st.Size < 0 || uint64(st.Size) != node.Size) {
+	if st.Mode&unix.S_IFMT != kind || !restoredOwner(st, *node.UID, *node.GID, serviceOwner) || st.Mode&07777 != uint32(node.Mode.Perm()) || st.Mtim.Sec != node.ModTime.Unix() || st.Mtim.Nsec != int64(node.ModTime.Nanosecond()) || node.Type == "file" && (st.Size < 0 || uint64(st.Size) != node.Size) {
 		return st, ErrIdentity
 	}
 	if node.Type == "symlink" && st.Nlink != 1 {
@@ -160,13 +160,63 @@ func restoreFileGroup(name string, node nativeTreeNode) string {
 	}
 	return "file:" + name
 }
+
+// clearSpecialModes removes the saved setuid, setgid and sticky bits from the
+// target. They were given for the saved owner; the files now belong to the
+// service user, and a program must not run with its rights. Where the service
+// may not set these bits, the engine leaves such an entry with the mode it was
+// created with. Every other mode is a deviation.
+func clearSpecialModes(ctx context.Context, root *os.Root, c *restoreCatalog) error {
+	if !c.ServiceOwner {
+		if len(c.Special) != 0 {
+			return ErrProtocol
+		}
+		return nil
+	}
+	for name, bits := range c.Special {
+		if ctx.Err() != nil {
+			return ErrUnavailable
+		}
+		node := c.Root
+		if name != "." {
+			node = c.Entries[name]
+		}
+		f, err := restoreOpenNode(root, name, node)
+		if err != nil {
+			return err
+		}
+		var st unix.Stat_t
+		err = unix.Fstat(int(f.Fd()), &st)
+		mode := uint32(node.Mode.Perm())
+		created := uint32(0o600)
+		if node.Type == "dir" {
+			created = 0o700
+		}
+		if err != nil || !restoredOwner(st, *node.UID, *node.GID, true) || st.Mode&0o7777&^bits != mode && st.Mode&0o7777 != created {
+			f.Close()
+			return ErrIdentity
+		}
+		if st.Mode&0o7777 != mode {
+			if err = unix.Fchmod(int(f.Fd()), mode); err == nil {
+				err = f.Sync()
+			}
+		}
+		if f.Close() != nil || err != nil {
+			return ErrUnavailable
+		}
+	}
+	return nil
+}
 func inspectRestoreTarget(ctx context.Context, root *os.Root, c *restoreCatalog) (*restoreTargetState, error) {
 	if root == nil || c == nil || len(c.Entries) > maxRestoreEntries {
 		return nil, ErrUnavailable
 	}
 	state := &restoreTargetState{entries: map[string]unix.Stat_t{}}
-	var err error
-	state.root, err = inspectRestoreNode(root, ".", c.Root)
+	err := clearSpecialModes(ctx, root, c)
+	if err != nil {
+		return nil, err
+	}
+	state.root, err = inspectRestoreNode(root, ".", c.Root, c.ServiceOwner)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +254,7 @@ func inspectRestoreTarget(ctx context.Context, root *os.Root, c *restoreCatalog)
 				if _, duplicate := state.entries[name]; duplicate {
 					return ErrIdentity
 				}
-				st, err := inspectRestoreNode(root, name, node)
+				st, err := inspectRestoreNode(root, name, node, c.ServiceOwner)
 				if err != nil {
 					return err
 				}
@@ -339,7 +389,7 @@ func normalizeRestoreTargetTimes(ctx context.Context, root *os.Root, c *restoreC
 			node = c.Entries[name]
 			before = state.entries[name]
 		}
-		actual, err := inspectRestoreNode(root, name, node)
+		actual, err := inspectRestoreNode(root, name, node, c.ServiceOwner)
 		if err != nil || !sameRestoreStat(before, actual, false) {
 			return ErrIdentity
 		}

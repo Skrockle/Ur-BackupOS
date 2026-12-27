@@ -460,12 +460,16 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	if err != nil {
 		return err
 	}
-	completed, err := a.recoverRestoreTargets(ctx, known)
-	if err != nil {
-		return err
+	completed, targetErr := a.recoverRestoreTargets(ctx, known)
+	if targetErr != nil && targetErr != jobs.ErrPlanFenced {
+		return targetErr
 	}
 	if err := a.recoverCatalogs(ctx, known); err != nil {
 		return err
+	}
+	if targetErr != nil {
+		// The inventory is complete, but this owner stays unrecovered.
+		return targetErr
 	}
 	a.mu.Lock()
 	a.completedRestores = completed

@@ -63,7 +63,7 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 		if err != nil {
 			return err
 		}
-		metadata, err := parseRootMetadata(native.Stdout, filepath.Base(b.SourcePath))
+		metadata, err := parseOwnedRootMetadata(native.Stdout, filepath.Base(b.SourcePath), execution.plan.ServiceOwner)
 		if err != nil {
 			return err
 		}
@@ -78,7 +78,7 @@ func (a *Adapter) VerifyRestoreRootMetadata(ctx context.Context, claim state.Cla
 		if writeRestoreBundle(filepath.Join(journal, "root-check"), "restic-restore-root-check-v1", "root.json", record) != nil || readRestoreRoot(filepath.Join(journal, "root-check"), "restic-restore-root-check-v1", record) != nil {
 			return ErrUncertain
 		}
-		if err := applyRootMetadata(target, metadata); err != nil {
+		if err := applyOwnedRootMetadata(target, metadata, execution.plan.ServiceOwner); err != nil {
 			return err
 		}
 		if _, err := execution.target.Root(); err != nil {

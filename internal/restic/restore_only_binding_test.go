@@ -148,6 +148,9 @@ func TestRestoreOnlyBindingContractFailsClosed(t *testing.T) {
 		name  string
 		apply func(*Config)
 	}{
+		{"service owner without restore-only", func(c *Config) {
+			c.Bindings[0].RestoreOnly, c.Bindings[0].ServiceOwner = false, true
+		}},
 		{"no restore profile", func(c *Config) { c.RestoreTargets, c.RestoreJobs = false, false }},
 		{"catalog capability", func(c *Config) { c.CatalogJobs = true }},
 		{"network repository", func(c *Config) {

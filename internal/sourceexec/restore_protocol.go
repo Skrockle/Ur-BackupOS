@@ -36,6 +36,9 @@ type RestorePlan struct {
 	// Channel marks a network repository: the repository role then holds only
 	// the private read channel and an empty lock directory, no repository data.
 	Channel bool `json:"channel,omitempty"`
+	// ServiceOwner marks files of another computer: they are written as the
+	// service user, and the engine gets EPERM for every change of the owner.
+	ServiceOwner bool `json:"service_owner,omitempty"`
 }
 
 func restoreDigest(value string) bool {

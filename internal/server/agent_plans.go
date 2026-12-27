@@ -79,10 +79,13 @@ type planRecord struct {
 	NativeRepositoryID string               `json:"native_repository_id"`
 	NativeConfigSHA256 string               `json:"native_config_sha256"`
 	LauncherSHA256     string               `json:"launcher_sha256"`
+	// ServiceOwner: restored files belong to the service user. Plans from
+	// before keep a launcher that does not know it and stay without.
+	ServiceOwner bool `json:"service_owner,omitempty"`
 }
 
 func (r planRecord) binding() native.Binding {
-	return native.Binding{PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256, SourcePath: r.SourcePath, RepositoryKind: "s3", CACertPath: r.CACertPath, Endpoint: r.Endpoint, Bucket: r.Bucket, Prefix: r.Prefix, Password: r.Password, S3AccessKey: &r.AccessKey, S3SecretKey: &r.SecretKey}
+	return native.Binding{PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256, SourcePath: r.SourcePath, RepositoryKind: "s3", CACertPath: r.CACertPath, Endpoint: r.Endpoint, Bucket: r.Bucket, Prefix: r.Prefix, Password: r.Password, S3AccessKey: &r.AccessKey, S3SecretKey: &r.SecretKey, ServiceOwner: r.ServiceOwner}
 }
 
 func restoreDestinationID(policy string) string { return "restore-" + policy }
@@ -551,6 +554,7 @@ func createAgentPlan(ctx context.Context, cfg Config, store *state.Store, witnes
 			return errors.New("interrupted setup not moved aside")
 		}
 	}
+	r.ServiceOwner = true
 	if r.LauncherSHA256, err = c.launcherDigest(); err != nil {
 		return err
 	}
