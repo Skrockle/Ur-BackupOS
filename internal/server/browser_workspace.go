@@ -408,6 +408,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 						if j.FailureStage != "" {
 							detail.Facts = append(detail.Facts, browserFact{Label: "Fehlgeschlagener Schritt", Value: failureStageLabel(j.FailureStage)}, browserFact{Label: "Fehlerart", Value: failureClassLabel(j.FailureClass)})
 						}
+						detail.Facts = append(detail.Facts, v.backupFacts(j)...)
 						if j.Abandoned {
 							detail.Facts = append(detail.Facts, browserFact{Label: "Vom Betrieb geschlossen", Value: "Mit restore-abandon geschlossen; Journal und Zielbox liegen beiseite"})
 						}

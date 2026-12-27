@@ -36,6 +36,9 @@ type browserSortColumn struct {
 type browserMachineItem struct {
 	ID, Kind, State, StateText, Last, Next, Size, Connection string
 	Strip                                                    []browserNightCell
+	Stats                                                    browserBackupStats
+	HasBackup                                                bool
+	backupBytes                                              int64
 	attention, restored                                      bool
 	lastAt                                                   int64
 	nextAt                                                   time.Time
@@ -61,6 +64,7 @@ type browserMachineJob struct {
 	ID, At, Kind, State, StateText, Plan, Target, Cause string
 	Select, RestoreHref                                 string
 	Restored                                            bool
+	Stats                                               *browserBackupStats
 }
 
 type browserMachinePlan struct {
@@ -267,7 +271,7 @@ func (b *browserUI) machineList(w http.ResponseWriter, r *http.Request, c state.
 	filter := slices.IndexFunc(machineFilters, func(f machineFilter) bool { return f.key == query.Get("filter") })
 	order, down := strings.CutPrefix(query.Get("sort"), "-")
 	v.Query = query.Get("q")
-	if filter < 0 || !contains([]string{"", "id", "state", "last", "next", "size"}, order) || down && order == "" {
+	if filter < 0 || !contains([]string{"", "id", "state", "last", "bytes", "next", "size"}, order) || down && order == "" {
 		fail(400, "Ungültige Listenparameter.")
 		return
 	}
@@ -298,11 +302,15 @@ func (b *browserUI) machineList(w http.ResponseWriter, r *http.Request, c state.
 	var items []browserMachineItem
 	for _, m := range data.machines {
 		states[m.ID] = m.Current
-		item := browserMachineItem{ID: m.ID, Kind: platformLabel(m.Kind), Last: v.Text("noch keins"), attention: m.Current.needsAttention(), lastAt: m.LastOK, Connection: agentConnectionLabel(connections, *v, m.ID)}
+		item := browserMachineItem{ID: m.ID, Kind: platformLabel(m.Kind), Last: v.Text("noch keins"), backupBytes: -2, attention: m.Current.needsAttention(), lastAt: m.LastOK, Connection: agentConnectionLabel(connections, *v, m.ID)}
 		item.State, item.StateText = machineStateText(m.Current)
 		item.StateText = v.Text(item.StateText)
 		if m.LastOK > 0 {
 			item.Last = v.shortDate(time.Unix(m.LastOK, 0))
+			item.Stats, item.HasBackup = v.backupStats(m.LastStat), true
+			if item.backupBytes = -1; item.Stats.Known {
+				item.backupBytes = m.LastStat.TotalBytes
+			}
 		}
 		item.nextAt, item.Next = data.next(*v, m.ID)
 		if item.bytes, item.sized = data.size(b, m.ID, observed); item.sized {
@@ -343,6 +351,8 @@ func (b *browserUI) machineList(w http.ResponseWriter, r *http.Request, c state.
 				return -1
 			}
 			n = a.nextAt.Compare(b.nextAt)
+		case "bytes":
+			n = cmp.Compare(a.backupBytes, b.backupBytes)
 		case "size":
 			n = cmp.Compare(a.bytes, b.bytes)
 		default:
@@ -353,11 +363,11 @@ func (b *browserUI) machineList(w http.ResponseWriter, r *http.Request, c state.
 		}
 		return cmp.Or(n, strings.Compare(a.ID, b.ID))
 	})
-	for _, column := range []struct{ key, label string }{{"id", "Rechner"}, {"state", "Zustand"}, {"", "14 Nächte"}, {"last", "Letztes Backup"}, {"next", "Nächster Lauf"}, {"size", "Im Pool"}, {"", "System"}, {"", "Verbindung"}} {
+	for _, column := range []struct{ key, label string }{{"id", "Rechner"}, {"state", "Zustand"}, {"", "14 Nächte"}, {"last", "Letztes Backup"}, {"bytes", "Größe"}, {"next", "Nächster Lauf"}, {"size", "Im Pool"}, {"", "System"}, {"", "Verbindung"}} {
 		if column.key == "size" && !view.ShowSize {
 			continue
 		}
-		out := browserSortColumn{Label: v.Text(column.label), Number: column.key == "size"}
+		out := browserSortColumn{Label: v.Text(column.label), Number: column.key == "size" || column.key == "bytes"}
 		if column.key != "" {
 			active := order == column.key || order == "" && column.key == "id"
 			next := column.key
@@ -528,6 +538,10 @@ func (v browserView) machineJob(j visibleJob, restored map[string]bool) browserM
 		}
 	default:
 		out.At = out.StateText
+	}
+	if j.Kind == "backup" && j.State == "succeeded" {
+		stats := v.backupStats(j.Stats)
+		out.Stats = &stats
 	}
 	if j.FailureClass != "" {
 		out.Cause = v.Text(failureStageLabel(j.FailureStage)) + ": " + v.Text(failureClassLabel(j.FailureClass))

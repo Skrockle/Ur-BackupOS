@@ -196,6 +196,9 @@ func (s *browserSummary) nightRows(v browserView, nights []time.Time, machines [
 				if night.Cause != "" {
 					cell.Text += ", " + v.Text(failureClassLabel(night.Cause))
 				}
+				if night.State == "succeeded" {
+					cell.Text += ", " + v.backupStats(night.Stats).text(v)
+				}
 				if night.Restored {
 					cell.Text += ", " + v.Text("daraus wiederhergestellt")
 				}
