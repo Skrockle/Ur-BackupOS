@@ -215,3 +215,7 @@ Die Seite „Konfiguration“ hat zwei Bereiche: die Sicherungsdatei und die Pr�
 ## Benachrichtigungen — 27 December 2026
 
 Die Seite „Benachrichtigungen“ beginnt mit der Regeltabelle: eine Zeile je Ereignis, eine Spalte je Weg. Die Kästchen haben eine Fläche von 44 px (`tick`). Darunter stehen Mail und Webhook nebeneinander, schmal untereinander. Über jedem Formular steht der Zustand des Weges. Testen und Entfernen erscheinen erst, wenn der Weg gespeichert ist.
+
+## Speicherseite der Appliance — 27 December 2026
+
+Auf der Appliance heißen die Platten nach ihrem Platz im Pool (s0 bis s7), und statt des Modells steht die Seriennummer. Solange der Pool angelegt wird, steht dort „Pool wird angelegt“ und kein Alarm. Fehlt eine Angabe, fehlt sie auch auf der Seite; es gibt keinen geschätzten Wert.

@@ -29,6 +29,7 @@ import (
 	"ur-backupos/internal/acmecert"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/buildinfo"
+	"ur-backupos/internal/hostmetrics"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/monitoring"
 	"ur-backupos/internal/netguard"
@@ -65,6 +66,8 @@ type Config struct {
 	AgentDispatch          *AgentDispatch       `json:"agent_dispatch,omitempty"`
 	AgentPlans             *AgentPlans          `json:"agent_plans,omitempty"`
 	HostMetrics            *HostMetricsSource   `json:"host_metrics,omitempty"`
+	// LocalMetrics reads the system performance from the kernel instead.
+	LocalMetrics bool `json:"local_metrics,omitempty"`
 	// AllowPrivateListen additionally permits one explicit private-network
 	// (RFC 1918/ULA) listen IP. Default stays loopback only. Client
 	// certificates remain mandatory; wildcard and public addresses stay refused.
@@ -521,6 +524,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				return nil, samplerErr
 			}
 			browser.hostMetrics.Store(sampler)
+		} else if cfg.LocalMetrics {
+			browser.hostMetrics.Store(hostmetrics.NewLocalSampler(hostmetrics.Local{Proc: "/proc", Root: func() (uint64, uint64, error) {
+				u, err := mountUse("/")
+				return u.used, u.size, err
+			}}, time.Now))
 		}
 	} else if cfg.HostMetrics != nil {
 		return nil, errors.New("host metrics require the browser console")

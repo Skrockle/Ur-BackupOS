@@ -1,5 +1,5 @@
 // Package hostmetrics reads a bounded set of host gauges and counters from the
-// local node_exporter and keeps a short in-memory history for the web UI.
+// kernel or a local node_exporter and keeps a short in-memory history for the web UI.
 //
 // It never writes to disk, never starts work on the host and treats every
 // missing metric as unknown rather than zero. The history is a convenience
@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"regexp"
@@ -42,6 +43,9 @@ type Raw struct {
 	Load1, Load5, Load15                                *float64
 	NetRx, NetTx, DiskRead, DiskWrite, IOWaitingSeconds *float64 // counters
 	RootSize, RootAvail, BootTime                       *float64
+	// Devices are the counters of all block devices by "major:minor", only
+	// read from the kernel.
+	Devices map[string]DiskBytes
 }
 
 var (
@@ -195,18 +199,20 @@ type View struct {
 	LastSuccess       time.Time
 	Latest            *Raw
 	History           []Point // oldest first, at most Capacity
+	// Devices are the last rates per block device ("major:minor").
+	Devices map[string]DiskBytes
 }
 
 // Sampler scrapes periodically; all state lives in memory.
 type Sampler struct {
-	url    string
-	client *http.Client
-	now    func() time.Time
+	read func(context.Context) (Raw, error)
+	now  func() time.Time
 
 	mu      sync.Mutex
 	history []Point
 	prev    *Raw
 	latest  *Raw
+	devices map[string]DiskBytes
 	lastOK  time.Time
 	healthy bool
 }
@@ -219,17 +225,17 @@ func NewSampler(url string, client *http.Client) *Sampler {
 
 // NewSamplerWithClock is NewSampler with an injectable clock for deterministic tests.
 func NewSamplerWithClock(url string, client *http.Client, now func() time.Time) *Sampler {
-	return &Sampler{url: url, client: client, now: now}
+	return &Sampler{read: overHTTP(url, client, now), now: now}
 }
 
-func (s *Sampler) scrape(ctx context.Context) (Raw, error) {
+func scrape(ctx context.Context, url string, client *http.Client, now func() time.Time) (Raw, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return Raw{}, err
 	}
-	res, err := s.client.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return Raw{}, errors.New("host metrics source unreachable")
 	}
@@ -241,12 +247,12 @@ func (s *Sampler) scrape(ctx context.Context) (Raw, error) {
 	if err != nil || len(body) > MaxBody {
 		return Raw{}, errors.New("host metrics response unreadable or too large")
 	}
-	return Parse(bytes.NewReader(body), s.now())
+	return Parse(bytes.NewReader(body), now())
 }
 
 // Poll performs one scrape and records it.
 func (s *Sampler) Poll(ctx context.Context) error {
-	raw, err := s.scrape(ctx)
+	raw, err := s.read(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
@@ -255,6 +261,7 @@ func (s *Sampler) Poll(ctx context.Context) error {
 	}
 	if s.prev != nil {
 		s.history = append(s.history, derive(*s.prev, raw))
+		s.devices = deviceRates(*s.prev, raw)
 		if len(s.history) > Capacity {
 			s.history = append([]Point(nil), s.history[len(s.history)-Capacity:]...)
 		}
@@ -288,6 +295,7 @@ func (s *Sampler) View() View {
 		l := *s.latest
 		v.Latest = &l
 	}
+	v.Devices = maps.Clone(s.devices)
 	v.Stale = !s.healthy || s.latest == nil || s.now().Sub(s.lastOK) > StaleAfter
 	return v
 }

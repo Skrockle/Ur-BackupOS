@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -26,15 +24,14 @@ const (
 // than poolHealthWait. Without a recent answer the state is unknown.
 type poolHealthWatch struct {
 	observe func(context.Context) storageprov.PoolHealth
-	// full is how full the fullest mounted disk is, in percent; negative when
-	// unknown. The pool fills all disks alike.
-	full func(storageprov.PoolHealth) int
+	// use is what is occupied on one mounted slot.
+	use  func(slot string) (slotUse, error)
 	wait time.Duration
 	now  func() time.Time
 
 	mu      sync.Mutex
 	last    storageprov.PoolHealth
-	used    int
+	uses    map[string]slotUse
 	at      time.Time // start of the observation behind last
 	running chan struct{}
 	since   time.Time
@@ -43,34 +40,24 @@ type poolHealthWatch struct {
 func newPoolHealthWatch(r storageprov.Runner, slotList, mountRoot string) *poolHealthWatch {
 	return &poolHealthWatch{wait: poolHealthWait, now: time.Now, observe: func(ctx context.Context) storageprov.PoolHealth {
 		return storageprov.ObservePoolHealth(ctx, r, slotList, mountRoot)
-	}, full: func(h storageprov.PoolHealth) int { return fullestSlot(h, mountRoot, mountUse) }}
+	}, use: func(slot string) (slotUse, error) { return mountUse(filepath.Join(mountRoot, slot)) }}
 }
 
-func fullestSlot(h storageprov.PoolHealth, mountRoot string, use func(string) (used, size uint64, err error)) int {
-	most := -1
-	if h.State == storageprov.PoolUnknown {
-		return most
-	}
-	for i := range storageprov.PoolSlots {
-		slot := "s" + strconv.Itoa(i)
-		if slices.ContainsFunc(h.Missing, func(m storageprov.MissingSlot) bool { return m.Slot == slot }) {
-			continue
-		}
-		if used, size, err := use(filepath.Join(mountRoot, slot)); err == nil && size > 0 {
-			most = max(most, int(used*100/size))
-		}
-	}
-	return most
+// slotUse is one mounted file system; device is its "major:minor".
+type slotUse struct {
+	used, size uint64
+	device     string
 }
 
-// fullest is the filling from the same observation as health.
-func (p *poolHealthWatch) fullest(ctx context.Context) (int, bool) {
-	if p.health(ctx).State == storageprov.PoolUnknown {
-		return 0, false
-	}
+// measured is the state with the occupied space from the same observation.
+func (p *poolHealthWatch) measured(ctx context.Context) (storageprov.PoolHealth, map[string]slotUse, time.Time) {
+	h := p.health(ctx)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return max(p.used, 0), p.used >= 0
+	if h.State == storageprov.PoolUnknown {
+		return h, nil, time.Time{}
+	}
+	return p.last, p.uses, p.at
 }
 
 func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
@@ -85,12 +72,17 @@ func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
 		p.running, p.since = done, now
 		go func() {
 			// Not bound to the request: its answer serves the next page too.
-			h, used := p.observe(context.Background()), -1
-			if p.full != nil {
-				used = p.full(h)
+			h, uses := p.observe(context.Background()), map[string]slotUse{}
+			for _, m := range h.Members {
+				if p.use == nil {
+					break
+				}
+				if u, err := p.use(m.Slot); err == nil && u.size > 0 && u.used <= u.size {
+					uses[m.Slot] = u
+				}
 			}
 			p.mu.Lock()
-			p.last, p.used, p.at, p.running = h, used, now, nil
+			p.last, p.uses, p.at, p.running = h, uses, now, nil
 			p.mu.Unlock()
 			close(done)
 		}()
@@ -176,7 +168,7 @@ func (h *browserPoolHealth) detail() string {
 // poolHealthPoint is the open point on the overview. An unknown state is no
 // alarm; the storage page shows it.
 func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browserOpenPoint {
-	if b.poolHealth == nil || !v.CanStorage {
+	if b.poolHealth == nil || !v.CanStorage || b.poolInSetup() {
 		return nil
 	}
 	h := poolHealthView(v, b.poolHealth.health(ctx))

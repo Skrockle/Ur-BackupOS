@@ -388,7 +388,9 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 			found = append(found, c)
 		}
 	}
-	if w := n.ui.poolHealth; w != nil {
+	if n.ui.poolInSetup() {
+		held = append(held, string(notifyDisk)+"/pool")
+	} else if w := n.ui.poolHealth; w != nil {
 		h := w.health(ctx)
 		switch h.State {
 		case storageprov.PoolUnknown:
@@ -575,15 +577,13 @@ func (n *notifier) watch(ctx context.Context, every time.Duration, report func(s
 
 // storageUsed is how full the storage is in percent.
 func (b *browserUI) storageUsed(ctx context.Context, now time.Time) (int, bool) {
-	if b.storageObservationFile != "" {
-		if obs, err := readStorageObservation(b.storageObservationFile); err == nil && now.Sub(obs.ObservedAt) <= storageObservationLifetime {
-			if free, total, ok := obs.capacity(); ok && total > 0 {
-				return int((total - free) * 100 / total), true
-			}
-		}
+	obs, err := b.storage(ctx)
+	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime {
+		return 0, false
 	}
-	if b.poolHealth != nil {
-		return b.poolHealth.fullest(ctx)
+	free, total, ok := obs.capacity()
+	if !ok || total <= 0 {
+		return 0, false
 	}
-	return 0, false
+	return int((total - free) * 100 / total), true
 }
