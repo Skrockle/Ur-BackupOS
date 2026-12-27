@@ -56,6 +56,10 @@ func treeComponent(name string) bool {
 // Parent trees are bounded like the other native metadata responses. A larger
 // or unsupported tree is refused, never truncated into an apparent success.
 func parseRootMetadata(raw []byte, name string) (rootMetadata, error) {
+	return parseOwnedRootMetadata(raw, name, false)
+}
+
+func parseOwnedRootMetadata(raw []byte, name string, serviceOwner bool) (rootMetadata, error) {
 	var empty rootMetadata
 	nodes, err := parseNativeTree(raw)
 	if err != nil || !treeComponent(name) {
@@ -69,6 +73,9 @@ func parseRootMetadata(raw []byte, name string) (rootMetadata, error) {
 	}
 	if selected == nil {
 		return empty, ErrIdentity
+	}
+	if serviceOwner {
+		takeSpecialMode(selected)
 	}
 	return directoryMetadata(*selected)
 }

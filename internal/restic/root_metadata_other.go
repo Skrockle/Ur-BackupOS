@@ -4,4 +4,4 @@ package restic
 
 import "os"
 
-func applyRootMetadata(*os.File, rootMetadata) error { return ErrUnavailable }
+func applyOwnedRootMetadata(*os.File, rootMetadata, bool) error { return ErrUnavailable }

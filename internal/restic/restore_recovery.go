@@ -105,6 +105,10 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 		return proof, nil, ErrUncertain
 	}
 	plan := a.restorePlan(b, c, request, destination, start.TargetIdentity, request.PointReference, digest)
+	if plan.ServiceOwner && restorePlanDigest(plan) != start.PlanDigest {
+		// Started before the service user could own restored files.
+		plan.ServiceOwner = false
+	}
 	if restorePlanDigest(plan) != start.PlanDigest {
 		return proof, nil, ErrUncertain
 	}
@@ -115,7 +119,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 			return proof, nil, ErrUncertain
 		}
 		done, err := decodeRestoreCompletion(raw, start, process, root, check, verification)
-		if err != nil || done.SnapshotID != request.PointReference || done.SnapshotDigest != digest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
+		if err != nil || done.ServiceOwner != plan.ServiceOwner || done.SnapshotID != request.PointReference || done.SnapshotDigest != digest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
 			return proof, nil, ErrUncertain
 		}
 		proof.completion = &done
