@@ -44,8 +44,7 @@ func (b *browserUI) systemReporters() (out []systemReporter) {
 
 // watchSystem records the outcomes of the helpers. The change itself may have
 // restarted this server, so the first look happens at once.
-func (b *browserUI) watchSystem(ctx context.Context, every time.Duration) {
-	reporters := b.systemReporters()
+func (b *browserUI) watchSystem(ctx context.Context, reporters []systemReporter, every time.Duration) {
 	last := make([]systemReport, len(reporters))
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()

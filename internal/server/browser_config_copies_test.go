@@ -16,10 +16,11 @@ import (
 	"ur-backupos/internal/testsupport"
 )
 
-// copyServer is a console without its own watcher; step is one look of it.
+// copyServer is a console without its own watcher; step is one look of it. The
+// handoff comes after the start, or the server would watch it as well.
 func copyServer(t *testing.T) (*browserFixture, *browserUI, string, func(time.Duration) configbackup.CopyRequest, func(func(*configbackup.CopyStatus))) {
 	t.Helper()
-	f, _ := configFixture(t)
+	f := liveBrowserFixture(t)
 	dir, keys := testsupport.TempDir(t), testsupport.TempDir(t)
 
 	for _, d := range []string{dir, keys} {
