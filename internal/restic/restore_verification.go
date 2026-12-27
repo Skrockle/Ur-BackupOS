@@ -43,7 +43,7 @@ func (a *Adapter) VerifyRestoreContents(ctx context.Context, claim state.Claim, 
 
 type restoreVerificationMode struct {
 	recheck, reconciliation bool
-	finish                  func(*restoreInspection, QualifiedRestorePoint, restoreVerificationCheck, restoreVerificationResult) error
+	finish                  func(*restoreInspection, *restoreCatalog, QualifiedRestorePoint, restoreVerificationCheck, restoreVerificationResult) error
 }
 
 func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, destination restorebinding.Binding, e *RestoreExecution, mode restoreVerificationMode) (observation RestoreVerificationObservation, resultErr error) {
@@ -117,6 +117,9 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 		catalog, err := a.loadRestoreCatalog(ctx, op.claim, op.binding, point, password, creds, func() bool { return destination.Check() == nil })
 		if err != nil {
 			return err
+		}
+		if catalog.ServiceOwner != e.plan.ServiceOwner {
+			return ErrIdentity
 		}
 		rootMetadata, err := directoryMetadata(catalog.Root)
 		if err != nil || objectDigest(rootMetadata) != rootRecord.MetadataDigest {
@@ -194,7 +197,7 @@ func (a *Adapter) verifyRestoreContents(ctx context.Context, claim state.Claim, 
 			return ErrUncertain
 		}
 		if mode.finish != nil {
-			if err := mode.finish(op, point, check, result); err != nil {
+			if err := mode.finish(op, catalog, point, check, result); err != nil {
 				return err
 			}
 			if err := checkRestoreTargetStable(ctx, op.root, catalog, targetState); err != nil {
@@ -217,15 +220,19 @@ func validRestoreVerificationCheck(r restoreVerificationCheck) bool {
 	return r.Format == 1 && digestID(r.StartDigest) && digestID(r.ProcessDigest) && digestID(r.RootDigest) && digestID(r.CatalogDigest) && r.Entries >= 0 && r.Entries <= maxRestoreEntries && r.Files >= 0 && r.Files <= r.Entries && r.Bytes <= maxRestoreBytes && (r.Files > 0 || r.Bytes == 0)
 }
 func readRestoreVerificationCheck(path string, expected restoreVerificationCheck) error {
-	raw, err := readRestoreBundle(path, "restic-restore-verify-check-v1", "check.json")
-	if err != nil {
-		return err
-	}
-	var actual restoreVerificationCheck
-	if decodeRestoreRecord(raw, &actual, 8) != nil || !validRestoreVerificationCheck(actual) || actual != expected {
+	actual, err := loadRestoreVerificationCheck(path)
+	if err != nil || actual != expected {
 		return ErrUncertain
 	}
 	return nil
+}
+func loadRestoreVerificationCheck(path string) (restoreVerificationCheck, error) {
+	var actual restoreVerificationCheck
+	raw, err := readRestoreBundle(path, "restic-restore-verify-check-v1", "check.json")
+	if err != nil || decodeRestoreRecord(raw, &actual, 8) != nil || !validRestoreVerificationCheck(actual) {
+		return restoreVerificationCheck{}, ErrUncertain
+	}
+	return actual, nil
 }
 func readRestoreVerificationResult(path string, check restoreVerificationCheck, expected restoreVerificationResult) error {
 	raw, err := readRestoreBundle(path, "restic-restore-verification-v1", "result.json")
