@@ -127,6 +127,16 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Konfiguration: Sicherung heruntergeladen")
 	case "config-failed":
 		return v.Text("Konfiguration: Sicherung fehlgeschlagen")
+	case "notify-mail":
+		return v.Text("Benachrichtigungen: Mail gespeichert")
+	case "notify-mail-removed":
+		return v.Text("Benachrichtigungen: Mail entfernt")
+	case "notify-hook":
+		return v.Text("Benachrichtigungen: Webhook gespeichert")
+	case "notify-hook-removed":
+		return v.Text("Benachrichtigungen: Webhook entfernt")
+	case "notify-rules":
+		return v.Text("Benachrichtigungen: Regeln gespeichert")
 	case "user-create":
 		return v.Text("Benutzer: angelegt")
 	case "user-rights":

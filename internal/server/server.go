@@ -123,6 +123,10 @@ type Config struct {
 	// file with the last answer and for the requests.
 	ConfigDir      string `json:"config_dir,omitempty"`
 	ConfigSpoolDir string `json:"config_spool_dir,omitempty"`
+	// NotifyDir enables notifications by mail and webhook: a private directory
+	// of the server, created on demand. It needs AgentPlans, whose vault key
+	// seals the credentials.
+	NotifyDir string `json:"notify_dir,omitempty"`
 	// HostSpoolDir enables name, time zone and time servers: the private 0700
 	// directory shared with the root helper urbackupos-host.
 	HostSpoolDir string `json:"host_spool_dir,omitempty"`
@@ -490,6 +494,26 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			if browser.config, err = newConfigHandoff(cfg.ConfigDir, cfg.ConfigSpoolDir, persistent, cfg.AgentPlans, browser.poolSpool); err != nil {
 				return nil, err
 			}
+		}
+		if cfg.NotifyDir != "" {
+			if cfg.AgentPlans == nil {
+				return nil, errors.New("notifications need the vault key")
+			}
+			if browser.notify, err = newNotifier(cfg.NotifyDir, cfg.AgentPlans.VaultIdentity, browser); err != nil {
+				return nil, err
+			}
+			browser.notify.addCertificateFile("server", "Serverzertifikat", cfg.CertificateFile)
+			browser.notify.addCertificateFile("server-ca", "Zertifizierungsstelle der Appliance", cfg.ServerCAFile)
+			browser.notify.addCertificateFile("client-ca", "Zertifizierungsstelle der Rechner", cfg.ClientCAFile)
+			if cfg.ClientIssuer != nil {
+				browser.notify.addCertificateFile("issuer", "Ausstellung für Rechner", cfg.ClientIssuer.CertificateFile)
+			}
+			if acmeManager != nil {
+				browser.notify.addCertificate("web", "Webzertifikat", acmeManager.Current)
+			}
+		}
+		if browser.config != nil {
+			browser.config.notify = browser.notify
 		}
 		if cfg.HostMetrics != nil {
 			sampler, samplerErr := newHostMetricsSampler(cfg.HostMetrics)
@@ -1019,6 +1043,15 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		systemCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); s.browser.watchSystem(systemCtx, 5*time.Second) }()
+		defer func() { cancel(); <-done }()
+	}
+	if s.browser != nil && !s.browser.recovery && s.browser.notify != nil {
+		notifyCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.browser.notify.watch(notifyCtx, notifyEvery, func(message string) { fmt.Fprintln(os.Stderr, "server:", message) })
+		}()
 		defer func() { cancel(); <-done }()
 	}
 	if s.browser != nil && !s.browser.recovery && s.browser.power != nil {

@@ -211,3 +211,7 @@ Die Seite „Updates“ zeigt immer nur den nächsten möglichen Schritt als Hau
 ## Konfiguration — 27 December 2026
 
 Die Seite „Konfiguration“ hat zwei Bereiche: die Sicherungsdatei und die Prüfung des Papierschlüssels. Liegt eine fertige Datei bereit, ist „Herunterladen“ mit Größe der Hauptknopf und „Neu erstellen“ tritt als `secondary` zurück. Während der Helfer arbeitet, steht dort nur der Zustand und „Aktualisieren“. Die Übersicht führt einen offenen Punkt mit Link, solange keine aktuelle Datei heruntergeladen wurde.
+
+## Benachrichtigungen — 27 December 2026
+
+Die Seite „Benachrichtigungen“ beginnt mit der Regeltabelle: eine Zeile je Ereignis, eine Spalte je Weg. Die Kästchen haben eine Fläche von 44 px (`tick`). Darunter stehen Mail und Webhook nebeneinander, schmal untereinander. Über jedem Formular steht der Zustand des Weges. Testen und Entfernen erscheinen erst, wenn der Weg gespeichert ist.

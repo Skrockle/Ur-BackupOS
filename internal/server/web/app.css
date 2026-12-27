@@ -340,6 +340,13 @@ label{margin-bottom:6px}
 input,select,textarea{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--color-muted);border-radius:var(--radius);background:var(--color-background);color:var(--color-text);font:inherit;font-size:16px}
 input::placeholder,textarea::placeholder{color:var(--color-muted);opacity:1}
 input[type=checkbox],input[type=radio]{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--color-primary)}
+.tick{display:grid;place-items:center;width:44px;height:44px;margin:0;cursor:pointer}
+.rules td,.rules thead th+th{width:6.5rem;text-align:center;padding-block:4px}
+.rules .tick{margin:auto}
+.rules tbody th{font-weight:400}
+textarea[rows="3"]{min-height:88px}
+.point+.facts{margin-top:12px}
+.configuration form+.actions,.configuration .actions>form{margin-top:14px}
 input[type=file]{height:auto;padding:0 12px 0 0}
 input[type=file]::file-selector-button{min-height:44px;margin:0 12px 0 0;padding:0 16px;border:0;border-right:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text);font:inherit;font-weight:550;cursor:pointer}
 textarea{display:block;min-height:10rem;max-height:30rem;padding:10px 12px;resize:none;overflow:auto;font-family:var(--font-mono);font-size:14px;line-height:1.5}

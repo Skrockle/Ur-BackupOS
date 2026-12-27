@@ -2,6 +2,9 @@ package server
 
 import (
 	"context"
+	"path/filepath"
+	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -23,11 +26,15 @@ const (
 // than poolHealthWait. Without a recent answer the state is unknown.
 type poolHealthWatch struct {
 	observe func(context.Context) storageprov.PoolHealth
-	wait    time.Duration
-	now     func() time.Time
+	// full is how full the fullest mounted disk is, in percent; negative when
+	// unknown. The pool fills all disks alike.
+	full func(storageprov.PoolHealth) int
+	wait time.Duration
+	now  func() time.Time
 
 	mu      sync.Mutex
 	last    storageprov.PoolHealth
+	used    int
 	at      time.Time // start of the observation behind last
 	running chan struct{}
 	since   time.Time
@@ -36,7 +43,34 @@ type poolHealthWatch struct {
 func newPoolHealthWatch(r storageprov.Runner, slotList, mountRoot string) *poolHealthWatch {
 	return &poolHealthWatch{wait: poolHealthWait, now: time.Now, observe: func(ctx context.Context) storageprov.PoolHealth {
 		return storageprov.ObservePoolHealth(ctx, r, slotList, mountRoot)
-	}}
+	}, full: func(h storageprov.PoolHealth) int { return fullestSlot(h, mountRoot, mountUse) }}
+}
+
+func fullestSlot(h storageprov.PoolHealth, mountRoot string, use func(string) (used, size uint64, err error)) int {
+	most := -1
+	if h.State == storageprov.PoolUnknown {
+		return most
+	}
+	for i := range storageprov.PoolSlots {
+		slot := "s" + strconv.Itoa(i)
+		if slices.ContainsFunc(h.Missing, func(m storageprov.MissingSlot) bool { return m.Slot == slot }) {
+			continue
+		}
+		if used, size, err := use(filepath.Join(mountRoot, slot)); err == nil && size > 0 {
+			most = max(most, int(used*100/size))
+		}
+	}
+	return most
+}
+
+// fullest is the filling from the same observation as health.
+func (p *poolHealthWatch) fullest(ctx context.Context) (int, bool) {
+	if p.health(ctx).State == storageprov.PoolUnknown {
+		return 0, false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return max(p.used, 0), p.used >= 0
 }
 
 func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
@@ -51,9 +85,12 @@ func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
 		p.running, p.since = done, now
 		go func() {
 			// Not bound to the request: its answer serves the next page too.
-			h := p.observe(context.Background())
+			h, used := p.observe(context.Background()), -1
+			if p.full != nil {
+				used = p.full(h)
+			}
 			p.mu.Lock()
-			p.last, p.at, p.running = h, now, nil
+			p.last, p.used, p.at, p.running = h, used, now, nil
 			p.mu.Unlock()
 			close(done)
 		}()
@@ -118,16 +155,8 @@ func poolHealthView(v browserView, h storageprov.PoolHealth) *browserPoolHealth 
 	return out
 }
 
-// poolHealthPoint is the open point on the overview. An unknown state is no
-// alarm; the storage page shows it.
-func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browserOpenPoint {
-	if b.poolHealth == nil || !v.CanStorage {
-		return nil
-	}
-	h := poolHealthView(v, b.poolHealth.health(ctx))
-	if h.State != "attention" && h.State != "failed" {
-		return nil
-	}
+// detail names up to two missing disks, otherwise how many are left.
+func (h *browserPoolHealth) detail() string {
 	detail := h.InUse
 	if len(h.Missing) <= 2 {
 		detail = ""
@@ -141,5 +170,18 @@ func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browse
 			}
 		}
 	}
-	return []browserOpenPoint{{h.State, h.Text, detail, "/admin/storage"}}
+	return detail
+}
+
+// poolHealthPoint is the open point on the overview. An unknown state is no
+// alarm; the storage page shows it.
+func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browserOpenPoint {
+	if b.poolHealth == nil || !v.CanStorage {
+		return nil
+	}
+	h := poolHealthView(v, b.poolHealth.health(ctx))
+	if h.State != "attention" && h.State != "failed" {
+		return nil
+	}
+	return []browserOpenPoint{{h.State, h.Text, h.detail(), "/admin/storage"}}
 }

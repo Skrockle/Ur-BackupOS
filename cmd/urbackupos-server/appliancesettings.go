@@ -37,6 +37,8 @@ func applianceSettings() server.Config {
 		// Configuration backup through the root helper urbackupos-config.
 		ConfigDir:      configbackup.Directory,
 		ConfigSpoolDir: configbackup.Spool,
+		// Notifications by mail and webhook, sealed with the key of the vault.
+		NotifyDir: "/srv/ubos/server/notify",
 		// Name, time zone and time servers through urbackupos-host.
 		HostSpoolDir: "/var/lib/urbackupos-host",
 		// System journal through the reader urbackupos-journal.

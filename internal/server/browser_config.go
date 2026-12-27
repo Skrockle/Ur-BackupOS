@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -43,6 +44,7 @@ type configHandoff struct {
 	store                 *state.Store
 	plans                 *AgentPlans
 	pool                  *poolHandoff
+	notify                *notifier
 	free                  func(string) (uint64, error)
 
 	mu sync.Mutex
@@ -134,6 +136,11 @@ func (h *configHandoff) mark(ctx context.Context) (string, error) {
 			if _, reason := readAgentPlan(*h.plans, name); reason == "" {
 				io.WriteString(sum, name+"\n")
 			}
+		}
+	}
+	if h.notify != nil {
+		if s, err := h.notify.settings(); err == nil {
+			_ = json.NewEncoder(sum).Encode(s)
 		}
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil
