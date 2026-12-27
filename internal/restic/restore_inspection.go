@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/state"
 )
@@ -96,12 +95,12 @@ func (a *Adapter) openRestoreInspectionMode(ctx context.Context, claim state.Cla
 	if err != nil {
 		return nil, nil, ErrIdentity
 	}
-	info, err := target.Stat()
+	opened, err := target.Stat()
 	if err != nil {
 		return nil, nil, ErrIdentity
 	}
-	identity, err := privatefs.DirectoryIdentity(info)
-	if err != nil || identity != start.TargetIdentity {
+	held, err := root.Stat(".")
+	if err != nil || !os.SameFile(opened, held) || !restoreBoxStarted(e.target, start) {
 		return nil, nil, ErrIdentity
 	}
 	pointJob, err := a.restorePointJob(ctx, b, request)

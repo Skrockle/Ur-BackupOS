@@ -1291,5 +1291,6 @@
   "Erneuern und Verwaltung neu starten": "Renew and restart management",
   "Zertifikate benötigen Administratorrechte.": "Certificates require administrator rights.",
   "Das Zertifikat ist gerade nicht lesbar.": "The certificate cannot be read right now.",
-  "Das neue Zertifikat konnte nicht ausgestellt werden.": "The new certificate could not be issued."
+  "Das neue Zertifikat konnte nicht ausgestellt werden.": "The new certificate could not be issued.",
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
 }

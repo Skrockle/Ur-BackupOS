@@ -456,11 +456,12 @@ func (a *Adapter) Recover(ctx context.Context, inventory []state.Claim) error {
 			}
 		}
 	}
-	rejected, err := a.recoverRestoreRejections(ctx, known)
+	startup := a.newStartupPoints()
+	rejected, err := a.recoverRestoreRejections(ctx, known, startup)
 	if err != nil {
 		return err
 	}
-	completed, targetErr := a.recoverRestoreTargets(ctx, known)
+	completed, targetErr := a.recoverRestoreTargets(ctx, known, startup)
 	if targetErr != nil && targetErr != jobs.ErrPlanFenced {
 		return targetErr
 	}
