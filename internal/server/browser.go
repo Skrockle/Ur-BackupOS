@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"embed"
 	"encoding/base64"
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -225,6 +226,31 @@ func serveBrowserAsset(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
+const (
+	listPageSize = 25
+	maxListPage  = 1 << 16 // a full ledger has 41944
+)
+
+// ledgerPage reads one page of a security ledger, the last one if the asked
+// page is behind the end.
+func ledgerPage[E any](v *browserView, read func(state.AuditQuery) ([]E, int, error)) ([]E, int, error) {
+	for {
+		events, total, err := read(state.AuditQuery{Prefix: v.Query, Skip: (v.Page - 1) * listPageSize, Limit: listPageSize})
+		if err != nil || len(events) > 0 || v.Page == 1 {
+			return events, total, err
+		}
+		v.Page = max(1, min(v.Page-1, (total+listPageSize-1)/listPageSize))
+	}
+}
+
+// evidenceProblem names why a sign-in could not be recorded.
+func evidenceProblem(err error) string {
+	if errors.Is(err, state.ErrLedgerFull) {
+		return "Das Sicherheitsprotokoll ist voll. Anmeldung und Sicherungen sind gesperrt."
+	}
+	return "Anmeldung konnte nicht dauerhaft protokolliert werden. Erneut versuchen."
+}
+
 // openSession issues the session cookies for an authenticated caller and
 // records the login; a non-zero status reports why no session was opened.
 func (b *browserUI) openSession(w http.ResponseWriter, r *http.Request, c state.VaultCaller) (int, string) {
@@ -232,7 +258,11 @@ func (b *browserUI) openSession(w http.ResponseWriter, r *http.Request, c state.
 	if err != nil {
 		return 403, "Anmeldung nicht möglich. Ursprung, Zertifikat oder Sitzungslimit prüfen."
 	}
-	if !b.recovery && b.store.RecordBrowserEvent(r.Context(), c, "browser.login") != nil {
+	var evidence error
+	if !b.recovery {
+		evidence = b.store.RecordBrowserEvent(r.Context(), c, "browser.login")
+	}
+	if evidence != nil {
 		// Roll back the provisional session when durable login evidence fails.
 		rollback := r.Clone(r.Context())
 		rollback.Header = r.Header.Clone()
@@ -240,7 +270,7 @@ func (b *browserUI) openSession(w http.ResponseWriter, r *http.Request, c state.
 		rollback.AddCookie(&cookie)
 		rollback.Header.Set("X-CSRF-Token", csrf)
 		_, _ = b.sessions.End(rollback, c.Fingerprint)
-		return 503, "Anmeldung konnte nicht dauerhaft protokolliert werden. Erneut versuchen."
+		return 503, evidenceProblem(evidence)
 	}
 	http.SetCookie(w, &cookie)
 	cookie.Name = csrfCookieName
@@ -266,7 +296,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
-			_ = b.store.NoteIdentityDenial(r.Context(), time.Now())
+			_ = b.store.NoteIdentityDenial(r.Context(), state.Denied{ID: c.Principal.ID, Reason: state.DeniedAccess}, time.Now())
 		}
 		v.Title = "Zugriff prüfen"
 		v.Error = message
@@ -623,11 +653,12 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if raw := query.Get("page"); raw != "" {
 		v.Page, err = strconv.Atoi(raw)
-		if err != nil || v.Page < 1 || v.Page > 1000 {
+		if err != nil || v.Page < 1 || v.Page > maxListPage {
 			fail(400, "Ungültige Seite.")
 			return
 		}
 	}
+	total := -1 // of the ledgers, which are read page by page
 	switch r.URL.Path {
 	case "/":
 		http.Redirect(w, r, "/admin/overview", 303)
@@ -779,17 +810,18 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Section = "audit"
 		v.Columns = []string{"Sequenz", "Zeit", "Akteur", "Aktion", "Objekt", "Vorgang / Auftrag", "Ergebnis"}
 		var events []state.VaultEvent
-		events, err = b.store.VaultAudit(r.Context(), c)
+		events, total, err = ledgerPage(&v, func(q state.AuditQuery) ([]state.VaultEvent, int, error) {
+			return b.store.VaultAuditPage(r.Context(), c, q)
+		})
 		if progress, e := b.store.AuditStatus(r.Context()); e == nil {
 			v.AuditKnown, v.AuditBound = true, progress.WitnessRequired
 		}
-		for i := len(events) - 1; i >= 0; i-- {
-			e := events[i]
+		for _, e := range events {
 			result := "bestätigt"
 			if !e.Accepted {
 				result = "abgelehnt"
 			}
-			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, auditAction(v, e), auditSubject(v, e), auditDetail(e), v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, auditAction(v, e), auditSubject(v, e), auditDetail(v, e), v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
 		}
 	case "/admin/identity-audit":
 		if !v.CanManage {
@@ -801,12 +833,16 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Section = "audit"
 		v.Columns = []string{"Zeit", "Akteur", "Aktion", "Identität"}
 		var audit state.IdentityAudit
-		audit, err = b.store.IdentityAudit(r.Context())
+		_, total, err = ledgerPage(&v, func(q state.AuditQuery) ([]state.IdentityEvent, int, error) {
+			var n int
+			var e error
+			audit, n, e = b.store.IdentityAuditPage(r.Context(), q)
+			return audit.Events, n, e
+		})
 		v.Denied = audit.Denied
 		v.ShowDenials = true
 		v.Notice = "Dieser Zähler enthält keine Eingabewerte."
-		for i := len(audit.Events) - 1; i >= 0; i-- {
-			e := audit.Events[i]
+		for _, e := range audit.Events {
 			v.Rows = append(v.Rows, browserRow{Cells: []string{v.Date(time.Unix(e.Occurred, 0)), e.Actor, e.Action, e.Subject}, ID: e.Subject})
 		}
 	default:
@@ -826,11 +862,16 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			filtered = append(filtered, row)
 		}
 	}
-	v.Total = len(filtered)
-	last := max(1, (len(filtered)+24)/25)
+	v.Total, v.Rows = len(filtered), filtered
+	if total >= 0 {
+		v.Total = total // the state already chose the page
+	}
+	last := max(1, (v.Total+listPageSize-1)/listPageSize)
 	v.Page = min(v.Page, last)
-	start := (v.Page - 1) * 25
-	v.Rows = filtered[start:min(start+25, len(filtered))]
+	if total < 0 {
+		start := (v.Page - 1) * listPageSize
+		v.Rows = filtered[start:min(start+listPageSize, len(filtered))]
+	}
 	pageURL := func(page int) string {
 		q := url.Values{}
 		if v.Query != "" {

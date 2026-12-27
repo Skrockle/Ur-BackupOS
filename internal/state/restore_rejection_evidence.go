@@ -36,7 +36,7 @@ func migrateRestoreRejectionsTx(ctx context.Context, tx *sql.Tx) error {
 }
 
 func validateRestoreRejections(ctx context.Context, db schemaReader) error {
-	rows, err := db.QueryContext(ctx, "SELECT e.job_id,e.execution_id,e.proof_digest,r.kind,r.state,r.execution_id,r.backend_ref FROM restore_rejections e JOIN job_runs r ON r.job_id=e.job_id ORDER BY e.job_id LIMIT 4097")
+	rows, err := db.QueryContext(ctx, "SELECT e.job_id,e.execution_id,e.proof_digest,r.kind,r.state,r.execution_id,r.backend_ref FROM restore_rejections e JOIN job_runs r ON r.job_id=e.job_id ORDER BY e.job_id LIMIT ?", maxJobs+1)
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func validateRestoreRejections(ctx context.Context, db schemaReader) error {
 			return err
 		}
 		count++
-		if count > maxObjects || !validID(id) || !validRandomID(execution) || !validFingerprint(digest) || execution != current || kind != "restore" || status != "failed" || reference != "" {
+		if count > maxJobs || !validID(id) || !validRandomID(execution) || !validFingerprint(digest) || execution != current || kind != "restore" || status != "failed" || reference != "" {
 			return errRejectionEvidence
 		}
 	}

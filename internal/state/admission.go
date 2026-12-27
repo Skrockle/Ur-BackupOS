@@ -36,6 +36,10 @@ func loadAdmission(ctx context.Context, db schemaReader, c *Claim) error {
 	if err := db.QueryRowContext(ctx, "SELECT start_before FROM execution_admissions WHERE job_id=? AND execution_id=?", c.ID, c.ExecutionID).Scan(&deadline); err != nil {
 		return errAdmission
 	}
+	return setAdmission(c, deadline)
+}
+
+func setAdmission(c *Claim, deadline sql.NullInt64) error {
 	if !deadline.Valid {
 		return nil
 	}
@@ -72,7 +76,7 @@ func deleteAdmission(ctx context.Context, tx *sql.Tx, c Claim) error {
 }
 func validateAdmissions(ctx context.Context, db schemaReader) error {
 	var count, expected int
-	if db.QueryRowContext(ctx, "SELECT count(*) FROM execution_admissions").Scan(&count) != nil || count > maxObjects {
+	if db.QueryRowContext(ctx, "SELECT count(*) FROM execution_admissions").Scan(&count) != nil || count > maxJobs {
 		return errAdmission
 	}
 	if db.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE execution_id!=''").Scan(&expected) != nil || count != expected {

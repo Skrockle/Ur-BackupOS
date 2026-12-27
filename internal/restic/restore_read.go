@@ -71,16 +71,9 @@ func (a *Adapter) RestoreResult(ctx context.Context, caller state.VaultCaller, i
 	if err != nil {
 		return empty, ErrUnavailable
 	}
-	inventory, err := a.config.Store.Inventory(ctx)
+	current, _, err := a.config.Store.JobRecord(ctx, id)
 	if err != nil {
 		return empty, ErrUnavailable
-	}
-	var current state.Claim
-	for _, c := range inventory {
-		if c.ID == id {
-			current = c
-			break
-		}
 	}
 	if current.Kind != "restore" {
 		return empty, ErrUnavailable
@@ -116,14 +109,9 @@ func (a *Adapter) RestoreResult(ctx context.Context, caller state.VaultCaller, i
 	if err != nil || objectDigest(fresh) != objectDigest(intent) || destination.Check() != nil {
 		return empty, ErrUnavailable
 	}
-	after, err := a.config.Store.Inventory(ctx)
-	if err != nil {
+	after, _, err := a.config.Store.JobRecord(ctx, id)
+	if err != nil || restoreReadState(after) != restoreReadState(current) {
 		return empty, ErrUnavailable
 	}
-	for _, c := range after {
-		if c.ID == id && restoreReadState(c) == restoreReadState(current) {
-			return view, nil
-		}
-	}
-	return empty, ErrUnavailable
+	return view, nil
 }

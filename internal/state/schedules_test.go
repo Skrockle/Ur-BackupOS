@@ -48,6 +48,7 @@ func TestDailyDSTAndBoundedCatchup(t *testing.T) {
 }
 
 func TestScheduleWatermarkSurvivesRestartAndCapacityFailure(t *testing.T) {
+	lowLedgers(t)
 	s, dir := testStore(t)
 	seed(t, s)
 	ctx := context.Background()

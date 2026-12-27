@@ -21,11 +21,16 @@ import (
 
 type boundedOutput struct {
 	bytes.Buffer
+	limit  int // maxOutput if 0
 	cancel func()
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
-	if b.Len()+len(p) > maxOutput {
+	limit := b.limit
+	if limit == 0 {
+		limit = maxOutput
+	}
+	if b.Len()+len(p) > limit {
 		if b.cancel != nil {
 			b.cancel()
 		}
@@ -109,6 +114,9 @@ func (e *engine) invokeOutput(ctx context.Context, b Binding, password []byte, c
 		cmd.Env = append(cmd.Env, s3CredentialEnvironment(creds.AccessKey, creds.SecretKey)...)
 	}
 	out, stderr := &boundedOutput{cancel: cancelProcess}, &boundedOutput{cancel: cancelProcess}
+	if len(args) > 0 && args[0] == "snapshots" {
+		out.limit = maxSnapshotOutput
+	}
 	var progress *progressOutput
 	if output != nil {
 		cmd.Stdout = output

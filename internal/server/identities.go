@@ -1,8 +1,10 @@
 package server
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -45,8 +47,22 @@ func decodeClientJSON(w http.ResponseWriter, r *http.Request, value any, limit i
 	return 0
 }
 
+// deniedBy names the certificate that TLS verified, never anything the request
+// says about itself.
+func deniedBy(r *http.Request, status int) state.Denied {
+	by := state.Denied{Reason: state.DeniedRequest}
+	if status == http.StatusForbidden || status == http.StatusNotFound {
+		by.Reason = state.DeniedAccess
+	}
+	if r.TLS != nil && len(r.TLS.VerifiedChains) != 0 && len(r.TLS.PeerCertificates) != 0 {
+		sum := sha256.Sum256(r.TLS.PeerCertificates[0].Raw)
+		by.Fingerprint = hex.EncodeToString(sum[:])
+	}
+	return by
+}
+
 func denyIdentity(w http.ResponseWriter, r *http.Request, store *state.Store, status int) {
-	if store.NoteIdentityDenial(r.Context(), time.Now()) != nil {
+	if store.NoteIdentityDenial(r.Context(), deniedBy(r, status), time.Now()) != nil {
 		status = http.StatusServiceUnavailable
 	}
 	http.Error(w, "identity request rejected", status)

@@ -45,7 +45,7 @@ Jede Architekturentscheidung bewertet vorab die Folgen für Sicherheit und Resto
 
 ## Bauen und prüfen
 
-Voraussetzung ist die Go-Version aus [.go-version](.go-version) (derzeit 1.27.4).
+Voraussetzung ist die Go-Version aus [.go-version](.go-version) (derzeit 1.27.5).
 
 ```sh
 make check      # Formatierung, vet und Tests mit Race Detector
