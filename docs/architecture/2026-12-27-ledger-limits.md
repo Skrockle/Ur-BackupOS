@@ -43,7 +43,7 @@ Außerdem schrieb jede abgelehnte Anfrage ein Tresorereignis. Fehlerhafte oder u
    - Der nächste Eintrag derselben Gruppe nennt, wie viele zurückgehalten wurden, mit erstem und letztem Zeitpunkt. Die Zahlen stehen in `identity_denial_groups` und überstehen einen Neustart.
    - Kommt keine weitere Ablehnung, bleibt die Zahl nur in dieser Tabelle und erscheint in keinem Eintrag. Die Gesamtzahl zählt sie mit.
    - Erfolgreiche Zugriffe werden weiter einzeln protokolliert.
-7. **Warnung:** `Store.LedgerUsage` nennt je Tabelle Name, Füllstand und Grenze, ab 80 % `Warn`. Das Datum, an dem sie voll ist, folgt aus den letzten 90 Tagen und fehlt bei weniger als 30 Tagen Verlauf.
+7. **Warnung:** `Store.LedgerUsage` nennt je Tabelle Name, Füllstand und Grenze, ab 80 % `Warn`. Das Datum, an dem sie voll ist, folgt aus den letzten 90 Tagen und fehlt bei weniger als 30 Tagen Verlauf. Die Übersicht zeigt es Administratoren als offenen Punkt, ab 95 % als Fehler, und dieselben Marken lösen je eine Benachrichtigung aus.
 8. **Schema 25.** Die Umstellung legt nur die Indizes und die leere Tabelle für Ablehnungen an. Ältere Programme lehnen den Zustand ab, statt an der alten Grenze zu scheitern.
 
 Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ein externer Zeuge als Pflicht (die Appliance hat keinen; mit Zeugen wird wie bisher archiviert).

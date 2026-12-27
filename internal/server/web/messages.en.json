@@ -1331,5 +1331,13 @@
   "Abgelehnt: keine Berechtigung": "Refused: not permitted",
   "Abgelehnt: ungültige Anfrage": "Refused: invalid request",
   "Abgelehnt: Sitzung beendet": "Refused: session ended",
-  "%s weitere: %s bis %s": "%s more: %s to %s"
+  "%s weitere: %s bis %s": "%s more: %s to %s",
+  "Sicherheitsprotokoll": "Security ledger",
+  "Anmeldeprotokoll": "Sign-in ledger",
+  "Verzeichnis der Zertifikate": "Certificate records",
+  "Verzeichnis der Einladungen": "Invitation records",
+  "Auftragsverzeichnis": "Job records",
+  "Systemdatenbank": "System database",
+  "Voraussichtlich voll am": "Expected to be full on",
+  "Verzeichnis zu 80 % belegt": "Record 80% full"
 }
