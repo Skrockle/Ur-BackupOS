@@ -270,6 +270,24 @@ func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Bindi
 	return ErrUnavailable
 }
 
+// withRecoveryPassword lends the owner's own repository secrets, released once
+// when the runtime opened, to the read-only startup inventory of a restore-only
+// binding. It only works before recovery finished and only for a restore
+// without a live claim; it grants no start, target or commit authority.
+func (a *Adapter) withRecoveryPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte, *s3Credentials) error) error {
+	a.mu.Lock()
+	recovering := !a.recovered && !a.closed && len(a.active) == 0
+	a.mu.Unlock()
+	password, creds := a.ownerPasswords[b.PolicyID], a.s3Owner[b.PolicyID]
+	if !recovering || c.Kind != "restore" || c.Token != "" || c.PolicyID != b.PolicyID || !b.RestoreOnly || len(password) == 0 || s3Repository(b) != (creds != nil) {
+		return ErrUnavailable
+	}
+	if err := a.engine.identityBefore(ctx, b, password, creds, time.Time{}); err != nil {
+		return err
+	}
+	return consume(password, creds)
+}
+
 // maxS3CredentialBytes bounds one S3 credential value: the S3 specification
 // allows at most 128 characters per access/secret key.
 const maxS3CredentialBytes = 128
