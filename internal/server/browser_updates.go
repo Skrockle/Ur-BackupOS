@@ -229,10 +229,9 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 		b.render(w, http.StatusOK, v)
 		return
 	}
-	// Only a console account can repeat its second factor; a certificate is
-	// one. Any other way in may look, but not start.
+	// Only a console account can repeat its proof; a certificate is one. Any
+	// other way in may look, but not start.
 	view.Code = v.Accounts
-	proven := v.Accounts || (r.TLS != nil && len(r.TLS.PeerCertificates) != 0)
 	status := http.StatusOK
 	step := strings.TrimPrefix(r.URL.Path, page+"/")
 	switch r.URL.Path {
@@ -242,9 +241,7 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 	case page + "/start":
 		if updateNext(h.look(time.Now().UTC())) != sysupdate.ActionStart {
 			status, v.Error = http.StatusConflict, "Dieser Schritt ist gerade nicht möglich."
-		} else if !proven || (v.Accounts && b.store.ConfirmConsoleCode(r.Context(), c.Fingerprint, r.PostForm.Get("code"), time.Now()) != nil) {
-			status, v.Error = http.StatusUnauthorized, "Der Code stimmt nicht oder wurde schon benutzt. Den nächsten Code aus der App eingeben."
-		} else {
+		} else if status, v.Error = b.confirmProof(r, c, v, time.Now()); v.Error == "" {
 			status, v.Error = b.power.start(r.Context(), c, v.Principal.ID, powerUpdate)
 		}
 	case page + "/cancel":

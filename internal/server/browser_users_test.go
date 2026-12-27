@@ -38,6 +38,12 @@ func accountFixture(t *testing.T, more ...func(*Config)) (*browserFixture, strin
 		if err != nil {
 			t.Fatal(err)
 		}
+		if err = st.ReplaceOnetimePassword(ctx, s.Credential, "ein eigenes passwort", past); err != nil {
+			t.Fatal(err)
+		}
+		if s, err = st.ConsoleLogin(ctx, "chef", "ein eigenes passwort", "", past); err != nil {
+			t.Fatal(err)
+		}
 		uri, err := st.BeginConsoleFactor(ctx, s.Credential, past)
 		if err != nil {
 			t.Fatal(err)
@@ -143,16 +149,16 @@ func TestUsersAreManagedWithASecondFactor(t *testing.T) {
 	}
 
 	olga := newAccountBrowser(t, f, origin)
-	if code, body = olga.do("POST", "/admin/login", url.Values{"username": {"olga"}, "password": {m[1]}, "code": {""}}); code != 303 || !strings.Contains(body, "/admin/factor") {
+	if code, body = olga.do("POST", "/admin/login", url.Values{"username": {"olga"}, "password": {m[1]}, "code": {""}}); code != 303 || !strings.Contains(body, "/admin/password") {
 		t.Fatal("one-time password", code, body)
 	}
 	if code, body = olga.do("GET", "/admin/users", nil); code != 303 {
-		t.Fatal("console before the second factor", code)
+		t.Fatal("console before an own password", code)
 	}
 	if code, body = chef.do("POST", "/admin/users/disable", url.Values{"id": {"olga"}, "code": {totpCode(t, secret, time.Now().Add(30*time.Second))}}); code != 303 {
 		t.Fatal("disable", code, body)
 	}
-	if code, body = olga.do("GET", "/admin/factor", nil); code != 303 || !strings.Contains(body, "/admin/login") {
+	if code, body = olga.do("GET", "/admin/password", nil); code != 303 || !strings.Contains(body, "/admin/login") {
 		t.Fatal("session of a disabled account", code)
 	}
 	if code, body = chef.do("GET", "/admin/audit", nil); !strings.Contains(body, "Benutzer: angelegt") || !strings.Contains(body, "Benutzer: gesperrt") || strings.Contains(body, m[1]) {

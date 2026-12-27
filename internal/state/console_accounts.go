@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -332,6 +333,24 @@ func (s *Store) BeginConsoleFactor(ctx context.Context, credential string, now t
 		return nil
 	})
 	return uri, err
+}
+
+// PendingConsoleFactor returns the URI of BeginConsoleFactor once more, so a
+// mistyped code does not cost the entry in the app.
+func (s *Store) PendingConsoleFactor(ctx context.Context, credential string) (string, error) {
+	var id, secret string
+	if s.schema < 26 || !validFingerprint(credential) || s.db.QueryRowContext(ctx, "SELECT identity_id,totp_secret FROM console_accounts WHERE credential=? AND totp_confirmed=0", credential).Scan(&id, &secret) != nil {
+		return "", errIdentity
+	}
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil || len(raw) == 0 {
+		return "", errIdentity
+	}
+	key, err := totp.Generate(totp.GenerateOpts{Issuer: totpIssuer, AccountName: id, Period: 30, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1, Secret: raw})
+	if err != nil {
+		return "", errIdentity
+	}
+	return key.URL(), nil
 }
 
 // ConfirmConsoleFactor activates the pending TOTP secret with a valid code. It

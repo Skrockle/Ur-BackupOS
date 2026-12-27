@@ -335,10 +335,8 @@ func (b *browserUI) configCreate(r *http.Request, c state.VaultCaller, v browser
 	if h.look(now).State == configbackup.Working {
 		return http.StatusConflict, "Es wird schon eine Sicherung erstellt."
 	}
-	// A console account repeats its second factor; a certificate is one.
-	proven := v.Accounts || (r.TLS != nil && len(r.TLS.PeerCertificates) != 0)
-	if !proven || (v.Accounts && b.store.ConfirmConsoleCode(r.Context(), c.Fingerprint, r.PostForm.Get("code"), now) != nil) {
-		return http.StatusUnauthorized, "Der Code stimmt nicht oder wurde schon benutzt. Den nächsten Code aus der App eingeben."
+	if status, problem := b.confirmProof(r, c, v, now); problem != "" {
+		return status, problem
 	}
 	// The next request replaces the answer that watchSystem may not have seen.
 	if last, ok := h.report(); ok {
