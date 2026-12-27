@@ -10,9 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"sync/atomic"
 	"time"
 	"ur-backupos/internal/agentwire"
@@ -22,18 +20,30 @@ import (
 
 var ErrTransport = errors.New("agent controller transport unavailable")
 
+// MaxControllers bounds the list of addresses one agent may try.
+const MaxControllers = 4
+
 type Config struct {
-	ControllerURL, ServerCAFile, ClientCAFile, RequestDirectory, IdentityFile, CertificateFile string
-	Binding                                                                                    agentwire.Binding
+	// ControllerURL is the single controller address. ControllerURLs replaces
+	// it with an ordered list of addresses of the same controller; exactly one
+	// of the two is set.
+	ControllerURL  string
+	ControllerURLs []string
+
+	ServerCAFile, ClientCAFile, RequestDirectory, IdentityFile, CertificateFile string
+	Binding                                                                     agentwire.Binding
 }
 type Client struct {
 	http      *http.Client
 	transport *http.Transport
-	origin    string
-	binding   agentwire.Binding
-	lifetime  context.Context
-	cancel    context.CancelFunc
-	watches   atomic.Int32
+	// origin only names the requests; dialer picks the address and checks the
+	// certificate against that address.
+	origin   string
+	dialer   *controllerDialer
+	binding  agentwire.Binding
+	lifetime context.Context
+	cancel   context.CancelFunc
+	watches  atomic.Int32
 	// Renewal (#105, stage 4): the live client certificate is swapped
 	// atomically; new connections present the renewed one.
 	current     atomic.Pointer[tls.Certificate]
@@ -57,8 +67,8 @@ func readRoots(path string) (*x509.CertPool, error) {
 	return pool, nil
 }
 func New(cfg Config) (*Client, error) {
-	u, e := url.Parse(cfg.ControllerURL)
-	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || u.RawPath != "" || (u.Path != "" && u.Path != "/") || !cfg.Binding.Valid() {
+	controllers, e := Controllers(cfg.ControllerURL, cfg.ControllerURLs)
+	if e != nil || !cfg.Binding.Valid() {
 		return nil, ErrTransport
 	}
 	serverRoots, e := readRoots(cfg.ServerCAFile)
@@ -73,16 +83,15 @@ func New(cfg Config) (*Client, error) {
 	if e != nil {
 		return nil, ErrTransport
 	}
-	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: serverRoots, NextProtos: []string{"http/1.1"}}, TLSHandshakeTimeout: 3 * time.Second, ResponseHeaderTimeout: 3 * time.Second, MaxResponseHeaderBytes: 8 << 10, MaxConnsPerHost: 2, MaxIdleConns: 2, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, DisableCompression: true}
-	u.Path = ""
-	u.RawPath = ""
+	dialer := &controllerDialer{controllers: controllers, roots: serverRoots}
 	lifetime, cancel := context.WithCancel(context.Background())
 	binding := cfg.Binding
 	binding.PolicyIDs = append([]string(nil), binding.PolicyIDs...)
-	c := &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTransport }}, transport: transport, origin: u.String(), binding: binding, lifetime: lifetime, cancel: cancel, clientRoots: clientRoots, config: cfg}
+	c := &Client{origin: controllers[0].String(), dialer: dialer, binding: binding, lifetime: lifetime, cancel: cancel, clientRoots: clientRoots, config: cfg}
 	c.current.Store(&certificate)
-	transport.TLSClientConfig.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return c.current.Load(), nil }
-	c.repository = transport.Clone()
+	c.transport = dialer.transport(c.current.Load)
+	c.http = &http.Client{Transport: c.transport, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return ErrTransport }}
+	c.repository = dialer.transport(c.current.Load)
 	c.repository.ResponseHeaderTimeout = 3 * time.Minute
 	c.repository.MaxConnsPerHost, c.repository.MaxIdleConns, c.repository.MaxIdleConnsPerHost = 8, 8, 8
 	return c, nil

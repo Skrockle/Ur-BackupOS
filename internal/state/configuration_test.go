@@ -64,12 +64,21 @@ func TestConfigurationAtomicPlanAuditQuotaAndRecovery(t *testing.T) {
 	}
 	s.db.Exec("UPDATE vault_config SET recovery_pending=0")
 	// Exhaust the ledger without publishing: object must roll back, not bypass audit.
+	// One transaction: a commit per row takes minutes on a busy disk.
+	fill, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i := len(events) + 1; i <= maxVaultEvents; i++ {
 		// Bounded synthetic insert, no credentials or real backend.
-		if _, err = s.db.Exec("INSERT OR IGNORE INTO vault_events VALUES(?,1900000000,'local-admin','', '', 'browser.login',1)", i); err != nil {
+		if _, err = fill.Exec("INSERT OR IGNORE INTO vault_events VALUES(?,1900000000,'local-admin','', '', 'browser.login',1)", i); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if err = fill.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
 	if err = s.CreateConfiguration(ctx, c, Configuration{Source: &Source{ID: "quota", Kind: "linux"}}); err == nil {
 		t.Fatal("write without durable audit")
 	}

@@ -146,10 +146,7 @@ func (c *Client) certificateFor(chain []byte, live *tls.Certificate, now time.Ti
 // enroll presents the new certificate with the rotation token on a separate
 // connection; success revokes the old credential on the server.
 func (c *Client) enroll(ctx context.Context, next *tls.Certificate, token string) error {
-	cfg := c.transport.TLSClientConfig.Clone()
-	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return next, nil }
-	transport := c.transport.Clone()
-	transport.TLSClientConfig = cfg
+	transport := c.dialer.transport(func() *tls.Certificate { return next })
 	defer transport.CloseIdleConnections()
 	probe := &Client{http: &http.Client{Transport: transport, Timeout: 5 * time.Second, CheckRedirect: c.http.CheckRedirect}, transport: transport, origin: c.origin, lifetime: c.lifetime, cancel: func() {}}
 	body, _ := json.Marshal(struct {
@@ -172,10 +169,7 @@ func (c *Client) probeNext(ctx context.Context, now time.Time) (accepted, reject
 	if err != nil {
 		return false, true
 	}
-	cfg := c.transport.TLSClientConfig.Clone()
-	cfg.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return next, nil }
-	transport := c.transport.Clone()
-	transport.TLSClientConfig = cfg
+	transport := c.dialer.transport(func() *tls.Certificate { return next })
 	defer transport.CloseIdleConnections()
 	operation, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
