@@ -77,7 +77,7 @@ func system(log io.Writer) (*helper, error) {
 	}
 	disk := slotdisk.New("/run/urbackupos-sysupdate/slot")
 	h := &helper{
-		spool: sysupdate.Directory, own: "/srv/ubos/system/update", share: "/usr/share/urbackupos",
+		spool: sysupdate.Directory, requests: sysupdate.Spool, own: "/srv/ubos/system/update", share: "/usr/share/urbackupos",
 		bootID: strings.TrimSpace(string(id)), now: func() time.Time { return time.Now().UTC() }, log: log,
 		disk: disk, run: command, state: asServer, health: console{"/srv/ubos/server/server.json"},
 	}

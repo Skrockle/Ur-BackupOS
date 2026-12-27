@@ -106,7 +106,7 @@ func (l *lab) helper() *helper {
 	version := map[slotswitch.Slot]int64{slotswitch.SlotA: 1, slotswitch.SlotB: 2}[l.running]
 	l.put("share/release.json", map[string]any{"version": version, "name": "1.0." + string(rune('0'+version)), "minimum_version": 1})
 	h := &helper{
-		spool: filepath.Join(l.dir, "spool"), own: filepath.Join(l.dir, "own"), share: filepath.Join(l.dir, "share"),
+		spool: filepath.Join(l.dir, "spool"), requests: filepath.Join(l.dir, "spool"), own: filepath.Join(l.dir, "own"), share: filepath.Join(l.dir, "share"),
 		bootID: l.id(), now: time.Now, log: io.Discard, disk: l, loader: l, health: l,
 		run: func(_ context.Context, name string, args ...string) (string, error) {
 			call := strings.Join(args, " ")

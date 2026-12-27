@@ -1,9 +1,8 @@
 [Unit]
 Description=UrBackupOS update request from the console
-RequiresMountsFor=/srv/ubos
 
 [Path]
-PathChanged=/srv/ubos/update/request.json
+PathChanged=/var/lib/urbackupos-sysupdate/request.json
 Unit=urbackupos-sysupdate.service
 
 [Install]

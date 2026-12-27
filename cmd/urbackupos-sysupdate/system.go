@@ -84,6 +84,7 @@ func stateCommand(ctx context.Context, args []string, out io.Writer) error {
 	if os.Geteuid() == 0 {
 		return errors.New("state is only touched as its owner")
 	}
+	syscall.Umask(0o077)
 	s := snapshots()
 	ref := ""
 	if len(args) == 2 {

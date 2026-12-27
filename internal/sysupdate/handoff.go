@@ -7,10 +7,12 @@ import (
 	"ur-backupos/internal/identifiers"
 )
 
-// Directory is the spool between console and helper on the services partition;
-// it also holds the uploaded package.
+// Directory lies on the services partition: the uploaded package and the last
+// status outlive the switch. Requests lie in Spool, because SELinux lets systemd
+// watch files below /var/lib but not on the services partition.
 const (
 	Directory   = "/srv/ubos/update"
+	Spool       = "/var/lib/urbackupos-sysupdate"
 	PackageFile = "package.ubos"
 	RequestFile = "request.json"
 	StatusFile  = "status.json"

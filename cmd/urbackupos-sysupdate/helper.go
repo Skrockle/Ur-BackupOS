@@ -42,13 +42,14 @@ type prober interface {
 }
 
 type helper struct {
-	spool  string // server-owned: package, request, status
-	own    string // root-owned: trust, prepared slot, journal
-	share  string // what this slot is
-	bootID string
-	now    func() time.Time
-	log    io.Writer
-	disk   slots
+	spool    string // server-owned: package, status
+	requests string // server-owned
+	own      string // root-owned: trust, prepared slot, journal
+	share    string // what this slot is
+	bootID   string
+	now      func() time.Time
+	log      io.Writer
+	disk     slots
 	// run calls a fixed system program and returns its output.
 	run func(ctx context.Context, name string, args ...string) (string, error)
 	// state runs one "state" subcommand as the server user.
@@ -97,7 +98,7 @@ func (r runner) Run(ctx context.Context, name string, args ...string) ([]byte, e
 
 func (h *helper) handle(ctx context.Context) error {
 	st := sysupdate.Status{BootID: h.bootID, At: h.now()}
-	data, err := spool.Read(filepath.Join(h.spool, sysupdate.RequestFile), 4<<10)
+	data, err := spool.Read(filepath.Join(h.requests, sysupdate.RequestFile), 4<<10)
 	var req sysupdate.Request
 	if err != nil || strictjson.Decode(data, &req) != nil {
 		err = errors.New("invalid request")
