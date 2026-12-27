@@ -1,11 +1,11 @@
 [Unit]
-Description=UrBackupOS power helper (one request: restart or power off)
+Description=UrBackupOS power helper (one request: restart, power off or restart a service)
 After=dbus.service
 
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/urbackupos/urbackupos-power handle
-TimeoutStartSec=1min
+TimeoutStartSec=5min
 NoNewPrivileges=true
 ProtectHome=true
 ProtectSystem=strict

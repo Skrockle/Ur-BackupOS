@@ -21,6 +21,7 @@ Ablauf:
 - `urbackupos-power` prüft die Anfrage erneut: nur `restart` oder `off`, Konto als Kennung, höchstens eine Minute alt, gleiche Startkennung des Systems. Arbeitet gerade ein anderer Root-Helfer, zum Beispiel am Datenpool, lehnt er ab. Danach ruft er `systemctl --no-block reboot` oder `poweroff` mit festem Pfad auf.
 - Lehnt der Helfer ab oder läuft das System nach 90 Sekunden noch, nimmt der Server wieder Aufträge an und nennt den Grund.
 - Das Auditbuch enthält Anfrage, Abbruch und Fehlschlag. Den Erfolg trägt der Server nach dem nächsten Start ein, mit der Startzeit des Systems.
+- Seit der Seite [Dienste](2026-12-27-services-page.md) kennt der Helfer zusätzlich den Neustart von drei festen Diensten.
 - Wartet ein neuer Backupplan auf den Neustart des Dienstes, übernimmt ihn der Systemneustart.
 
 ## Sicherheitsbewertung

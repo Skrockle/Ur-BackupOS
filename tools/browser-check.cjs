@@ -87,6 +87,16 @@ async function main() {
     await expect(page.locator('main form')).toHaveCount(0);
     await accessibility(page, 'German dark system performance');
     await page.screenshot({ path: path.join(output, 'system-performance-desktop.png'), fullPage: true });
+    await page.goto(fixture.url + '/admin/system/services');
+    await expect(page.getByRole('row', { name: /^Speicher/ })).toContainText('Fehler');
+    await expect(page.getByRole('row', { name: /^Netzwerk/ }).getByRole('button')).toHaveCount(0);
+    await accessibility(page, 'German dark services');
+    await page.screenshot({ path: path.join(output, 'services-desktop.png'), fullPage: true });
+    await page.getByRole('button', { name: 'Neu starten: Speicher', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Speicher: Dienst neu starten?' })).toBeVisible();
+    await accessibility(page, 'restart of a service');
+    await page.screenshot({ path: path.join(output, 'services-question.png'), fullPage: true });
+    checks.push('services: fixed list, restart asked back, no button for services without one');
     await page.goto(fixture.url + '/admin/system/updates');
     await expect(page.getByRole('region', { name: 'Appliance', exact: true })).toContainText('1.0.1');
     await expect(page.getByRole('button', { name: 'Jetzt starten', exact: true })).toBeVisible();

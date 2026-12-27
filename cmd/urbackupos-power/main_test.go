@@ -16,11 +16,15 @@ import (
 type fakeHost struct {
 	calls  []string
 	states string
+	unit   string // answer for one service
 	fail   bool
 }
 
 func (f *fakeHost) run(args ...string) (string, error) {
 	f.calls = append(f.calls, strings.Join(args, " "))
+	if args[0] == "is-active" && len(args) == 2 {
+		return f.unit, nil
+	}
 	if args[0] == "is-active" {
 		return f.states, errors.New("exit 3")
 	}
@@ -67,11 +71,27 @@ func TestPowerRunsExactlyTheTwoActions(t *testing.T) {
 	}
 }
 
+func TestPowerRestartsOnlyTheThreeServices(t *testing.T) {
+	for action, unit := range map[string]string{hostpower.RestartServer: "urbackupos-server.service", hostpower.RestartStorage: "rustfs.service", hostpower.RestartTime: "chronyd.service"} {
+		request := hostpower.Request{Action: action, Actor: "admin", BootID: "boot-1", At: now}
+		f := &fakeHost{states: quiet, unit: "active\n"}
+		if code, st := ask(t, f, request); code != 0 || st.State != hostpower.Done || len(f.calls) != 3 || f.calls[1] != "restart "+unit || f.calls[2] != "is-active "+unit {
+			t.Fatal(code, st, f.calls)
+		}
+		for _, f = range []*fakeHost{{states: quiet, unit: "inactive\n"}, {states: quiet, unit: "active\n", fail: true}} {
+			if code, st := ask(t, f, request); code == 0 || st.State != hostpower.Failed || st.Action != action {
+				t.Fatal(code, st, f.calls)
+			}
+		}
+	}
+}
+
 func TestPowerRefusesEverythingElse(t *testing.T) {
 	good := hostpower.Request{Action: hostpower.Restart, Actor: "admin", BootID: "boot-1", At: now}
 	change := func(f func(*hostpower.Request)) hostpower.Request { r := good; f(&r); return r }
 	for name, value := range map[string]any{
 		"action":       change(func(r *hostpower.Request) { r.Action = "halt; id" }),
+		"other unit":   change(func(r *hostpower.Request) { r.Action = "restart-sshd" }),
 		"actor":        change(func(r *hostpower.Request) { r.Actor = "a\nb" }),
 		"earlier boot": change(func(r *hostpower.Request) { r.BootID = "boot-0" }),
 		"old":          change(func(r *hostpower.Request) { r.At = now.Add(-2 * time.Minute) }),

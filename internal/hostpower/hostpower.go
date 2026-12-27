@@ -1,5 +1,6 @@
 // Package hostpower is the contract between the console and the root helper
-// urbackupos-power: restart or power off, nothing else.
+// urbackupos-power: restart or power off the system, or restart one of three
+// services. Nothing else.
 package hostpower
 
 import (
@@ -14,7 +15,14 @@ const (
 	Restart = "restart"
 	Off     = "off"
 
-	Accepted = "accepted" // the system is going down
+	// Restarts of one service. The names are the whole choice; the unit
+	// behind each is fixed in Unit.
+	RestartServer  = "restart-server"
+	RestartStorage = "restart-storage"
+	RestartTime    = "restart-time"
+
+	Accepted = "accepted" // the system is going down, or the service restarts
+	Done     = "done"     // the service runs again
 	Failed   = "failed"
 
 	// MaxAge bounds how old a request may be when the helper reads it.
@@ -41,9 +49,22 @@ type Status struct {
 	Error  string    `json:"error,omitempty"`
 }
 
+// Unit is the service an action restarts, empty for the system itself.
+func Unit(action string) string {
+	switch action {
+	case RestartServer:
+		return "urbackupos-server.service"
+	case RestartStorage:
+		return "rustfs.service"
+	case RestartTime:
+		return "chronyd.service"
+	}
+	return ""
+}
+
 // Check validates a request for the running boot.
 func (r Request) Check(bootID string, now time.Time) error {
-	if (r.Action != Restart && r.Action != Off) || !identifiers.Valid(r.Actor) {
+	if (r.Action != Restart && r.Action != Off && Unit(r.Action) == "") || !identifiers.Valid(r.Actor) {
 		return errors.New("invalid request")
 	}
 	age := now.Sub(r.At)

@@ -24,6 +24,8 @@ const (
 	powerWait = 6 * time.Hour
 	// powerAnswer is how long the system may take to go down.
 	powerAnswer = 90 * time.Second
+	// serviceAnswer is how long the helper may take to restart a service.
+	serviceAnswer = 5 * time.Minute
 )
 
 // powerHandoff restarts or powers off the appliance through the root helper
@@ -53,6 +55,7 @@ type browserPowerView struct {
 	More          int
 	ActiveCount   int
 	Problem       string
+	Service       bool // Waiting is the restart of a service
 }
 
 // powerUpdate is the third reason to let the jobs run dry: the switch to a
@@ -66,6 +69,8 @@ func powerSubject(action string) string {
 		return "power-off"
 	case powerUpdate:
 		return "update-start"
+	case hostpower.RestartServer, hostpower.RestartStorage, hostpower.RestartTime:
+		return "service-" + action
 	}
 	return "power-restart"
 }
@@ -128,6 +133,9 @@ func (h *powerHandoff) watch(ctx context.Context, every time.Duration, recall fu
 
 func (h *powerHandoff) arrive(ctx context.Context) bool {
 	st, ok := h.readStatus()
+	if ok && hostpower.Unit(st.Action) != "" {
+		return h.arriveService(ctx, st, time.Now().UTC())
+	}
 	if !ok || st.State != hostpower.Accepted || st.BootID == h.bootID {
 		return true
 	}
@@ -135,6 +143,47 @@ func (h *powerHandoff) arrive(ctx context.Context) bool {
 		return false
 	}
 	return os.Remove(filepath.Join(h.dir, "status.json")) == nil
+}
+
+// arriveService records a service restart that this server did not see end,
+// usually its own. A helper that never answered counts as a failure.
+func (h *powerHandoff) arriveService(ctx context.Context, st hostpower.Status, now time.Time) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.pending != nil { // step waits for the answer
+		return true
+	}
+	if st.State == hostpower.Accepted && st.BootID == h.bootID && now.Sub(st.At) < serviceAnswer {
+		return false
+	}
+	return h.finishService(ctx, st)
+}
+
+func (h *powerHandoff) finishService(ctx context.Context, st hostpower.Status) bool {
+	done := st.State == hostpower.Done
+	if h.store.CompleteSystemChange(ctx, st.Actor, state.SystemChange{Subject: powerSubject(st.Action)}, done, st.At) != nil {
+		return false
+	}
+	return os.Remove(filepath.Join(h.dir, "status.json")) == nil
+}
+
+func (h *powerHandoff) stepService(ctx context.Context, now time.Time) {
+	p := h.pending
+	st, ok := h.readStatus()
+	if !ok || st.Action != p.action || st.BootID != h.bootID || st.At.Before(p.sent) || st.State == hostpower.Accepted {
+		if now.Sub(p.sent) > serviceAnswer {
+			h.giveUp(ctx, now, "Das System hat nicht auf die Anfrage reagiert.")
+		}
+		return
+	}
+	if st.State == hostpower.Failed && st.Error == hostpower.BusyError {
+		h.problem = "Eine andere Systemaufgabe läuft noch. Bitte warten, bis sie fertig ist, und dann erneut starten."
+	} else if st.State == hostpower.Failed {
+		h.problem = "Der Dienst ist nach dem Neustart nicht gelaufen. Das Protokoll nennt den Grund."
+	}
+	h.finishService(ctx, st)
+	h.pending = nil
+	h.store.ReleaseIntake()
 }
 
 func (h *powerHandoff) step(ctx context.Context, now time.Time, recall func(context.Context)) {
@@ -151,6 +200,10 @@ func (h *powerHandoff) step(ctx context.Context, now time.Time, recall func(cont
 		} else if now.Sub(p.sent) > powerAnswer {
 			h.giveUp(ctx, now, "Das System hat nicht auf die Anfrage reagiert. Es läuft unverändert weiter.")
 		}
+		return
+	}
+	if !p.sent.IsZero() && hostpower.Unit(p.action) != "" {
+		h.stepService(ctx, now)
 		return
 	}
 	if !p.sent.IsZero() {
@@ -170,9 +223,11 @@ func (h *powerHandoff) step(ctx context.Context, now time.Time, recall func(cont
 		h.giveUp(ctx, now, "Die laufenden Aufträge wurden nicht rechtzeitig fertig. Neue Aufträge starten wieder.")
 		return
 	}
-	recall(ctx)
-	if drained, err := h.store.Drained(ctx, now); err != nil || !drained {
-		return
+	if p.action != hostpower.RestartTime { // no job depends on the time service
+		recall(ctx)
+		if drained, err := h.store.Drained(ctx, now); err != nil || !drained {
+			return
+		}
 	}
 	if p.action == powerUpdate {
 		if h.updates.send(sysupdate.ActionStart, p.actor, now) != nil {
@@ -195,6 +250,8 @@ func (h *powerHandoff) giveUp(ctx context.Context, now time.Time, problem string
 	change := state.SystemChange{Subject: "power-failed", Detail: powerSubject(h.pending.action)}
 	if h.pending.action == powerUpdate {
 		change = state.SystemChange{Subject: "update-failed"}
+	} else if hostpower.Unit(h.pending.action) != "" {
+		change = state.SystemChange{Subject: powerSubject(h.pending.action)}
 	}
 	_ = h.store.CompleteSystemChange(ctx, h.pending.actor, change, false, now)
 	h.pending, h.problem = nil, problem
@@ -207,6 +264,9 @@ func (h *powerHandoff) start(ctx context.Context, c state.VaultCaller, actor, ac
 	if h.pending != nil {
 		if h.pending.action == powerUpdate {
 			return http.StatusConflict, "Ein Update ist schon angefordert."
+		}
+		if hostpower.Unit(h.pending.action) != "" {
+			return http.StatusConflict, "Der Neustart eines Dienstes ist schon angefordert."
 		}
 		return http.StatusConflict, "Ein Neustart oder Ausschalten ist schon angefordert."
 	}
@@ -231,11 +291,16 @@ func (h *powerHandoff) cancel(ctx context.Context, c state.VaultCaller) (int, st
 		return http.StatusConflict, "Es ist kein Neustart angefordert."
 	}
 	if !h.pending.sent.IsZero() {
+		if hostpower.Unit(h.pending.action) != "" {
+			return http.StatusConflict, "Der Dienst startet schon neu."
+		}
 		return http.StatusConflict, "Das System fährt schon herunter."
 	}
 	change := state.SystemChange{Subject: "power-cancel", Detail: powerSubject(h.pending.action)}
 	if h.pending.action == powerUpdate {
 		change = state.SystemChange{Subject: "update-cancel"}
+	} else if hostpower.Unit(h.pending.action) != "" {
+		change = state.SystemChange{Subject: "service-cancel", Detail: h.pending.action}
 	}
 	if h.store.RequestSystemChange(ctx, c, change) != nil {
 		return http.StatusServiceUnavailable, systemNotRecorded
@@ -314,6 +379,7 @@ func (b *browserUI) powerState(ctx context.Context, v browserView, view *browser
 	view.Problem = h.problem
 	if h.pending != nil {
 		view.Ask, view.Problem = "", ""
+		view.Service = hostpower.Unit(h.pending.action) != ""
 		view.Waiting, view.Since, view.Sent = h.pending.action, v.Date(h.pending.since), !h.pending.sent.IsZero()
 	}
 	h.mu.Unlock()
