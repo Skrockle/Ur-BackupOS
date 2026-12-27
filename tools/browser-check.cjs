@@ -105,6 +105,26 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'updates-running.png'), fullPage: true });
     checks.push('update package: missing file refused, upload with session and form protection, progress steps');
     await page.goto(fixture.url + '/admin/overview');
+    await expect(page.getByRole('link', { name: 'Konfiguration noch nie heruntergeladen' })).toBeVisible();
+    await page.goto(fixture.url + '/admin/system/config');
+    await accessibility(page, 'German dark configuration');
+    await page.screenshot({ path: path.join(output, 'config-desktop.png'), fullPage: true });
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('link', { name: /^Herunterladen/ }).click();
+    const file = await downloading;
+    expect(file.suggestedFilename()).toMatch(/^ur-backupos-konfiguration-\d{8}-\d{6}\.age$/);
+    expect(await file.failure()).toBeNull();
+    await page.reload();
+    await expect(page.locator('.detail-facts')).not.toContainText('noch nie');
+    await page.getByLabel('Schlüssel vom Papier', { exact: true }).fill('AGE-SECRET-KEY-1FALSCH');
+    await page.getByRole('button', { name: 'Prüfen', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('passt nicht');
+    await expect(page.getByLabel('Schlüssel vom Papier', { exact: true })).toHaveValue('');
+    await page.getByRole('button', { name: 'Neu erstellen', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText('wird erstellt');
+    await expect(page.getByRole('link', { name: /^Herunterladen/ })).toHaveCount(0);
+    checks.push('configuration backup: download, wrong recovery key refused, new file in progress');
+    await page.goto(fixture.url + '/admin/overview');
     checks.push('read-only system performance page with charts, unknown temperatures and no forms');
 
     const storageLink = areas.getByRole('link', { name: 'Speicher', exact: true });
