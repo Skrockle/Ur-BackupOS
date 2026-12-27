@@ -9,6 +9,9 @@
 # scripts/appliance_payload.py gebaute und gepruefte Nutzlast (Komponenten,
 # optional Engines), Dienstbenutzer, Server-Unit und Helfer-Units (#33).
 #
+# Mit UBOS_IMAGE_SLOT_OUT=<neues verzeichnis> und UBOS_IMAGE_SLOT_TOOL=<pfad zu
+# urbackupos-sysrelease> entsteht zusaetzlich das Slot-Archiv fuer ein Update.
+#
 # Das Verzeichnis muss exakt den Satz aus deploy/appliance/bundle-lock-*.json
 # enthalten (vorher mit rocky_bundle_fetch.py --closure geholt und geprueft).
 set -euo pipefail
@@ -112,6 +115,12 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
     install -m 0755 "$UBOS_IMAGE_PAYLOAD/$name" "$root/usr/libexec/urbackupos/$name"
   done
   install -m 0644 "$UBOS_IMAGE_PAYLOAD/payload.json" "$root/usr/share/urbackupos/payload.json"
+  install -m 0644 "$repo/deploy/appliance/release.json" "$root/usr/share/urbackupos/release.json"
+  # Vertrauenswurzel fuer Updates. Fehlt sie im Repository, nimmt das System kein
+  # Update an. Testschluessel kommen nie ueber dieses Skript in ein Image.
+  if [ -f "$repo/deploy/updates/appliance-root.json" ]; then
+    install -m 0644 "$repo/deploy/updates/appliance-root.json" "$root/usr/share/urbackupos/update-root.json"
+  fi
   install -m 0644 "$repo/deploy/appliance/sysusers.d/urbackupos.conf" "$root/usr/lib/sysusers.d/urbackupos.conf"
   install -m 0644 "$repo/deploy/appliance/tmpfiles.d/urbackupos.conf" "$root/usr/lib/tmpfiles.d/urbackupos.conf"
   for unit in "$repo"/deploy/appliance/systemd/urbackupos-* "$repo"/deploy/appliance/systemd/rustfs.service; do
@@ -158,9 +167,11 @@ chroot "$root" authselect select local --force --nobackup
 chroot "$root" systemctl preset-all
 chroot "$root" systemd-tmpfiles --create || true
 chroot "$root" depmod "$kver"
+# Feste Namen: grub.cfg liegt einmal auf der EFI-Partition und gilt fuer beide Slots.
+# Jeder Slot bringt so seinen eigenen Kernel mit (Updates, #33).
 chroot "$root" dracut --force --no-hostonly --add-drivers "xfs vfat virtio_blk virtio_pci nvme" \
-  "/boot/initramfs-$kver.img" "$kver"
-cp "$root/usr/lib/modules/$kver/vmlinuz" "$root/boot/vmlinuz-$kver"
+  "/boot/initramfs.img" "$kver"
+cp "$root/usr/lib/modules/$kver/vmlinuz" "$root/boot/vmlinuz"
 
 # UEFI-Pfad: shim als Fallback-Loader, grub-Konfiguration daneben.
 esp=$root/boot/efi/EFI/BOOT
@@ -205,13 +216,13 @@ set fallback=slot\$ubos_default
 set default=slot\$ubos_choice
 menuentry --unrestricted --id slotA 'UrBackupOS slot A' {
   search --no-floppy --fs-uuid --set=root $uuid_a
-  linux /boot/vmlinuz-$kver root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
-  initrd /boot/initramfs-$kver.img
+  linux /boot/vmlinuz root=UUID=$uuid_a ro ubos.slot=A console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
+  initrd /boot/initramfs.img
 }
 menuentry --unrestricted --id slotB 'UrBackupOS slot B' {
   search --no-floppy --fs-uuid --set=root $uuid_b
-  linux /boot/vmlinuz-$kver root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
-  initrd /boot/initramfs-$kver.img
+  linux /boot/vmlinuz root=UUID=$uuid_b ro ubos.slot=B console=tty0 console=ttyS0,115200 rd.shell=0 rd.emergency=reboot panic=10 selinux=1 enforcing=1 systemd.ssh_auto=no
+  initrd /boot/initramfs.img
 }
 GRUB
 
@@ -352,4 +363,12 @@ chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
 
 sync
+# Slot-Archiv fuer das Updatepaket: derselbe Slot, nur lesend und ohne die uebrigen
+# Dateisysteme eingehaengt. Das Unterschreiben geschieht woanders (urbackupos-sysrelease sign).
+if [ -n "${UBOS_IMAGE_SLOT_OUT:-}" ]; then
+  : "${UBOS_IMAGE_SLOT_TOOL:?urbackupos-sysrelease fehlt}"
+  for m in dev/pts dev sys proc boot/efi srv/ubos ""; do umount "$root/$m"; done
+  mount -o ro "${loop}p2" "$root"
+  "$UBOS_IMAGE_SLOT_TOOL" pack --slot "$root" --out "$UBOS_IMAGE_SLOT_OUT"
+fi
 echo "Image fertig: $image (kernel $kver)"
