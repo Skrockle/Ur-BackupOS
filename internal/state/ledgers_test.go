@@ -97,8 +97,11 @@ func stateFileSize(t testing.TB, s *Store) int64 {
 
 // Ten years of eight computers fit, open again, are copied and leave room.
 func TestTenYearsOfEightComputersFit(t *testing.T) {
-	s, dir := testStore(t)
+	s, dir, key := vaultFixture(t)
 	ctx, now := context.Background(), time.Now().UTC()
+	if err := s.PutVaultSecret(ctx, LocalVaultCaller(), secretSpec(), 0, []byte("synthetic")); err != nil {
+		t.Fatal(err)
+	}
 	fillYears(t, s, 10, now)
 	size := stateFileSize(t, s)
 	var steps []any
@@ -129,7 +132,7 @@ func TestTenYearsOfEightComputersFit(t *testing.T) {
 	}
 	step("snapshot", from)
 	from = time.Now()
-	if all, err := s.Inventory(ctx); err != nil || len(all) != 29200 {
+	if all, err := s.Inventory(ctx); err != nil || len(all) != 29201 {
 		t.Fatal("inventory cut off", len(all), err)
 	}
 	step("inventory", from)
@@ -152,10 +155,19 @@ func TestTenYearsOfEightComputersFit(t *testing.T) {
 	}
 	step("new entry", from)
 	from = time.Now()
-	if _, err = s.ClaimNext(ctx, now, 1, time.Minute); err != ErrNoJob {
+	claim := mustClaim(t, s, now)
+	step("claim", from)
+	from = time.Now()
+	if err = s.UseJobSecret(ctx, claim, VaultReference{ID: "nas-password", Version: 1}, key, func(io.Reader) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	step("claim", from)
+	step("key release", from)
+	from = time.Now()
+	admin := VaultCaller{Principal: access.Principal{ID: "chef", Role: access.Administrator}, Fingerprint: strings.Repeat("b", 64), Bootstrap: true}
+	if err = s.RecordBrowserEvent(ctx, admin, "browser.login"); err != nil {
+		t.Fatal(err)
+	}
+	step("sign-in entry", from)
 	from = time.Now()
 	copied := filepath.Join(t.TempDir(), "copy")
 	if err = s.Backup(ctx, copied); err != nil {
