@@ -32,6 +32,7 @@ type browserUI struct {
 	sessions               *access.Sessions
 	store                  *state.Store
 	host                   string
+	agentHost              string // listener of the agents, not of this console
 	recovery, managed      bool
 	jobs                   *localJobService
 	plans                  *agentPlanOwner

@@ -38,6 +38,8 @@ type AgentPlans struct {
 	// ProgramDirectory holds restic and urbackupos-source-exec of this release.
 	ProgramDirectory string `json:"program_directory"`
 	VaultIdentity    string `json:"vault_identity"`
+	// Setup enables setting up computers in the console.
+	Setup *PoolSetup `json:"setup,omitempty"`
 }
 
 const (
@@ -121,6 +123,9 @@ func validateAgentPlans(cfg Config) error {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			return errors.New("agent plans require absolute private paths")
 		}
+	}
+	if s := c.Setup; s != nil && (!filepath.IsAbs(s.SpoolDirectory) || filepath.Clean(s.SpoolDirectory) != s.SpoolDirectory || !filepath.IsAbs(s.CACertPath) || filepath.Clean(s.CACertPath) != s.CACertPath || !strings.HasPrefix(s.Endpoint, "https://")) {
+		return errors.New("computer setup requires private paths and a TLS endpoint")
 	}
 	return nil
 }

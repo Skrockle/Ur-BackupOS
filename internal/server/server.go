@@ -392,7 +392,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if err != nil {
 			return nil, err
 		}
-		browser.roots, browser.bindings = roots, principals
+		browser.roots, browser.bindings, browser.agentHost = roots, principals, cfg.Listen
 		if cfg.StorageDiskObservation {
 			browser.diskObserver = lsblkRunner{}
 		}

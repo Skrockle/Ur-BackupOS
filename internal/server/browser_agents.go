@@ -110,7 +110,7 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 		expiry = cert.NotAfter()
 	}
 	view.Expiry = v.Date(expiry)
-	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.host + "/api/v1/identities/enroll"
+	view.Command = "curl --cacert server-ca.pem --cert agent.pem --key agent.key -H 'Content-Type: application/json' -d '{\"token\":\"" + token + "\"}' https://" + b.agentHost + "/api/v1/identities/enroll"
 	view.Config = b.agentConfigTemplate(id, view)
 	return http.StatusOK, ""
 }
@@ -127,7 +127,7 @@ func (b *browserUI) agentConfigTemplate(id string, view *browserAgentsView) stri
 	}
 	const dir = "/etc/urbackupos-agent/"
 	cfg := map[string]any{
-		"controller_url":       "https://" + b.host,
+		"controller_url":       "https://" + b.agentHost,
 		"server_ca_file":       dir + "server-ca.pem",
 		"client_ca_file":       dir + "client-ca.pem",
 		"request_directory":    dir + "request",

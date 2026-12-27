@@ -1,0 +1,272 @@
+package server
+
+import (
+	"context"
+	"crypto/x509"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"ur-backupos/internal/access"
+	"ur-backupos/internal/agentsetup"
+	"ur-backupos/internal/pki"
+	"ur-backupos/internal/poolsource"
+	"ur-backupos/internal/privatefs"
+	native "ur-backupos/internal/restic"
+	"ur-backupos/internal/rustfsiam"
+	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/state"
+)
+
+type computerFixture struct {
+	*planFixture
+	setup      ComputerSetup
+	stopAfter  string // the named step works, but its answer is lost
+	reason     string
+	buckets    int
+	passwords  []string
+	issuer     *pki.Intermediate
+	roots      *x509.CertPool
+	repository int
+}
+
+var errLost = errors.New("answer lost")
+
+func newComputerFixture(t *testing.T) *computerFixture {
+	t.Helper()
+	f := &computerFixture{planFixture: newPlanFixture(t)}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := filepath.Dir(f.cfg.StateDir)
+	at := func(name string) string { return filepath.Join(base, name) }
+	f.cfg.AgentPlans.Setup = &PoolSetup{SpoolDirectory: at("spool"), Endpoint: "https://127.0.0.1:9120", CACertPath: f.cfg.ClientCAFile}
+	for _, name := range []string{"offline", "appliance", "computer"} {
+		must(secrets.InitializeIdentity(at(name)))
+	}
+	must(pki.InitializeRoot(at("root"), at("offline/recipient.txt")))
+	must(pki.CreateIntermediateRequest(at("inter-request"), at("appliance/recipient.txt")))
+	must(pki.IssueIntermediate(at("root"), at("offline/identity.txt"), at("inter-request/request.pem"), at("inter")))
+	ca, err := os.ReadFile(at("root/ca.pem"))
+	must(err)
+	f.roots = x509.NewCertPool()
+	f.roots.AppendCertsFromPEM(ca)
+	f.issuer, err = pki.LoadIntermediate(at("inter-request"), at("appliance/identity.txt"), at("inter/intermediate.pem"), f.roots, time.Now())
+	must(err)
+	must(pki.CreateRequest(at("request"), at("computer/recipient.txt")))
+	files, err := privatefs.ReadBundle(at("request"), "client-request-v1", []string{"request.pem", "client-key.age"})
+	must(err)
+	block, err := agentsetup.Request{Format: 1, CSR: string(files["request.pem"]), Recipient: f.recipient}.Encode()
+	must(err)
+	f.setup = ComputerSetup{Format: 1, Name: "laptop", Platform: "linux", Request: block, SourcePath: "/home/data", RetentionDays: 14, QuotaBytes: 500_000_000_000, Hour: 2, Minute: 30, Zone: "Europe/Berlin"}
+	return f
+}
+
+// owner is a new process: nothing but the stored state carries over.
+func (f *computerFixture) owner() *computerSetupOwner {
+	plans := newAgentPlanOwner(f.cfg, f.store, nil, &planServices{})
+	plans.initialize, plans.tools = modelInitialize, noTools
+	o := newComputerSetupOwner(f.cfg, f.store, plans, f.issuer, f.roots)
+	o.poll = time.Millisecond
+	lost := func(step string) error {
+		if f.stopAfter == step {
+			f.stopAfter = ""
+			return errLost
+		}
+		return nil
+	}
+	o.storage = func(ctx context.Context, caller state.VaultCaller, p poolsource.Plan, retry bool) (poolsource.Progress, error) {
+		if f.reason != "" {
+			return poolsource.Progress{Failed: true, Reason: f.reason}, nil
+		}
+		if err := rustfsiam.Registered(ctx, f.store, p.SourceID, p.RepositoryID); err != nil {
+			return poolsource.Progress{}, err
+		}
+		refs, complete, err := rustfsiam.SourceKeyReferences(ctx, f.store, caller, p.SourceID, p.RepositoryID)
+		if err != nil {
+			return poolsource.Progress{}, err
+		}
+		if !complete {
+			f.buckets++
+			for id, purpose := range map[string]string{rustfsiam.AccessKeySecretID(p.SourceID): "s3-access-key", rustfsiam.SecretKeySecretID(p.SourceID): "s3-secret-key"} {
+				if err := f.store.PutVaultSecret(ctx, caller, state.VaultSecret{ID: id, SourceID: p.SourceID, RepositoryID: p.RepositoryID, Purpose: purpose}, 0, []byte("synthetic")); err != nil {
+					return poolsource.Progress{}, err
+				}
+			}
+			return poolsource.Progress{Step: "start"}, lost("storage")
+		}
+		return poolsource.Progress{Done: true, Result: rustfsiam.Result{Endpoint: f.cfg.AgentPlans.Setup.Endpoint, Bucket: rustfsiam.SourceBucket(p.SourceID), AccessKey: refs.Access, SecretKey: refs.Secret}}, nil
+	}
+	o.repository = func(ctx context.Context, b native.Binding) (native.CreatedRepository, error) {
+		f.repository++
+		if err := f.store.UseOwnerSecret(ctx, b.Password, f.cfg.AgentPlans.VaultIdentity, func(r io.Reader) error {
+			data, err := io.ReadAll(r)
+			f.passwords = append(f.passwords, string(data))
+			return err
+		}); err != nil {
+			return native.CreatedRepository{}, err
+		}
+		return native.CreatedRepository{Prefix: "r1", NativeRepositoryID: strings.Repeat("1", 64), NativeConfigSHA256: strings.Repeat("2", 64)}, lost("repository")
+	}
+	return o
+}
+
+func (f *computerFixture) wait(t *testing.T, o *computerSetupOwner) ComputerStatus {
+	t.Helper()
+	o.work.Wait()
+	all, err := o.status()
+	if err != nil || len(all) != 1 || all[0].Running {
+		t.Fatal(all, err)
+	}
+	return all[0]
+}
+
+// Whatever step loses its answer, the setup continues in a new process and
+// ends with one bucket, one password and one plan.
+func TestComputerSetupContinuesAfterEveryLostAnswer(t *testing.T) {
+	ctx, admin := context.Background(), state.LocalVaultCaller()
+	for _, step := range []string{"", "storage", "repository"} {
+		t.Run("lost "+step, func(t *testing.T) {
+			f := newComputerFixture(t)
+			f.stopAfter = step
+			o := f.owner()
+			if err := o.begin(ctx, admin, f.setup); err != nil {
+				t.Fatal(err)
+			}
+			st := f.wait(t, o)
+			if step != "" {
+				if !st.Failed || st.Step != ComputerStep(step) {
+					t.Fatal("lost answer not shown at its step", st)
+				}
+				if _, _, err := o.invite(ctx, admin, "laptop", time.Now()); err == nil {
+					t.Fatal("unfinished computer invited")
+				}
+				o.close()
+				o = f.owner()
+				if st = f.wait(t, o); !st.Failed {
+					t.Fatal("interrupted setup not shown", st)
+				}
+				if err := o.resume(admin, "laptop"); err != nil {
+					t.Fatal(err)
+				}
+				st = f.wait(t, o)
+			}
+			if st.Failed || st.Step != ComputerPrepared {
+				t.Fatal(st)
+			}
+			for _, p := range f.passwords {
+				if len(p) != 64 || p != f.passwords[0] {
+					t.Fatal("repository password replaced")
+				}
+			}
+			record, reason := readAgentPlan(*f.cfg.AgentPlans, "laptop")
+			if f.buckets != 1 || reason != "" || record.SourceID != "laptop" || record.RepositoryID != "pool-laptop" || record.AgentID != "agent-laptop" || record.Prefix != "r1" {
+				t.Fatal(f.buckets, reason, record)
+			}
+			if idle := o.plans.idle(ctx); !idle {
+				t.Fatal("finished setup still delays the takeover")
+			}
+			snapshot, err := f.store.Snapshot(ctx)
+			if err != nil || len(snapshot.Policies) != 1 {
+				t.Fatal(snapshot, err)
+			}
+			schedules, err := f.store.Schedules(ctx)
+			if err != nil || len(schedules) != 1 || schedules[0].Hour != 2 || schedules[0].Zone != "Europe/Berlin" {
+				t.Fatal(schedules, err)
+			}
+			if err := o.begin(ctx, admin, f.setup); !errors.Is(err, errComputerExists) {
+				t.Fatal("name used twice", err)
+			}
+		})
+	}
+}
+
+func TestComputerSetupShowsTheHelperReasonAndRefusesOthers(t *testing.T) {
+	f := newComputerFixture(t)
+	ctx, admin := context.Background(), state.LocalVaultCaller()
+	o := f.owner()
+	operator := state.VaultCaller{Principal: access.Principal{ID: "operator", Role: access.BackupOperator}}
+	if o.begin(ctx, operator, f.setup) == nil || o.resume(operator, "laptop") == nil {
+		t.Fatal("setup without administrator")
+	}
+	for name, change := range map[string]func(*ComputerSetup){
+		"name":      func(c *ComputerSetup) { c.Name = "Büro PC" },
+		"request":   func(c *ComputerSetup) { c.Request = "-----BEGIN CERTIFICATE REQUEST-----" },
+		"path":      func(c *ComputerSetup) { c.SourcePath = "/home/../etc" },
+		"retention": func(c *ComputerSetup) { c.RetentionDays = 366 },
+		"quota":     func(c *ComputerSetup) { c.QuotaBytes = 1 },
+		"time":      func(c *ComputerSetup) { c.Hour = 24 },
+		"zone":      func(c *ComputerSetup) { c.Zone = "Mars/Base" },
+	} {
+		c := f.setup
+		change(&c)
+		if got := c.invalidField(); got != name || o.begin(ctx, admin, c) == nil {
+			t.Fatal("accepted", name, got)
+		}
+	}
+	if all, err := o.status(); err != nil || len(all) != 0 {
+		t.Fatal("refused setup saved", all, err)
+	}
+	f.reason = "bucket already exists"
+	if err := o.begin(ctx, admin, f.setup); err != nil {
+		t.Fatal(err)
+	}
+	if st := f.wait(t, o); !st.Failed || st.Reason != f.reason || st.Step != ComputerStorage || f.repository != 0 {
+		t.Fatal(st)
+	}
+	// An existing target of another kind is not taken over.
+	other := newComputerFixture(t)
+	if err := other.store.CreateTarget(ctx, state.Target{ID: "pool-laptop", Kind: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.owner().begin(ctx, admin, other.setup); !errors.Is(err, errComputerExists) {
+		t.Fatal(err)
+	}
+}
+
+func TestComputerInvitationBindsTheKeyOfTheRequest(t *testing.T) {
+	f := newComputerFixture(t)
+	ctx, admin := context.Background(), state.LocalVaultCaller()
+	o := f.owner()
+	if err := o.begin(ctx, admin, f.setup); err != nil {
+		t.Fatal(err)
+	}
+	f.wait(t, o)
+	now := time.Now()
+	_, first, err := o.invite(ctx, admin, "laptop", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := o.invite(ctx, admin, "laptop", now); !errors.Is(err, errInvitationOpen) {
+		t.Fatal("two usable invitations", err)
+	}
+	now = now.Add(10 * time.Minute)
+	chain, second, err := o.invite(ctx, admin, "laptop", now)
+	if err != nil {
+		t.Fatal("lost file cannot be created again", err)
+	}
+	cert, err := access.VerifyClientPEM(chain, f.roots, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.EnrollIdentity(ctx, first, cert, now); err == nil {
+		t.Fatal("token accepted for another certificate")
+	}
+	if _, err := f.store.EnrollIdentity(ctx, second, cert, now.Add(11*time.Minute)); err == nil {
+		t.Fatal("expired token accepted")
+	}
+	p, err := f.store.EnrollIdentity(ctx, second, cert, now)
+	if err != nil || p.ID != "agent-laptop" || p.Role != access.Agent || len(p.SourceIDs) != 1 || p.SourceIDs[0] != "laptop" || p.RepositoryIDs[0] != "pool-laptop" {
+		t.Fatal(p, err)
+	}
+	if _, _, err := o.invite(ctx, admin, "laptop", now.Add(11*time.Minute)); !errors.Is(err, errComputerConnected) {
+		t.Fatal("connected computer invited again", err)
+	}
+}
