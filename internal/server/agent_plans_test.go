@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/jobs"
 	"ur-backupos/internal/privatefs"
+	"ur-backupos/internal/restgateway"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
@@ -31,12 +33,16 @@ type modelPlanAdapter struct {
 	modelJobOwner
 	scope  state.ClaimScope
 	fenced bool
+	check  func(context.Context) error
 }
 
 func (a *modelPlanAdapter) ClaimScope() state.ClaimScope { return a.scope }
 func (a *modelPlanAdapter) Recover(ctx context.Context, inventory []state.Claim) error {
 	if a.fenced {
 		return jobs.ErrPlanFenced
+	}
+	if a.check != nil {
+		return a.check(ctx)
 	}
 	return a.modelJobOwner.Recover(ctx, inventory)
 }
@@ -422,6 +428,92 @@ func TestRestoreWithoutResultStopsOnlyItsPlan(t *testing.T) {
 	}
 }
 
+// A plan whose startup check takes too long keeps only itself closed: for its
+// restores, for the backups of its computer and for their verification.
+func TestSlowStartupCheckStopsOnlyItsPlan(t *testing.T) {
+	f := newPlanFixture(t, "a", "b")
+	f.create(t, "a")
+	f.create(t, "b")
+	o := f.owner(t)
+	o.services.jobs.adapter.(*routedJobAdapter).children[0].(*modelPlanAdapter).check = func(ctx context.Context) error {
+		<-ctx.Done()
+		return errors.New("engine canceled")
+	}
+	o.services.jobs.runner.RecoveryTimeout = 100 * time.Millisecond
+	o.services.router.RetrySlow(500*time.Millisecond, 10*time.Millisecond)
+	german := func(o *agentPlanOwner) string { return fmt.Sprint(plansView(browserView{}, o.status()).Rows) }
+	startPlans(t, o)
+	waitPhase(t, o, PlansActive)
+	if s := o.status(); !reflect.DeepEqual(s.Held, []BlockedPlan{{"a", PlanSlow}}) || !strings.Contains(german(o), "{a queued Startprüfung dauert zu lange, wird wiederholt}") || !strings.Contains(german(o), "{b succeeded Aktiv}") {
+		t.Fatal(s, german(o))
+	}
+	for _, held := range []func(string) bool{o.services.dispatch.held, o.services.completion.held} {
+		if held == nil || !held("a") || held("b") {
+			t.Fatal("backup or verification next to an unfinished check")
+		}
+	}
+	for end := time.Now().Add(20 * time.Second); o.status().Held[0].Reason != PlanTooSlow; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("no end of the checks")
+		}
+	}
+	if gap, reason := bundleGap("a", planRunFacts{Plans: ptr(o.status())}); gap != GapBlocked || reason != PlanTooSlow {
+		t.Fatal(gap, reason)
+	}
+	if gap, _ := bundleGap("b", planRunFacts{Plans: ptr(o.status())}); gap != "" {
+		t.Fatal("other plan stopped", gap)
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func TestSlowStartupCheckOpensOrStopsAll(t *testing.T) {
+	for name, then := range map[string]error{"complete": nil, "damaged": errors.New("damaged")} {
+		t.Run(name, func(t *testing.T) {
+			f := newPlanFixture(t, "a", "b")
+			f.create(t, "a")
+			f.create(t, "b")
+			o := f.owner(t)
+			finish := make(chan struct{})
+			o.services.jobs.adapter.(*routedJobAdapter).children[0].(*modelPlanAdapter).check = func(ctx context.Context) error {
+				select {
+				case <-finish:
+					return then
+				case <-ctx.Done():
+					return errors.New("engine canceled")
+				}
+			}
+			o.services.jobs.runner.RecoveryTimeout = 100 * time.Millisecond
+			o.services.router.RetrySlow(200 * time.Millisecond)
+			done := startPlans(t, o)
+			waitPhase(t, o, PlansActive)
+			if len(o.status().Held) != 1 {
+				t.Fatal(o.status())
+			}
+			close(finish)
+			if then == nil {
+				for end := time.Now().Add(20 * time.Second); len(o.status().Held) != 0; time.Sleep(10 * time.Millisecond) {
+					if time.Now().After(end) {
+						t.Fatal("plan stays closed")
+					}
+				}
+				return
+			}
+			select {
+			case err := <-done:
+				if err == nil || errors.Is(err, ErrRestart) {
+					t.Fatal(err)
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatal("server goes on next to damaged records")
+			}
+			if o.status().Phase != PlansStopped || !o.services.router.Held("b") {
+				t.Fatal("other plan still open", o.status())
+			}
+		})
+	}
+}
+
 func TestPlansWaitForTheStorage(t *testing.T) {
 	f := newPlanFixture(t, "a")
 	f.create(t, "a")
@@ -655,6 +747,9 @@ func TestOnlyPresentComputersGetOffers(t *testing.T) {
 	service.present("other")
 	check("another computer seen", "queued")
 	service.present("agent")
+	service.held = func(policy string) bool { return policy == "daily" }
+	check("seen, but its startup check is not complete", "queued")
+	service.held = nil
 	check("seen", "running")
 	// The claim must still be valid when it goes back: renew it by hand,
 	// because the clock of this test jumps.
@@ -670,6 +765,18 @@ func TestOnlyPresentComputersGetOffers(t *testing.T) {
 	service.mu.Lock()
 	held.grant = grantDelivered
 	service.mu.Unlock()
+	b := service.policies["daily"]
+	repository := restgateway.Binding{SourceID: b.SourceID(), RepositoryID: b.RepositoryID()}
+	if leave, ok := service.admit("agent", repository, held.claim.ExecutionID); !ok {
+		t.Fatal("running backup refused")
+	} else {
+		leave()
+	}
+	service.held = func(string) bool { return true }
+	if _, ok := service.admit("agent", repository, held.claim.ExecutionID); ok {
+		t.Fatal("repository open after damage was found")
+	}
+	service.held = nil
 	silent()
 	check("silent with a released key", "running")
 	service.mu.Lock()

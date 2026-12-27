@@ -55,7 +55,7 @@ const (
 	planLease    = 30 * time.Second
 	planMaxRun   = 24 * time.Hour
 	planVerify   = time.Hour
-	planRecovery = 5 * time.Minute // all plans together, the limit of the runner
+	planRecovery = 5 * time.Minute // all plans together at the start, then each slow plan
 	// planPresence is far above the poll interval of a set-up computer.
 	planPresence = 5 * time.Minute
 )
@@ -201,7 +201,12 @@ const (
 	PlanDirectory  PlanReason = "directory"  // the restore directory is another one
 	PlanTooMany    PlanReason = "too-many"
 	PlanUnreadable PlanReason = "unreadable" // the plan directory itself
+	PlanSlow       PlanReason = "slow"       // startup check out of time, will be repeated
+	PlanTooSlow    PlanReason = "too-slow"   // out of time in every check of this start
 )
+
+// planRetries are the pauses before a slow plan is checked again.
+var planRetries = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute, time.Hour}
 
 // BlockedPlan is one plan that does not run. ID is empty when the whole
 // directory is affected.
@@ -255,6 +260,7 @@ type planServices struct {
 	records    []planRecord
 	blocked    []BlockedPlan
 	jobs       *localJobService
+	router     *jobs.Router
 	completion *agentCompletionService
 	dispatch   *agentDispatchService
 	gateway    *restgateway.Gateway
@@ -478,6 +484,7 @@ func (out *planServices) assemble(cfg Config, store *state.Store, witness *audit
 			router.AgentPolicies(b.ID)
 		}
 	}
+	router.RetrySlow(planRetries...)
 	registry, err := agentbinding.Merge(registries...)
 	if err != nil {
 		return err
@@ -496,6 +503,7 @@ func (out *planServices) assemble(cfg Config, store *state.Store, witness *audit
 		return err
 	}
 	out.dispatch.presence = planPresence
+	out.router, out.dispatch.held, out.completion.held = router, router.Held, router.Held
 	out.dispatch.interrupts, out.gateway.Admit, out.completion.shutOut = true, out.dispatch.admit, out.dispatch.shutOut
 	out.completion.closeAccess = out.dispatch.closeAccess
 	limits := c.profile(cfg, plans[0].record).LocalJobs

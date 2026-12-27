@@ -23,7 +23,7 @@ func (s *agentDispatchService) admit(agent string, b restgateway.Binding, execut
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r := s.renew[execution]
-	if s.closed || r == nil || r.stopped || r.closed || r.grant != grantDelivered {
+	if s.closed || r == nil || r.stopped || r.closed || r.grant != grantDelivered || s.held != nil && s.held(r.claim.PolicyID) {
 		return nil, false
 	}
 	binding, ok := s.policies[r.claim.PolicyID]

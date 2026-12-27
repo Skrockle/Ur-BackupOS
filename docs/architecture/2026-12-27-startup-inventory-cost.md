@@ -14,7 +14,7 @@
 3. Der gelesene Bestand gilt nur für diesen Aufruf. Eine Ausführung mit Claim liest immer frisch. Ein fehlgeschlagenes Lesen wird nicht gemerkt.
 4. Die Grenze für alle Pläne zusammen steigt von einer auf fünf Minuten, das Höchstmaß des Runners.
 
-Nicht geändert: Läuft die Zeit trotzdem ab, stehen weiter alle Pläne. Eine Grenze je Plan, die nur den langsamen Plan sperrt, oder ein eigener neuer Versuch würden die Ausnahme `jobs.ErrPlanFenced` und die Regel „Recovery ist einmalig“ erweitern. Beides sind Schutzregeln und brauchen eine Entscheidung des Projektinhabers.
+Nicht geändert: Läuft die Zeit trotzdem ab, stehen weiter alle Pläne. Eine Grenze je Plan, die nur den langsamen Plan sperrt, oder ein eigener neuer Versuch würden die Ausnahme `jobs.ErrPlanFenced` und die Regel „Recovery ist einmalig“ erweitern. Beides sind Schutzregeln und brauchen eine Entscheidung des Projektinhabers. (Nachtrag: Sie ist am selben Tag gefallen, siehe [Zeitgrenze je Plan](2026-12-27-plan-recovery-limits.md).)
 
 ## Verpflichtende Sicherheitsbewertung
 

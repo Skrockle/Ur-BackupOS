@@ -48,6 +48,8 @@ type agentCompletionService struct {
 	shutOut func(execution string) bool
 	// closeAccess does the same but keeps the run renewed. Nil: no gate.
 	closeAccess func(execution string) bool
+	// held names policies whose executions may not be verified now.
+	held func(policy string) bool
 }
 
 func validAgentCompletionLimits(c AgentCompletionJobs) bool {
@@ -138,6 +140,9 @@ func (s *agentCompletionService) pass(ctx context.Context) error {
 	for _, candidate := range candidates {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		if s.held != nil && s.held(candidate.Claim.PolicyID) {
+			continue
 		}
 		s.complete(ctx, candidate)
 	}

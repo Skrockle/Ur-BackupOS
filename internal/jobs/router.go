@@ -6,7 +6,9 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"sync"
 	"sync/atomic"
+	"time"
 	"ur-backupos/internal/state"
 )
 
@@ -22,8 +24,30 @@ type Router struct {
 	kinds    map[string]bool
 	scope    state.ClaimScope
 	agent    map[string]bool // policies whose backups another owner executes
-	fenced   map[int]bool    // children with an execution without a result
-	phase    atomic.Uint32   // 0: new, 1: recovery started/failed, 2: all recovered
+	phase    atomic.Uint32   // 0: new, 1: recovery started/failed, 2: complete
+	retry    []time.Duration // pauses before each new check of a slow child
+	mu       sync.Mutex
+	closed   map[int]planState // children that stay closed although phase is 2
+	halted   bool              // a later check found damage: nothing starts
+	batches  [][]state.Claim   // the history of each child at the start
+	retrying atomic.Bool
+}
+
+// planState says why one child is closed while the others work.
+type planState uint8
+
+const (
+	planFenced   planState = iota + 1 // an execution without a result
+	planSlow                          // out of time, will be checked again
+	planTooSlow                       // out of time in every check
+	planDamaged                       // any other finding; closes all children
+	recoverShare = 10                 // one part in ten of the time is kept back
+)
+
+// PlanCheck is what the owner of the console may show about a slow plan.
+type PlanCheck struct {
+	PolicyID string
+	Final    bool // no further check before the next start
 }
 
 // NewRouter requires disjoint policies and identical kind sets. ClaimScope is a
@@ -123,13 +147,26 @@ func (r *Router) AgentPolicies(ids ...string) {
 	}
 }
 
-// ClaimScope omits the policies of fenced children once recovery is complete.
+// RetrySlow lets a child that ran out of time keep only its own policies
+// closed, and check it again after each pause (docs/architecture/
+// 2026-12-27-plan-recovery-limits.md). Call it before Recover.
+func (r *Router) RetrySlow(pauses ...time.Duration) {
+	r.retry = append([]time.Duration(nil), pauses...)
+}
+
+// ClaimScope omits the policies of closed children once recovery is complete.
+// It has no policy left when all of them are closed.
 func (r *Router) ClaimScope() state.ClaimScope {
 	scope := r.scope.Clone()
-	if r.phase.Load() != 2 || len(r.fenced) == 0 {
+	if r.phase.Load() != 2 {
 		return scope
 	}
-	fenced := func(id string) bool { return r.fenced[r.policies[id]] }
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.closed) == 0 && !r.halted {
+		return scope
+	}
+	fenced := func(id string) bool { return r.halted || r.closed[r.policies[id]] != 0 }
 	scope.PolicyIDs = slices.DeleteFunc(scope.PolicyIDs, fenced)
 	scope.RestoreOnly = slices.DeleteFunc(scope.RestoreOnly, fenced)
 	scope.Restores = slices.DeleteFunc(scope.Restores, func(c state.RestoreClaimCapability) bool { return fenced(c.PolicyID) })
@@ -137,12 +174,44 @@ func (r *Router) ClaimScope() state.ClaimScope {
 	return scope
 }
 
+// Held reports whether nothing at all may run for a policy: its check ran out
+// of time, or a later check found damage. A plan with an unresolved execution
+// is not held here; its durable locks protect it.
+func (r *Router) Held(policy string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i, ok := r.policies[policy]
+	return r.halted || ok && r.closed[i] >= planSlow
+}
+
+// Halted reports that a later check found damage or a contradiction.
+func (r *Router) Halted() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.halted
+}
+
+// Slow lists the policies whose check ran out of time.
+func (r *Router) Slow() []PlanCheck {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []PlanCheck
+	for _, id := range r.scope.PolicyIDs {
+		if s := r.closed[r.policies[id]]; s >= planSlow {
+			out = append(out, PlanCheck{id, s == planTooSlow})
+		}
+	}
+	return out
+}
+
 // maxInventory is the number of jobs the state holds.
 const maxInventory = 65536
 
 // Recover can run once. A partial failure cannot be retried on the same router;
 // already recovered children must not be mistaken for a globally safe inventory.
-// A child that returns ErrPlanFenced keeps only its own policies closed.
+// A child that returns ErrPlanFenced keeps only its own policies closed. With
+// RetrySlow the same holds for a child that runs out of its share of the time;
+// RecoverSlow checks it again.
 func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 	if !r.phase.CompareAndSwap(0, 1) || len(inventory) > maxInventory {
 		return ErrRouting
@@ -151,7 +220,7 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 		return err
 	}
 	batches := make([][]state.Claim, len(r.children))
-	fenced := map[int]bool{}
+	closed := map[int]planState{}
 	seen := make(map[string]bool, len(inventory))
 	for _, c := range inventory {
 		if seen[c.ID] {
@@ -170,25 +239,119 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 		}
 		batches[index] = append(batches[index], c)
 	}
+	slow := false
 	for i, child := range r.children {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := child.Recover(ctx, batches[i]); err == ErrPlanFenced {
-			fenced[i] = true
-		} else if err != nil {
+		switch result := r.recoverChild(ctx, child, batches[i], r.share(ctx, len(r.children)-i)); result {
+		case 0:
+		case planFenced:
+			closed[i] = planFenced
+		case planSlow:
+			closed[i], slow = planSlow, true
+		default:
 			return ErrRouting
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(fenced) == len(r.children) {
+	if len(closed) == len(r.children) && !slow {
 		return ErrRouting
 	}
-	r.fenced = fenced
+	r.mu.Lock()
+	r.closed, r.batches = closed, batches
+	r.mu.Unlock()
 	r.phase.Store(2)
 	return nil
+}
+
+// share divides the time that is left between the children not yet checked.
+// The part kept back lets the last one end before the time of all is over.
+func (r *Router) share(ctx context.Context, left int) time.Duration {
+	end, ok := ctx.Deadline()
+	if !ok || len(r.retry) == 0 {
+		return 0
+	}
+	remaining := time.Until(end)
+	return (remaining - remaining/recoverShare) / time.Duration(left)
+}
+
+// recoverChild runs one complete check. Only the end of its own time makes it
+// slow. Damage found in that very moment counts as slow as well: nothing opens
+// without a complete check, and the next one finds it again.
+func (r *Router) recoverChild(ctx context.Context, child Adapter, batch []state.Claim, limit time.Duration) planState {
+	own, cancel := ctx, context.CancelFunc(func() {})
+	if limit > 0 {
+		own, cancel = context.WithTimeout(ctx, limit)
+	}
+	defer cancel()
+	err := child.Recover(own, batch)
+	switch {
+	case err == nil:
+		return 0
+	case err == ErrPlanFenced:
+		return planFenced
+	case limit > 0 && ctx.Err() == nil && own.Err() == context.DeadlineExceeded:
+		return planSlow
+	}
+	return planDamaged
+}
+
+// RecoverSlow checks the slow children again, each with up to limit, and opens
+// those that pass. It returns when none is slow any more or the pauses are used
+// up. Any finding other than the end of the time halts the router for good.
+func (r *Router) RecoverSlow(ctx context.Context, limit time.Duration) error {
+	if r.phase.Load() != 2 || !r.retrying.CompareAndSwap(false, true) || limit <= 0 {
+		return ErrRouting
+	}
+	for n, pause := range r.retry {
+		slow := r.slowChildren()
+		if len(slow) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(pause):
+		}
+		for _, i := range slow {
+			result := r.recoverChild(ctx, r.children[i], r.batches[i], limit)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			r.mu.Lock()
+			switch {
+			case result == 0:
+				delete(r.closed, i)
+			case result == planSlow && n == len(r.retry)-1:
+				r.closed[i] = planTooSlow
+			case result == planSlow || result == planFenced:
+				r.closed[i] = result
+			default:
+				r.halted = true
+			}
+			halted := r.halted
+			r.mu.Unlock()
+			if halted {
+				return ErrRouting
+			}
+		}
+	}
+	return nil
+}
+
+func (r *Router) slowChildren() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []int
+	for i := range r.children {
+		if r.closed[i] == planSlow {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 func (r *Router) child(ctx context.Context, c state.Claim) (Adapter, error) {
@@ -199,7 +362,10 @@ func (r *Router) child(ctx context.Context, c state.Claim) (Adapter, error) {
 		return nil, ErrRouting
 	}
 	i, ok := r.policies[c.PolicyID]
-	if !ok || !r.kinds[c.Kind] || r.fenced[i] {
+	r.mu.Lock()
+	closed := r.closed[i] != 0
+	r.mu.Unlock()
+	if !ok || !r.kinds[c.Kind] || closed {
 		return nil, ErrRouting
 	}
 	return r.children[i], nil

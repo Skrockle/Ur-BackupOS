@@ -1330,5 +1330,7 @@
   "Abgelehnt: ungültige Anfrage": "Refused: invalid request",
   "Abgelehnt: Sitzung beendet": "Refused: session ended",
   "%s weitere: %s bis %s": "%s more: %s to %s",
-  "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten.": "The certificate of a computer expires soon or has expired. Switch the computer on."
+  "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten.": "The certificate of a computer expires soon or has expired. Switch the computer on.",
+  "Startprüfung dauert zu lange, wird wiederholt": "Startup check takes too long, will be repeated",
+  "Startprüfung dauert zu lange. Appliance neu starten.": "Startup check takes too long. Restart the appliance."
 }

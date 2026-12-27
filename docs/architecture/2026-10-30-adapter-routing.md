@@ -14,7 +14,7 @@ Vor irgendeinem Inspect/Execute muss eine vollständige Router-Recovery erfolgre
 
 1. Schutzgüter sind dauerhafte Claims, Ressourcenlocks und native Abschlussbelege; keine neuen Daten-/Schlüsselzugriffe.
 2. Nur interne vertrauenswürdige Adapter werden konfiguriert. Kein HTTP-Eingang, keine automatische Agentregistrierung oder Secretfreigabe entsteht.
-3. Überlappung, leere/zu große Fähigkeiten, verschiedene Arten und unbekannte aktive Jobs werden abgewiesen. Fehler oder Abbruch während einer Adapterinventur lassen die globale Barriere geschlossen. Recovery ist einmalig; kein stiller zweiter Versuch nach Teilfehler.
+3. Überlappung, leere/zu große Fähigkeiten, verschiedene Arten und unbekannte aktive Jobs werden abgewiesen. Fehler oder Abbruch während einer Adapterinventur lassen die globale Barriere geschlossen. Recovery ist einmalig; kein stiller zweiter Versuch nach Teilfehler. (Seit dem 27. Dezember 2026 mit [einer Ausnahme für das Zeitende](2026-12-27-plan-recovery-limits.md).)
 4. Keine neuen Rechte, Secrets, Prozesse, Mounts oder Löschoperationen. Childadapter behalten ihre bestehenden Rechte und Prüfpflichten.
 5. Der Router verändert keine Outcomes und bestätigt keine Quieszenz. Unbekannte Zuordnung gibt Fehler/kein Execute; Runner und Store bewahren den Abgleichschutz. Einzelne Inventurfehler geben keine vorher erfolgreich geprüften Adapter frei.
 6. Backupformate und isolierter Restore bleiben unverändert; bestehende Schlüssel-/Recoveryanforderungen gelten weiter.

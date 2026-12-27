@@ -37,6 +37,7 @@ type PlanStatus struct {
 	Active  []string
 	New     []string
 	Blocked []BlockedPlan
+	Held    []BlockedPlan // active plans whose startup check is not complete
 }
 
 // agentPlanOwner starts the job owners of all plans behind the console and
@@ -72,6 +73,18 @@ func (o *agentPlanOwner) status() PlanStatus {
 	s := PlanStatus{Phase: o.phase, New: append([]string(nil), o.added...), Blocked: append([]BlockedPlan(nil), o.services.blocked...)}
 	for _, r := range o.services.records {
 		s.Active = append(s.Active, r.PolicyID)
+	}
+	if r := o.services.router; r != nil {
+		if r.Halted() {
+			s.Phase = PlansStopped
+		}
+		for _, c := range r.Slow() {
+			reason := PlanSlow
+			if c.Final {
+				reason = PlanTooSlow
+			}
+			s.Held = append(s.Held, BlockedPlan{c.PolicyID, reason})
+		}
 	}
 	if len(o.added) > 0 {
 		s.Phase = PlansPending
@@ -163,8 +176,9 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 		o.setPhase(PlansActive)
 		return
 	}
-	// The inventory runs once per process and reads finished restores from the
-	// storage. Starting it before RustFS is up would stop all jobs for good.
+	// The inventory reads finished restores from the storage. Starting it
+	// before RustFS is up would stop all jobs for good: only the end of the
+	// time is repeated, a refused inventory is not.
 	for !o.ready(ctx, s.records) {
 		select {
 		case <-ctx.Done():

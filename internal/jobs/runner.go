@@ -35,6 +35,17 @@ type ScopedAdapter interface{ ClaimScope() state.ClaimScope }
 // verifiably ended without a complete result. Any other error keeps all closed.
 var ErrPlanFenced = errors.New("execution without a result; its plan stays blocked")
 
+// slowRecovery is implemented by a Router that keeps slow plans closed and
+// checks them again while the others work. Its claim scope can grow and be
+// empty.
+type slowRecovery interface {
+	ScopedAdapter
+	RecoverSlow(context.Context, time.Duration) error
+	Held(string) bool
+	Slow() []PlanCheck
+	Halted() bool
+}
+
 // ErrAdapterFenced requires a fresh owner before any further native work.
 var ErrAdapterFenced = errors.New("adapter owner fenced; restart and independent recovery required")
 
@@ -83,6 +94,7 @@ type Runner struct {
 	RecoveryTimeout  time.Duration
 	Load             load.Source
 	scope            *state.ClaimScope
+	slow             slowRecovery // set while the scope can still change
 	started          atomic.Bool
 	readyOnce        sync.Once
 	ready            chan struct{}
@@ -139,7 +151,10 @@ func (r *Runner) Run(ctx context.Context) error {
 	if scoped, ok := r.Adapter.(ScopedAdapter); ok {
 		// Recovery may have fenced plans; their jobs must not be claimed.
 		scope := scoped.ClaimScope()
-		if err = scope.Validate(); err != nil {
+		slow, ok := r.Adapter.(slowRecovery)
+		if ok && len(slow.Slow()) > 0 {
+			r.slow = slow
+		} else if err = scope.Validate(); err != nil {
 			return err
 		}
 		scope = scope.Clone()
@@ -152,8 +167,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	close(r.ready)
 	workCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	failures := make(chan error, r.Workers+1)
-	var workers sync.WaitGroup
+	failures := make(chan error, r.Workers+2)
+	var workers, claiming sync.WaitGroup
+	claiming.Add(r.Workers)
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
@@ -174,10 +190,24 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 		}
 	}()
+	if r.slow != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			if e := r.slow.RecoverSlow(workCtx, r.recoveryDuration()); e != nil && workCtx.Err() == nil {
+				// The workers claim nothing more. A running job may end, so
+				// that a restore of another plan keeps its result.
+				failures <- errors.New("backend inventory failed; execution blocked")
+				claiming.Wait()
+				cancel()
+			}
+		}()
+	}
 	for n := 0; n < r.Workers; n++ {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
+			defer claiming.Done()
 			if e := r.worker(workCtx); e != nil && workCtx.Err() == nil {
 				failures <- e
 				cancel()
@@ -218,11 +248,27 @@ func (r *Runner) worker(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		scope := r.scope
+		if r.slow != nil {
+			if r.slow.Halted() {
+				return nil
+			}
+			current := r.slow.ClaimScope()
+			if len(current.PolicyIDs) == 0 {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-ticker.C:
+					continue
+				}
+			}
+			scope = &current
+		}
 		sample, _ := r.Load.Sample(ctx)
 		var claim state.Claim
 		var err error
-		if r.scope != nil {
-			claim, err = r.Store.ClaimNextObservedScoped(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample, *r.scope)
+		if scope != nil {
+			claim, err = r.Store.ClaimNextObservedScoped(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample, *scope)
 		} else {
 			claim, err = r.Store.ClaimNextObserved(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample)
 		}
