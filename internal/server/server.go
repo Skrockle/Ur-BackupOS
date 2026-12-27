@@ -401,7 +401,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if err != nil {
 			return nil, err
 		}
-		browser.roots, browser.bindings = roots, principals
+		browser.roots, browser.bindings, browser.agentEndpoint = roots, principals, cfg.AgentEndpoint
 		if cfg.StorageDiskObservation {
 			browser.diskObserver = lsblkRunner{}
 		}
@@ -757,6 +757,21 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 	}
 	if browser != nil {
 		browser.jobs, browser.plans = jobService, plans
+		browser.localPlans, browser.remotePlans = map[string]bool{}, map[string]bool{}
+		if jobService != nil {
+			for _, id := range localJobPolicies(cfg.LocalJobs) {
+				browser.localPlans[id] = true
+			}
+		}
+		if cfg.AgentDispatch != nil && dispatch != nil {
+			for id := range dispatch.policies {
+				browser.remotePlans[id] = true
+			}
+		}
+		if plans != nil && cfg.AgentPlans.Setup != nil {
+			browser.poolCA = cfg.AgentPlans.Setup.CACertPath
+			browser.computers = newComputerSetupOwner(cfg, persistent, plans, issuer, roots)
+		}
 		if plans != nil {
 			browser.targetBuckets = map[string][]string{}
 			for _, r := range plans.services.records {
@@ -868,6 +883,9 @@ func (s *Server) Close() error {
 	err := s.http.Close()
 	if s.web != nil {
 		err = errors.Join(err, s.web.Close())
+	}
+	if s.browser != nil {
+		s.browser.computers.close()
 	}
 	if s.dispatch != nil {
 		err = errors.Join(err, s.dispatch.Close())

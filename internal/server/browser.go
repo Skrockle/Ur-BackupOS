@@ -32,9 +32,14 @@ type browserUI struct {
 	sessions               *access.Sessions
 	store                  *state.Store
 	host                   string
+	agentEndpoint          func(time.Time) (AgentEndpoint, error)
 	recovery, managed      bool
 	jobs                   *localJobService
 	plans                  *agentPlanOwner
+	computers              *computerSetupOwner
+	localPlans             map[string]bool // plans of a server profile, without agent
+	remotePlans            map[string]bool // plans of the separate agent profile
+	poolCA                 string
 	storageObservationFile string
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 	diskObserver           storageprov.Runner
@@ -130,7 +135,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	limit := int64(4096)
-	if r.URL.Path == "/admin/agents/connect" {
+	if r.URL.Path == "/admin/agents/connect" || r.URL.Path == "/admin/agents/setup" {
 		limit = 20 << 10
 	}
 	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
@@ -357,6 +362,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/plans/run" {
 		b.runNowPage(w, r, v, fail)
+		return
+	}
+	if contains([]string{"/admin/agents/setup", "/admin/agents/setup/resume", "/admin/agents/setup/rescue", "/admin/agents/setup/file"}, r.URL.Path) {
+		b.computerPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/agents/connect" {
@@ -626,7 +635,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			if err == nil {
 				v.Pools, err = b.store.JobPools(r.Context())
 			}
-			v.Rows = browserPlanRows(inventory, schedules, v)
+			v.Rows = browserPlanRows(inventory, schedules, v, b.planRunFacts(r.Context(), c, snapshot.Jobs, schedules, v.Pools))
 		}
 	case "/admin/jobs":
 		v.ListPath = "/admin/jobs"
@@ -661,7 +670,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		var identities []state.IdentityMetadata
 		identities, err = b.store.ListIdentities(r.Context(), c)
 		for _, m := range identities {
-			v.Rows = append(v.Rows, browserRow{Cells: []string{m.ID, string(m.Role), m.State, strings.Join(m.SourceIDs, ", "), strings.Join(m.RepositoryIDs, ", ")}, ID: m.ID, Revoke: b.managed && !b.recovery && m.State != "revoked"})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{m.ID, string(m.Role), v.Status(m.State), strings.Join(m.SourceIDs, ", "), strings.Join(m.RepositoryIDs, ", ")}, ID: m.ID, Revoke: b.managed && !b.recovery && m.State != "revoked"})
 		}
 	case "/admin/audit":
 		if !v.CanAudit {

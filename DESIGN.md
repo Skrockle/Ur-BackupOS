@@ -161,7 +161,7 @@ Sachliche deutsche und englische Verben, Datum dd.MM.yyyy HH:mm:ss bzw. dd Mon y
 
 ## Do's and Don'ts
 
-- **Do:** Verwaltungsverfügbarkeit und nachgewiesene Backupfreigabe getrennt zeigen.
+- **Do:** Nur Zustände zeigen, die der Server kennt. Fehlt etwas, Punkt und Link nennen; fehlt nichts, keinen Hinweis zeigen.
 - **Do:** Rechte, Tabellen, Fehler und Formulare über dieselben Go-Pakete und Templates führen.
 - **Don't:** Secretwerte, Schlüssel oder Tokens in Screenshots, URLs oder Diagnoseausgaben zeigen.
 - **Don't:** Fehlende Backends durch klickbare Scheinaktionen oder erfolgreiche Demodaten ersetzen.

@@ -25,6 +25,7 @@ type browserSummary struct {
 	AgentCount                                       int
 	AgentsKnown                                      bool
 	Steps                                            []browserSetupStep
+	Open                                             []browserSetupStep // what is missing or stands still
 	Machines                                         []browserMachine
 	History                                          []browserDay
 	HistoryMax                                       int
@@ -142,11 +143,12 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 		}
 	}
 	v.Summary.Steps = b.setupSteps(*v)
+	v.Summary.Open = b.openPoints(*v)
 	v.Pools, err = b.store.JobPools(ctx)
 	if err != nil {
 		return err
 	}
-	plans := browserPlanRows(inventory, schedules, *v)
+	plans := browserPlanRows(inventory, schedules, *v, b.planRunFacts(ctx, c, snapshot.Jobs, schedules, v.Pools))
 	v.Summary.Plans = plans[:min(4, len(plans))]
 	return nil
 }
@@ -250,6 +252,12 @@ func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
 	add := func(label, detail, href string, done bool) {
 		steps = append(steps, browserSetupStep{Label: v.Text(label), Detail: detail, Href: href, Done: done, Number: v.Number(len(steps) + 1)})
 	}
+	count := func(n int, what string) string {
+		if n == 0 {
+			return v.Text("noch keine")
+		}
+		return v.Number(n) + " " + what
+	}
 	if b.firewall != nil && v.CanManage {
 		done, detail := false, v.Text("Nicht eingerichtet")
 		if st, ok := b.firewall.readStatus(); ok {
@@ -276,11 +284,39 @@ func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
 		}
 		add("Speicher", detail, "/admin/storage", done)
 	}
-	add("Quellen", v.Number(v.Summary.SourceCount)+" "+v.Text("registriert"), "/admin/sources", v.Summary.SourceCount > 0)
-	add("Sicherungsziele", v.Number(v.Summary.TargetCount)+" "+v.Text("registriert"), "/admin/targets", v.Summary.TargetCount > 0)
+	add("Quellen", count(v.Summary.SourceCount, v.Text("registriert")), "/admin/sources", v.Summary.SourceCount > 0)
+	add("Sicherungsziele", count(v.Summary.TargetCount, v.Text("registriert")), "/admin/targets", v.Summary.TargetCount > 0)
 	if v.Summary.AgentsKnown {
-		add("Agenten", v.Number(v.Summary.AgentCount)+" "+v.Text("verbunden"), "/admin/agents/connect", v.Summary.AgentCount > 0)
+		add("Agenten", count(v.Summary.AgentCount, v.Text("verbunden")), "/admin/agents/connect", v.Summary.AgentCount > 0)
 	}
-	add("Backuppläne", v.Number(v.Summary.PlanCount)+" "+v.Text("angelegt"), "/admin/plans", v.Summary.PlanCount > 0)
+	add("Backuppläne", count(v.Summary.PlanCount, v.Text("angelegt")), "/admin/plans", v.Summary.PlanCount > 0)
 	return steps
+}
+
+// openPoints is the notice of the overview: setup steps that are not done and
+// plans the server refuses to run. Without either there is no notice.
+func (b *browserUI) openPoints(v browserView) []browserSetupStep {
+	var open []browserSetupStep
+	for _, step := range v.Summary.Steps {
+		if !step.Done {
+			open = append(open, step)
+		}
+	}
+	if b.plans == nil || !v.CanConnect {
+		return open
+	}
+	plans := plansView(v, b.plans.status())
+	if plans == nil {
+		return open
+	}
+	still := 0
+	for _, row := range plans.Rows {
+		if row.State == "failed" {
+			still++
+		}
+	}
+	if still > 0 {
+		open = append(open, browserSetupStep{Label: v.Text("Backuppläne"), Detail: v.Number(still) + " " + v.Text("angehalten"), Href: "/admin/agents/connect"})
+	}
+	return open
 }

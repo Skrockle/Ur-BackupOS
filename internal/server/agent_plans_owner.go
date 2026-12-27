@@ -52,6 +52,9 @@ type agentPlanOwner struct {
 	tools      func(AgentPlans, planRecord) error
 	poll       time.Duration
 
+	// busy delays the restart while a computer is being set up.
+	busy func() bool
+
 	create sync.Mutex // held while a bundle is written; the restart waits for it
 	mu     sync.Mutex
 	phase  PlanPhase
@@ -145,6 +148,9 @@ func (o *agentPlanOwner) idle(ctx context.Context) bool {
 		return false
 	}
 	defer o.create.Unlock()
+	if o.busy != nil && o.busy() {
+		return false
+	}
 	idle, err := o.store.Idle(ctx)
 	return err == nil && idle
 }
