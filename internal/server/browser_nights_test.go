@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/testsupport"
 )
 
 // nightsFixture fills the store with a synthetic history: nine computers, a
@@ -108,8 +109,23 @@ func TestBrowserNightsLiveFixture(t *testing.T) {
 		t.Fatal("absolute manifest path required")
 	}
 	path := newStorageObservationFixturePath(t)
-	if err := os.WriteFile(path, []byte(storageFixtureJSON(time.Now().UTC().Truncate(time.Second), `[{"slot":1,"state":"online","replacement":false}]`, "")), 0600); err != nil {
+	f := nightsFixture(t, func(c *Config) { c.StorageObservationFile = path })
+	poolObservationFixture(t, f, path)
+	disks := []map[string]any{
+		poolTestDisk("SYSTEM0001", map[string]any{"children": []map[string]any{{"name": "sda1", "type": "part", "mountpoints": []string{"/"}}}}),
+		poolTestDisk("OLDLUKS001", map[string]any{"fstype": "crypto_LUKS", "uuid": "0a1b2c3d-0000-4000-8000-0123456789ab"}),
+	}
+	for i := range 8 {
+		disks = append(disks, poolTestDisk(fmt.Sprintf("FREE%04d", i), nil))
+	}
+	f.server.browser.diskObserver = fakeLsblk{lsblkJSON(t, disks...)}
+	spool := testsupport.TempDir(t)
+	if err := os.Chmod(spool, 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeLiveBrowserFixture(t, nightsFixture(t, func(c *Config) { c.StorageObservationFile = path }), manifest)
+	var err error
+	if f.server.browser.poolSpool, err = newPoolHandoff(spool, "/mnt/pool"); err != nil {
+		t.Fatal(err)
+	}
+	writeLiveBrowserFixture(t, f, manifest)
 }

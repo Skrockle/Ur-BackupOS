@@ -1007,5 +1007,21 @@
   "Neu gespeichert": "Newly stored",
   "neu gespeichert": "newly stored",
   "Dauer": "Duration",
-  "Größe und Dauer unbekannt": "size and duration unknown"
+  "Größe und Dauer unbekannt": "size and duration unknown",
+  "Platz": "Slot",
+  "Belegt": "Used",
+  "belegt": "used",
+  "frei": "free",
+  "Poolprüfung": "Pool check",
+  "Geprüft am": "Checked at",
+  "Zusammen": "Total",
+  "Anteil": "Share",
+  "Übrige": "Other",
+  "Pool einrichten": "Set up pool",
+  "Platten": "Disks",
+  "Platte": "Disk",
+  "Keine Angaben zu Platten.": "Nothing known about the disks.",
+  "Belegung nach Rechner": "Usage by computer",
+  "Einzeln stehen nur Rechner, deren Buckets kein anderer Rechner benutzt.": "Only computers whose buckets no other computer uses are listed on their own.",
+  "So viele Platten dürfen gleichzeitig ausfallen, ohne dass Daten verloren gehen. Der Speicher hat den Wert bestätigt.": "This many disks may fail at the same time without losing data. The storage has confirmed the value."
 }
