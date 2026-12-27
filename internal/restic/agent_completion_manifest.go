@@ -2,6 +2,7 @@ package restic
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"ur-backupos/internal/sourcemanifest"
@@ -78,7 +79,7 @@ func (v *AgentCompletion) compareManifest(operation context.Context, c state.Cla
 		return err
 	}
 	if sourcemanifest.Compare(expected, actual) != nil {
-		return ErrIdentity
+		return fmt.Errorf("%w: %w", ErrNotCompleted, ErrIdentity)
 	}
 	if !current() {
 		return ErrUnavailable

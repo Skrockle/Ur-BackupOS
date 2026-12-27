@@ -111,3 +111,43 @@ func TestBackendsQueueBeyondTheTransferBudget(t *testing.T) {
 		}
 	}
 }
+
+// With Admit the gateway asks for every request, and a refused one never
+// reaches the repository.
+func TestBackendsServeOnlyTheAdmittedExecution(t *testing.T) {
+	reached, running := 0, 0
+	g, e := NewBackends([]Backend{{Binding: Binding{SourceID: "source", RepositoryID: "repo"}, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		reached++
+		if running != 1 || r.Header.Get(ExecutionHeader) != "" {
+			t.Error("request not counted, or execution passed on")
+		}
+	})}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer g.Close()
+	g.Admit = func(name string, b Binding, execution string) (func(), bool) {
+		if name != agent().ID || b.RepositoryID != "repo" || execution != "current" {
+			return nil, false
+		}
+		running++
+		return func() { running-- }, true
+	}
+	for _, c := range []struct {
+		executions []string
+		code       int
+	}{{nil, 403}, {[]string{"old"}, 403}, {[]string{"current", "current"}, 403}, {[]string{"current"}, 200}} {
+		r := httptest.NewRequest("GET", Prefix+"repo/config", nil)
+		for _, execution := range c.executions {
+			r.Header.Add(ExecutionHeader, execution)
+		}
+		w := httptest.NewRecorder()
+		g.ServeAgent(w, r, agent())
+		if w.Code != c.code || running != 0 {
+			t.Error(c.executions, w.Code, running)
+		}
+	}
+	if reached != 1 {
+		t.Fatal("refused execution reached the repository", reached)
+	}
+}

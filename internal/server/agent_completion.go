@@ -43,6 +43,9 @@ type agentCompletionService struct {
 	err                    error
 	closed                 bool
 	poll, operation, lease time.Duration
+	// shutOut closes the repository to an execution and reports whether none
+	// of its requests is running. Nil keeps an incomplete backup fenced.
+	shutOut func(execution string) bool
 }
 
 func validAgentCompletionLimits(c AgentCompletionJobs) bool {
@@ -150,11 +153,16 @@ func (s *agentCompletionService) complete(ctx context.Context, candidate state.A
 	joinRenewal := s.renewWhile(operation, c, cancel)
 	verified, err := s.verifier.VerifyCompletion(operation, c)
 	joinRenewal()
+	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelPersist()
+	if errors.Is(err, native.ErrNotCompleted) && s.shutOut != nil && s.shutOut(c.ExecutionID) {
+		// Read completely and not the full backup: never a success, try again.
+		_ = s.store.ResolveAgentInterrupted(persist, c, time.Now().UTC(), true)
+		return
+	}
 	if err != nil {
 		return
 	}
-	persist, cancelPersist := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancelPersist()
 	outcome := state.Outcome{JobID: c.ID, ExecutionID: c.ExecutionID, Status: state.Committed, Reference: verified.Data.SnapshotID, Quiescent: true}
 	if verified.Data.Stats.Known() {
 		outcome.Stats = &verified.Data.Stats

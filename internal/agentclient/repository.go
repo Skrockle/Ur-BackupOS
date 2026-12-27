@@ -15,7 +15,9 @@ import (
 // Repository forwards native object requests to exactly the bound repository
 // of the controller, authenticated only by the agent's client certificate. The
 // controller decides every route; the local process sees no address and no key.
-func (c *Client) Repository() http.Handler {
+// Every request names the execution, because the controller serves only the one
+// that currently holds the job.
+func (c *Client) Repository(execution string) http.Handler {
 	origin, err := url.Parse(c.origin)
 	if err != nil {
 		return http.NotFoundHandler()
@@ -30,6 +32,7 @@ func (c *Client) Repository() http.Handler {
 					p.Out.Header.Set(name, value)
 				}
 			}
+			p.Out.Header.Set(restgateway.ExecutionHeader, execution)
 			p.Out.Header.Set("User-Agent", "Ur-BackupOS-agent")
 			p.Out.Trailer = nil
 		},

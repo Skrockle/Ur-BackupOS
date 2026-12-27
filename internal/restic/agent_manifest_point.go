@@ -2,6 +2,7 @@ package restic
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"path"
@@ -65,6 +66,9 @@ func findManifestPoint(instance string, b Binding, job, execution string, points
 		}
 		matches++
 		found = point
+	}
+	if matches == 0 {
+		return VerifiedAgentSnapshot{}, Snapshot{}, fmt.Errorf("%w: %w", ErrNotCompleted, ErrUncertain)
 	}
 	if matches != 1 || raw[found.ID] == "" {
 		return VerifiedAgentSnapshot{}, Snapshot{}, ErrUncertain

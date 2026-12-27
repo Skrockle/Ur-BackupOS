@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -17,6 +18,11 @@ import (
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/state"
 )
+
+// ErrNotCompleted says that the repository was read and does not hold the
+// complete backup of this execution: a point is missing or its contents differ
+// from the list of the computer. Every other error leaves that open.
+var ErrNotCompleted = errors.New("no complete backup of this execution")
 
 // VerifiedAgentSnapshot is the independently verified native snapshot identity
 // of one completed agent job execution. It is an observation, never a durable
@@ -71,6 +77,9 @@ func verifyAgentSnapshot(instance string, b Binding, job, execution string, poin
 		}
 		matches++
 		verified.SnapshotID, verified.Stats = point.ID, point.stats()
+	}
+	if matches == 0 {
+		return outcome, fmt.Errorf("%w: %w", ErrNotCompleted, ErrUncertain)
 	}
 	if matches != 1 {
 		return outcome, ErrUncertain
@@ -292,6 +301,9 @@ func (v *AgentCompletion) withPassword(ctx context.Context, c state.Claim, b Bin
 	})
 	if err == nil {
 		return nil
+	}
+	if errors.Is(componentErr, ErrNotCompleted) {
+		return componentErr
 	}
 	for _, allowed := range []error{ErrProtocol, ErrEngine, ErrIdentity, ErrUnavailable, ErrStartWindow, ErrUncertain} {
 		if errors.Is(componentErr, allowed) {

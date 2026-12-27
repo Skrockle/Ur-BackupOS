@@ -236,7 +236,7 @@ func testServerCompletion(t *testing.T, manifest bool, pool *s3AdapterlaufEnv) {
 		RuntimeDir:     f.directory,
 	}
 	if pool != nil {
-		launcher.Remote, launcher.RemoteConfigSHA256 = client.Repository(), configDigest
+		launcher.Remote, launcher.RemoteConfigSHA256 = client.Repository, configDigest
 	}
 	runner, e := agentrun.New(agentrun.Config{
 		Poll: client.Poll,
