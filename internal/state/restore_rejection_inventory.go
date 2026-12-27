@@ -17,7 +17,7 @@ func (s *Store) RestoreRejectionInventory(ctx context.Context) ([]RejectionEvide
 		if err := validateRestoreRejections(ctx, tx); err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, "SELECT e.job_id,j.policy_id,e.execution_id,e.proof_digest FROM restore_rejections e JOIN jobs j ON j.id=e.job_id ORDER BY e.job_id LIMIT 4097")
+		rows, err := tx.QueryContext(ctx, "SELECT e.job_id,j.policy_id,e.execution_id,e.proof_digest FROM restore_rejections e JOIN jobs j ON j.id=e.job_id ORDER BY e.job_id LIMIT ?", maxJobs+1)
 		if err != nil {
 			return err
 		}
@@ -28,7 +28,7 @@ func (s *Store) RestoreRejectionInventory(ctx context.Context) ([]RejectionEvide
 				return err
 			}
 			result = append(result, e)
-			if len(result) > maxObjects {
+			if len(result) > maxJobs {
 				return errRejectionEvidence
 			}
 		}

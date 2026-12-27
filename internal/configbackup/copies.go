@@ -24,8 +24,12 @@ const (
 
 	recentCopies = 10
 	poolDays     = 30
-	// maxCopies is what all copies in one place may take, far less than a pool.
-	maxCopies = 1 << 30
+	// What all copies in one place may take. A copy is about a third of the
+	// state database plus 6 MiB for each launcher: 45 MiB after ten years with
+	// eight computers. Both limits still hold the full number of
+	// copies of a database of 240 MiB.
+	maxOnDevice = 1 << 30
+	maxInPool   = 4 << 30
 )
 
 type CopyRequest struct {
@@ -72,7 +76,7 @@ func CopyTime(name string) (time.Time, bool) {
 
 // Surplus names the copies that may go: all but the ten newest and, in the
 // pool, the last one of each of thirty days. Together they stay below
-// maxCopies; the newest is never named.
+// the limit of their place; the newest is never named.
 func Surplus(copies []Copy, inPool bool) (out []string) {
 	names, size := make([]string, 0, len(copies)), map[string]int64{}
 	for _, c := range copies {
@@ -83,13 +87,17 @@ func Surplus(copies []Copy, inPool bool) (out []string) {
 	}
 	slices.Sort(names)
 	slices.Reverse(names)
+	limit := int64(maxOnDevice)
+	if inPool {
+		limit = maxInPool
+	}
 	days, total := map[string]bool{}, int64(0)
 	for i, name := range names {
 		day := name[:8]
 		first := !days[day]
 		days[day] = true
 		wanted := i < recentCopies || inPool && first && len(days) <= poolDays
-		if wanted && (i == 0 || total+size[name] <= maxCopies) {
+		if wanted && (i == 0 || total+size[name] <= limit) {
 			total += size[name]
 			continue
 		}

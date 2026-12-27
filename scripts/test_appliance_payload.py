@@ -10,6 +10,7 @@ import unittest
 import appliance_payload as ap
 
 FAKE_GO = """#!/bin/sh
+[ "$GOTOOLCHAIN" = go1.99.7 ] || exit 1
 # Ersatz fuer "go build ... -o <ziel> ./cmd/<name>": schreibt den Namen als Inhalt.
 while [ $# -gt 0 ]; do
   case "$1" in -o) out=$2; shift;; ./cmd/*) name=${1#./cmd/};; esac
@@ -30,6 +31,8 @@ class PayloadTest(unittest.TestCase):
         self.repo = os.path.join(self.tmp, "repo")
         backends = os.path.join(self.repo, "deploy", "backends")
         os.makedirs(backends)
+        with open(os.path.join(self.repo, ".go-version"), "w") as f:
+            f.write("1.99.7\n")
         self.restic = b"restic engine"
         self.rustfs = b"rustfs engine"
         with open(os.path.join(backends, "profiles.json"), "w") as f:

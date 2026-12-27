@@ -13,6 +13,7 @@ import (
 )
 
 func TestConfigurationAtomicPlanAuditQuotaAndRecovery(t *testing.T) {
+	lowLedgers(t)
 	s, _, _ := vaultFixture(t)
 	ctx := context.Background()
 	c := LocalVaultCaller()
@@ -69,7 +70,7 @@ func TestConfigurationAtomicPlanAuditQuotaAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i := len(events) + 1; i <= maxVaultEvents; i++ {
+	for i := len(events) + 1; i <= int(maxVaultEvents); i++ {
 		// Bounded synthetic insert, no credentials or real backend.
 		if _, err = fill.Exec("INSERT OR IGNORE INTO vault_events VALUES(?,1900000000,'local-admin','', '', 'browser.login',1)", i); err != nil {
 			t.Fatal(err)

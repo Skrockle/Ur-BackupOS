@@ -15,7 +15,8 @@ import (
 	"ur-backupos/internal/strictjson"
 )
 
-const maxOperations = 4096
+// maxOperations follows the number of jobs the state holds.
+const maxOperations = 65536
 
 var ErrUncertain = errors.New("native execution requires reconciliation")
 

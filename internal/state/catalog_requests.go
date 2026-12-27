@@ -111,7 +111,7 @@ func (s *Store) CatalogRequest(ctx context.Context, c VaultCaller, id string) (C
 	return out, nil
 }
 func validateCatalogRequests(ctx context.Context, db schemaReader) error {
-	rows, err := db.QueryContext(ctx, "SELECT j.id,b.kind,b.state,b.backend_ref FROM jobs j JOIN job_runs b ON b.job_id=j.id LEFT JOIN catalog_requests c ON c.job_id=j.id WHERE b.kind='catalog' OR c.job_id IS NOT NULL ORDER BY j.id LIMIT 4097")
+	rows, err := db.QueryContext(ctx, "SELECT j.id,b.kind,b.state,b.backend_ref FROM jobs j JOIN job_runs b ON b.job_id=j.id LEFT JOIN catalog_requests c ON c.job_id=j.id WHERE b.kind='catalog' OR c.job_id IS NOT NULL ORDER BY j.id LIMIT ?", maxJobs+1)
 	if err != nil {
 		return err
 	}
@@ -127,7 +127,7 @@ func validateCatalogRequests(ctx context.Context, db schemaReader) error {
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil || len(items) > maxObjects {
+	if err != nil || len(items) > maxJobs {
 		return errCatalogRequest
 	}
 	for _, v := range items {

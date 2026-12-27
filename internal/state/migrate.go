@@ -14,7 +14,7 @@ import (
 // verified BEFORE any migration transaction. A backup does not authorize work
 // against a backend until its real operations have been reconciled.
 func Migrate(ctx context.Context, dir, backup string) (result error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	canonical, err := canonicalDestination(dir)
 	if err != nil {
@@ -62,11 +62,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("vault schema migration rejected")
 		}
 	}
-	data, readErr := privatefs.ReadPrivate(filepath.Join(dest, "state.db"), maxDatabaseBytes)
-	if readErr != nil {
-		return readErr
-	}
 	if s.schema <= 4 {
+		data, readErr := privatefs.ReadPrivate(filepath.Join(dest, "state.db"), maxDatabaseBytes)
+		if readErr != nil {
+			return readErr
+		}
 		if err = migrateAuditTx(ctx, tx, snapshotHash(data)); err != nil {
 			return errors.New("audit schema migration rejected")
 		}
@@ -164,6 +164,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if s.schema <= 23 {
 		if err = migrateQuotaCauseTx(ctx, tx); err != nil {
 			return errors.New("quota cause schema migration rejected")
+		}
+	}
+	if s.schema <= 24 {
+		if err = migrateLedgersTx(ctx, tx); err != nil {
+			return errors.New("ledger schema migration rejected")
 		}
 	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {

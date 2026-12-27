@@ -198,6 +198,7 @@ func TestAgentSecretGrantBindsContextAndCommitsAuditBeforeDelivery(t *testing.T)
 }
 
 func TestAgentSecretDeniesLostAuthorityAndUnauditedDelivery(t *testing.T) {
+	lowLedgers(t)
 	for _, failure := range []string{"token", "lease", "dispatch", "epoch", "locks", "revoked", "scope", "corrupt-observation", "admission", "audit-full", "version", "restart"} {
 		t.Run(failure, func(t *testing.T) {
 			f := newAgentSecretFixture(t)

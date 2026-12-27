@@ -22,7 +22,7 @@ func TestIdentityDenialBecomesExternallyAcknowledgedEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.NoteIdentityDenial(ctx, time.Now().UTC()); err != nil {
+	if err := s.NoteIdentityDenial(ctx, Denied{}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	status, err := s.AuditStatus(ctx)
@@ -44,7 +44,7 @@ func TestIdentityDenialBecomesExternallyAcknowledgedEvent(t *testing.T) {
 			if e.Accepted {
 				t.Fatal("denial recorded as accepted")
 			}
-			if e.Subject != "" || e.JobID != "" {
+			if e.Subject != DeniedAccess || e.JobID != "" {
 				t.Fatal("denial event carries input values")
 			}
 			if e.Actor != "unverified" {
@@ -83,6 +83,7 @@ func TestIdentityDenialBecomesExternallyAcknowledgedEvent(t *testing.T) {
 }
 
 func TestDenialEventRespectsRecoveryGateAndCapacity(t *testing.T) {
+	lowLedgers(t)
 	s, _, _ := vaultFixture(t)
 	defer s.Close()
 	ctx := context.Background()
@@ -96,7 +97,7 @@ func TestDenialEventRespectsRecoveryGateAndCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.NoteIdentityDenial(ctx, time.Now().UTC()); err != nil {
+	if err := s.NoteIdentityDenial(ctx, Denied{}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	after, err := s.AuditStatus(ctx)
@@ -119,7 +120,7 @@ func TestDenialEventRespectsRecoveryGateAndCapacity(t *testing.T) {
 	if err := s.db.QueryRow("SELECT count,last_at FROM identity_denials WHERE id=1").Scan(&denied, &lastAt); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.NoteIdentityDenial(ctx, time.Now().UTC()); err == nil {
+	if err := s.NoteIdentityDenial(ctx, Denied{}, time.Now().UTC()); err == nil {
 		t.Fatal("full ledger must block the denial")
 	}
 	var blocked, blockedAt int64

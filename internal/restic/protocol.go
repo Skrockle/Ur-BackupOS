@@ -26,7 +26,11 @@ var ErrStartWindow = errors.New("native start window closed")
 const Version = nativeexec.ResticVersion
 const LinuxAMD64Digest = nativeexec.ResticLinuxAMD64Digest
 const maxOutput = 4 << 20
-const maxSnapshots = 4096
+
+// A backup leaves two snapshots, the data and its manifest. Ten years of daily
+// backups are 7300 of them with less than 1 KiB each in the list.
+const maxSnapshots = 16384
+const maxSnapshotOutput = 24 << 20
 
 func digestID(s string) bool {
 	if len(s) != 64 {
@@ -142,7 +146,7 @@ func (s Snapshot) isManifest() bool {
 }
 
 func parseSnapshots(data []byte) ([]Snapshot, error) {
-	if len(data) > maxOutput || strictjson.ValidateFields(data) != nil {
+	if len(data) > maxSnapshotOutput || strictjson.ValidateFields(data) != nil {
 		return nil, ErrProtocol
 	}
 	var out []Snapshot
@@ -163,7 +167,7 @@ func parseSnapshots(data []byte) ([]Snapshot, error) {
 // entry in the pinned engine's snapshots output: the native metadata object
 // identity for network repositories, where no local snapshot file exists.
 func snapshotRawDigests(data []byte) (map[string]string, error) {
-	if len(data) > maxOutput {
+	if len(data) > maxSnapshotOutput {
 		return nil, ErrProtocol
 	}
 	var raw []json.RawMessage

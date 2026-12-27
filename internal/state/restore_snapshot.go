@@ -25,7 +25,7 @@ import (
 // The operation is resumable: a crash between the two renames leaves
 // state.db.restore, which the next call completes before anything else.
 func RestoreSnapshot(ctx context.Context, dir, backup string, schema int) (result error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	if schema < 1 || schema > schemaVersion {
 		return errors.New("unsupported snapshot schema")

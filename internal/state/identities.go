@@ -17,9 +17,6 @@ import (
 )
 
 const maxIdentities = 256
-const maxIdentityCredentials = 1024
-const maxIdentityInvitations = 1024
-const maxIdentityEvents = 8192
 
 var errIdentity = errors.New("identity operation rejected")
 
@@ -93,17 +90,17 @@ func samePrincipal(a, b access.Principal) bool {
 }
 
 func addIdentityEvent(ctx context.Context, tx *sql.Tx, actor, subject, action string, now time.Time, revoking bool) error {
-	var count int
-	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM identity_events").Scan(&count); err != nil {
+	used, err := ledgerUsed(ctx, tx, "identity_events")
+	if err != nil {
 		return errIdentity
 	}
-	if count >= maxIdentityEvents {
+	if used >= maxIdentityEvents {
 		if revoking {
 			return nil
 		}
 		return errors.New("identity audit capacity reached")
 	}
-	_, err := tx.ExecContext(ctx, "INSERT INTO identity_events(occurred,actor,subject,action) VALUES(?,?,?,?)", now.Unix(), actor, subject, action)
+	_, err = tx.ExecContext(ctx, "INSERT INTO identity_events(occurred,actor,subject,action) VALUES(?,?,?,?)", now.Unix(), actor, subject, action)
 	return err
 }
 
@@ -204,7 +201,9 @@ func identityDenial(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	_, err := tx.ExecContext(ctx, "UPDATE identity_denials SET count=min(count+1,9223372036854775806),last_at=max(last_at,?) WHERE id=1", now.Unix())
 	return err
 }
-func (s *Store) NoteIdentityDenial(ctx context.Context, now time.Time) error {
+
+// NoteIdentityDenial counts a refused request and records it, see Denied.
+func (s *Store) NoteIdentityDenial(ctx context.Context, by Denied, now time.Time) error {
 	if !validTime(now) {
 		return errIdentity
 	}
@@ -219,7 +218,7 @@ func (s *Store) NoteIdentityDenial(ctx context.Context, now time.Time) error {
 		// The denial fact itself leaves the local counter as a bounded,
 		// sanitized change-ledger event that the independent witness
 		// acknowledges. No attempted input values are preserved.
-		return vaultEvent(ctx, tx, "", "", "", "identity.denied", false, now.UTC())
+		return noteDenialTx(ctx, tx, by, now)
 	})
 }
 
@@ -412,10 +411,32 @@ type IdentityAudit struct {
 	LastDenied  int64                `json:"last_denied"`
 }
 
+// IdentityAudit returns the newest entries, oldest first. IdentityAuditPage
+// reaches the earlier ones.
 func (s *Store) IdentityAudit(ctx context.Context) (IdentityAudit, error) {
+	out, _, err := s.IdentityAuditPage(ctx, AuditQuery{Limit: maxAuditRead})
+	slices.Reverse(out.Events)
+	return out, err
+}
+
+// IdentityAuditPage returns the selected entries, newest first, and how many
+// match in total.
+func (s *Store) IdentityAuditPage(ctx context.Context, q AuditQuery) (IdentityAudit, int, error) {
+	if !q.valid() {
+		return IdentityAudit{}, 0, errIdentity
+	}
+	total := 0
 	result := IdentityAudit{Events: []IdentityEvent{}, Revocations: []IdentityRevocation{}}
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT seq,occurred,actor,subject,action FROM identity_events ORDER BY seq LIMIT 8193")
+		before := q.Before
+		if before == 0 {
+			before = auditwire.MaxSequence + 1
+		}
+		const match = " FROM identity_events WHERE seq<? AND (?='' OR substr(subject,1,length(?))=?)"
+		if err := tx.QueryRowContext(ctx, "SELECT count(*)"+match, before, q.Prefix, q.Prefix, q.Prefix).Scan(&total); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT seq,occurred,actor,subject,action"+match+" ORDER BY seq DESC LIMIT ? OFFSET ?", before, q.Prefix, q.Prefix, q.Prefix, q.Limit, q.Skip)
 		if err != nil {
 			return err
 		}
@@ -431,7 +452,7 @@ func (s *Store) IdentityAudit(ctx context.Context) (IdentityAudit, error) {
 		if err != nil {
 			return err
 		}
-		if rowErr != nil || len(result.Events) > maxIdentityEvents {
+		if rowErr != nil {
 			return errIdentity
 		}
 		rows, err = tx.QueryContext(ctx, "SELECT id,revoked_at,revoked_by FROM identities WHERE state='revoked' ORDER BY id LIMIT 257")
@@ -456,9 +477,9 @@ func (s *Store) IdentityAudit(ctx context.Context) (IdentityAudit, error) {
 		return tx.QueryRowContext(ctx, "SELECT count,last_at FROM identity_denials WHERE id=1").Scan(&result.Denied, &result.LastDenied)
 	})
 	if err != nil {
-		return IdentityAudit{}, err
+		return IdentityAudit{}, 0, err
 	}
-	return result, nil
+	return result, total, nil
 }
 
 // CheckBootstrapBindings prevents static fallback from resurrecting a managed

@@ -289,6 +289,7 @@ func TestPoolDSTMidnightAndValidation(t *testing.T) {
 }
 
 func TestPoolRecoveryAuditQuotaAndWitness(t *testing.T) {
+	lowLedgers(t)
 	s, _, _ := vaultFixture(t)
 	ctx := context.Background()
 	p := testPool()
