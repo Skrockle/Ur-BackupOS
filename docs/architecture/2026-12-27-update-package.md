@@ -4,14 +4,14 @@
 
 - 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritte 1 und 2 des Entwurfs für Updates über zwei Systemslots.
 - REQ-OPS-001, REQ-OPS-002; SEC-018.
-- Noch nicht enthalten: der Helfer, der ein Paket auf dem Gerät annimmt, und die Seite. Kein Image nimmt bisher ein Update an.
+- Auf dem Gerät nimmt der [Update-Helfer](2026-12-27-update-helper.md) Pakete an. Die Seite folgt.
 
 ## Entscheidung
 
 - **Kernel je Slot:** Kernel und Startdateisystem heißen in jedem Slot fest `/boot/vmlinuz` und `/boot/initramfs.img`. grub.cfg gilt für beide Slots und nennt keine Version mehr. Geräte mit älterem Image werden neu installiert.
 - **Slot-Archiv** (`internal/slotimage`): tar mit gzip. Zuerst das Manifest, dann jeder Dateiinhalt genau einmal unter seiner SHA-256. Das Manifest nennt je Eintrag Pfad, Art, Rechte, Besitzer, Zeit, SELinux-Label, Capabilities, Größe und Prüfsumme. Erlaubt sind nur Verzeichnisse, Dateien und Links; Eltern stehen vor Kindern und sind immer Verzeichnisse. `etc/fstab` und `etc/machine-id` gehören dem Slot und fehlen im Archiv.
 - **Paket** (`internal/sysupdate`): tar mit Schlüsselkette, TUF-Metadaten und Slot-Archiv in fester Reihenfolge. Ein fremdes Paket scheitert so vor dem großen Teil. Signiert sind Version, Quellcommit, älteste zulässige Ausgangsversion, Zustandsschema, Prüfsummen von restic und RustFS sowie der Digest des Slot-Manifests.
-- **Schlüssel:** Hauptschlüssel und Freigabeschlüssel, beide Ed25519. Der Hauptschlüssel ersetzt nur den Freigabeschlüssel. Neue Wurzeln brauchen die Unterschrift der vorherigen; Lücken in der Kette werden abgelehnt. Wer den Freigabeschlüssel besitzt, entscheidet Justus; das Format passt für beide Wege.
+- **Schlüssel:** Hauptschlüssel und Freigabeschlüssel, beide Ed25519. Der Hauptschlüssel ersetzt nur den Freigabeschlüssel. Neue Wurzeln brauchen die Unterschrift der vorherigen; Lücken in der Kette werden abgelehnt. Justus hat entschieden, dass die CI unterschreibt; Format und Prüfung hängen nicht vom Ort ab.
 - **Laufzeiten:** Paket 180 Tage, Wurzel fünf Jahre. Danach wird abgelehnt.
 - **Annahme** (`Release.Accept`): nur neuere Versionen, nur ab der genannten Ausgangsversion, kein älteres Zustandsschema. Eine andere restic- oder RustFS-Version wird vorerst abgelehnt.
 - **Werkzeug** `urbackupos-sysrelease`, läuft nie auf dem Gerät: `init`, `replace-release-key`, `pack`, `sign`. Private Schlüssel liegen mit Passwort verschlüsselt (age, scrypt). `pack` verlangt denselben Quellcommit wie der Slot und lehnt einen Slot mit SSH-Schlüssel ab. `sign` läuft auch unter Windows und macOS.
@@ -37,4 +37,4 @@
 
 - Go-Tests: Hin- und Rückweg mit Rechten, setuid, Links und doppeltem Inhalt; wiederholbares Archiv; jede Art von Änderung am geschriebenen Slot; falscher Digest, zu groß, abgeschnitten, verändert, zusätzliche Einträge; Manifestregeln; fremder Schlüssel, Ablauf, Schlüsselwechsel, Lücke in der Kette; Annahmeregeln; Werkzeug mit falschem Passwort.
 - 27. Dezember 2026 auf der Build-VM: Image und Slot-Archiv gebaut (1681 MiB entpackt, 567 MiB gepackt). Das Image startet in qemu Slot A über `/boot/vmlinuz`, SELinux erzwingend, Server aktiv.
-- Offen: Schreiben von Slot B, Start daraus, Rückfall. Labels, Besitzer und Capabilities als root folgen mit dem Helfer.
+- Schreiben von Slot B, Start daraus und Rückfall: siehe [Update-Helfer](2026-12-27-update-helper.md).
