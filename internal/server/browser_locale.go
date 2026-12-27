@@ -13,8 +13,9 @@ const languageCookie = "__Host-urbackupos-language"
 const themeCookie = "__Host-urbackupos-theme"
 const paletteCookie = "__Host-urbackupos-palette"
 
-// browserPalettes lists the selectable color palettes; "slate" is the default.
-var browserPalettes = []string{"slate", "github", "vscode", "solarized", "nord", "dracula", "one", "gruvbox", "catppuccin", "tokyo"}
+// browserPalettes lists the selectable colors; "kobalt" is the default and also
+// replaces any color name a former version stored in the cookie.
+var browserPalettes = []string{"kobalt", "tanne", "pflaume", "graphit"}
 
 var browserEnglish = func() map[string]string {
 	data, err := browserAssets.ReadFile("web/messages.en.json")
@@ -92,7 +93,7 @@ func browserPalette(r *http.Request) string {
 	if value := presentationCookie(r, paletteCookie, browserPalettes...); value != "" {
 		return value
 	}
-	return "slate"
+	return "kobalt"
 }
 func (v browserView) Text(source string) string {
 	if v.Language == "en" {

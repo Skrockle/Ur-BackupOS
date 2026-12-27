@@ -41,12 +41,20 @@ document.querySelectorAll('[data-theme-choice]').forEach(button => {
   });
 });
 
-const palettes = ['slate', 'github', 'vscode', 'solarized', 'nord', 'dracula', 'one', 'gruvbox', 'catppuccin', 'tokyo'];
-document.querySelectorAll('[data-palette-choice]').forEach(select => {
-  select.addEventListener('change', () => {
-    if (!palettes.includes(select.value)) return;
-    preferenceCookie('__Host-urbackupos-palette', select.value);
-    document.documentElement.dataset.palette = select.value;
+document.querySelectorAll('[data-palette-choice]').forEach(button => {
+  button.addEventListener('click', () => {
+    const palette = button.dataset.paletteChoice;
+    if (!['kobalt', 'tanne', 'pflaume', 'graphit'].includes(palette)) return;
+    preferenceCookie('__Host-urbackupos-palette', palette);
+    document.documentElement.dataset.palette = palette;
+    document.querySelectorAll('[data-palette-choice]').forEach(choice => choice.setAttribute('aria-pressed', String(choice === button)));
+  });
+});
+// The appearance panel lies over the page: Escape or a click elsewhere closes it.
+document.querySelectorAll('.display-settings').forEach(panel => {
+  document.addEventListener('click', event => { if (!panel.contains(event.target)) panel.open = false; });
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && panel.open) { panel.open = false; panel.querySelector('summary').focus(); }
   });
 });
 
