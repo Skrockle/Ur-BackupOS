@@ -362,6 +362,33 @@ func TestNativeAgentPointProductRestore(t *testing.T) {
 		t.Fatalf("local runner claimed the agent policy backup job: %s attempt %d", queued.State, queued.Attempt)
 	}
 	must(finalStore.Close())
+	// A finished restore must not block the next start: the recovery inventory
+	// verifies the historical execution without a live claim.
+	restarted, e := server.New(cfg)
+	must(e)
+	restartListener, e := net.Listen("tcp", cfg.Listen)
+	must(e)
+	restartCtx, stopRestarted := context.WithCancel(ctx)
+	restartDone := make(chan error, 1)
+	go func() { restartDone <- restarted.Serve(restartCtx, restartListener) }()
+	reachable := false
+	for until := time.Now().Add(20 * time.Second); time.Now().Before(until) && !reachable; {
+		select {
+		case err := <-restartDone:
+			stopRestarted()
+			t.Fatal("server did not restart after a finished restore: ", err)
+		default:
+		}
+		if response, err := clientHTTP.Get(origin + "/api/v1/jobs/agent-point-restore"); err == nil {
+			response.Body.Close()
+			reachable = response.StatusCode == http.StatusOK
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	stopRestarted()
+	if err := <-restartDone; err != nil || !reachable {
+		t.Fatal("restarted server", reachable, err)
+	}
 	restoredRoot := filepath.Join(restoreParent, "restore-"+restored.ExecutionID)
 	metadata.check(t, restoredRoot)
 	if _, err := os.Lstat(f.plan.Profile.Root); !os.IsNotExist(err) {

@@ -285,6 +285,41 @@ func (a *Adapter) withPasswordBefore(ctx context.Context, c state.Claim, b Bindi
 	return ErrUnavailable
 }
 
+// withRecoveryPassword releases the repository password to the local owner for
+// the read-only startup inventory of a restore-only binding. It only exists
+// before recovery finished and only for an execution without a live claim; it
+// grants no start, target or commit authority. The vault audits the release.
+func (a *Adapter) withRecoveryPassword(ctx context.Context, c state.Claim, b Binding, consume func([]byte, *s3Credentials) error) error {
+	a.mu.Lock()
+	recovering := !a.recovered && !a.closed && len(a.active) == 0
+	a.mu.Unlock()
+	if !recovering || c.Kind != "restore" || c.Token != "" || c.PolicyID != b.PolicyID || !b.RestoreOnly || networkRepository(b) {
+		return ErrUnavailable
+	}
+	var componentErr error
+	err := a.config.Store.UseOwnerSecret(ctx, b.Password, a.config.VaultIdentity, func(reader io.Reader) error {
+		password, e := io.ReadAll(io.LimitReader(reader, 1025))
+		defer clear(password)
+		if e != nil || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") {
+			componentErr = ErrUnavailable
+			return componentErr
+		}
+		if componentErr = a.engine.identityBefore(ctx, b, password, nil, time.Time{}); componentErr == nil {
+			componentErr = consume(password, nil)
+		}
+		return componentErr
+	})
+	if err == nil {
+		return nil
+	}
+	for _, allowed := range []error{ErrProtocol, ErrEngine, ErrIdentity, ErrUnavailable, ErrUncertain} {
+		if errors.Is(componentErr, allowed) {
+			return allowed
+		}
+	}
+	return ErrUnavailable
+}
+
 // maxS3CredentialBytes bounds one S3 credential value: the S3 specification
 // allows at most 128 characters per access/secret key.
 const maxS3CredentialBytes = 128
