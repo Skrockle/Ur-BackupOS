@@ -1303,5 +1303,6 @@
   "Fehlgeschlagene Aufträge mit Ursache": "Failed jobs with a cause",
   "Warnungen und Fehler der letzten 7 Tage": "Warnings and errors of the last 7 days",
   "Das Diagnosepaket benötigt Administratorrechte.": "The diagnostics package requires administrator rights.",
-  "Dieses Paket gibt es nicht mehr. Bitte neu erstellen.": "This package no longer exists. Please create it again."
+  "Dieses Paket gibt es nicht mehr. Bitte neu erstellen.": "This package no longer exists. Please create it again.",
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
 }

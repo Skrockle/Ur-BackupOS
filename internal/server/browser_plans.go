@@ -52,6 +52,8 @@ func planReasonText(v browserView, reason PlanReason) string {
 		return v.Text("Passt nicht zum gespeicherten Plan")
 	case PlanTooMany:
 		return v.Text("Mehr als acht Pläne")
+	case PlanDirectory:
+		return v.Text("Wiederherstellungsordner nicht wiedererkannt")
 	case PlanUnreadable:
 		return v.Text("Planverzeichnis nicht lesbar")
 	}

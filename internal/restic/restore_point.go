@@ -129,12 +129,21 @@ func (a *Adapter) nativePointDigest(ctx context.Context, b Binding, job state.Cl
 		}
 		return op.Result.SnapshotDigest, nil
 	}
-	instance, policy, id, execution, err := executionFromTags(point.Tags)
-	if err != nil || instance != a.manifest.Instance || policy != b.PolicyID || id != job.ID || execution != job.ExecutionID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath {
+	raw, err := a.rawDigestsFor(ctx, b, password, creds)
+	if err != nil {
 		return "", ErrUncertain
 	}
-	raw, err := a.rawDigestsFor(ctx, b, password, creds)
-	if err != nil || raw[point.ID] == "" {
+	return a.agentPointDigest(b, job, point, raw)
+}
+
+// agentPointDigest attributes one point of an agent-executed policy to exactly
+// its succeeded job and returns its raw digest.
+func (a *Adapter) agentPointDigest(b Binding, job state.Claim, point Snapshot, raw map[string]string) (string, error) {
+	if !b.RestoreOnly || job.Kind != "backup" || job.State != "succeeded" || job.PolicyID != b.PolicyID || job.Reference != point.ID {
+		return "", ErrUncertain
+	}
+	instance, policy, id, execution, err := executionFromTags(point.Tags)
+	if err != nil || instance != a.manifest.Instance || policy != b.PolicyID || id != job.ID || execution != job.ExecutionID || point.Hostname != b.SourceID || len(point.Paths) != 1 || point.Paths[0] != b.SourcePath || raw[point.ID] == "" {
 		return "", ErrUncertain
 	}
 	return raw[point.ID], nil
@@ -145,7 +154,7 @@ func (a *Adapter) nativePointDigest(ctx context.Context, b Binding, job state.Cl
 // restore-only binding reads the point again, under its current claim or, for
 // the startup inventory of unclaimed executions, under the local owner. A
 // missing or foreign point can never be reconstructed from journal alone.
-func (a *Adapter) restorePointDigest(ctx context.Context, c state.Claim, b Binding, job state.Claim, request state.RestoreRequest) (string, error) {
+func (a *Adapter) restorePointDigest(ctx context.Context, c state.Claim, b Binding, job state.Claim, request state.RestoreRequest, startup *startupPoints) (string, error) {
 	if !b.RestoreOnly {
 		op, err := readOperation(a.config.RuntimeDirectory, b, a.manifest.Instance, job.ExecutionID)
 		if err != nil || op == nil || op.Result == nil || op.Result.Status != "committed" || op.Result.SnapshotID != request.PointReference || !sameRequest(op.Request, makeRequest(a.manifest.Instance, b, job)) {
@@ -153,14 +162,22 @@ func (a *Adapter) restorePointDigest(ctx context.Context, c state.Claim, b Bindi
 		}
 		return op.Result.SnapshotDigest, nil
 	}
-	var digest string
-	read := a.withPassword
 	if c.Token == "" {
 		// Startup inventory: a finished or fenced execution holds no claim, so
 		// the vault never releases a job secret for it.
-		read = a.withRecoveryPassword
+		found, err := startup.inventory(ctx, c, b)
+		if err != nil {
+			return "", err
+		}
+		for _, point := range found.points {
+			if point.ID == request.PointReference {
+				return a.agentPointDigest(b, job, point, found.raw)
+			}
+		}
+		return "", ErrUncertain
 	}
-	err := read(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+	var digest string
+	err := a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
 		point, e := a.qualifyNativePoint(ctx, b, request.PointReference, job, password, creds)
 		if e != nil {
 			return e
