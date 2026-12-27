@@ -96,7 +96,9 @@ func TestSpecialModesOfAnotherOwnerAreClearedAndCounted(t *testing.T) {
 	}
 	root, c := targetCatalogFixture(t)
 	foreignOwner(c, true)
-	perm := uint32(c.Entries["file"].Mode.Perm())
+	perm, mode, file := uint32(0o750), os.FileMode(0o750), c.Entries["file"]
+	file.Mode = &mode
+	c.Entries["file"] = file
 	c.addSpecial("file", 0o6000)
 	chmod(root, "file", perm|0o6000)
 	if _, err := inspectRestoreTarget(ctx, root, c); err != nil {
@@ -108,6 +110,21 @@ func TestSpecialModesOfAnotherOwnerAreClearedAndCounted(t *testing.T) {
 	// A repeated check after a restart finds them cleared already.
 	if _, err := inspectRestoreTarget(ctx, root, c); err != nil {
 		t.Fatal(err)
+	}
+	// The service may not set the bits at all (RestrictSUIDSGID): the engine
+	// then leaves the mode it created the file with. No other mode is repaired.
+	chmod(root, "file", 0o600)
+	if _, err := inspectRestoreTarget(ctx, root, c); err != nil || bits(root, "file") != perm {
+		t.Fatalf("%v %o", err, bits(root, "file"))
+	}
+	chmod(root, "file", 0o640)
+	if _, err := inspectRestoreTarget(ctx, root, c); err == nil || bits(root, "file") != 0o640 {
+		t.Fatal("foreign mode accepted or repaired", err)
+	}
+	c.Special = nil
+	chmod(root, "file", 0o600)
+	if _, err := inspectRestoreTarget(ctx, root, c); err == nil || bits(root, "file") != 0o600 {
+		t.Fatal("mode of an ordinary file repaired", err)
 	}
 	// Bits that were not saved are a deviation and are not repaired.
 	c.Special = map[string]uint32{"file": 0o2000}

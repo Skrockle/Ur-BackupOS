@@ -163,8 +163,9 @@ func restoreFileGroup(name string, node nativeTreeNode) string {
 
 // clearSpecialModes removes the saved setuid, setgid and sticky bits from the
 // target. They were given for the saved owner; the files now belong to the
-// service user, and a program must not run with its rights. Every other
-// deviation of the mode is left to the inspection that follows.
+// service user, and a program must not run with its rights. Where the service
+// may not set these bits, the engine leaves such an entry with the mode it was
+// created with. Every other mode is a deviation.
 func clearSpecialModes(ctx context.Context, root *os.Root, c *restoreCatalog) error {
 	if !c.ServiceOwner {
 		if len(c.Special) != 0 {
@@ -187,7 +188,11 @@ func clearSpecialModes(ctx context.Context, root *os.Root, c *restoreCatalog) er
 		var st unix.Stat_t
 		err = unix.Fstat(int(f.Fd()), &st)
 		mode := uint32(node.Mode.Perm())
-		if err != nil || !restoredOwner(st, *node.UID, *node.GID, true) || st.Mode&0o7777&^bits != mode {
+		created := uint32(0o600)
+		if node.Type == "dir" {
+			created = 0o700
+		}
+		if err != nil || !restoredOwner(st, *node.UID, *node.GID, true) || st.Mode&0o7777&^bits != mode && st.Mode&0o7777 != created {
 			f.Close()
 			return ErrIdentity
 		}
