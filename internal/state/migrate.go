@@ -27,57 +27,13 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 	if dest == canonical || strings.HasPrefix(dest, canonical+string(filepath.Separator)) {
 		return errors.New("migration backup must be outside state directory")
 	}
-	s, err := openVersion(ctx, canonical, false, 18)
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 17)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 16)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 15)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 14)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 13)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 12)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 11)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 10)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 9)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 8)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 7)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 6)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 5)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 4)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 3)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 2)
-	}
-	if err != nil {
-		s, err = openVersion(ctx, canonical, false, 1)
+	// Try every earlier released schema, newest first, so that a new schema
+	// version can never be left without its upgrade path.
+	var s *Store
+	for version := schemaVersion - 1; version >= 1; version-- {
+		if s, err = openVersion(ctx, canonical, false, version); err == nil {
+			break
+		}
 	}
 	if err != nil {
 		return err

@@ -142,7 +142,8 @@ func (a *Adapter) nativePointDigest(ctx context.Context, b Binding, job state.Cl
 
 // restorePointDigest resolves the committed point digest for historical
 // re-verification (restart, rejection). The local journal path is unchanged; a
-// restore-only binding reads the point again under its own current claim, so a
+// restore-only binding reads the point again, under its current claim or, for
+// the startup inventory of unclaimed executions, under the local owner. A
 // missing or foreign point can never be reconstructed from journal alone.
 func (a *Adapter) restorePointDigest(ctx context.Context, c state.Claim, b Binding, job state.Claim, request state.RestoreRequest) (string, error) {
 	if !b.RestoreOnly {
@@ -153,7 +154,13 @@ func (a *Adapter) restorePointDigest(ctx context.Context, c state.Claim, b Bindi
 		return op.Result.SnapshotDigest, nil
 	}
 	var digest string
-	err := a.withPassword(ctx, c, b, func(password []byte, creds *s3Credentials) error {
+	read := a.withPassword
+	if c.Token == "" {
+		// Startup inventory: a finished or fenced execution holds no claim, so
+		// the vault never releases a job secret for it.
+		read = a.withRecoveryPassword
+	}
+	err := read(ctx, c, b, func(password []byte, creds *s3Credentials) error {
 		point, e := a.qualifyNativePoint(ctx, b, request.PointReference, job, password, creds)
 		if e != nil {
 			return e
