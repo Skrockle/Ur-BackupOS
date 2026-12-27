@@ -112,6 +112,10 @@ func (o options) pack(ctx context.Context, out io.Writer) error {
 	if build := buildinfo.Current("urbackupos-sysrelease"); build.Modified || build.Commit != system.Commit {
 		return errors.New("this tool was built from another source than the slot")
 	}
+	// A lab image with an SSH key must never become an update for anyone else.
+	if _, err = os.Lstat(filepath.Join(o.slot, "root/.ssh/authorized_keys")); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("slot contains a lab access key")
+	}
 	if err = os.Mkdir(o.out, 0o755); err != nil {
 		return err
 	}
