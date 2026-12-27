@@ -146,8 +146,11 @@ func enqueueTx(ctx context.Context, tx *sql.Tx, v Job) error {
 		return errors.New("read existing job")
 	}
 	var count int
-	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs").Scan(&count); err != nil || count >= maxObjects {
+	if err = tx.QueryRowContext(ctx, "SELECT count(*) FROM jobs").Scan(&count); err != nil || count >= maxJobs {
 		return errors.New("job capacity reached")
+	}
+	if err = fileRoom(ctx, tx); err != nil {
+		return err
 	}
 	var primary string
 	if err = tx.QueryRowContext(ctx, "SELECT target_id FROM policies WHERE id=?", v.PolicyID).Scan(&primary); err != nil {
@@ -626,7 +629,7 @@ func validateJobs(ctx context.Context, db schemaReader) error {
 func (s *Store) Inventory(ctx context.Context) ([]Claim, error) {
 	var result []Claim
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON j.id=r.job_id ORDER BY j.id LIMIT 4096")
+		rows, err := tx.QueryContext(ctx, "SELECT "+claimColumns+" FROM jobs j JOIN job_runs r ON j.id=r.job_id ORDER BY j.id LIMIT ?", maxJobs)
 		if err != nil {
 			return err
 		}

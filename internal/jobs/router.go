@@ -137,11 +137,14 @@ func (r *Router) ClaimScope() state.ClaimScope {
 	return scope
 }
 
+// maxInventory is the number of jobs the state holds.
+const maxInventory = 65536
+
 // Recover can run once. A partial failure cannot be retried on the same router;
 // already recovered children must not be mistaken for a globally safe inventory.
 // A child that returns ErrPlanFenced keeps only its own policies closed.
 func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
-	if !r.phase.CompareAndSwap(0, 1) || len(inventory) > 4096 {
+	if !r.phase.CompareAndSwap(0, 1) || len(inventory) > maxInventory {
 		return ErrRouting
 	}
 	if err := ctx.Err(); err != nil {

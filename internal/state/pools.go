@@ -131,7 +131,7 @@ func validatePools(ctx context.Context, db schemaReader) error {
 	if err != nil {
 		return err
 	}
-	rows, err := db.QueryContext(ctx, "SELECT pool_id,day,opens,closes FROM pool_runs LIMIT 4097")
+	rows, err := db.QueryContext(ctx, "SELECT pool_id,day,opens,closes FROM pool_runs LIMIT ?", maxJobs+1)
 	if err != nil {
 		return err
 	}
@@ -159,7 +159,7 @@ func validatePools(ctx context.Context, db schemaReader) error {
 	}
 	endErr := rows.Err()
 	rows.Close()
-	if err != nil || endErr != nil || count > maxObjects {
+	if err != nil || endErr != nil || count > maxJobs {
 		return errors.New("invalid pool run inventory")
 	}
 	var n int
@@ -171,7 +171,7 @@ func validatePools(ctx context.Context, db schemaReader) error {
 			return errors.New("invalid pool job linkage")
 		}
 	}
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM pool_runs").Scan(&n); err != nil || n > maxObjects {
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM pool_runs").Scan(&n); err != nil || n > maxJobs {
 		return errors.New("pool run capacity exceeded")
 	}
 	return nil
@@ -246,7 +246,7 @@ func ensurePoolRun(ctx context.Context, tx *sql.Tx, p JobPool, w PoolWindow) err
 	if count != 0 {
 		return nil
 	}
-	if tx.QueryRowContext(ctx, "SELECT count(*) FROM pool_runs").Scan(&count) != nil || count >= maxObjects {
+	if tx.QueryRowContext(ctx, "SELECT count(*) FROM pool_runs").Scan(&count) != nil || count >= maxJobs {
 		return errors.New("pool run quota reached")
 	}
 	_, err := tx.ExecContext(ctx, "INSERT INTO pool_runs(pool_id,day,opens,closes) VALUES(?,?,?,?)", p.ID, w.Day, w.Start.UnixNano(), w.End.UnixNano())

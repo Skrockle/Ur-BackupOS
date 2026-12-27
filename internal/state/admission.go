@@ -72,7 +72,7 @@ func deleteAdmission(ctx context.Context, tx *sql.Tx, c Claim) error {
 }
 func validateAdmissions(ctx context.Context, db schemaReader) error {
 	var count, expected int
-	if db.QueryRowContext(ctx, "SELECT count(*) FROM execution_admissions").Scan(&count) != nil || count > maxObjects {
+	if db.QueryRowContext(ctx, "SELECT count(*) FROM execution_admissions").Scan(&count) != nil || count > maxJobs {
 		return errAdmission
 	}
 	if db.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE execution_id!=''").Scan(&expected) != nil || count != expected {

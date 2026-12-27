@@ -9,8 +9,8 @@ import (
 )
 
 func validateIdentities(ctx context.Context, db schemaReader) error {
-	for table, limit := range map[string]int{"identities": maxIdentities, "identity_sources": maxIdentities * 64, "identity_repositories": maxIdentities * 64, "identity_credentials": maxIdentityCredentials, "identity_invitations": maxIdentityInvitations, "identity_events": maxIdentityEvents, "identity_denials": 1} {
-		var count int
+	for table, limit := range map[string]int64{"identities": maxIdentities, "identity_sources": maxIdentities * 64, "identity_repositories": maxIdentities * 64, "identity_credentials": int64(maxIdentityCredentials), "identity_invitations": int64(maxIdentityInvitations), "identity_events": maxIdentityEvents, "identity_denials": 1} {
+		var count int64
 		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil || count > limit {
 			return errors.New("identity object limit exceeded")
 		}
