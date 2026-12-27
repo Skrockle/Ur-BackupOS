@@ -1,4 +1,5 @@
-{{define "agents"}}
+{{define "agents"}}{{if .Agents.Computers}}{{template "computers" .}}{{else}}
+{{if .Agents.CanSetup}}<div class="page-tools"><a class="button" href="/admin/agents/setup">{{$.Text "Rechner einrichten"}}</a></div>{{end}}
 {{if .Agents.Token}}<section class="panel" aria-labelledby="ag-token"><div class="h-info"><h2 id="ag-token">{{$.Text "Einmal-Token"}}</h2>{{template "info" ($.Text "Das Token gilt zehn Minuten, nur einmal und nur für das eingetragene Zertifikat. Es wird nur jetzt angezeigt.")}}</div>
 <dl class="detail-facts"><div><dt>{{$.Text "Identität"}}</dt><dd>{{.Agents.ID}}</dd></div><div><dt>{{$.Text "Gültig bis"}}</dt><dd>{{.Agents.Expiry}}</dd></div><div><dt>{{$.Text "Token"}}</dt><dd><code>{{.Agents.Token}}</code></dd></div></dl>
 <div class="field"><label for="ag-cmd">{{$.Text "Aufnahme vom Agenten-Rechner"}}</label><textarea id="ag-cmd" rows="4" readonly>{{.Agents.Command}}</textarea></div>
@@ -15,4 +16,4 @@
 <thead><tr><th scope="col">{{$.Text "Identität"}}</th><th scope="col">{{$.Text "Quelle"}}</th><th scope="col">{{$.Text "Sicherungsziel"}}</th><th scope="col">{{$.Text "Zustand"}}</th></tr></thead>
 <tbody>{{range .Agents.Agents}}<tr><td>{{.ID}}</td><td>{{.Source}}</td><td>{{.Target}}</td><td>{{.State}}</td></tr>{{end}}</tbody></table></div></section>{{end}}
 {{if .Agents.Plans}}{{template "agent-plans" .}}{{end}}
-{{end}}
+{{end}}{{end}}

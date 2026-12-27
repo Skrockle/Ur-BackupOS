@@ -74,6 +74,8 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "scope", "networks"}
 	case "/admin/agents/connect":
 		return []string{"csrf", "source", "target", "certificate"}
+	case "/admin/agents/setup":
+		return []string{"csrf", "name", "request", "path", "retention", "quota", "unit", "time", "zone"}
 	case "/admin/setup/firewall/confirm":
 		return []string{"csrf"}
 	case "/admin/targets/quota":
@@ -142,7 +144,7 @@ func configFields(section string, snapshot state.Snapshot) *browserConfiguration
 		for _, t := range snapshot.Targets {
 			target.Options = append(target.Options, browserOption{t.ID, t.ID})
 		}
-		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Hint: "Ein täglicher Plan berücksichtigt auch den letzten fälligen Termin. Die Ausführung bleibt bis zur Backendfreigabe gesperrt.", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
+		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Hint: "Ein täglicher Plan berücksichtigt auch den letzten fälligen Termin.", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
 	}
 	// Native selects own their OS popup. Empty metadata cannot create a fake choice.
 	for i := range f.Fields {
@@ -394,11 +396,13 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 				if p.ID == id {
 					found = true
 					detail.Kind = "backup"
-					detail.Description = "Gespeicherte Zuordnung und Zeitplanung. Die Ausführung bleibt bis zur Backendfreigabe gesperrt."
+					detail.Description = "Gespeicherte Zuordnung und Zeitplanung."
 					if v.CanManage && !b.recovery {
 						detail.RunPath = "/admin/plans/run"
 					}
 					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Zeitplan", Value: "Ohne Zeitplan"}}
+					run := planRun(p, b.planRunFacts(r.Context(), c, snapshot.Jobs, schedules, v.Pools))
+					execution := browserFact{Label: "Ausführung", Value: planRunText(*v, run), Href: b.planRunHref(*v, run)}
 					labels := browserScheduleDescriptions(p.ID, schedules)
 					for _, pool := range v.Pools {
 						if contains(pool.PolicyIDs, p.ID) {
@@ -411,6 +415,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 							detail.Facts = append(detail.Facts, browserFact{Label: "Zeitplan", Value: label})
 						}
 					}
+					detail.Facts = append(detail.Facts, execution)
 				}
 			}
 		case "jobs":
@@ -461,7 +466,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 	return false
 }
 
-func browserPlanRows(inventory state.Snapshot, schedules []state.Schedule, v browserView) []browserRow {
+func browserPlanRows(inventory state.Snapshot, schedules []state.Schedule, v browserView, facts planRunFacts) []browserRow {
 	rows := []browserRow{}
 	for _, p := range inventory.Policies {
 		labels := browserScheduleDescriptions(p.ID, schedules)
@@ -476,7 +481,7 @@ func browserPlanRows(inventory state.Snapshot, schedules []state.Schedule, v bro
 		} else if len(labels) > 1 {
 			schedule = v.Number(len(labels)) + " " + v.Text("Termine")
 		}
-		rows = append(rows, browserRow{ID: p.ID, Href: "/admin/plans/detail?id=" + p.ID, Cells: []string{p.ID, p.SourceID, p.TargetID, schedule, v.Text("Backendfreigabe ausstehend")}})
+		rows = append(rows, browserRow{ID: p.ID, Href: "/admin/plans/detail?id=" + p.ID, Cells: []string{p.ID, p.SourceID, p.TargetID, schedule, planRunText(v, planRun(p, facts))}})
 	}
 	return rows
 }

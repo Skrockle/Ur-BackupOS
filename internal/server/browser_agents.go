@@ -23,6 +23,8 @@ type browserAgentsView struct {
 	policies          []state.Policy
 	Agents            []browserAgent
 	Plans             *browserPlansView
+	Computers         *browserComputersView // the page that sets one up
+	CanSetup          bool
 }
 
 type browserAgent struct{ ID, Source, Target, State string }
@@ -75,6 +77,7 @@ func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c s
 			}
 		}
 	}
+	view.CanSetup = b.computers != nil
 	if b.plans != nil {
 		view.Plans = plansView(v, b.plans.status())
 	}

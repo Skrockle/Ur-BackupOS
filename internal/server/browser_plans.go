@@ -57,3 +57,63 @@ func planReasonText(v browserView, reason PlanReason) string {
 	}
 	return v.Text("Schlüssel, Programme oder Wiederherstellung nicht nutzbar")
 }
+
+// planRunText is the cell of the plan list: one state, never a promise.
+func planRunText(v browserView, r PlanRun) string {
+	switch r.State {
+	case PlanRuns:
+		return v.Text("Läuft gerade")
+	case PlanNext:
+		return v.Text("Nächster Lauf") + " " + v.Date(r.Next)
+	case PlanManual:
+		return v.Text("Nur von Hand")
+	}
+	switch r.Gap {
+	case GapRecovery:
+		return v.Text("Recoverybetrieb · ausschließlich lesend")
+	case GapUnresolved:
+		return v.Text("Abgleich erforderlich")
+	case GapNoPool:
+		return v.Text("Kein Speicherpool")
+	case GapTakingOver:
+		return v.Text("Wird übernommen, sobald kein Auftrag läuft")
+	case GapStorage:
+		return v.Text("Wartet auf den Speicher")
+	case GapStopped:
+		return v.Text("Aufträge gesperrt")
+	case GapBlocked:
+		return v.Text("Gesperrt") + ": " + planReasonText(v, r.Reason)
+	case GapAgent:
+		return v.Text("Agent nicht angebunden")
+	case GapAgentUnknown:
+		return v.Text("Verbindung des Agenten unbekannt")
+	case GapAway:
+		return v.Text("Rechner meldet sich nicht")
+	}
+	return v.Text("Rechner nicht eingerichtet")
+}
+
+// planRunHref is the page where the viewer can act on the state, "" if none.
+func (b *browserUI) planRunHref(v browserView, r PlanRun) string {
+	if r.JobID != "" {
+		return "/admin/jobs/detail?id=" + r.JobID
+	}
+	switch r.Gap {
+	case GapNoPool:
+		if v.CanStorage {
+			return "/admin/storage/pool"
+		}
+	case GapStorage:
+		if v.CanStorage {
+			return "/admin/storage"
+		}
+	case GapNotSetUp, GapAgent, GapBlocked:
+		if v.CanConnect && b.computers != nil && r.Gap != GapAgent {
+			return "/admin/agents/setup"
+		}
+		if v.CanConnect {
+			return "/admin/agents/connect"
+		}
+	}
+	return ""
+}

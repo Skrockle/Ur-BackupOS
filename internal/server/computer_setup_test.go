@@ -60,13 +60,25 @@ func newComputerFixture(t *testing.T) *computerFixture {
 	f.roots.AppendCertsFromPEM(ca)
 	f.issuer, err = pki.LoadIntermediate(at("inter-request"), at("appliance/identity.txt"), at("inter/intermediate.pem"), f.roots, time.Now())
 	must(err)
-	must(pki.CreateRequest(at("request"), at("computer/recipient.txt")))
-	files, err := privatefs.ReadBundle(at("request"), "client-request-v1", []string{"request.pem", "client-key.age"})
-	must(err)
-	block, err := agentsetup.Request{Format: 1, CSR: string(files["request.pem"]), Recipient: f.recipient}.Encode()
-	must(err)
-	f.setup = ComputerSetup{Format: 1, Name: "laptop", Platform: "linux", Request: block, SourcePath: "/home/data", RetentionDays: 14, QuotaBytes: 500_000_000_000, Hour: 2, Minute: 30, Zone: "Europe/Berlin"}
+	f.setup = ComputerSetup{Format: 1, Name: "laptop", Platform: "linux", Request: computerRequest(t, at("request"), at("computer/recipient.txt"), f.recipient), SourcePath: "/home/data", RetentionDays: 14, QuotaBytes: 500_000_000_000, Hour: 2, Minute: 30, Zone: "Europe/Berlin"}
 	return f
+}
+
+// computerRequest is the block that the computer's administrator pastes.
+func computerRequest(t *testing.T, dir, recipientFile, recipient string) string {
+	t.Helper()
+	if err := pki.CreateRequest(dir, recipientFile); err != nil {
+		t.Fatal(err)
+	}
+	files, err := privatefs.ReadBundle(dir, "client-request-v1", []string{"request.pem", "client-key.age"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, err := agentsetup.Request{Format: 1, CSR: string(files["request.pem"]), Recipient: recipient}.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return block
 }
 
 // owner is a new process: nothing but the stored state carries over.
@@ -220,6 +232,18 @@ func TestComputerSetupShowsTheHelperReasonAndRefusesOthers(t *testing.T) {
 	}
 	if st := f.wait(t, o); !st.Failed || st.Reason != f.reason || st.Step != ComputerStorage || f.repository != 0 {
 		t.Fatal(st)
+	}
+	// A computer registered before may be set up, unless it is of another kind.
+	for kind, accepted := range map[string]bool{"linux": true, "qnap": false} {
+		known := newComputerFixture(t)
+		if err := known.store.CreateSource(ctx, state.Source{ID: "laptop", Kind: kind}); err != nil {
+			t.Fatal(err)
+		}
+		o := known.owner()
+		if err := o.begin(ctx, admin, known.setup); (err == nil) != accepted {
+			t.Fatal(kind, err)
+		}
+		o.work.Wait()
 	}
 	// An existing target of another kind is not taken over.
 	other := newComputerFixture(t)

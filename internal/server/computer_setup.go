@@ -117,6 +117,7 @@ type ComputerStatus struct {
 
 var (
 	errComputerBusy    = errors.New("another computer is being set up")
+	errComputerLimit   = errors.New("no further computer possible")
 	errComputerExists  = errors.New("name already in use")
 	errComputerUnknown = errors.New("computer setup not found")
 
@@ -246,7 +247,17 @@ func (o *computerSetupOwner) begin(ctx context.Context, caller state.VaultCaller
 		return errors.New("stored plans unavailable")
 	}
 	for _, v := range snapshot.Sources {
-		if v.ID == c.source() {
+		// A registered computer may be set up; a second agent may not join it.
+		if v.ID == c.source() && v.Kind != c.Platform {
+			return errComputerExists
+		}
+	}
+	identities, err := o.store.ListIdentities(ctx, caller)
+	if err != nil {
+		return errors.New("identities unavailable")
+	}
+	for _, m := range identities {
+		if m.ID == c.agent() || (m.Role == access.Agent && m.State != "revoked" && contains(m.SourceIDs, c.source())) {
 			return errComputerExists
 		}
 	}
@@ -264,6 +275,11 @@ func (o *computerSetupOwner) begin(ctx context.Context, caller state.VaultCaller
 	defer o.mu.Unlock()
 	if o.active != "" {
 		return errComputerBusy
+	}
+	if known, err := o.status(); err != nil {
+		return err
+	} else if len(known) >= maxAgentPlans {
+		return errComputerLimit
 	}
 	if err := o.save(c); err != nil {
 		return err

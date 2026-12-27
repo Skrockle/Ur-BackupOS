@@ -174,7 +174,9 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	}
 	// One bundle per plan; the server takes new ones over by restarting itself
 	// (docs/architecture/2026-12-27-pool-plan-takeover.md).
-	plans := server.AgentPlans{Directory: path("plans"), RuntimeDirectory: path("plan-runtime"), ProgramDirectory: "/usr/libexec/urbackupos", VaultIdentity: path("vault-key/identity.txt")}
+	plans := server.AgentPlans{Directory: path("plans"), RuntimeDirectory: path("plan-runtime"), ProgramDirectory: "/usr/libexec/urbackupos", VaultIdentity: path("vault-key/identity.txt"),
+		// Storage per computer through the root helper urbackupos-pool-source.
+		Setup: &server.PoolSetup{SpoolDirectory: "/var/lib/urbackupos-pool-source", Endpoint: "https://127.0.0.1:9120", CACertPath: "/srv/ubos/rustfs-ca.pem"}}
 	if err = server.InitializeAgentPlans(plans); err != nil {
 		return report, "", err
 	}
