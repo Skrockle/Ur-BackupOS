@@ -36,3 +36,5 @@ Ablauf:
 ## Nachweis
 
 - Tests: Optionen, Pfade und Zeilen in jedem Feld, unbekannte Zonen, fehlgeschlagene Schritte mit Rücknahme, kaputte Datei, fremde Rolle, Anzeige in der gewählten Zone, Zustand der Uhr.
+- qemu mit dem Image aus diesem Stand, Bedienung nur über die Weboberfläche: Ohne erreichbaren Zeitserver zeigt die Übersicht die Uhr als offenen Punkt. Nach dem Eintragen eines Zeitservers ist sie in Sekunden synchron. Name, Zeitzone und Zeitserver gelten auch nach einem harten Neustart. Keine SELinux-Ablehnung, keine fehlgeschlagene Unit.
+- Nicht geprüft: Slotwechsel im Image und echte Hardware.

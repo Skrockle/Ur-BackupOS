@@ -37,10 +37,10 @@ type hostStatus struct {
 }
 
 type browserHostView struct {
-	Ready, Failed, Known, Synchronized bool
-	Now, Clock, MaxError, Servers      string
-	Setup, Form                        hostsetup.Setup
-	Zones                              []string
+	Ready, Failed                 bool
+	Now, Clock, MaxError, Servers string
+	Form                          hostsetup.Setup
+	Zones                         []string
 }
 
 func newHostHandoff(dir string) (*hostHandoff, error) {
@@ -128,7 +128,7 @@ func (b *browserUI) hostPage(w http.ResponseWriter, r *http.Request, c state.Vau
 	if !known {
 		st.Setup = hostsetup.Default()
 	}
-	view.Ready, view.Known, view.Setup, view.Form = true, known, st.Setup, st.Setup
+	view.Ready, view.Form = true, st.Setup
 	status := http.StatusOK
 	if r.Method == http.MethodPost {
 		view.Form, status = b.hostApply(r, c, &v)
@@ -137,7 +137,7 @@ func (b *browserUI) hostPage(w http.ResponseWriter, r *http.Request, c state.Vau
 	view.Servers, view.Zones = strings.Join(view.Form.Servers, "\n"), zoneNames(view.Form.Zone)
 	view.Now, view.Clock = v.Date(time.Now()), v.Text("Unbekannt")
 	if clock, ok := h.clock(); ok {
-		view.Synchronized, view.Clock = clock.Synchronized, v.Text("Nicht synchron")
+		view.Clock = v.Text("Nicht synchron")
 		if clock.Synchronized {
 			view.Clock, view.MaxError = v.Text("Synchron"), v.Number(clock.MaxError.Milliseconds()+1)+" ms"
 		}
