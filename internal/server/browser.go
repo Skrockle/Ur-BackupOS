@@ -380,7 +380,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	v.FindMachines = b.findMachines(r.Context(), v)
 	if r.URL.Path == "/admin/storage" {
-		b.storagePage(w, r, v, fail)
+		b.storagePage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/reset" || r.URL.Path == "/admin/storage/pool/create" {

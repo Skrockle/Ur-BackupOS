@@ -24,6 +24,8 @@ import (
 type VerifiedAgentSnapshot struct {
 	SnapshotID     string
 	SnapshotDigest string
+	// Stats are the measured values for display; the zero value is unknown.
+	Stats state.BackupStats
 }
 
 // AgentCompletion is the server-side read-only verification owner for agent job
@@ -68,7 +70,7 @@ func verifyAgentSnapshot(instance string, b Binding, job, execution string, poin
 			return outcome, ErrIdentity
 		}
 		matches++
-		verified.SnapshotID = point.ID
+		verified.SnapshotID, verified.Stats = point.ID, point.stats()
 	}
 	if matches != 1 {
 		return outcome, ErrUncertain
