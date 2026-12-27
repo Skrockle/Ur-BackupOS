@@ -153,9 +153,9 @@ func notifyChannelState(v browserView, ch *notifyChannel) browserNotifyState {
 	case ch != nil && ch.Failed > 0:
 		return browserNotifyState{"failed", v.Text("Kommt nicht an"), v.Text(notifyFailure(ch.Error))}
 	case ch != nil && !ch.OK.IsZero():
-		return browserNotifyState{"done", v.Text("Zuletzt gesendet") + " " + v.Date(ch.OK), ""}
+		return browserNotifyState{"done", v.Text("Letzte Meldung") + " " + v.Date(ch.OK), ""}
 	}
-	return browserNotifyState{"", v.Text("Noch nichts gesendet"), ""}
+	return browserNotifyState{"", v.Text("Noch keine Meldung gesendet"), ""}
 }
 
 func mailForm(r *http.Request) notify.Mail {

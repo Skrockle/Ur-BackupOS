@@ -372,7 +372,7 @@ func TestNotifyPage(t *testing.T) {
 	code, body = post("/hook", url.Values{"url": {"http://127.0.0.1/x"}})
 	expect(code, body, 422, "It must begin with https://")
 	code, body = post("/hook", url.Values{"url": {hook.url}})
-	expect(code, body, 200, "Nothing sent yet")
+	expect(code, body, 200, "No alert sent yet")
 	n.sender.Roots = hook.roots
 	code, body = post("/hook/test", nil)
 	expect(code, body, 200, "Test message sent.")
