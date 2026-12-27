@@ -321,6 +321,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	if r.Method == "POST" {
 		fields, known := userFields(r.URL.Path)
 		if !known {
+			fields, known = firewallFields(r.URL.Path)
+		}
+		if !known {
 			fields = browserAllowedFields(r.URL.Path)
 		}
 		if !browserForm(w, r, fields...) {
@@ -352,7 +355,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.poolPage(w, r, v, fail)
 		return
 	}
-	if r.URL.Path == "/admin/setup/firewall" || r.URL.Path == "/admin/setup/firewall/apply" || r.URL.Path == "/admin/setup/firewall/confirm" {
+	if r.URL.Path == "/admin/setup/firewall" || r.URL.Path == "/admin/setup/firewall/apply" {
 		b.firewallPage(w, r, c, v, fail)
 		return
 	}
