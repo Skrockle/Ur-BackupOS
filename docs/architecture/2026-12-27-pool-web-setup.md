@@ -76,7 +76,7 @@ Zwei Folgen:
 
 Grenzen:
 
-- **Neustart nach einer Wiederherstellung**: Nach einem abgeschlossenen `restore_only`-Restore fragt der Start den Sicherungspunkt erneut ab, erhält ohne laufenden Auftrag aber kein Passwort ([restore_point.go](../../internal/restic/restore_point.go)); die Wiederanlaufprüfung scheitert und der Server startet nicht. PR #122 behebt das für lokale Repositorys und schließt Netzrepositorys ausdrücklich aus. Für den Pool muss die Korrektur S3 einschließen, bevor die Einrichtung den Server neu startet. Für S3 am 27. Dezember 2026 nachgestellt: `TestNativeAgentPointProductRestoreAusRustFS` endet beim zweiten Serverstart mit `local job inventory failed`. Die Korrektur folgt als eigener PR nach #122.
+- **Neustart nach einer Wiederherstellung** (behoben): Nach einem abgeschlossenen `restore_only`-Restore startete der Server nicht mehr, weil die Startprüfung ohne laufenden Auftrag kein Passwort erhielt ([restore_point.go](../../internal/restic/restore_point.go)). PR #122 behebt das für lokale Repositorys und für S3; `TestNativeAgentPointProductRestoreAusRustFS` startet den Server nach dem Restore erneut.
 - Der Router nimmt höchstens acht Teile auf. Für v1 heißt das höchstens acht Pläne; mehr braucht eine eigene Prüfung der Grenze.
 - Ein Manifest enthält die Digests von restic und Launcher. Ein [A/B-Update](2026-12-05-ab-update-rollback.md) mit anderer Version macht jede bestehende Restore-Laufzeit unbrauchbar. Ein geprüfter Übergang muss vor dem ersten solchen Update stehen.
 - Der Dateibaum (`catalogs`) ist für `restore_only` gesperrt ([local_restores.go](../../internal/server/local_restores.go)). Ausgewählt wird zunächst alles oder per Texteingabe.
@@ -115,7 +115,7 @@ Technische Punkte (Neustart nur im Leerlauf, höchstens acht Pläne in v1, eigen
 
 ## Reihenfolge und Nachweise
 
-1. Vorab: Serverstart nach abgeschlossener Wiederherstellung aus S3, zuerst als fehlschlagender Test.
+1. Vorab: Serverstart nach abgeschlossener Wiederherstellung aus S3. Erledigt mit PR #122.
 2. Tresor bei der Ersteinrichtung, Helfer und Trennung des Provisioners. Tests: Wiederholung nach jedem Schritt, verlorene Antwort, falsche Eingaben, keine Schlüssel in Status und Protokoll.
 3. Planbündel, Start mit mehreren Plänen, Neustart im Leerlauf. Tests: beschädigtes Bündel, laufender Auftrag, zweiter Plan nach abgeschlossener Wiederherstellung.
 4. `prepare`, `install` und die Webseite, Deutsch und Englisch. Tests: fremde Zertifikatsanfrage, abgelaufener Token, abweichender Launcher, echte Browserprobe.
