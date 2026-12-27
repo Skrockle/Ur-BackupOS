@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS pool source request from the server
+
+[Path]
+PathChanged=/var/lib/urbackupos-pool-source/request.json
+Unit=urbackupos-pool-source.service
+
+[Install]
+WantedBy=multi-user.target

@@ -32,6 +32,8 @@ COMPONENTS = (
     "urbackupos-check",
     "urbackupos-firewall",
     "urbackupos-pool",
+    "urbackupos-pool-source",
+    "urbackupos-quota",
     "urbackupos-server",
     "urbackupos-source-exec",
     "urbackupos-storage",
