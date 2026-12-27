@@ -288,9 +288,11 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Phrase und Plan-Digest), RustFS an (startet erst, wenn alle acht Slots
 # eingehaengt sind). Die Pfad-Units fuer Quellen und Quota starten nur auf eine
 # Anfrage des Servers. Die Firewall-Pfad-Unit bleibt aus.
+# Netzwerk: gespeicherte Adresse vor NetworkManager bereitlegen, Aenderungen der
+# Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke

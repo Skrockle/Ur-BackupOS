@@ -106,9 +106,14 @@ type Config struct {
 	// directory shared with the root helper urbackupos-quota, which alone
 	// holds the engine key that may change a bucket quota.
 	QuotaSpoolDir string `json:"quota_spool_dir,omitempty"`
+	// NetworkSpoolDir enables the network page: the private 0700 directory
+	// shared with the root helper urbackupos-network. The server then also
+	// ends when its address moves, so its next start takes the new one along.
+	NetworkSpoolDir string `json:"network_spool_dir,omitempty"`
 }
 
 type Server struct {
+	followAddress bool
 	web           *http.Server
 	receiver      *restreceiver.Receiver
 	repositories  *restgateway.Gateway
@@ -424,6 +429,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.FirewallSpoolDir != "" {
 			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir, int(addr.Port())); err != nil {
+				return nil, err
+			}
+		}
+		if cfg.NetworkSpoolDir != "" {
+			if browser.network, err = newNetworkHandoff(cfg.NetworkSpoolDir, addr.Addr(), cfg.ServerCAFile); err != nil {
 				return nil, err
 			}
 		}
@@ -783,7 +793,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
 		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
-	return &Server{acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, plans: plans, receiver: receiver, repositories: repositories, objects: objects, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
+	return &Server{followAddress: cfg.NetworkSpoolDir != "", acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, plans: plans, receiver: receiver, repositories: repositories, objects: objects, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }
 
 // The policy and repositories come from a single durable snapshot, never
@@ -1100,7 +1110,26 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return errors.Join(errors.New("server listener unavailable"), s.Close())
 	}
-	return s.Serve(ctx, listener)
+	addr, err := netip.ParseAddrPort(s.http.Addr)
+	if err != nil || !addr.Addr().IsPrivate() || !s.followAddress {
+		return s.Serve(ctx, listener)
+	}
+	serve, stop := context.WithCancel(ctx)
+	defer stop()
+	moved := make(chan bool, 1)
+	go func() {
+		gone := watchAddress(serve, addr.Addr(), SystemAddresses, 3*time.Second)
+		if gone {
+			stop()
+		}
+		moved <- gone
+	}()
+	err = s.Serve(serve, listener)
+	stop()
+	if <-moved {
+		return errors.Join(ErrAddressMoved, err)
+	}
+	return err
 }
 
 type limitedListener = netguard.Listener

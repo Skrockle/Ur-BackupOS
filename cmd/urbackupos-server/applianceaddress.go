@@ -86,7 +86,7 @@ func applianceAddress(configPath string, addrs []netip.Addr, enable bool, now ti
 		present = present || addr == ip
 	}
 	if !present {
-		if ip, err = pickListenIP(addrs); err != nil {
+		if ip, err = server.PickListenAddress(addrs); err != nil {
 			return report, err
 		}
 	}

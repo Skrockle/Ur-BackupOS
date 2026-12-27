@@ -31,6 +31,7 @@ FORMAT = 1
 COMPONENTS = (
     "urbackupos-check",
     "urbackupos-firewall",
+    "urbackupos-network",
     "urbackupos-pool",
     "urbackupos-pool-source",
     "urbackupos-quota",
