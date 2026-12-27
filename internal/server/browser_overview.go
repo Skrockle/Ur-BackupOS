@@ -104,6 +104,7 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	v.Headline = machineHeadline(*v, machines)
 	v.Summary.nightRows(*v, nights, machines)
 	v.Summary.Open = append(machinePoints(*v, machines), jobPoints(*v, jobs)...)
+	v.Summary.Open = append(v.Summary.Open, b.poolHealthPoint(ctx, *v)...)
 	v.Summary.Open = append(v.Summary.Open, b.openPoints(*v)...)
 	v.Summary.Steps = b.setupSteps(*v)
 	v.Summary.SetupOpen = slices.ContainsFunc(v.Summary.Steps, func(s browserSetupStep) bool { return !s.Done })

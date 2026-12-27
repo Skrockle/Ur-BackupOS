@@ -119,6 +119,7 @@ func TestBrowserNightsLiveFixture(t *testing.T) {
 		disks = append(disks, poolTestDisk(fmt.Sprintf("FREE%04d", i), nil))
 	}
 	f.server.browser.diskObserver = fakeLsblk{lsblkJSON(t, disks...)}
+	f.server.browser.poolHealth = poolHealthFixture(t, 6, 2)
 	spool := testsupport.TempDir(t)
 	if err := os.Chmod(spool, 0700); err != nil {
 		t.Fatal(err)

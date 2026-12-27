@@ -20,6 +20,7 @@ type browserStorageView struct {
 	Online, Missing, Replacement int
 	Devices                      []browserStorageDevice
 	Pool                         *browserStoragePool
+	Health                       *browserPoolHealth
 }
 
 // browserStoragePool is the engine level view. Every value the engine did not
@@ -141,6 +142,9 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, c state.
 	v.Section = "storage"
 	v.Storage = &browserStorageView{}
 	v.Storage.HealStatus = v.Text("Nicht unabhängig geprüft")
+	if b.poolHealth != nil {
+		v.Storage.Health = poolHealthView(v, b.poolHealth.health(r.Context()))
+	}
 	if b.storageObservationFile == "" {
 		v.Notice = "Keine lokale Speicherbeobachtung konfiguriert."
 		b.render(w, http.StatusOK, v)

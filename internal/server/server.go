@@ -425,6 +425,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		browser.roots, browser.bindings, browser.agentEndpoint = roots, principals, cfg.AgentEndpoint
 		if cfg.StorageDiskObservation {
 			browser.diskObserver = lsblkRunner{}
+			if cfg.PoolMountRoot != "" {
+				browser.poolHealth = newPoolHealthWatch(lsblkRunner{}, poolSlotList, cfg.PoolMountRoot)
+			}
 		}
 		if cfg.TestPasswordLogin != nil {
 			browser.sessions.EnableLabPassword(cfg.TestPasswordLogin.ClientFingerprint)
