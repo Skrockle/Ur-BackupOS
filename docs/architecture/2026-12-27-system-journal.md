@@ -32,3 +32,8 @@ Ablauf:
 7. **Gegenmaßnahmen:** feste Liste auf beiden Seiten, Mengen- und Zeitgrenzen, Ausgabe nur als Text, Fehlermeldung ohne Einzelheiten.
 8. **Restrisiken:** Wer root ist, kann das Journal ändern; es ist kein Nachweis, dafür gibt es das Auditbuch. Das Journal liegt wie der übrige Dienstebereich unverschlüsselt auf der Platte (SEC-009, offen). Das Lesen selbst steht nicht im Auditbuch.
 
+## Nachweis
+
+- Tests: feste Argumente je Dienstgruppe, unbekannte Dienste, Schwere und Positionen, Meldungen als Bytefolge, zu lange Meldungen und Steuerzeichen, volle Seite mit Fortsetzung, nicht lesbares Journal. Seite: Auszeichnung nur als Text, abgelehnte Filter erreichen den Leser nicht, andere Rollen gesperrt, Ausfall des Lesers ohne Einzelheiten.
+- qemu mit dem Image aus diesem Stand: alle fünf Gruppen gefiltert, sieben Seiten bis zur ersten Meldung des Kernels geblättert, Antwort nach 0,2 bis 0,6 Sekunden. Nach Ausschalten und neuem Start stehen die Meldungen des vorigen Laufs weiter auf der Seite. Keine SELinux-Ablehnung, keine fehlgeschlagene Unit.
+- Nicht geprüft: Erreichen der Obergrenze, voller Dienstebereich und Slotwechsel im Betrieb.
