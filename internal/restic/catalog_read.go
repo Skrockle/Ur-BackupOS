@@ -55,16 +55,9 @@ func (a *Adapter) CatalogResult(ctx context.Context, caller state.VaultCaller, i
 	if err != nil {
 		return empty, ErrUnavailable
 	}
-	inventory, err := a.config.Store.Inventory(ctx)
+	current, _, err := a.config.Store.JobRecord(ctx, id)
 	if err != nil {
 		return empty, ErrUnavailable
-	}
-	var current state.Claim
-	for _, c := range inventory {
-		if c.ID == id {
-			current = c
-			break
-		}
 	}
 	if current.Kind != state.CatalogJob {
 		return empty, ErrUnavailable

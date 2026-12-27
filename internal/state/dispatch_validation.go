@@ -42,7 +42,7 @@ func checkedDispatchObservation(sequence int64, digest, payload, job, execution 
 func validateDispatches(ctx context.Context, db schemaReader) error {
 	rejected := errors.New("dispatch state rejected")
 	var count int
-	if e := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_dispatches").Scan(&count); e != nil || count > 4096 {
+	if e := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_dispatches").Scan(&count); e != nil || count > maxJobs {
 		return rejected
 	}
 	rows, e := db.QueryContext(ctx, `SELECT d.execution_id,d.job_id,d.last_sequence,d.observation_hash,d.observation_json FROM agent_dispatches d JOIN jobs j ON j.id=d.job_id JOIN job_runs r ON r.job_id=d.job_id JOIN policies p ON p.id=d.policy_id JOIN identities i ON i.id=d.identity_id WHERE j.policy_id=d.policy_id AND r.kind='backup' AND i.role='agent' AND EXISTS(SELECT 1 FROM identity_sources s WHERE s.identity_id=i.id AND s.source_id=p.source_id) AND EXISTS(SELECT 1 FROM identity_repositories t WHERE t.identity_id=i.id AND t.repository_id=p.target_id)`)

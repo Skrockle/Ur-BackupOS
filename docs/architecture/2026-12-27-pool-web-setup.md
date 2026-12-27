@@ -67,7 +67,7 @@ Zertifikate gelten höchstens 24 Stunden. `certificate_renewal` wird eingeschalt
 Zwei Folgen:
 
 - **Rettung**: Ohne Tresorschlüssel sind alle Sicherungen unlesbar. Er liegt heute nur im Dienstbereich, und dieser ist noch nicht verschlüsselt. Repositorypasswort und Tresorschlüssel gehören deshalb in ein Rettungsbündel an den Wiederherstellungsschlüssel. Die Seite meldet „Eingerichtet“ erst, wenn dieses Bündel heruntergeladen wurde (SEC-010).
-- **Protokollgrenze**: Der Tresor nimmt höchstens 8192 Ereignisse auf und verweigert danach jede Aktion ([vault.go](../../internal/state/vault.go)). Jede Schlüsselausgabe zählt. Gekürzt wird nur nach Archivierung beim externen Zeugen ([audit.go](../../internal/state/audit.go)), den die Appliance nicht hat. Ohne Lösung bleiben Sicherungen und Restores irgendwann stehen. Das muss vor dem Dauerbetrieb gelöst sein und ist ein eigenes Arbeitspaket.
+- **Protokollgrenze**: gelöst, siehe [Protokolle reichen zehn Jahre](2026-12-27-ledger-limits.md).
 
 ### 5. Wiederherstellung
 

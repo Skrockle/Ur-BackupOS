@@ -79,16 +79,14 @@ func (a *Adapter) restorePointJob(ctx context.Context, b Binding, request state.
 	return a.pointJob(ctx, b, request.PointJobID, request.PointReference)
 }
 func (a *Adapter) pointJob(ctx context.Context, b Binding, pointID, reference string) (state.Claim, error) {
-	inventory, err := a.config.Store.Inventory(ctx)
+	job, known, err := a.config.Store.JobRecord(ctx, pointID)
 	if err != nil {
 		return state.Claim{}, ErrUnavailable
 	}
-	for _, job := range inventory {
-		if job.ID == pointID && job.Kind == "backup" && job.State == "succeeded" && job.PolicyID == b.PolicyID && job.Reference == reference {
-			return job, nil
-		}
+	if !known || job.Kind != "backup" || job.State != "succeeded" || job.PolicyID != b.PolicyID || job.Reference != reference {
+		return state.Claim{}, ErrUncertain
 	}
-	return state.Claim{}, ErrUncertain
+	return job, nil
 }
 func (a *Adapter) qualifyRestoreNative(ctx context.Context, b Binding, request state.RestoreRequest, job state.Claim, password []byte, creds *s3Credentials) (QualifiedRestorePoint, error) {
 	return a.qualifyNativePoint(ctx, b, request.PointReference, job, password, creds)

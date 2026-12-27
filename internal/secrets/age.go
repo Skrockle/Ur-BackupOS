@@ -22,8 +22,8 @@ func Seal(plaintext []byte, recipient string) ([]byte, error) {
 	return seal(plaintext, recipient, MaxPlaintext, MaxCiphertext)
 }
 
-const MaxRecoveryPlaintext = 66 << 20
-const MaxRecoveryCiphertext = 67 << 20
+const MaxRecoveryPlaintext = 242 << 20
+const MaxRecoveryCiphertext = 243 << 20
 
 // Recovery uses a separately bounded standard tar payload. Ordinary secret and
 // PKI limits remain unchanged; these larger limits are for explicit local CLI.
