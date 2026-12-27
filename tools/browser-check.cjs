@@ -48,9 +48,9 @@ async function main() {
     await button.click();
   };
   const accessibility = async (page, name) => {
-    // An open display-settings popover overlays the navigation on narrow
-    // screens by design; audit the page itself with it closed there.
-    if (page.viewportSize().width < 800) await page.evaluate(() => document.querySelectorAll('details.display-settings[open]').forEach(d => d.removeAttribute('open')));
+    // An open display-settings popover overlays the page by
+    // design; audit the page itself with it closed there.
+    await page.evaluate(() => document.querySelectorAll('details.display-settings[open]').forEach(d => d.removeAttribute('open')));
     await page.evaluate(axe.source);
     const result = await page.evaluate(async () => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] } }));
     const failures = result.violations.map(v => ({ id: v.id, impact: v.impact, count: v.nodes.length, targets: v.nodes.slice(0, 5).map(n => n.target.join(' ') + ' :: ' + (n.failureSummary || '').split('\n').slice(0, 3).join(' | ')) }));
@@ -66,7 +66,7 @@ async function main() {
     assert.equal(response.headers()['referrer-policy'], 'strict-origin');
     await page.keyboard.press('Tab');
     assert.equal(await page.locator(':focus').textContent(), 'Zum Inhalt');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(17, 21, 28)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 14, 17)');
     assert((await page.locator('.plan-panel .button').boundingBox()).height >= 44, 'primary action touch target');
     assert((await page.getByRole('button', { name: 'Abmelden', exact: true }).boundingBox()).height >= 44, 'logout touch target');
     await accessibility(page, 'overview desktop');
@@ -74,7 +74,12 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'overview-desktop.png'), fullPage: true });
     checks.push('keyboard login and skip link; security headers; runtime colors');
 
-    await page.getByRole('link', { name: 'Systemleistung', exact: true }).click();
+    const areas = page.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
+    await expect(areas.getByRole('link')).toHaveText(['Übersicht', 'Rechner', 'Speicher', 'System']);
+    await expect(areas.getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page');
+    await areas.getByRole('link', { name: 'System', exact: true }).click();
+    await expect(areas.getByRole('link', { name: 'System', exact: true })).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByRole('navigation', { name: 'Seiten im Bereich System' }).getByRole('link', { name: 'Systemleistung', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: 'Systemleistung', exact: true })).toBeVisible();
     await expect(page.locator('.metric').first()).toContainText('Prozessorlast');
     await expect(page.locator('svg.chart')).toHaveCount(2);
@@ -85,11 +90,12 @@ async function main() {
     await page.goto(fixture.url + '/admin/overview');
     checks.push('read-only system performance page with charts, unknown temperatures and no forms');
 
-    const storageLink = page.getByRole('link', { name: 'Speicher', exact: true });
+    const storageLink = areas.getByRole('link', { name: 'Speicher', exact: true });
     await storageLink.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Speicher', exact: true })).toBeVisible();
-    await expect(storageLink).toHaveAttribute('aria-current', 'page');
+    await expect(storageLink).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByRole('navigation', { name: 'Seiten im Bereich Speicher' }).getByRole('link', { name: 'Speicher', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('region', { name: 'Kapazität' })).toContainText('20,0 GB');
     await expect(page.getByRole('region', { name: 'Geräte', exact: true })).toContainText('1 von 2 beobachtet');
     await expect(page.getByRole('row', { name: /^1 Online .*Ersatzposition$/ })).toBeVisible();
@@ -168,7 +174,7 @@ async function main() {
     await page.waitForURL('**/admin/sources/detail?id=qnap-finance');
     await expect(page.locator('main')).toContainText('Not connected');
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'qnap-finance', exact: true })).toHaveCount(2);
+    await expect(page.getByRole('heading', { name: 'qnap-finance', exact: true, level: 1 })).toHaveCount(1);
     await page.goto(fixture.url + '/admin/targets/new');
     await page.locator('#field-id').fill('appliance-pool');
     await page.locator('#field-kind').selectOption('local');
@@ -277,7 +283,7 @@ async function main() {
     checks.push('pool empty → native checkbox form → retained invalid fields → durable two-plan pool; schedule replacement, reload, search, de/en, dark/light, narrow, axe');
     await page.goto(fixture.url + '/admin/jobs?q=alpha&page=2');
     await choose(page, 'Light');
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(244, 247, 250)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)');
     await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     assert.equal(new URL(page.url()).searchParams.get('page'), '2');
@@ -287,9 +293,9 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'overview-english-light.png'), fullPage: true });
     await choose(page, 'System');
     await page.emulateMedia({ colorScheme: 'light' });
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(244, 247, 250)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(255, 255, 255)');
     await page.emulateMedia({ colorScheme: 'dark' });
-    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(17, 21, 28)');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(13, 14, 17)');
     await choose(page, 'Dark');
     await page.setViewportSize({ width: 390, height: 844 });
     await accessibility(page, 'English dark narrow');
@@ -301,6 +307,7 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'workspace-overview-de.png'), fullPage: true });
     checks.push('German/English shared routes and validation; dark/light/system preference persistence; narrow English and contrast');
 
+    await areas.getByRole('link', { name: 'Rechner', exact: true }).click();
     await page.getByRole('link', { name: 'Aufträge', exact: true }).click();
     await page.locator('#q').fill('alpha');
     await page.getByRole('button', { name: 'Suchen', exact: true }).click();
@@ -320,7 +327,8 @@ async function main() {
     checks.push('25-row pagination, search, no results, reset and browser Back');
 
     const operator = await make('operator');
-    await expect(operator.page.getByRole('link', { name: 'Speicher', exact: true })).toHaveCount(0);
+    await expect(operator.page.locator('a[href="/admin/storage"],a[href="/admin/storage/pool"],a[href="/admin/pools"],a[href="/admin/identities"]')).toHaveCount(0);
+    await expect(operator.page.getByRole('link', { name: 'Speicher', exact: true })).toHaveAttribute('href', '/admin/targets');
     const deniedStorage = await operator.page.goto(fixture.url + '/admin/storage');
     assert.equal(deniedStorage.status(), 403);
     await expect(operator.page.getByRole('alert')).toContainText('Speicher benötigt Administratorrechte');

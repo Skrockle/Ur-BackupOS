@@ -1,81 +1,67 @@
 ---
 version: alpha
 name: Ur-BackupOS
-description: "Eine zweisprachige Betriebsleitwarte für Aufträge, Speicher, Energie und belegte Zustände."
+description: "Eine zweisprachige Verwaltungsoberfläche für Rechner, Speicher, Wiederherstellung und System."
 colors:
-  primary: "#78DACE"
-  navy: "#10151D"
-  background: "#11151C"
-  surface: "#1B212B"
-  text: "#E8EEF5"
-  muted: "#A4B0C0"
-  border: "#394555"
-  danger: "#F6A4A4"
-  warning: "#EFB371"
-  warning-bg: "#30291F"
-  error-bg: "#36242B"
-  focus: "#9FE9DF"
-  scroll-thumb: "#7A8CA4"
-  scroll-track: "#161C25"
-  scroll-hover: "#A4B0C0"
-  scroll-active: "#E8EEF5"
-  on-primary: "#0D2427"
-  on-danger: "#35161B"
-  nav-text: "#E8EEF5"
-  nav-warning: "#EFB371"
+  field: "#14297F"
+  on-field: "#FFFFFF"
+  field-danger: "#FF7A42"
+  field-warning: "#FFD447"
+  primary: "#8FA6FF"
+  on-primary: "#0B0D14"
+  background: "#0D0E11"
+  surface: "#16181D"
+  border: "#2A2D35"
+  text: "#ECEEF2"
+  muted: "#A0A6B3"
+  danger: "#FF8A5C"
+  on-danger: "#0B0D14"
+  warning: "#F5C84B"
 typography:
   sans:
-    fontFamily: '"Aptos","Segoe UI",sans-serif'
+    fontFamily: 'Archivo,"Helvetica Neue",Arial,sans-serif'
   mono:
     fontFamily: '"SFMono-Regular","Consolas",monospace'
 rounded:
-  sm: "0.125rem"
-  md: "0"
+  none: "0px"
 spacing:
   sm: "0.5rem"
   md: "1rem"
   lg: "1.5rem"
-  section: "2rem"
-  page-max: "90rem"
+  section: "2.25rem"
+  page-max: "92.5rem"
 components:
+  stage:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.on-field}"
+  stage-danger:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.field-danger}"
+  stage-warning:
+    backgroundColor: "{colors.field}"
+    textColor: "{colors.field-warning}"
   button:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    rounded: "{rounded.sm}"
-  input:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.text}"
-  table:
-    backgroundColor: "{colors.background}"
-    textColor: "{colors.muted}"
-  banner-warning:
-    backgroundColor: "{colors.warning-bg}"
-    textColor: "{colors.text}"
-  banner-error:
-    backgroundColor: "{colors.error-bg}"
-    textColor: "{colors.text}"
-  navigation-warning:
-    textColor: "{colors.nav-warning}"
-  navigation:
-    backgroundColor: "{colors.navy}"
-    textColor: "{colors.nav-text}"
-  input-focus-ring:
-    backgroundColor: "{colors.focus}"
-  divider:
-    backgroundColor: "{colors.border}"
-  warning-border:
-    backgroundColor: "{colors.warning}"
+    rounded: "{rounded.none}"
   danger-button:
     backgroundColor: "{colors.danger}"
     textColor: "{colors.on-danger}"
-  scrollbar-thumb:
-    backgroundColor: "{colors.scroll-thumb}"
-  scrollbar-track:
-    backgroundColor: "{colors.scroll-track}"
-  scrollbar-thumb-hover:
-    backgroundColor: "{colors.scroll-hover}"
-  scrollbar-thumb-active:
-    backgroundColor: "{colors.scroll-active}"
+  input:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.text}"
+  table:
+    backgroundColor: "{colors.background}"
+    textColor: "{colors.text}"
+  table-head:
+    textColor: "{colors.muted}"
+  banner:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.text}"
+  divider:
+    backgroundColor: "{colors.border}"
+  warning-text:
+    textColor: "{colors.warning}"
 ---
 
 # Ur-BackupOS Design System
@@ -84,49 +70,78 @@ components:
 
 ### Creative North Star
 
-Ein Backup-Arbeitsbereich: Quellen, Ziele und Pläne bilden die Hauptnavigation. Die Übersicht zeigt registrierte Objekte und echte wartende/laufende Aufträge. Signatur sind direkt navigierbare Planzeilen mit Quelle → Ziel und täglichem Termin; eine schmale rechte Betriebsspalte ordnet Einrichtung und Energie ein. Graphit und zurückhaltendes Türkis schaffen Ruhe, warmer Amber kennzeichnet ausstehende Schritte. Keine dekorativen Erfolgsgrafiken.
+Eine Farbfläche über die volle Breite trägt Navigation und Seitentitel, darunter steht eine flache, dichte Arbeitsfläche. Fünf Bereiche ordnen alles: Übersicht, Rechner, Speicher, Wiederherstellen, System. Grundlage ist der von Justus am 27. Dezember 2026 als v1-Oberfläche gewählte Entwurf (#54). Keine dekorativen Erfolgsgrafiken und keine erfundenen Werte.
 
 ### Product context and register
 
 Deutsche Administratoren, Backupoperatoren und Prüfer bedienen eine Backup-Appliance, auch unter Störung. Nutzerauftrag und REQ-UI-001–003 begründen den Produktregister; ein geografischer Absatzmarkt ist nicht festgelegt. Gleichwertige UI-Sprachen de-DE/en, Zeitangaben ausdrücklich UTC. Sprachwahl überschreibt die unterstützte Browserpräferenz; Deutsch ist Fallback. Desktop mit schmaler Vergleichsansicht ab 360 CSS-Pixeln. Signatur ist die Betriebsübersicht; Formulare und Tabellen bleiben vertraut und ruhig. Keine Marketinghelden, Neonflächen, erfundenen Datengrafiken oder grünen Backupversprechen. Domain-/Sprachreview durch Projektbetreiber vor Betriebsfreigabe.
 
-Tokenmodell B: `internal/server/web/app.css` ist die kanonische Laufzeitquelle. Frontmatter spiegelt die gleichnamigen Variablen. `colors.X` → `--color-X`, `typography.X.fontFamily` → `--font-X`, `rounded.X` → `--radius-X`, `spacing.X` → `--space-X`; Ausnahme `spacing.page-max` → `--page-max`. Keine Frameworkadapter oder externen Fonts. Browserprüfung verifiziert berechnete Farben und Fokus; Änderungen an globalen Werten müssen dieses Dokument mitändern.
+Tokenmodell B: `internal/server/web/app.css` ist die kanonische Laufzeitquelle. Frontmatter spiegelt die gleichnamigen Variablen. `colors.X` → `--color-X`, `typography.X.fontFamily` → `--font-X`, `rounded.none` → `--radius`, `spacing.X` → `--space-X`; Ausnahme `spacing.page-max` → `--page-max`. Laufzeitwerte stehen als `light-dark()`; das Frontmatter nennt die dunkle Variante der Standardfarbe Kobalt. Alle Ecken haben Radius 0 (`--radius`), einzige Ausnahme ist das runde Info-i. Keine Frameworkadapter, keine externen Abrufe. Browserprüfung verifiziert berechnete Farben und Fokus; Änderungen an globalen Werten müssen dieses Dokument mitändern.
 
 ## Colors
 
-Dunkles Graphit mit leichtem Blaustich bildet Kopfleiste, Hintergrund und abgestufte Arbeitsflächen. Türkis bezeichnet Navigation und Bedienaktionen; komplementäres Amber hebt Handlungsbedarf hervor. Dunkel ist die Voreinstellung. Helles Theme und Systemprofil verwenden dieselben semantischen Tokens. Warnungen verwenden warning/warning-bg, irreversible Widerrufe danger/error-bg. Farbe trägt nie allein die Bedeutung; Text nennt Zustand und Folgen. Fokus verwendet focus mit drei Pixeln und Abstand. Erzwungene Systemfarben behalten ihren Kontrast. `on-primary`, `on-danger` und `nav-text` sind explizite Kontrastvordergründe. Die kanonischen hellen Überschreibungen stehen im selben CSS bei `[data-theme=light]`, dieselben Werte im systemabhängigen Mediaquery; keine seitenweisen Themeadapter. Ein Wechsel wirkt sofort ohne Fachzustandsänderung.
+Grund, Fläche, Linie und Text sind neutral. Die gewählte Farbe erscheint nur an zwei Stellen: als Kopffläche (`field`) und als Akzent (`primary`).
+
+| Farbe | Kopffläche hell / dunkel | Akzent hell / dunkel |
+| --- | --- | --- |
+| Kobalt (Standard) | #1b3fd6 / #14297f | #1b3fd6 / #8fa6ff |
+| Tanne | #0b5a46 / #0a3b2f | #0b5a46 / #6fcfae |
+| Pflaume | #5d2166 / #401749 | #6b2676 / #dc9fe6 |
+| Graphit | #24272e / #1c1f26 | #24272e / #d5d9e2 |
+
+| Token | Hell | Dunkel |
+| --- | --- | --- |
+| background | #ffffff | #0d0e11 |
+| surface | #f2f3f5 | #16181d |
+| border | #d9dce2 | #2a2d35 |
+| text | #101217 | #eceef2 |
+| muted | #565c69 | #a0a6b3 |
+| danger | #c2330a | #ff8a5c |
+| warning | #855a00 | #f5c84b |
+| on-primary, on-danger | #ffffff | #0b0d14 |
+
+Der Normalzustand trägt die Akzentfarbe, nur Abweichungen bekommen `danger` oder `warning`, immer zusammen mit Form und Text. Auf der Kopffläche gelten dafür `field-danger` und `field-warning`. Dunkel ist die Voreinstellung; Hell, Dunkel und System verwenden dieselben Tokens. Fokus ist ein drei Pixel starker Rahmen in Akzentfarbe, auf der Kopffläche in Weiß. Die Farbwahl liegt in einem Darstellungscookie mit festen erlaubten Werten; unbekannte und frühere Werte ergeben Kobalt.
 
 ## Typography
 
-Lokaler Sans-Stack für deutsche Texte, Mono für technische IDs, Sequenzen und kleine Register. Grundtext 1rem/1.55, Tabellen .8rem, technische Erstspalte .8rem. Überschriften 1.7–2.25rem mit engerem Lauf. Systemfonts vermeiden Nachladen und Layoutsprünge. Werte werden nicht abgeschnitten; lange IDs umbrechen, Tabellen bleiben horizontal zugänglich. Keine japanische Lokalisierung im aktuellen Umfang.
+Archivo variabel (SIL OFL 1.1, [Lizenztext](docs/licenses/archivo-ofl.txt)) liegt im Programm und wird vom Server selbst ausgeliefert; bis zum Laden gilt der Systemfont. Fließtext 15px/1,45, Tabellen 14,5px, Ziffern überall gleich breit (`tabular-nums`). H1 32–52px/600 mit Breite 112 %, H2 20px/600 mit Breite 108 %. Keine Schrift unter 13px. Mono nur für Code, Prüfsummen und Pfade. Werte werden nicht abgeschnitten; Tabellen scrollen horizontal.
 
 ## Layout
 
-90rem Maximalbreite, 232px Navigation links, flexible Inhaltsbreite. 76px Kopf, 2rem Abschnittsrhythmus. Unter 800px Navigation als umbrechende Zeile, Inhalte einspaltig. Tabellen scrollen horizontal mit sichtbaren Scrollleisten, ohne verlorene Spalten. Bestätigungsformulare maximal 46rem. Nicht klebende Kopf-/Navigationselemente verdecken keinen Tastaturfokus.
+Kopffläche: 64px-Leiste mit Wortmarke, fünf Hauptpunkten, Darstellung und Abmelden, darunter die H1 und, wenn der Bereich mehrere Seiten hat, die zweite Navigationszeile. Inhalt bis 92,5rem Breite, 36px Abschnittsabstand, Formulare bis 46rem. Unter 1080px wird die Übersicht einspaltig. Unter 760px liegen die Hauptpunkte als feste Leiste mit Icon und Text am unteren Rand, einschließlich `safe-area-inset-bottom`; `scroll-padding-bottom` hält den Fokus darüber frei. Tabellen scrollen horizontal ohne verlorene Spalten.
 
 ## Elevation & Depth
 
-Hierarchie durch Flächen, Abstände und einpixelige Trennlinien. Keine verschachtelten Kartenstapel, Overlays, Schatten oder Unschärfe. Hover zeigt einen Innenrand am Button. Vier kompakte Objekt-/Auftragskennzahlen stehen über dem Arbeitsraster aus Hauptspalte und Betriebsspalte. Unter 1000px wechseln die Spalten in den Dokumentfluss, unter 800px sind Kennzahlen zweispaltig. Formulare behalten natürliche Höhe; kein Tabellen-Viewport beschneidet Eingaben.
+Hierarchie entsteht durch Farbfläche, Schriftgrad, Abstand und einpixelige Linien. Keine Karten, Schatten oder Unschärfe. Einzige Ebenen über der Seite sind das Darstellungsmenü, das Info-i und der Dialog für ungespeicherte Eingaben.
 
 ## Shapes
 
-Redesign Schritt 2 (#54): eckig und flach. `rounded.sm` 2px nur für Buttons/Felder, `rounded.md` 0. Datenflächen sind Rechtecke mit einpixeliger Linie; Panels im Arbeitsbereich haben einen Titelbalken (`surface-2`, abgeleitet per `color-mix` aus `text` und `surface`). Kennzahlen bilden einen zusammenhängenden Streifen. Auftragszustände erscheinen als quadratischer Marker plus Text. Beschriftungen in normaler Schreibweise, keine Großbuchstaben mit Sperrung, Schriftstärken bis 600. Mindesthöhe 44px für Bedienelemente bleibt (UX-Vertrag).
-
-sm für Buttons/Felder, md für Daten- und Formularflächen. Rechteckige Datenstruktur; keine Pillen für jede Zahl. Trennlinien ordnen Zeilen. Die typografische Marke ur· BackupOS und gemeinsame eingebettete SVG-Linienicons verwenden dieselbe reduzierte Kantensprache.
+Alles eckig, Radius 0. Abschnitte haben keinen Rahmen. Tabellen haben eine kräftige Linie unter der Kopfzeile und eine Linie je Zeile. Zustände: gefülltes Quadrat (abgeschlossen), Quadratumriss (wartend), gestreift (läuft), Umriss in Warnfarbe (Abgleich erforderlich), Dreieck in Fehlerfarbe (fehlgeschlagen), dünner grauer Umriss (keine Aufträge). Bedienelemente mindestens 44px hoch. Keine Großbuchstaben-Beschriftungen und keine Zeile über Überschriften.
 
 ## Components
 
 ### Foundational visual states
 
-Default/hover/focus-visible/active liegen in gemeinsamen CSS-Regeln. Ausgewählte Navigation nutzt aria-current und linke Linie. Busy setzt aria-busy und deaktiviert ausschließlich Submit. Fehlerbanner bleiben dauerhaft mit role=alert und Fokus. Erfolgszustände stammen aus bestätigtem Backendzustand; leere Listen haben erklärenden Text. Read-only benennt Ursache. Keine künstlichen Ladezustände: komplette Seitennavigation nutzt den Browser, Formulare behalten ihre Breite und Originalbeschriftung; aria-busy und ein lokalisiertes zugängliches „Wird verarbeitet …“ kennzeichnen die laufende Anfrage.
+Default/hover/focus-visible/active liegen in gemeinsamen CSS-Regeln. Ausgewählte Navigation nutzt aria-current auf beiden Ebenen (`true` am Bereich, `page` an der Seite) und eine Linie. Busy setzt aria-busy und deaktiviert ausschließlich Submit. Fehlerbanner bleiben dauerhaft mit role=alert und Fokus. Erfolgszustände stammen aus bestätigtem Backendzustand; leere Listen und Suchen ohne Treffer haben verschiedene Überschriften. Erklärungen stehen im gemeinsamen Info-i statt als Text auf der Seite; Folgen unumkehrbarer Aktionen bleiben sichtbar. Read-only benennt Ursache. Keine künstlichen Ladezustände: komplette Seitennavigation nutzt den Browser, Formulare behalten ihre Breite und Originalbeschriftung; aria-busy und ein lokalisiertes zugängliches „Wird verarbeitet …“ kennzeichnen die laufende Anfrage.
 
 ### Buttons and actions
 
-Primary türkis bzw. petrol im hellen Theme; Secondary Themefläche mit Rand; irreversibler Widerruf rot auf eigener Vorschauseite mit sicherem Abbrechen zuerst. Mindestens 44px Höhe. Keine Icon-only-Aktionen. Identitätswiderruf verlangt exakte ID-Bestätigung. Registrierung von Quelle/Ziel/Plan bestätigt ausschließlich öffentliche Metadaten und Audit atomar; keine Backend- oder Hostaktion. Formulare zeigen Feldfehler mit Hinweisen und erhalten alle Werte.
+Primary in Akzentfarbe; Secondary Grundfläche mit Rand; irreversibler Widerruf rot auf eigener Vorschauseite mit sicherem Abbrechen zuerst. Mindestens 44px Höhe. Keine Icon-only-Aktionen. Identitätswiderruf verlangt exakte ID-Bestätigung. Registrierung von Quelle/Ziel/Plan bestätigt ausschließlich öffentliche Metadaten und Audit atomar; keine Backend- oder Hostaktion. Formulare zeigen Feldfehler mit Hinweisen und erhalten alle Werte.
 
 ### Navigation and data display
 
-Gemeinsames Template für alle Seiten. Nach Aufgaben gruppierte Hauptnavigation, Hauptüberschrift und eindeutiger Dokumenttitel. Übersicht → Inventar → Detail → Anlage sind dieselben gemeinsamen Owner. Quellen, Sicherungsziele und Backuppläne besitzen echte persistente Formulare. Keine wirkungslosen Anlegen-/Restoreknöpfe. Listen maximal 25 Einträge pro Seite, URL enthält ausschließlich öffentliche ID-Präfixsuche und Seitennummer. Serverseitiger Scopefilter vor Zählung und Pagination. Keine Zeilenauswahl oder Bulkaktionen. Auditströme zeigen UTC und feste Aktionsnamen; keine Secretwerte.
+Gemeinsames Template für alle Seiten, eindeutiger Dokumenttitel. `browser_nav.go` ist der einzige Owner der Zuordnung:
+
+| Bereich | Seiten |
+| --- | --- |
+| Übersicht | Betriebsübersicht |
+| Rechner | Quellen, Backuppläne, Jobpools, Aufträge, Agent anbinden |
+| Speicher | Speicher, Pool, Sicherungsziele |
+| Wiederherstellen | Wiederherstellung vorbereiten mit Dateikatalog und Vorschau |
+| System | Systemleistung, Firewall, Energie, Identitäten, Schlüssel-Metadaten, Sicherheitsnachweise |
+
+Ein Punkt ohne Berechtigung wird nicht angezeigt; ein Bereich ohne erlaubte Seite entfällt, sein Link öffnet sonst die erste erlaubte Seite. Die Anzeige ersetzt keine Rechteprüfung der Seite. Bei nur einer Seite entfällt die zweite Zeile. Vor der Anmeldung gibt es keine Navigation.
+Übersicht → Inventar → Detail → Anlage sind dieselben gemeinsamen Owner. Quellen, Sicherungsziele und Backuppläne besitzen echte persistente Formulare. Keine wirkungslosen Anlegen-/Restoreknöpfe. Listen maximal 25 Einträge pro Seite, URL enthält ausschließlich öffentliche ID-Präfixsuche und Seitennummer. Serverseitiger Scopefilter vor Zählung und Pagination. Keine Zeilenauswahl oder Bulkaktionen. Auditströme zeigen UTC und feste Aktionsnamen; keine Secretwerte.
 
 ### Forms and overlays
 
@@ -134,7 +149,7 @@ Native Go-Formulare mit novalidate, sichtbaren Labels und serverseitiger Validie
 
 ### Iconography
 
-Textlabels, eingebettete gemeinsame SVG-Linienicons und die typografische ur·-Marke. Keine Iconbibliothek oder externen Bildrequests erforderlich. Navigationsicons sind aria-hidden und tragen keine alleinige Bedeutung.
+Textlabels, eingebettete gemeinsame SVG-Linienicons mit eckigen Kanten (nur in der unteren Leiste) und die Wortmarke ur·BackupOS. Keine Iconbibliothek oder externen Bildrequests erforderlich. Navigationsicons sind aria-hidden und tragen keine alleinige Bedeutung.
 
 ### Motion
 
@@ -151,17 +166,21 @@ Sachliche deutsche und englische Verben, Datum dd.MM.yyyy HH:mm:ss bzw. dd Mon y
 - **Don't:** Secretwerte, Schlüssel oder Tokens in Screenshots, URLs oder Diagnoseausgaben zeigen.
 - **Don't:** Fehlende Backends durch klickbare Scheinaktionen oder erfolgreiche Demodaten ersetzen.
 
+## v1-Oberfläche — 27. Dezember 2026
+
+Justus hat den Entwurf mit Kopffläche als v1-Oberfläche gewählt (#54). Er ersetzt die seitliche Navigation, die zehn Farbpaletten und die gerahmten Datenflächen. Schriftauslieferung und Sicherheitsbewertung stehen in der [Entscheidung](docs/architecture/2026-12-27-ui-v1-shell.md). Die folgenden älteren Abschnitte gelten weiter für Verhalten und Verträge; wo sie Aussehen beschreiben, gehen die Abschnitte oben vor.
+
 ## Approved evolution — 28 October 2026
 
 Der Nutzer verwirft den bisherigen hellen technischen Zwischenstand als Produktziel und verlangt moderne Backup-/Applianceinformation, Englisch und Dark Mode. Die [Entscheidung](docs/architecture/2026-10-28-localized-console.md) begründet diese systemweite Anpassung; ältere Screenshots sind historisch. Dark/Light/System verwenden denselben Tokenowner und dieselben Komponenten. Der Browser prüft Hintergrundfarben, beide Sprachen/Themes und Kontraste. Keine japanische Locale oder Japan-Marktanpassung im aktuellen Auftrag.
 
 ## Product correction — 28 October 2026
 
-Der Nutzer hat auch die erste dunkle Überarbeitung hinsichtlich Gestaltung und Funktion als unzureichend zurückgewiesen. Aktueller Arbeitsvertrag: [Backup-Arbeitsbereich](docs/architecture/2026-10-28-backup-workspace.md). Schwerpunkt sind echte persistente Arbeitsobjekte und navigierbare Details statt großer Karten mit technischen Negativaussagen. Darstellungswahl liegt kompakt in einer nativen details-Disclosure; kein blockierender Dialog. Die Quelle/Ziel/Plan-Formulare sind reale Metadatenkonfiguration, keine vorgetäuschte Agent-/Backendanbindung. Diese Richtung ist umgesetzt und geprüft, noch keine Nutzerabnahme des Designs.
+Der Nutzer hat auch die erste dunkle Überarbeitung hinsichtlich Gestaltung und Funktion als unzureichend zurückgewiesen. Aktueller Arbeitsvertrag: [Backup-Arbeitsbereich](docs/architecture/2026-10-28-backup-workspace.md). Schwerpunkt sind echte persistente Arbeitsobjekte und navigierbare Details statt großer Karten mit technischen Negativaussagen. Darstellungswahl liegt in einer nativen details-Disclosure, die Escape oder ein Klick daneben schließt; kein blockierender Dialog. Die Quelle/Ziel/Plan-Formulare sind reale Metadatenkonfiguration, keine vorgetäuschte Agent-/Backendanbindung. Diese Richtung ist umgesetzt und geprüft, noch keine Nutzerabnahme des Designs.
 
 ## Jobpools — 29 October 2026
 
-Jobpools verwenden denselben Formular-/Listen-/Detailowner. Die zusätzliche Formularvariante ist eine native Checkboxgruppe im fieldset mit legend, mindestens 44px hohen Labels, sichtbaren Fehlern und erhaltenen ausgewählten Werten. Dies ist Planzusammenstellung, keine Bulkaktion auf einer Tabelle. Checkboxänderungen verwenden denselben Schutz ungespeicherter Eingaben. Administratornavigation „Jobpools“ zwischen Plänen und Aufträgen; Poolzeitplan ersetzt die aktive Einzelterminanzeige auch im Arbeitsbereich. CPU/RAM/PSI/Netz sind konfigurierbare Zulassungsgrenzen, keine erfundenen Liveanzeigen. Getrennte Angaben für wartende/aktive Jobs, Startfenster und Rückstand. Keine Behauptung gemessener Wattstunden oder aktivierter Hostübergänge.
+Jobpools verwenden denselben Formular-/Listen-/Detailowner. Die zusätzliche Formularvariante ist eine native Checkboxgruppe im fieldset mit legend, mindestens 44px hohen Labels, sichtbaren Fehlern und erhaltenen ausgewählten Werten. Dies ist Planzusammenstellung, keine Bulkaktion auf einer Tabelle. Checkboxänderungen verwenden denselben Schutz ungespeicherter Eingaben. „Jobpools“ steht für Administratoren zwischen Plänen und Aufträgen; Poolzeitplan ersetzt die aktive Einzelterminanzeige auch im Arbeitsbereich. CPU/RAM/PSI/Netz sind konfigurierbare Zulassungsgrenzen, keine erfundenen Liveanzeigen. Getrennte Angaben für wartende/aktive Jobs, Startfenster und Rückstand. Keine Behauptung gemessener Wattstunden oder aktivierter Hostübergänge.
 
 ## Restoreformulare — 1 November 2026
 

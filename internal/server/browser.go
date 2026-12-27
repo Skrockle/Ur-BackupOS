@@ -154,14 +154,16 @@ func contains(v []string, s string) bool {
 }
 
 func browserHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	// Native POST navigations serialize Origin as null under no-referrer.
 	// strict-origin preserves CSRF origin proof without disclosing paths/query.
 	w.Header().Set("Referrer-Policy", "strict-origin")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 }
 
-func browserAsset(path string) bool { return path == "/admin/app.css" || path == "/admin/app.js" }
+func browserAsset(path string) bool {
+	return path == "/admin/app.css" || path == "/admin/app.js" || path == "/admin/archivo.woff2"
+}
 
 // serveBrowserAsset writes a static asset; false means the request is invalid.
 func serveBrowserAsset(w http.ResponseWriter, r *http.Request) bool {
@@ -173,6 +175,12 @@ func serveBrowserAsset(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path == "/admin/app.js" {
 		name = "app.js"
 		kind = "text/javascript; charset=utf-8"
+	}
+	if r.URL.Path == "/admin/archivo.woff2" {
+		name = "archivo.woff2"
+		kind = "font/woff2"
+		// Public OFL font without user data; all other responses stay no-store.
+		w.Header().Set("Cache-Control", "private, max-age=86400")
 	}
 	data, _ := browserAssets.ReadFile("web/" + name)
 	w.Header().Set("Content-Type", kind)
