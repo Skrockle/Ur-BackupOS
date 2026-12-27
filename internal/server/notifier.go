@@ -125,6 +125,7 @@ type notifier struct {
 	sender        notify.Sender
 	certificates  []notifyCertificate
 	now           func() time.Time
+	plans         func(context.Context) ([]notifyPlan, error)
 
 	mu      sync.Mutex // settings
 	testing sync.Mutex
@@ -141,7 +142,9 @@ func newNotifier(dir, identity string, ui *browserUI) (*notifier, error) {
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return nil, errors.New("invalid notification directory")
 	}
-	return &notifier{dir: dir, identity: identity, ui: ui, now: func() time.Time { return time.Now().UTC() }}, nil
+	n := &notifier{dir: dir, identity: identity, ui: ui, now: func() time.Time { return time.Now().UTC() }}
+	n.plans = n.storedPlans
+	return n, nil
 }
 
 func (n *notifier) addCertificateFile(key, label, path string) {
@@ -202,7 +205,8 @@ func (n *notifier) change(edit func(*notifySettings) error) error {
 func (n *notifier) state() notifyState {
 	st := notifyState{}
 	data, err := spool.Read(filepath.Join(n.dir, notifyStateFile), 1<<20)
-	if err != nil || strictjson.Decode(data, &st) != nil || st.Format != notifyFormat {
+	// Its keys are IDs, so the strict reader for contracts does not apply.
+	if err != nil || json.Unmarshal(data, &st) != nil || st.Format != notifyFormat {
 		st = notifyState{Format: notifyFormat}
 	}
 	if st.Since == nil {
@@ -306,22 +310,25 @@ func (n *notifier) message(v browserView, events []notify.Event) notify.Message 
 	return msg
 }
 
-// look lists what is wrong. hold names keys whose state cannot be told right
-// now; what was reported about them stays as it is.
-func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func(string) bool, err error) {
-	now := n.now()
-	held := []string{}
+// notifyPlan is a backup plan as the overview sees it.
+type notifyPlan struct {
+	machineNights
+	id, source string
+	scheduled  bool
+}
+
+func (n *notifier) storedPlans(ctx context.Context) ([]notifyPlan, error) {
 	snapshot, err := n.ui.store.Snapshot(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	schedules, err := n.ui.store.Schedules(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	pools, err := n.ui.store.JobPools(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	scheduled := scheduledPlans(schedules, pools)
 	byPolicy := map[string][]visibleJob{}
@@ -330,11 +337,28 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 			byPolicy[j.PolicyID] = append(byPolicy[j.PolicyID], j)
 		}
 	}
+	now := n.now()
 	nights, _ := nightHistory(nil, nil, nil, nil, nil, now, time.UTC)
+	var out []notifyPlan
 	for _, p := range snapshot.Policies {
-		plan := planNights(byPolicy[p.ID], nights, nil, scheduled[p.ID], now, time.UTC)
+		out = append(out, notifyPlan{planNights(byPolicy[p.ID], nights, nil, scheduled[p.ID], now, time.UTC), p.ID, p.SourceID, scheduled[p.ID]})
+	}
+	return out, nil
+}
+
+// look lists what is wrong. hold names keys whose state cannot be told right
+// now; what was reported about them stays as it is.
+func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func(string) bool, err error) {
+	now := n.now()
+	held := []string{}
+	plans, err := n.plans(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range plans {
+		plan := p.machineNights
 		last := func(v browserView) string {
-			text := v.Text("Backupplan") + " " + p.ID + ". "
+			text := v.Text("Backupplan") + " " + p.id + ". "
 			if plan.LastOK == 0 {
 				return text + v.Text("Noch kein erfolgreiches Backup")
 			}
@@ -342,21 +366,21 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 		}
 		switch plan.Current {
 		case machineRuns, machineUnclear:
-			held = append(held, string(notifyFailed)+"/"+p.ID, string(notifyOverdue)+"/"+p.ID)
+			held = append(held, string(notifyFailed)+"/"+p.id, string(notifyOverdue)+"/"+p.id)
 		case machineFailed:
-			found = append(found, notifyCondition{Event: notifyFailed, Key: p.ID, Token: plan.LastJob, Text: func(v browserView) (string, string) {
+			found = append(found, notifyCondition{Event: notifyFailed, Key: p.id, Token: plan.LastJob, Text: func(v browserView) (string, string) {
 				detail := last(v)
 				if plan.Cause != "" {
 					detail = v.Text(failureClassLabel(plan.Cause)) + ". " + detail
 				}
-				return v.Text("Backup fehlgeschlagen") + ": " + p.SourceID, detail
+				return v.Text("Backup fehlgeschlagen") + ": " + p.source, detail
 			}})
 		case machineOverdue, machineNoBackup:
-			if !scheduled[p.ID] {
+			if !p.scheduled {
 				continue
 			}
-			c := notifyCondition{Event: notifyOverdue, Key: p.ID, Token: strconv.FormatInt(plan.LastOK, 10), Text: func(v browserView) (string, string) {
-				return v.Text("Backup überfällig") + ": " + p.SourceID, last(v)
+			c := notifyCondition{Event: notifyOverdue, Key: p.id, Token: strconv.FormatInt(plan.LastOK, 10), Text: func(v browserView) (string, string) {
+				return v.Text("Backup überfällig") + ": " + p.source, last(v)
 			}}
 			if plan.Current == machineNoBackup {
 				c.After = secureFor

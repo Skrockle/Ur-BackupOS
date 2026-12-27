@@ -74,21 +74,22 @@ func (b *browserUI) notifyPage(w http.ResponseWriter, r *http.Request, c state.V
 	}
 	status := http.StatusOK
 	var typed *notify.Mail
+	failed := ""
 	switch step {
 	case "":
 	case "mail":
 		m := mailForm(r)
-		if status, v.Error = b.notifySave(r, c, v, "notify-mail", func(s *notifySettings) error { return n.setMail(s, m, r.PostForm.Get("password"), v.Language) }); v.Error != "" {
+		if status, failed = b.notifySave(r, c, v, "notify-mail", func(s *notifySettings) error { return n.setMail(s, m, r.PostForm.Get("password"), v.Language) }); failed != "" {
 			typed = &m
 		}
 	case "hook":
-		status, v.Error = b.notifySave(r, c, v, "notify-hook", func(s *notifySettings) error { return n.setHook(s, r.PostForm.Get("url"), v.Language) })
+		status, failed = b.notifySave(r, c, v, "notify-hook", func(s *notifySettings) error { return n.setHook(s, r.PostForm.Get("url"), v.Language) })
 	case "mail/remove":
-		status, v.Error = b.notifySave(r, c, v, "notify-mail-removed", func(s *notifySettings) error { s.Mail = nil; return nil })
+		status, failed = b.notifySave(r, c, v, "notify-mail-removed", func(s *notifySettings) error { s.Mail = nil; return nil })
 	case "hook/remove":
-		status, v.Error = b.notifySave(r, c, v, "notify-hook-removed", func(s *notifySettings) error { s.Hook = nil; return nil })
+		status, failed = b.notifySave(r, c, v, "notify-hook-removed", func(s *notifySettings) error { s.Hook = nil; return nil })
 	case "rules":
-		status, v.Error = b.notifySave(r, c, v, "notify-rules", func(s *notifySettings) error {
+		status, failed = b.notifySave(r, c, v, "notify-rules", func(s *notifySettings) error {
 			s.Off = nil
 			for _, e := range notifyEvents {
 				for _, channel := range []string{"mail", "hook"} {
@@ -100,15 +101,16 @@ func (b *browserUI) notifyPage(w http.ResponseWriter, r *http.Request, c state.V
 			return nil
 		})
 	case "mail/test", "hook/test":
-		status, v.Error = b.notifyTest(w, r, v, strings.TrimSuffix(step, "/test"))
-		if v.Error == "" {
+		status, failed = b.notifyTest(w, r, v, strings.TrimSuffix(step, "/test"))
+		if failed == "" {
 			v.Notice = "Testnachricht gesendet."
 		}
 	default:
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
 		return
 	}
-	if v.Error == "" && v.Notice == "" && step != "" {
+	v.Error = failed
+	if failed == "" && v.Notice == "" && step != "" {
 		v.Notice = "Gespeichert."
 	}
 	s, err := n.settings()

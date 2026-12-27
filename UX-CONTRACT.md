@@ -128,3 +128,7 @@ Quelle: [Seite „Updates“](docs/architecture/2026-12-27-update-page.md). Nur 
 ## Configuration backup contract
 
 Quelle: [Konfiguration sichern](docs/architecture/2026-12-27-config-backup.md). Nur Administratoren. Erstellen verlangt einen neuen Code der App, die fertige Datei bleibt 30 Minuten abrufbar. Als heruntergeladen zählt sie erst, wenn sie den Server vollständig verlassen hat. „Geändert“ bedeutet: Rechner, Ziel, Plan, Identität, Konto, Schlüssel oder Pool kamen seitdem dazu oder haben gewechselt. Der eingegebene Papierschlüssel wird nur verglichen, nie gespeichert, protokolliert oder im Feld zurückgegeben. Erstellen, Ergebnis und Herunterladen stehen im Nachweis für Systemänderungen.
+
+## Notification contract
+
+Quelle: [Benachrichtigungen](docs/architecture/2026-12-27-notifications.md). Nur Administratoren. Passwort und Webhook-Adresse erscheinen nach dem Speichern nie wieder. Ein leeres Passwortfeld behält das gespeicherte, solange Server, Port und Benutzer gleich bleiben. Nach einem Fehler bleiben die übrigen Eingaben stehen. „Testnachricht gesendet“ bedeutet: Die Gegenseite hat die Nachricht angenommen. Kommt etwas nicht an, nennt die Seite die Ursache, und die Übersicht führt einen offenen Punkt.

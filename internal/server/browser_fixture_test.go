@@ -220,6 +220,8 @@ func TestBrowserLiveFixture(t *testing.T) {
 		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir, c.ConfigSpoolDir = path, network, config, config
 	}, true)
 	offerConfigBackup(t, f, config)
+	f.server.browser.notify = testNotifier(t, f.server.browser, nil)
+	f.server.browser.notify.sender.Loopback = false
 	f.StorageFile = path
 	attachSyntheticHostMetrics(t, f)
 	writeLiveBrowserFixture(t, f, manifest)
