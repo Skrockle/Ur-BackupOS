@@ -15,7 +15,10 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/libexec/urbackupos/urbackupos-storage pool-open /srv/ubos/pool/pool.json /srv/ubos/keys /mnt/ubos-pool
 # A slot that is missing or fails is reported (journal) and retried; the
-# storage engine starts only once all slots are mounted (its conditions).
+# storage engine starts with all slots. When one or two disks are still absent
+# after a minute, pool-open protects their places, starts the engine itself and
+# fails, so that systemd keeps looking for the disks
+# (docs/architecture/2026-12-27-pool-degraded-start.md).
 ExecStartPost=/usr/bin/systemctl --no-block start rustfs.service
 TimeoutStartSec=15min
 Restart=on-failure

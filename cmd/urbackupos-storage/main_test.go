@@ -17,7 +17,7 @@ func TestRustFSEnvReplacesInheritedCredentials(t *testing.T) {
 		t.Fatal("missing credentials must not start the engine")
 	}
 	var stderr bytes.Buffer
-	if code := run([]string{"rustfs-run", dir, "server"}, &bytes.Buffer{}, &stderr); code != 1 {
+	if code := run([]string{"rustfs-run", dir, root, "server"}, &bytes.Buffer{}, &stderr); code != 1 {
 		t.Fatalf("rustfs-run without credentials: %d", code)
 	}
 	if _, err := storageprov.InitRustFS(dir, filepath.Join(root, "ca.pem"), time.Now()); err != nil {
@@ -26,6 +26,14 @@ func TestRustFSEnvReplacesInheritedCredentials(t *testing.T) {
 	env, err := rustfsEnv(dir, []string{"PATH=/usr/bin", "RUSTFS_ACCESS_KEY=rustfsadmin", "RUSTFS_SECRET_KEY=rustfsadmin"})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// With credentials but bare slot directories the engine must not start.
+	stderr.Reset()
+	if code := run([]string{"rustfs-run", dir, root, "server"}, &bytes.Buffer{}, &stderr); code != 1 || !strings.Contains(stderr.String(), "s0") {
+		t.Fatalf("rustfs-run on bare slots: %d %s", code, stderr.String())
+	}
+	if code := run([]string{"pool-ready", root}, &bytes.Buffer{}, &stderr); code != 1 {
+		t.Fatalf("pool-ready on bare slots: %d", code)
 	}
 	keys := 0
 	for _, kv := range env {

@@ -36,3 +36,5 @@ Das Labor (.173) bleibt bei `crypttab`/`fstab` (Drop-in ohne Pooldatei-Argument)
 
 - `internal/storageprov/poolfile_test.go`: Pooldatei statt `crypttab`/`fstab` ohne systemd-Neuladen, privat; acht Slots nacheinander geöffnet, zweiter Lauf ändert nichts; fehlende Platte, zu offener Schlüssel und anderswo eingehängter Slot werden gemeldet, die übrigen geöffnet, nie formatiert oder ausgehängt; strenge Datei (Rechte, doppelte UUID, Format, Zusatzfeld, Verweis).
 - Laborlauf (qemu, acht leere Platten, Neustarts, Bootmarke `pool_open` und `crypttab_bytes` unverändert): in #33.
+
+Änderung vorgeschlagen (27. Dezember 2026): [Start mit fehlenden Platten](2026-12-27-pool-degraded-start.md).
