@@ -880,5 +880,17 @@
   "Benutzer: gesperrt": "User: blocked",
   "Benutzer: entsperrt": "User: unblocked",
   "Benutzer: entfernt": "User: removed",
-  "Benutzer: eigenes Passwort geändert": "User: own password changed"
+  "Benutzer: eigenes Passwort geändert": "User: own password changed",
+  "Eingeschränkt oder angepasst": "Restricted or adjusted",
+  "Grundregel": "Default rule",
+  "Die letzte Änderung wurde nicht übernommen. Es gilt die angezeigte Regel.": "The last change was not applied. The rule shown is in force.",
+  "Alles andere ist von außen gesperrt. Agenten in nicht erlaubten Netzen können nicht mehr sichern. Das Netz dieses Browsers muss für die Weboberfläche erlaubt bleiben.": "Everything else is blocked from outside. Agents in networks that are not allowed can no longer back up. The network of this browser must stay allowed for the web interface.",
+  "Die Angaben sind ungültig. Bis zu acht Netze je Zugang eintragen, zum Beispiel 192.168.1.0/24.": "The input is invalid. Enter up to eight networks per access, for example 192.168.1.0/24.",
+  "Damit wäre dieser Browser ausgesperrt. Das eigene Netz muss für die Weboberfläche erlaubt sein.": "This would lock out this browser. Your own network must be allowed for the web interface.",
+  "Gesendet. In wenigen Sekunden gilt die neue Regel; die Seite dann neu laden.": "Sent. The new rule applies in a few seconds; then reload the page.",
+  "Firewall: ändern": "Firewall: change",
+  "Firewall: übernommen": "Firewall: applied",
+  "Firewall: fehlgeschlagen": "Firewall: failed",
+  "Weboberfläche": "Web interface",
+  "Übernehmen": "Apply"
 }

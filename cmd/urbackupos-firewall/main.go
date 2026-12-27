@@ -1,194 +1,148 @@
-// urbackupos-firewall is the narrow privileged helper for the admin console
-// firewall policy. It runs only firewall-cmd with a fixed absolute path.
+// urbackupos-firewall is the narrow privileged helper for the access policy of
+// the appliance. It runs only nft with a fixed path and its own ruleset.
 //
-//	urbackupos-firewall handle request.json status.json trial.json port
+//	urbackupos-firewall handle   (one request of the server)
+//	urbackupos-firewall restore  (at system start)
 //
-// The request is written by the unprivileged server into a private spool
-// directory; this helper validates it again, runs it and writes the status.
-// The spool directory belongs to the unprivileged server, so every file
-// operation there refuses symlinks and special files. The trial record lives
-// in a root-only directory and is what confirm trusts, never the status file.
+// Until restore ran, the image lets nobody in. A missing or broken setup leads
+// to the default rule, never to a closed console.
 package main
 
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"os/exec"
-	"strconv"
+	"path/filepath"
 	"time"
 
 	"ur-backupos/internal/firewallprov"
+	"ur-backupos/internal/identifiers"
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/strictjson"
 )
 
+type layout struct{ spool, saved string }
+
+var appliance = layout{spool: "/var/lib/urbackupos-firewall", saved: "/srv/ubos/system/firewall.json"}
+
 type request struct {
-	Action string              `json:"action"` // apply | confirm
+	Actor  string              `json:"actor"`
+	Client string              `json:"client"` // address of the asking browser
 	Policy firewallprov.Policy `json:"policy"`
-	Digest string              `json:"digest"`
 }
 
 type status struct {
-	State     string              `json:"state"` // trial | confirmed | failed
-	Policy    firewallprov.Policy `json:"policy"`
-	Digest    string              `json:"digest"`
-	At        time.Time           `json:"at"`
-	ExpiresAt *time.Time          `json:"expires_at,omitempty"`
-	Error     string              `json:"error,omitempty"`
+	Actor  string              `json:"actor,omitempty"`
+	State  string              `json:"state"`  // default | saved | failed
+	Policy firewallprov.Policy `json:"policy"` // what is in force
+	At     time.Time           `json:"at"`
+	Error  string              `json:"error,omitempty"`
 }
 
-type runner struct{}
+type loader func(rules []byte) error
 
-func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
-	if name != "firewall-cmd" {
-		return nil, errors.New("command not allowed")
-	}
-	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+func nft(rules []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "/usr/bin/firewall-cmd", args...)
-	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	cmd := exec.CommandContext(ctx, "/usr/sbin/nft", "-f", "-")
+	cmd.Env = []string{"PATH=/usr/sbin:/usr/bin", "LC_ALL=C"}
+	cmd.Stdin = bytes.NewReader(rules)
+	return cmd.Run()
 }
 
-func main() { os.Exit(run(os.Args[1:], runner{}, os.Stderr)) }
+func main() { os.Exit(run(os.Args[1:], appliance, nft, time.Now().UTC(), os.Stderr)) }
 
-func readRequest(path string) (request, error) {
-	var req request
-	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
+// readSaved returns the default without a saved policy, and with an error for
+// a broken one.
+func readSaved(path string) (p firewallprov.Policy, saved bool, err error) {
+	data, err := spool.Read(path, 4<<10)
+	if errors.Is(err, os.ErrNotExist) {
+		return firewallprov.Default(), false, nil
+	}
+	if err == nil {
+		err = strictjson.Decode(data, &p)
+	}
+	if err == nil {
+		p, err = firewallprov.Normalize(p)
+	}
 	if err != nil {
-		return req, errors.New("request unreadable")
+		return firewallprov.Default(), false, errors.New("saved policy unreadable, the default rule applies")
 	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 4<<10 {
-		return req, errors.New("request must be a regular file up to 4 KiB")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, 4<<10))
-	if err != nil || strictjson.Decode(data, &req) != nil {
-		return req, errors.New("invalid request")
-	}
-	return req, nil
+	return p, true, nil
 }
 
-// writeFileSafely creates a new file exclusively under a random name, never
-// following symlinks, and renames it over the target (rename replaces a
-// symlink at the target instead of following it).
-func writeFileSafely(path string, data []byte, mode os.FileMode) error {
-	suffix := make([]byte, 8)
-	if _, err := rand.Read(suffix); err != nil {
-		return err
-	}
-	tmp := path + "." + hex.EncodeToString(suffix) + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|oNoFollow, mode)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(data); err == nil {
-		err = f.Close()
-	} else {
-		f.Close()
-	}
-	if err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
-func writeStatus(path string, s status) error {
-	data, _ := json.Marshal(s)
-	return writeFileSafely(path, data, 0o644)
-}
-
-// trialOK says whether an unexpired trial of exactly this plan is on record.
-func trialOK(path, digest string, now time.Time) bool {
-	f, err := os.OpenFile(path, os.O_RDONLY|oNoFollow, 0)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
+func run(args []string, l layout, load loader, now time.Time, stderr io.Writer) int {
 	var st status
-	data, err := io.ReadAll(io.LimitReader(f, 4<<10))
-	if err != nil || strictjson.Decode(data, &st) != nil {
-		return false
-	}
-	return st.State == "trial" && st.Digest == digest && st.ExpiresAt != nil && now.Before(*st.ExpiresAt)
-}
-
-func run(args []string, r firewallprov.Runner, stderr io.Writer) int {
-	if len(args) != 5 || args[0] != "handle" {
-		fmt.Fprintln(stderr, "usage: urbackupos-firewall handle request.json status.json trial.json port")
-		return 2
-	}
-	port, perr := strconv.Atoi(args[4])
-	if perr != nil {
-		fmt.Fprintln(stderr, "invalid port")
-		return 2
-	}
-	trial := args[3]
-	now := time.Now().UTC()
-	req, err := readRequest(args[1])
-	if err != nil {
-		fmt.Fprintln(stderr, "error:", err)
-		_ = writeStatus(args[2], status{State: "failed", At: now, Error: err.Error()})
-		return 1
-	}
-	st := status{Policy: req.Policy, Digest: req.Digest, At: now}
-	ctx := context.Background()
-	if req.Policy.Port != port {
-		err = errors.New("port is not the console port")
-	}
+	var err error
 	switch {
-	case err != nil:
-	case req.Action == "apply":
-		var already bool
-		_, already, err = firewallprov.Apply(ctx, r, req.Policy, req.Digest)
-		exp := now.Add(firewallprov.TrialSeconds * time.Second)
-		st.State, st.ExpiresAt = "trial", &exp
-		if err == nil && already {
-			// Everything is permanent already: nothing is on a timer.
-			st.State, st.ExpiresAt = "confirmed", nil
-		} else if err == nil {
-			data, _ := json.Marshal(st)
-			err = writeFileSafely(trial, data, 0o600)
-		}
-	case req.Action == "confirm":
-		if !trialOK(trial, req.Digest, now) {
-			err = errors.New("no running test for this plan")
-			break
-		}
-		_, err = firewallprov.Confirm(ctx, r, req.Policy, req.Digest)
-		st.State = "confirmed"
-		if err == nil {
-			_ = os.Remove(trial)
-		}
+	case len(args) == 1 && args[0] == "handle":
+		st, err = handle(l, load, stderr)
+	case len(args) == 1 && args[0] == "restore":
+		st, err = restore(l, load)
 	default:
-		err = errors.New("unknown action")
+		fmt.Fprintln(stderr, "usage: urbackupos-firewall {handle|restore}")
+		return 2
 	}
+	st.At = now
 	if err != nil {
-		st.State, st.ExpiresAt, st.Error = "failed", nil, err.Error()
+		st.State, st.Error = "failed", err.Error()
 		fmt.Fprintln(stderr, "error:", err)
-		_ = writeStatus(args[2], st)
-		return 1
 	}
-	if err := writeStatus(args[2], st); err != nil {
+	if spool.Write(filepath.Join(l.spool, "status.json"), st, 0o644) != nil {
 		fmt.Fprintln(stderr, "error: status not written")
 		return 1
 	}
+	if err != nil {
+		return 1
+	}
 	return 0
+}
+
+func restore(l layout, load loader) (status, error) {
+	policy, saved, readErr := readSaved(l.saved)
+	st := status{State: "default", Policy: policy}
+	if saved {
+		st.State = "saved"
+	}
+	if load(firewallprov.Ruleset(policy)) != nil {
+		return st, errors.New("rules not loaded, the ports stay closed")
+	}
+	return st, readErr
+}
+
+func handle(l layout, load loader, stderr io.Writer) (st status, err error) {
+	before, _, _ := readSaved(l.saved)
+	st.Policy = before
+	data, err := spool.Read(filepath.Join(l.spool, "request.json"), 4<<10)
+	var req request
+	if err != nil || strictjson.Decode(data, &req) != nil || !identifiers.Valid(req.Actor) {
+		return st, errors.New("invalid request")
+	}
+	st.Actor = req.Actor
+	fmt.Fprintf(stderr, "request by %s\n", req.Actor)
+	policy, err := firewallprov.Normalize(req.Policy)
+	if err != nil {
+		return st, err
+	}
+	client, err := netip.ParseAddr(req.Client)
+	if err != nil || !policy.Web.Allows(client) {
+		return st, errors.New("the policy would lock out the asking browser")
+	}
+	if load(firewallprov.Ruleset(policy)) != nil {
+		// nft loads all or nothing: the rules before still apply.
+		return st, errors.New("rules not loaded")
+	}
+	if spool.Write(l.saved, policy, 0o600) != nil {
+		if load(firewallprov.Ruleset(before)) != nil {
+			st.Policy = policy
+		}
+		return st, errors.New("policy not saved")
+	}
+	st.State, st.Policy = "saved", policy
+	return st, nil
 }
