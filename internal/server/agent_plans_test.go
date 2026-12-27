@@ -211,6 +211,9 @@ func TestAgentPlansFaultBlocksOnlyItsPlan(t *testing.T) {
 			return errors.Join(os.RemoveAll(p.registry()), os.Rename(other.registry(), p.registry()), os.RemoveAll(other.base))
 		}, PlanMismatch},
 		"lost restore target":  {func(_ *testing.T, _ *planFixture, p planPaths) error { return os.RemoveAll(p.target()) }, PlanUnusable},
+		"another restore target": {func(_ *testing.T, _ *planFixture, p planPaths) error {
+			return errors.Join(os.Rename(p.target(), p.target()+"-old"), os.Mkdir(p.target(), 0o700))
+		}, PlanDirectory},
 		"lost restore runtime": {func(_ *testing.T, _ *planFixture, p planPaths) error { return os.RemoveAll(p.runtime()) }, PlanUnusable},
 	} {
 		t.Run(name, func(t *testing.T) {

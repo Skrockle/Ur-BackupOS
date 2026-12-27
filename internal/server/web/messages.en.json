@@ -1188,5 +1188,6 @@
   "Pool wird angelegt": "Pool is being created",
   "Pool eingerichtet": "Pool set up",
   "noch nicht eingerichtet": "not set up yet",
-  "Speicherlimit erreicht": "Storage limit reached"
+  "Speicherlimit erreicht": "Storage limit reached",
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
 }

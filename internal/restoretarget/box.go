@@ -35,16 +35,20 @@ type ready struct {
 	Format            int    `json:"format"`
 	ReservationDigest string `json:"reservation_digest"`
 	RootIdentity      string `json:"root_identity"`
+	// StableIdentity recognizes the box after a restart (format 2).
+	StableIdentity string `json:"stable_identity,omitempty"`
 }
 type Box struct {
-	mu             sync.Mutex
-	parent, root   *os.Root
-	binding        restorebinding.Binding
-	name, identity string
-	fresh, closed  bool
-	journal        string
-	reserved       reservation
-	complete       bool
+	mu            sync.Mutex
+	parent, root  *os.Root
+	binding       restorebinding.Binding
+	name          string
+	live          string // device and inode while this handle is open
+	ready         ready
+	fresh, closed bool
+	journal       string
+	reserved      reservation
+	complete      bool
 }
 
 func digest(v any) string {
@@ -93,6 +97,14 @@ func identity(root *os.Root) (string, error) {
 		return "", ErrTarget
 	}
 	return value, nil
+}
+func pinRoot(root *os.Root) (privatefs.DirectoryPin, error) {
+	f, err := root.Open(".")
+	if err != nil {
+		return privatefs.DirectoryPin{}, ErrTarget
+	}
+	defer f.Close()
+	return privatefs.PinDirectory(f)
 }
 func syncRoot(root *os.Root) error {
 	f, err := root.Open(".")
@@ -145,11 +157,15 @@ func prepare(journal string, b restorebinding.Binding, r Request, flush func(*os
 			root.Close()
 		}
 	}()
-	box.identity, err = identity(root)
-	if err != nil || box.check(true) != nil || flush(root) != nil || flush(parent) != nil {
+	pin, err := pinRoot(root)
+	if err != nil {
 		return nil, ErrTarget
 	}
-	if encodeBundle(filepath.Join(journal, "ready"), "restore-target-ready-v1", "ready.json", ready{1, digest(reservation), box.identity}) != nil {
+	box.live, box.ready = pin.Root, ready{pin.Format(), digest(reservation), pin.Root, pin.Stable}
+	if box.check(true) != nil || flush(root) != nil || flush(parent) != nil {
+		return nil, ErrTarget
+	}
+	if encodeBundle(filepath.Join(journal, "ready"), "restore-target-ready-v1", "ready.json", box.ready) != nil {
 		return nil, ErrTarget
 	}
 	box.complete = true
@@ -190,7 +206,10 @@ func Open(journal string, b restorebinding.Binding, r Request) (box *Box, err er
 		return nil, ErrTarget
 	}
 	var ready ready
-	if strictjson.Decode(files["ready.json"], &ready) != nil || ready.Format != 1 || ready.ReservationDigest != digest(record) || !hexID(ready.RootIdentity, 32) {
+	pin := func() privatefs.DirectoryPin {
+		return privatefs.DirectoryPin{Root: ready.RootIdentity, Stable: ready.StableIdentity}
+	}
+	if strictjson.Decode(files["ready.json"], &ready) != nil || ready.ReservationDigest != digest(record) || !pin().Valid(ready.Format) {
 		return nil, ErrTarget
 	}
 	name := "restore-" + r.ExecutionID
@@ -207,7 +226,20 @@ func Open(journal string, b restorebinding.Binding, r Request) (box *Box, err er
 			root.Close()
 		}
 	}()
-	box = &Box{parent: parent, root: root, binding: b, name: name, identity: ready.RootIdentity, journal: journal, reserved: record, complete: true}
+	opened, err := root.Open(".")
+	if err != nil {
+		return nil, ErrTarget
+	}
+	defer opened.Close()
+	known, err := pin().Adopt(filepath.Join(journal, "ready"), files["ready.json"], opened)
+	if err != nil || !known.Matches(opened) {
+		return nil, ErrTarget
+	}
+	live, err := identity(root)
+	if err != nil {
+		return nil, ErrTarget
+	}
+	box = &Box{parent: parent, root: root, binding: b, name: name, live: live, ready: ready, journal: journal, reserved: record, complete: true}
 	if box.check(false) != nil {
 		return nil, ErrTarget
 	}
@@ -221,7 +253,7 @@ func (b *Box) check(empty bool) error {
 		return ErrTarget
 	}
 	actual, err := identity(b.root)
-	if err != nil || actual != b.identity {
+	if err != nil || actual != b.live {
 		return ErrTarget
 	}
 	info, err := b.parent.Lstat(b.name)
@@ -229,7 +261,7 @@ func (b *Box) check(empty bool) error {
 		return ErrTarget
 	}
 	named, err := privatefs.DirectoryIdentity(info)
-	if err != nil || named != b.identity {
+	if err != nil || named != b.live {
 		return ErrTarget
 	}
 	if empty {
@@ -280,6 +312,15 @@ func (b *Box) TakeFresh() (*os.File, error) {
 	return f, nil
 }
 
+// Identity is the name the box got when it was created. Records of the same
+// execution hold it. It is no live observation; every other method checks that.
+func (b *Box) Identity() string {
+	if b == nil {
+		return ""
+	}
+	return b.ready.RootIdentity
+}
+
 // Root is for trusted inspection; never hand the parent root to a worker.
 func (b *Box) Root() (*os.Root, error) {
 	if b == nil {
@@ -327,5 +368,5 @@ func (b *Box) journalValid() bool {
 		return false
 	}
 	var got ready
-	return strictjson.Decode(files["ready.json"], &got) == nil && got == (ready{1, digest(b.reserved), b.identity})
+	return strictjson.Decode(files["ready.json"], &got) == nil && got == b.ready && got.ReservationDigest == digest(b.reserved)
 }

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 	"ur-backupos/internal/jobs"
-	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restorebinding"
 	"ur-backupos/internal/restoretarget"
 	"ur-backupos/internal/state"
@@ -132,16 +131,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 			box.Close()
 		}
 	}()
-	target, err := box.Root()
-	if err != nil {
-		return proof, nil, ErrUncertain
-	}
-	info, err := target.Stat(".")
-	if err != nil {
-		return proof, nil, ErrUncertain
-	}
-	identity, err := privatefs.DirectoryIdentity(info)
-	if err != nil || identity != start.TargetIdentity {
+	if !restoreBoxStarted(box, start) {
 		return proof, nil, ErrUncertain
 	}
 	e = &RestoreExecution{owner: a, start: start, plan: plan, target: box, observation: RestoreProcessObservation{ExecutionID: c.ExecutionID, Exit: 0, Started: true, Quiescent: true}}
@@ -171,19 +161,14 @@ func (p restoreEvidence) unchanged(journal string) bool {
 		return false
 	}
 	defer box.Close()
-	identity, err := restoreBoxIdentity(box)
-	return err == nil && identity == p.start.TargetIdentity
+	return restoreBoxStarted(box, p.start)
 }
-func restoreBoxIdentity(box *restoretarget.Box) (string, error) {
-	root, err := box.Root()
-	if err != nil {
-		return "", ErrUncertain
-	}
-	info, err := root.Stat(".")
-	if err != nil {
-		return "", ErrUncertain
-	}
-	return privatefs.DirectoryIdentity(info)
+
+// restoreBoxStarted reports whether the checked live box is the one the start
+// record names. The box recognizes its directory; the name binds the records.
+func restoreBoxStarted(box *restoretarget.Box, start restoreStartRecord) bool {
+	_, err := box.Root()
+	return err == nil && box.Identity() == start.TargetIdentity
 }
 func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]state.Claim) (map[string]restoreEvidence, error) {
 	accepted := map[string]restoreEvidence{}
@@ -341,8 +326,7 @@ func endedRestoreJournal(journal string, destination restorebinding.Binding, sta
 		return false
 	}
 	defer box.Close()
-	identity, err := restoreBoxIdentity(box)
-	return err == nil && identity == start.TargetIdentity
+	return restoreBoxStarted(box, start)
 }
 
 func (a *Adapter) inspectRestore(ctx context.Context, claim state.Claim) (outcome state.Outcome, resultErr error) {
