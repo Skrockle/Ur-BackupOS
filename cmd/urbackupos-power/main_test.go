@@ -50,7 +50,7 @@ func ask(t *testing.T, f *fakeHost, value any) (int, hostpower.Status) {
 
 var (
 	now   = time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
-	quiet = strings.Repeat("inactive\n", len(busyUnits)-1) + "failed\n"
+	quiet = strings.Repeat("inactive\n", len(hostpower.BusyUnits)-1) + "failed\n"
 )
 
 func TestPowerRunsExactlyTheTwoActions(t *testing.T) {

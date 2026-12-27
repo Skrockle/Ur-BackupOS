@@ -119,6 +119,10 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Name und Zeit: fehlgeschlagen")
 	case "firewall-saved":
 		return v.Text("Firewall: übernommen")
+	case "firewall-default":
+		return v.Text("Firewall: Grundregel")
+	case "network-default":
+		return v.Text("Netzwerk: auf DHCP zurückgesetzt")
 	case "firewall-failed":
 		return v.Text("Firewall: fehlgeschlagen")
 	}
