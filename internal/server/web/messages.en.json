@@ -1245,5 +1245,6 @@
   "Keine aktuelle Kopie der Konfiguration": "No recent copy of the configuration",
   "Der Pool ist fast voll. Neue Kopien bleiben nur auf dem Gerät.": "The pool is nearly full. New copies stay on the device only.",
   "Backups, die nach diesem Stand entstanden sind, bleiben im Pool, stehen danach aber nicht in der Liste.": "Backups made after this state stay in the pool but will not be listed afterwards.",
-  "Backups, die nach diesem Stand entstanden sind, bleiben im Pool, stehen aber nicht in der Liste.": "Backups made after this state stay in the pool but are not listed."
+  "Backups, die nach diesem Stand entstanden sind, bleiben im Pool, stehen aber nicht in der Liste.": "Backups made after this state stay in the pool but are not listed.",
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
 }

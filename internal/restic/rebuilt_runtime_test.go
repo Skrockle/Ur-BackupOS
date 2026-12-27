@@ -46,7 +46,7 @@ func TestRebuiltRuntimeCoversOnlyRefusalsFromBefore(t *testing.T) {
 	refusedRestore(t, cfg.Store, "foreign", "other", strings.Repeat("b", 64))
 	owned := map[string]Binding{"lost": {PolicyID: "lost"}}
 	recoverWith := func(bindings map[string]Binding) error {
-		_, err := (&Adapter{config: cfg, bindings: bindings}).recoverRestoreRejections(ctx, map[string]state.Claim{})
+		_, err := (&Adapter{config: cfg, bindings: bindings}).recoverRestoreRejections(ctx, map[string]state.Claim{}, nil)
 		return err
 	}
 	if recoverWith(owned) == nil {
@@ -83,7 +83,7 @@ func TestDamagedRebuiltRecordBlocks(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"format":1,"recorded":1,"rej`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (&Adapter{config: cfg}).recoverRestoreRejections(context.Background(), nil); err == nil {
+	if _, err := (&Adapter{config: cfg}).recoverRestoreRejections(context.Background(), nil, nil); err == nil {
 		t.Fatal("damaged record accepted")
 	}
 }
