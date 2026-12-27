@@ -53,4 +53,6 @@ Go-Tests mit Attrappen: Ablauf bis zur Bestätigung, kranke Version, nicht gesta
 
 Prüfen dauerte rund 15 Sekunden, Schreiben rund 90 Sekunden.
 
-Offen: anderer Kernel (der Paketsatz enthält nur einen), echte Schemaanhebung, voller Datenpool, Stromausfall beim Schreiben, echte Hardware.
+Ein Update auf einen anderen Kernel samt Rückfall ist beim [Paketsatz](2026-11-30-appliance-bundle-manifest.md) nachgewiesen.
+
+Offen: echte Schemaanhebung, voller Datenpool, Stromausfall beim Schreiben, echte Hardware.
