@@ -45,4 +45,4 @@ Inhalt, eine JSON-Datei:
 
 - Tests: Filter mit Pfaden, Leerzeichen, Schlüsseln, Adressen und bekannten Namen; Grenze für Meldungen; gleiche Bytes in Vorschau und Datei; fremdes und abgelaufenes Paket; Auditbuch; fremde Rolle.
 - Browserprobe: 360 bis 1440 px, vier Farben, hell und dunkel.
-- qemu: QEMU_NACHWEIS
+- qemu: Paket nach mehreren Backups und Neustarts erstellt, 3,3 KB. Es enthielt weder den Namen des Rechners noch des Kontos, keine Adresse und keinen Schlüssel. Das Protokoll hatte dabei nur zwei Warnungen des Kernels; der Filter für Dateinamen ist deshalb nur durch Tests belegt.
