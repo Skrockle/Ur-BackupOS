@@ -55,6 +55,7 @@ func TestRequestBlock(t *testing.T) {
 	}
 	for name, input := range map[string]string{
 		"empty": "", "two blocks": text + text, "prefix": "x" + text, "csr only": r.CSR,
+		"other fingerprint": text + "Fingerprint: " + other.Fingerprint() + "\n", "second line": text + "Fingerprint: " + r.Fingerprint() + "\nx\n",
 		"unknown field": block(`{"format":1,"csr_pem":"","recipient":"","role":"administrator"}`),
 		"too long":      text + strings.Repeat("\n", 1) + strings.Repeat("x", MaxRequestBytes),
 	} {
