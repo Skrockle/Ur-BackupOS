@@ -6,22 +6,42 @@ import (
 	"testing"
 )
 
+// makeSchemaTwentyOne turns a current test store into the one before it.
+func makeSchemaTwentyOne(t *testing.T, s *Store) {
+	t.Helper()
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO current_events", tablesV21["vault_events"], "INSERT INTO vault_events SELECT * FROM current_events", "DROP TABLE current_events", "PRAGMA user_version=21"} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// makeRecentSchema covers the schemas that only added tables after 18.
+func makeRecentSchema(t *testing.T, s *Store, version int) {
+	t.Helper()
+	makeSchemaTwentyOne(t, s)
+	drops := []string{}
+	if version <= 20 {
+		drops = append(drops, "DROP TABLE console_accounts", "PRAGMA user_version=20")
+	}
+	if version <= 19 {
+		drops = append(drops, "DROP TABLE job_failures", "DROP TABLE restore_abandons", "PRAGMA user_version=19")
+	}
+	for _, q := range drops {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Every released schema must have an explicit upgrade path. Schemas 19 and 20
 // had migration steps, but Migrate never opened them (found on the lab VM).
-func TestSchemaNineteenAndTwentyMigrateToCurrent(t *testing.T) {
-	for _, version := range []int{19, 20} {
+func TestRecentSchemasMigrateToCurrent(t *testing.T) {
+	for _, version := range []int{19, 20, 21} {
 		ctx := context.Background()
 		s, dir := testStore(t)
 		seed(t, s)
-		drops := []string{"DROP TABLE console_accounts", "PRAGMA user_version=20"}
-		if version == 19 {
-			drops = append(drops, "DROP TABLE job_failures", "DROP TABLE restore_abandons", "PRAGMA user_version=19")
-		}
-		for _, q := range drops {
-			if _, err := s.db.Exec(q); err != nil {
-				t.Fatal(err)
-			}
-		}
+		makeRecentSchema(t, s, version)
 		if err := s.Close(); err != nil {
 			t.Fatal(err)
 		}

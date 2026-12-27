@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 21
+const SchemaVersion = 22
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -283,7 +283,28 @@ var tablesV21 = func() map[string]string {
 	r["console_accounts"] = consoleAccountTable
 	return r
 }()
-var tables = tablesV21
+
+var tablesV22 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV21 {
+		r[k] = v
+	}
+	r["vault_events"] = strings.Replace(tablesV21["vault_events"], "'retention.requested'", "'retention.requested','system.requested','system.completed'", 1)
+	return r
+}()
+var tables = tablesV22
+
+// migrateSystemEventsTx adds the two actions for changes to the system itself
+// (network, power and others). What changed is the subject, so a further
+// system function needs no new schema. Existing events stay as they are.
+func migrateSystemEventsTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{"ALTER TABLE vault_events RENAME TO before_system_events", tablesV22["vault_events"], "INSERT INTO vault_events SELECT * FROM before_system_events", "DROP TABLE before_system_events", "PRAGMA user_version=22"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // migrateConsoleAccountsTx adds console accounts (#105). No account exists
 // after the migration; the first one is created with the local CLI.
@@ -531,6 +552,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV19
 	} else if expected == 20 {
 		definitions = tablesV20
+	} else if expected == 21 {
+		definitions = tablesV21
 	}
 	var app, version int
 	var pageSize int

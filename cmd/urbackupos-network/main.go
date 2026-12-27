@@ -51,7 +51,8 @@ type request struct {
 }
 
 type status struct {
-	State     string              `json:"state"` // default | saved | trial | reverted | failed
+	Actor     string              `json:"actor,omitempty"` // who asked for it
+	State     string              `json:"state"`           // default | saved | trial | reverted | failed
 	Config    networkprov.Config  `json:"config"`
 	Digest    string              `json:"digest"`
 	Address   string              `json:"address,omitempty"`
@@ -208,10 +209,15 @@ func restore(l layout) (status, error) {
 	return status{State: "saved", Config: *saved, Digest: networkprov.Digest(*saved), Saved: saved}, nil
 }
 
-func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (status, error) {
+func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (st status, err error) {
 	ctx := context.Background()
 	data, err := readFile(filepath.Join(l.spool, "request.json"), 4<<10)
 	var req request
+	defer func() {
+		if identifiers.Valid(req.Actor) {
+			st.Actor = req.Actor
+		}
+	}()
 	if err != nil || strictjson.Decode(data, &req) != nil || !identifiers.Valid(req.Actor) {
 		return status{}, errors.New("invalid request")
 	}

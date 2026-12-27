@@ -955,6 +955,12 @@ func (s *Server) Serve(ctx context.Context, listener net.Listener) (serveErr err
 		go func() { defer close(done); sampler.Run(metricsCtx) }()
 		defer func() { cancel(); <-done }()
 	}
+	if s.browser != nil && !s.browser.recovery && len(s.browser.systemReporters()) != 0 {
+		systemCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); s.browser.watchSystem(systemCtx, 5*time.Second) }()
+		defer func() { cancel(); <-done }()
+	}
 	if s.receiver != nil && !s.receiver.Available() {
 		_ = listener.Close()
 		return errors.New("native receiver unavailable")

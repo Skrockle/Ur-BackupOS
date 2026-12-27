@@ -35,7 +35,7 @@ Das Profil setzt `may-fail=false`. In qemu meldete NetworkManager die Verbindung
 7. **Gegenmaßnahmen:** Probe mit Rückfall, Bestätigung nur über die neue Adresse, gleichbleibende CA mit angezeigtem Fingerabdruck.
 8. **Restrisiken:**
    - Wer eine Adresse bestätigt, die sein Browser erreicht, die Agenten aber nicht, trennt die Agenten. Die Seite weist darauf hin.
-   - Wer Aktion und Konto nachlesen will, findet sie bisher nur im Journal des Helfers. Ein Eintrag im Auditprotokoll braucht eine Schemaänderung und folgt gemeinsam für alle Systemhelfer.
+   - Aktion, Konto und Ergebnis stehen in den [Sicherheitsnachweisen](2026-12-27-system-change-audit.md) und im Journal des Helfers.
    - Zurücksetzen ohne Netz geht erst mit dem Notfallmenü.
 
 ## Nachweis

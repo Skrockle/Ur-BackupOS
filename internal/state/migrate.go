@@ -151,6 +151,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("console account schema migration rejected")
 		}
 	}
+	if s.schema <= 21 {
+		if err = migrateSystemEventsTx(ctx, tx); err != nil {
+			return errors.New("system event schema migration rejected")
+		}
+	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
 	}
