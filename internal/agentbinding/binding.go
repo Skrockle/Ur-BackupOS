@@ -20,7 +20,9 @@ type Registration struct {
 	SecretID                                  string
 	SecretVersion                             int
 	RecipientFile                             string
-	NativeRepositoryID, NativeConfigSHA256    string
+	// Recipient replaces RecipientFile when the public key arrives as text.
+	Recipient                              string
+	NativeRepositoryID, NativeConfigSHA256 string
 }
 type record struct {
 	AgentID            string `json:"agent_id"`
@@ -91,9 +93,12 @@ func Initialize(destination string, registrations []Registration) error {
 	}
 	d := disk{Format: 1}
 	for _, r := range registrations {
-		recipient, e := secrets.ReadRecipient(r.RecipientFile)
-		if e != nil {
-			return ErrBinding
+		recipient := r.Recipient
+		if recipient == "" {
+			var e error
+			if recipient, e = secrets.ReadRecipient(r.RecipientFile); e != nil {
+				return ErrBinding
+			}
 		}
 		d.Bindings = append(d.Bindings, record{AgentID: r.AgentID, PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, SecretID: r.SecretID, SecretVersion: r.SecretVersion, Recipient: recipient, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256})
 	}
@@ -116,6 +121,21 @@ func Open(directory string) (*Registry, error) {
 	}
 	var d disk
 	if len(files["bindings.json"]) > 64<<10 || strictjson.Decode(files["bindings.json"], &d) != nil || !validDisk(d) {
+		return nil, ErrBinding
+	}
+	return &Registry{bindings: d.Bindings}, nil
+}
+
+// Merge joins separately opened registries under the rules of one bundle.
+func Merge(registries ...*Registry) (*Registry, error) {
+	d := disk{Format: 1}
+	for _, r := range registries {
+		if r == nil {
+			return nil, ErrBinding
+		}
+		d.Bindings = append(d.Bindings, r.bindings...)
+	}
+	if !validDisk(d) {
 		return nil, ErrBinding
 	}
 	return &Registry{bindings: d.Bindings}, nil

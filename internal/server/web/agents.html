@@ -14,4 +14,5 @@
 <div class="table-wrap" tabindex="0" role="region" aria-label="{{$.Text "Angebundene Agenten"}}"><table><caption class="sr-only">{{$.Text "Angebundene Agenten"}}</caption>
 <thead><tr><th scope="col">{{$.Text "Identität"}}</th><th scope="col">{{$.Text "Quelle"}}</th><th scope="col">{{$.Text "Sicherungsziel"}}</th><th scope="col">{{$.Text "Zustand"}}</th></tr></thead>
 <tbody>{{range .Agents.Agents}}<tr><td>{{.ID}}</td><td>{{.Source}}</td><td>{{.Target}}</td><td>{{.State}}</td></tr>{{end}}</tbody></table></div></section>{{end}}
+{{if .Agents.Plans}}{{template "agent-plans" .}}{{end}}
 {{end}}

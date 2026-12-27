@@ -18,11 +18,18 @@ import (
 	"ur-backupos/internal/state"
 )
 
+// restartExitCode asks systemd for a new start (RestartForceExitStatus in
+// urbackupos-server.service); it is no failure.
+const restartExitCode = 75
+
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "server:", err)
+		if errors.Is(err, server.ErrRestart) {
+			os.Exit(restartExitCode)
+		}
 		os.Exit(1)
 	}
 }

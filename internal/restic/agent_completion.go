@@ -106,6 +106,13 @@ func OpenAgentCompletion(ctx context.Context, c Config) (*AgentCompletion, error
 	return &AgentCompletion{store: c.Store, engine: e, root: root, vaultIdentity: c.VaultIdentity, instance: instance, bindings: bindings, ctx: lifetime, cancel: cancel, closeDone: make(chan struct{})}, nil
 }
 
+// CheckAgentCompletion validates a profile without opening the engine or
+// releasing a secret.
+func CheckAgentCompletion(ctx context.Context, c Config) error {
+	_, err := validateAgentCompletion(ctx, c)
+	return err
+}
+
 func validateAgentCompletion(ctx context.Context, c Config) (string, error) {
 	if c.Store == nil || len(c.Bindings) < 1 || len(c.Bindings) > 32 {
 		return "", ErrUnavailable

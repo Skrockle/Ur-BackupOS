@@ -2,6 +2,7 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
@@ -84,6 +85,20 @@ func (s *Store) ActiveExecutions(ctx context.Context) (int, error) {
 	var n int
 	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&n)
 	return n, err
+}
+
+// PauseIntake stops handing out executions for the rest of this process. The
+// marker file above belongs to the updater and survives a crash; this does not.
+func (s *Store) PauseIntake() { s.paused.Store(true) }
+
+// Idle reports whether no execution is claimed. It runs as a transaction of
+// its own, so a claim that passed the gate just before PauseIntake is counted.
+func (s *Store) Idle(ctx context.Context) (bool, error) {
+	n := 0
+	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, "SELECT count(*) FROM job_runs WHERE claim_token!=''").Scan(&n)
+	})
+	return err == nil && n == 0, err
 }
 
 // VerifySnapshot checks a Backup copy read-only and returns its schema version.
