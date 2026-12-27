@@ -26,7 +26,7 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 		"machines=/admin/sources /admin/sources /admin/plans /admin/pools /admin/jobs /admin/agents/connect",
 		"storage=/admin/storagetrue /admin/storage /admin/storage/poolpage /admin/targets",
 		"restore=/admin/restores/new",
-		"system=/admin/system /admin/system /admin/system/network /admin/setup/firewall /admin/system/host /admin/system/power /admin/energy /admin/identities /admin/vault /admin/audit",
+		"system=/admin/system /admin/system /admin/system/network /admin/setup/firewall /admin/system/host /admin/system/power /admin/system/journal /admin/energy /admin/identities /admin/vault /admin/audit",
 	}, "\n")
 	if got := navSummary(admin); got != want {
 		t.Fatalf("administrator navigation:\n%s\nwant:\n%s", got, want)
@@ -41,7 +41,7 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 	if got := navSummary(operator); got != want {
 		t.Fatalf("restricted navigation:\n%s\nwant:\n%s", got, want)
 	}
-	for section, want := range map[string]string{"overview": "overview", "sources": "machines", "plans": "machines", "pools": "machines", "jobs": "machines", "agents": "machines", "storage": "storage", "targets": "storage", "restores": "restore", "system": "system", "network": "system", "firewall": "system", "host": "system", "power": "system", "energy": "system", "identities": "system", "vault": "system", "audit": "system"} {
+	for section, want := range map[string]string{"overview": "overview", "sources": "machines", "plans": "machines", "pools": "machines", "jobs": "machines", "agents": "machines", "storage": "storage", "targets": "storage", "restores": "restore", "system": "system", "network": "system", "firewall": "system", "host": "system", "power": "system", "journal": "system", "energy": "system", "identities": "system", "vault": "system", "audit": "system"} {
 		admin.Section, admin.Pool = section, nil
 		current := ""
 		for _, area := range admin.Nav() {

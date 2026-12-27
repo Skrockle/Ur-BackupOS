@@ -1,0 +1,10 @@
+{{define "journal"}}{{if .Journal.Services}}<section class="panel data-panel journal" aria-label="{{.Title}}">
+<form action="/admin/system/journal" method="get" class="journal-filter" novalidate data-pending>
+<div class="field"><label for="journal-service">{{$.Text "Dienst"}}</label><select id="journal-service" name="service">{{range .Journal.Services}}<option value="{{.Value}}" {{if eq .Value $.Journal.Service}}selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div class="field"><label for="journal-level">{{$.Text "Meldungen"}}</label><select id="journal-level" name="level">{{range .Journal.Levels}}<option value="{{.Value}}" {{if eq .Value $.Journal.Level}}selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div class="field"><label for="journal-hours">{{$.Text "Zeitraum"}}</label><select id="journal-hours" name="hours">{{range .Journal.Ranges}}<option value="{{.Value}}" {{if eq .Value $.Journal.Range}}selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<button type="submit" class="secondary">{{$.Text "Anzeigen"}}</button></form>
+{{if .Journal.Rows}}<div class="table-wrap" tabindex="0" role="region" aria-label="{{.Title}}"><table><caption class="sr-only">{{.Title}}</caption><thead><tr><th scope="col">{{$.Text "Zeit"}}</th><th scope="col">{{$.Text "Art"}}</th><th scope="col">{{$.Text "Dienst"}}</th><th scope="col">{{$.Text "Meldung"}}</th></tr></thead><tbody>{{range .Journal.Rows}}<tr><td>{{.At}}</td><td><span class="status-tag" data-state="{{.State}}">{{.Level}}</span></td><td>{{.Source}}</td><td>{{.Message}}</td></tr>{{end}}</tbody></table></div>
+{{else if not .Error}}<div class="empty"><p>{{$.Text "Keine Meldungen für diese Auswahl."}}</p></div>{{end}}
+{{if or .Journal.Paged .Journal.Older}}<nav class="pagination" aria-label="{{$.Text "Listenseiten"}}">{{if .Journal.Paged}}<a class="button secondary" href="{{.Journal.Newest}}">{{$.Text "Neueste Meldungen"}}</a>{{end}}{{if .Journal.Older}}<a class="button secondary" href="{{.Journal.Older}}">{{$.Text "Ältere Meldungen"}}</a>{{end}}</nav>{{end}}
+</section>{{end}}{{end}}
