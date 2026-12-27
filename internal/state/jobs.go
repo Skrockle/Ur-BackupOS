@@ -51,6 +51,9 @@ type Outcome struct {
 	NotStarted bool
 	// RejectionDigest binds the immutable native refusal, never a backup point.
 	RejectionDigest string
+	// Stats is what the engine measured for a committed backup: display only,
+	// nil when unknown. It never decides about the outcome.
+	Stats *BackupStats
 }
 
 func randomID() string { b := make([]byte, 16); _, _ = rand.Read(b); return hex.EncodeToString(b) }
@@ -494,6 +497,9 @@ func (s *Store) resolve(ctx context.Context, c Claim, now time.Time, o Outcome, 
 		_, err = tx.ExecContext(ctx, "UPDATE job_runs SET state=?,execution_id=?,claim_token='',owner_epoch=?,lease_until=0,next_run=?,backend_ref=? WHERE job_id=?", state, execution, epoch, next, ref, c.ID)
 		if err == nil && (state == "succeeded" || state == "failed") {
 			_, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO job_times(job_id,finished) VALUES(?,?)", c.ID, now.UTC().Unix())
+		}
+		if err == nil && state == "succeeded" {
+			err = s.recordBackupStats(ctx, tx, current, o.Stats)
 		}
 		if err == nil && state == "queued" {
 			err = deleteAdmission(ctx, tx, current)

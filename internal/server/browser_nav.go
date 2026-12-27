@@ -34,7 +34,7 @@ func (v browserView) Nav() []browserNavArea {
 		{"overview", v.Text("Übersicht"), v.Section, []page{
 			{"overview", true, v.Text("Übersicht"), "/admin/overview"}}},
 		{"machines", v.Text("Rechner"), v.Section, []page{
-			{"sources", true, v.Text("Quellen"), "/admin/sources"},
+			{"sources", true, v.Text("Rechner"), "/admin/sources"},
 			{"plans", true, v.Text("Backuppläne"), "/admin/plans"},
 			{"pools", v.CanManage, v.Text("Jobpools"), "/admin/pools"},
 			{"jobs", true, v.Text("Aufträge"), "/admin/jobs"},
@@ -44,7 +44,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"storage-pool", v.CanStorage, v.Text("Pool"), "/admin/storage/pool"},
 			{"targets", true, v.Text("Sicherungsziele"), "/admin/targets"}}},
 		{"restore", v.Text("Wiederherstellen"), v.Section, []page{
-			{"restores", v.CanRestore, v.Text("Wiederherstellen"), "/admin/restores/new"}}},
+			{"restores", true, v.Text("Wiederherstellen"), "/admin/restores/new"}}},
 		{"system", v.Text("System"), v.Section, []page{
 			{"system", v.CanManage, v.Text("Systemleistung"), "/admin/system"},
 			{"network", v.CanManage, v.Text("Netzwerk"), "/admin/system/network"},

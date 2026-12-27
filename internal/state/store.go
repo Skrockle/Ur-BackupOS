@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"time"
 	"ur-backupos/internal/identifiers"
@@ -46,6 +47,9 @@ type Job struct {
 	// Abandoned reports that an operator closed the execution with
 	// restore-abandon.
 	Abandoned bool `json:"abandoned,omitempty"`
+	// Stats is what the engine measured for a succeeded backup (schema 23);
+	// the zero value means unknown. Display only.
+	Stats BackupStats `json:"stats,omitzero"`
 }
 type Snapshot struct {
 	Sources  []Source `json:"sources"`
@@ -400,10 +404,16 @@ func (s *Store) Snapshot(ctx context.Context) (Snapshot, error) {
 	if s.schema >= 20 {
 		jobQuery = "SELECT j.id,j.policy_id,r.state,r.kind,coalesce(r.archive_target_id,''),coalesce(t.finished,0),coalesce(f.stage,''),coalesce(f.class,''),a.job_id IS NOT NULL FROM jobs j JOIN job_runs r ON r.job_id=j.id LEFT JOIN job_times t ON t.job_id=j.id LEFT JOIN job_failures f ON f.job_id=j.id AND f.execution_id=r.execution_id LEFT JOIN restore_abandons a ON a.job_id=j.id ORDER BY j.id"
 	}
+	if s.schema >= 23 {
+		jobQuery = strings.Replace(jobQuery, " FROM jobs j", ",coalesce(b.started,0),coalesce(b.ended,0),coalesce(b.total_bytes,0),coalesce(b.added_bytes,0),coalesce(b.files,0) FROM jobs j", 1)
+		jobQuery = strings.Replace(jobQuery, " ORDER BY", " LEFT JOIN backup_stats b ON b.job_id=j.id ORDER BY", 1)
+	}
 	if err = read(jobQuery, func(r *sql.Rows) error {
 		var v Job
 		var err error
-		if s.schema >= 19 {
+		if s.schema >= 23 {
+			err = r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt, &v.FailureStage, &v.FailureClass, &v.Abandoned, &v.Stats.StartedAt, &v.Stats.EndedAt, &v.Stats.TotalBytes, &v.Stats.AddedBytes, &v.Stats.Files)
+		} else if s.schema >= 19 {
 			err = r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt, &v.FailureStage, &v.FailureClass, &v.Abandoned)
 		} else {
 			err = r.Scan(&v.ID, &v.PolicyID, &v.State, &v.Kind, &v.ArchiveTargetID, &v.FinishedAt)

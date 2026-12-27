@@ -96,6 +96,10 @@ type browserView struct {
 	Pool                                                                   *browserPoolView
 	Agents                                                                 *browserAgentsView
 	CanConnect                                                             bool
+	Machines                                                               *browserMachinesView
+	Machine                                                                *browserMachineView
+	Restore                                                                *browserRestoreView
+	FindMachines                                                           []browserFindItem
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -253,6 +257,8 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Rows = nil
 		v.Overview = false
 		v.Identity = nil
+		v.Restore = nil
+		v.Headline = ""
 		b.render(w, status, v)
 	}
 	if c.Principal.Validate() != nil || (c.Principal.Role != access.Administrator && c.Principal.Role != access.BackupOperator && c.Principal.Role != access.Auditor) {
@@ -355,6 +361,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			return
 		}
 	}
+	v.FindMachines = b.findMachines(r.Context(), v)
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, v, fail)
 		return
@@ -437,6 +444,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	if b.restoreRoute(w, r, c, &v, fail) {
+		return
+	}
+	if b.machineRoute(w, r, c, &v, fail) {
 		return
 	}
 	if b.workspaceRoute(w, r, c, &v, fail) {
@@ -618,7 +628,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			v.CreatePath = "/admin/prune/new"
 			v.CreateLabel = "Wartungsauftrag aufnehmen"
 		}
-	case "/admin/sources", "/admin/targets", "/admin/plans":
+	case "/admin/targets", "/admin/plans":
 		v.Section = strings.TrimPrefix(r.URL.Path, "/admin/")
 		v.ListPath = r.URL.Path
 		v.Title = workspaceTitle(v.Section)
@@ -634,18 +644,6 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			v.CreateLabel = configurationTitle(v.Section)
 		}
 		switch v.Section {
-		case "sources":
-			connections := b.agentConnections(r, c, v)
-			v.Columns = []string{"Quelle", "Plattform", "Backuppläne", "Verbindung"}
-			for _, s := range inventory.Sources {
-				plans := 0
-				for _, p := range inventory.Policies {
-					if p.SourceID == s.ID {
-						plans++
-					}
-				}
-				v.Rows = append(v.Rows, browserRow{ID: s.ID, Href: v.ListPath + "/detail?id=" + s.ID, Cells: []string{s.ID, s.Kind, v.Number(plans), agentConnectionLabel(connections, v, s.ID)}})
-			}
 		case "targets":
 			v.Columns = []string{"Sicherungsziel", "Zieltyp", "Backend", "Kapazität"}
 			observed, _ := b.observedBuckets()
