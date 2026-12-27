@@ -9,6 +9,7 @@ import (
 
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/state"
+	"ur-backupos/internal/storageprov"
 )
 
 // browserSetupStep is one line of the first-time setup list. Done is a
@@ -105,18 +106,19 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	v.Summary.nightRows(*v, nights, machines)
 	v.Summary.Open = append(machinePoints(*v, machines), jobPoints(*v, jobs)...)
 	v.Summary.Open = append(v.Summary.Open, b.poolHealthPoint(ctx, *v)...)
+	v.Summary.Open = append(v.Summary.Open, b.notifyPoint(*v)...)
 	v.Summary.Open = append(v.Summary.Open, b.openPoints(*v)...)
 	if point, ok := b.configPoint(ctx, *v); ok {
 		v.Summary.Open = append(v.Summary.Open, point)
 	}
-	v.Summary.Steps = b.setupSteps(*v)
+	v.Summary.Steps = b.setupSteps(ctx, *v)
 	v.Summary.SetupOpen = slices.ContainsFunc(v.Summary.Steps, func(s browserSetupStep) bool { return !s.Done })
 	v.Summary.Running = runningRows(*v, jobs)
 	v.Summary.Next = nextRows(*v, inventory.Policies, b.planRunFacts(ctx, c, snapshot.Jobs, schedules, v.Pools))
 	if len(v.Summary.Next) > 0 {
 		v.Summary.NextStart = v.Summary.Next[0].At
 	}
-	v.Summary.PoolFree = b.poolFree(*v, now)
+	v.Summary.PoolFree = b.poolFree(ctx, *v, now)
 	return nil
 }
 
@@ -376,11 +378,11 @@ func (v browserView) shortDate(at time.Time) string {
 }
 
 // poolFree is the free capacity of a fresh observation, empty when unknown.
-func (b *browserUI) poolFree(v browserView, now time.Time) string {
-	if b.storageObservationFile == "" || !v.CanStorage {
+func (b *browserUI) poolFree(ctx context.Context, v browserView, now time.Time) string {
+	if !v.CanStorage {
 		return ""
 	}
-	obs, err := readStorageObservation(b.storageObservationFile)
+	obs, err := b.storage(ctx)
 	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime {
 		return ""
 	}
@@ -417,7 +419,7 @@ func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principa
 // setupSteps lists the first-time setup in order. Steps that this system
 // cannot report on (no firewall helper, no storage observation) are left out
 // rather than shown as open.
-func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
+func (b *browserUI) setupSteps(ctx context.Context, v browserView) []browserSetupStep {
 	var steps []browserSetupStep
 	add := func(label, detail, href string, done bool) {
 		steps = append(steps, browserSetupStep{Label: v.Text(label), Detail: detail, Href: href, Done: done, Number: v.Number(len(steps) + 1)})
@@ -442,6 +444,16 @@ func (b *browserUI) setupSteps(v browserView) []browserSetupStep {
 			}
 		}
 		add("Speicher", detail, "/admin/storage", done)
+	} else if b.poolSpool != nil && b.poolHealth != nil && v.CanStorage {
+		done, detail := false, v.Text("noch nicht eingerichtet")
+		if b.poolInSetup() {
+			detail = v.Text("Pool wird angelegt")
+		} else if b.poolHealth.health(ctx).State != storageprov.PoolUnknown {
+			done, detail = true, v.Text("Pool eingerichtet")
+		} else if _, asked := b.poolSpool.readStatus(); asked {
+			detail = v.Text("Unbekannt")
+		}
+		add("Speicher", detail, "/admin/storage/pool", done)
 	}
 	add("Quellen", count(v.Summary.SourceCount, v.Text("registriert")), "/admin/sources", v.Summary.SourceCount > 0)
 	add("Sicherungsziele", count(v.Summary.TargetCount, v.Text("registriert")), "/admin/targets", v.Summary.TargetCount > 0)

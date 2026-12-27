@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -18,6 +19,7 @@ type browserStorageView struct {
 	Sum                          *browserStorageDevice
 	Usage                        []browserStorageUsage
 	Online, Missing, Replacement int
+	Serials                      bool // the disks have serials instead of models
 	Devices                      []browserStorageDevice
 	Pool                         *browserStoragePool
 	Health                       *browserPoolHealth
@@ -108,6 +110,7 @@ type browserStorageSet struct {
 
 type browserStorageDevice struct {
 	Slot              int
+	Name, Serial      string
 	State, StateKey   string
 	Replacement       bool
 	Size, Free, Model string
@@ -142,15 +145,19 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, c state.
 	v.Section = "storage"
 	v.Storage = &browserStorageView{}
 	v.Storage.HealStatus = v.Text("Nicht unabhängig geprüft")
-	if b.poolHealth != nil {
+	if b.poolInSetup() {
+		v.Storage.Health = &browserPoolHealth{Text: v.Text("Pool wird angelegt")}
+	} else if b.poolHealth != nil {
 		v.Storage.Health = poolHealthView(v, b.poolHealth.health(r.Context()))
 	}
-	if b.storageObservationFile == "" {
-		v.Notice = "Keine lokale Speicherbeobachtung konfiguriert."
+	obs, err := b.storage(r.Context())
+	if errors.Is(err, errNoStorage) {
+		if b.poolHealth == nil {
+			v.Notice = "Keine lokale Speicherbeobachtung konfiguriert."
+		}
 		b.render(w, http.StatusOK, v)
 		return
 	}
-	obs, err := readStorageObservation(b.storageObservationFile)
 	if err != nil {
 		v.Error = "Speicherbeobachtung nicht verfügbar. Seite erneut öffnen."
 		b.render(w, http.StatusServiceUnavailable, v)
@@ -166,7 +173,11 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, c state.
 			v.Headline = v.Storage.Free + " " + v.Text("von") + " " + v.Storage.Total + " " + v.Text("frei")
 		}
 		for _, device := range obs.Devices {
-			d := browserStorageDevice{Slot: device.Slot, Replacement: *device.Replacement, StateKey: device.State, Model: device.Model}
+			d := browserStorageDevice{Slot: device.Slot, Replacement: *device.Replacement, StateKey: device.State, Model: device.Model, Name: device.Name, Serial: device.Serial}
+			if d.Name == "" {
+				d.Name = v.Number(device.Slot)
+			}
+			v.Storage.Serials = v.Storage.Serials || d.Serial != ""
 			if device.SizeBytes != nil {
 				d.Size = v.size(float64(*device.SizeBytes))
 			}

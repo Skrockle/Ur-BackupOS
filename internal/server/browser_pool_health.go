@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -23,11 +24,14 @@ const (
 // than poolHealthWait. Without a recent answer the state is unknown.
 type poolHealthWatch struct {
 	observe func(context.Context) storageprov.PoolHealth
-	wait    time.Duration
-	now     func() time.Time
+	// use is what is occupied on one mounted slot.
+	use  func(slot string) (slotUse, error)
+	wait time.Duration
+	now  func() time.Time
 
 	mu      sync.Mutex
 	last    storageprov.PoolHealth
+	uses    map[string]slotUse
 	at      time.Time // start of the observation behind last
 	running chan struct{}
 	since   time.Time
@@ -36,7 +40,24 @@ type poolHealthWatch struct {
 func newPoolHealthWatch(r storageprov.Runner, slotList, mountRoot string) *poolHealthWatch {
 	return &poolHealthWatch{wait: poolHealthWait, now: time.Now, observe: func(ctx context.Context) storageprov.PoolHealth {
 		return storageprov.ObservePoolHealth(ctx, r, slotList, mountRoot)
-	}}
+	}, use: func(slot string) (slotUse, error) { return mountUse(filepath.Join(mountRoot, slot)) }}
+}
+
+// slotUse is one mounted file system; device is its "major:minor".
+type slotUse struct {
+	used, size uint64
+	device     string
+}
+
+// measured is the state with the occupied space from the same observation.
+func (p *poolHealthWatch) measured(ctx context.Context) (storageprov.PoolHealth, map[string]slotUse, time.Time) {
+	h := p.health(ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if h.State == storageprov.PoolUnknown {
+		return h, nil, time.Time{}
+	}
+	return p.last, p.uses, p.at
 }
 
 func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
@@ -51,9 +72,17 @@ func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
 		p.running, p.since = done, now
 		go func() {
 			// Not bound to the request: its answer serves the next page too.
-			h := p.observe(context.Background())
+			h, uses := p.observe(context.Background()), map[string]slotUse{}
+			for _, m := range h.Members {
+				if p.use == nil {
+					break
+				}
+				if u, err := p.use(m.Slot); err == nil && u.size > 0 && u.used <= u.size {
+					uses[m.Slot] = u
+				}
+			}
 			p.mu.Lock()
-			p.last, p.at, p.running = h, now, nil
+			p.last, p.uses, p.at, p.running = h, uses, now, nil
 			p.mu.Unlock()
 			close(done)
 		}()
@@ -118,16 +147,8 @@ func poolHealthView(v browserView, h storageprov.PoolHealth) *browserPoolHealth 
 	return out
 }
 
-// poolHealthPoint is the open point on the overview. An unknown state is no
-// alarm; the storage page shows it.
-func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browserOpenPoint {
-	if b.poolHealth == nil || !v.CanStorage {
-		return nil
-	}
-	h := poolHealthView(v, b.poolHealth.health(ctx))
-	if h.State != "attention" && h.State != "failed" {
-		return nil
-	}
+// detail names up to two missing disks, otherwise how many are left.
+func (h *browserPoolHealth) detail() string {
 	detail := h.InUse
 	if len(h.Missing) <= 2 {
 		detail = ""
@@ -141,5 +162,18 @@ func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browse
 			}
 		}
 	}
-	return []browserOpenPoint{{h.State, h.Text, detail, "/admin/storage"}}
+	return detail
+}
+
+// poolHealthPoint is the open point on the overview. An unknown state is no
+// alarm; the storage page shows it.
+func (b *browserUI) poolHealthPoint(ctx context.Context, v browserView) []browserOpenPoint {
+	if b.poolHealth == nil || !v.CanStorage || b.poolInSetup() {
+		return nil
+	}
+	h := poolHealthView(v, b.poolHealth.health(ctx))
+	if h.State != "attention" && h.State != "failed" {
+		return nil
+	}
+	return []browserOpenPoint{{h.State, h.Text, h.detail(), "/admin/storage"}}
 }

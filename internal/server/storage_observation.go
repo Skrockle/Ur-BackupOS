@@ -16,14 +16,11 @@ const storageObservationLifetime = 15 * time.Minute
 const maxStorageSlots = 25
 
 type storageObservation struct {
-	Version    int       `json:"version"`
-	ObservedAt time.Time `json:"observed_at"`
-	Capacity   *struct {
-		Total *uint64 `json:"total_bytes"`
-		Free  *uint64 `json:"free_bytes"`
-	} `json:"capacity"`
-	Devices []storageDevice `json:"devices"`
-	Heal    *struct {
+	Version    int              `json:"version"`
+	ObservedAt time.Time        `json:"observed_at"`
+	Capacity   *storageCapacity `json:"capacity"`
+	Devices    []storageDevice  `json:"devices"`
+	Heal       *struct {
 		CheckedAt time.Time `json:"checked_at"`
 		Result    string    `json:"result"`
 	} `json:"heal"`
@@ -31,6 +28,11 @@ type storageObservation struct {
 	// carries what the engine reported without credentials: health, quorum
 	// and the erasure set layout. Anything absent is unknown, never assumed.
 	Pool *storagePool `json:"pool,omitempty"`
+}
+
+type storageCapacity struct {
+	Total *uint64 `json:"total_bytes"`
+	Free  *uint64 `json:"free_bytes"`
 }
 
 type storagePool struct {
@@ -145,6 +147,10 @@ type storageDevice struct {
 	// samples. Absent means not measured.
 	ReadBps  *uint64 `json:"read_bps,omitempty"`
 	WriteBps *uint64 `json:"write_bps,omitempty"`
+	// Name and Serial are known for the pool disks of the appliance, not from
+	// an observation file.
+	Name   string `json:"-"`
+	Serial string `json:"-"`
 }
 
 func readStorageObservation(path string) (storageObservation, error) {

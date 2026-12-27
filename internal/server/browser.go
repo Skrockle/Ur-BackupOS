@@ -43,6 +43,7 @@ type browserUI struct {
 	hostMetrics            atomic.Pointer[hostmetrics.Sampler]
 	diskObserver           storageprov.Runner
 	poolHealth             *poolHealthWatch
+	notify                 *notifier
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
 	quota                  *quotaHandoff
@@ -93,6 +94,7 @@ type browserView struct {
 	Power                                                                  *browserPowerView
 	Update                                                                 *browserUpdateView
 	Config                                                                 *browserConfigView
+	Notify                                                                 *browserNotifyView
 	Trial                                                                  bool // a new version runs on trial
 	Host                                                                   *browserHostView
 	Journal                                                                *browserJournalView
@@ -361,6 +363,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			fields, known = configFormFields(r.URL.Path)
 		}
 		if !known {
+			fields, known = notifyFields(r.URL.Path)
+		}
+		if !known {
 			fields = browserAllowedFields(r.URL.Path)
 		}
 		if !browserForm(w, r, fields...) {
@@ -419,6 +424,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == configPath || strings.HasPrefix(r.URL.Path, configPath+"/") {
 		b.configPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == notifyPath || strings.HasPrefix(r.URL.Path, notifyPath+"/") {
+		b.notifyPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/users" || strings.HasPrefix(r.URL.Path, "/admin/users/") {
