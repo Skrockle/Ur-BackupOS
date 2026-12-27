@@ -45,7 +45,7 @@ func TestBrowserSystemPageIsAdminOnlyReadOnlyAndHonest(t *testing.T) {
 	}
 	f.server.browser.hostMetrics.Store(sampler)
 	body = call(admin, http.MethodGet, "/admin/system", nil, 200)
-	for _, text := range []string{"System performance", "CPU load", "50.0 %", "75 %", "Unavailable", `class="chart"`, "Temperatures and SMART"} {
+	for _, text := range []string{"System performance", "CPU load", "50.0 %", "75 %", "Unavailable", `class="chart"`} {
 		if !strings.Contains(body, text) {
 			t.Errorf("missing %q", text)
 		}

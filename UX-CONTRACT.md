@@ -149,4 +149,4 @@ Quelle: [Diagnosepaket](docs/architecture/2026-12-27-diagnostics-package.md). Nu
 
 ## Local measurement contract
 
-Quelle: [Kapazität und Systemleistung](docs/architecture/2026-12-27-local-measurements.md). „Frei“ ist, was Backups noch belegen können, nach Abzug der Parität. Die Zahl kommt aus den Dateisystemen der Datenplatten und sagt nichts darüber, ob der Speicherdienst läuft. Die Übersicht führt „Speicher“ als Einrichtungsschritt, bis es einen Pool gibt.
+Quelle: [Kapazität und Systemleistung](docs/architecture/2026-12-27-local-measurements.md). „Frei“ ist, was Backups noch belegen können, nach Abzug der Parität. Die Zahl kommt aus den Dateisystemen der Datenplatten und sagt nichts darüber, ob der Speicherdienst läuft. Die Übersicht führt „Speicher“ als Einrichtungsschritt, bis es einen Pool gibt. „Zustand der Platten“ kommt aus einem [eigenen Leser](docs/architecture/2026-12-27-disk-health.md): Werte älter als zwei Stunden verschwinden, ruhende Platten behalten ihre letzten Werte mit Zeitpunkt. Fehlende Werte sind weder Alarm noch Entwarnung.

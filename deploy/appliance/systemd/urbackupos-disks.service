@@ -1,0 +1,39 @@
+[Unit]
+Description=UrBackupOS disk health reader (SMART, read only)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-disks
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+RuntimeDirectory=urbackupos-disks
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=true
+# Fragen an die Platte selbst: ATA und SAS brauchen RAWIO, NVMe ADMIN. Das
+# Geraet laesst sich dabei nur lesend oeffnen.
+CapabilityBoundingSet=CAP_SYS_RAWIO CAP_SYS_ADMIN
+DevicePolicy=closed
+DeviceAllow=block-sd r
+DeviceAllow=block-blkext r
+DeviceAllow=char-nvme r
+ProtectHome=true
+ProtectSystem=strict
+InaccessiblePaths=-/mnt -/srv/ubos
+PrivateTmp=true
+PrivateNetwork=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallFilter=~@mount @swap @reboot @module @raw-io
+SystemCallArchitectures=native

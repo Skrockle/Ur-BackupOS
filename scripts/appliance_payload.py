@@ -32,6 +32,7 @@ COMPONENTS = (
     "urbackupos-check",
     "urbackupos-config",
     "urbackupos-console",
+    "urbackupos-disks",
     "urbackupos-firewall",
     "urbackupos-host",
     "urbackupos-journal",

@@ -90,7 +90,7 @@ type browserSystemView struct {
 	Configured, Stale, HasData        bool
 	Observed                          string
 	CPU, IOWait, Load                 string
-	Memory, Swap, Root                string
+	Memory, Swap, Root, Warmest       string
 	DiskRead, DiskWrite, NetRx, NetTx string
 	Uptime                            string
 	MemShort, RootShort               string
@@ -216,6 +216,7 @@ func (b *browserUI) systemPage(w http.ResponseWriter, r *http.Request, v browser
 	} else {
 		s.Load = v.unknown()
 	}
+	s.Warmest = b.warmestDisk(v, time.Now())
 	var memPct, rootPct int
 	s.Memory, memPct = v.usage(l.MemTotal, l.MemAvailable)
 	s.Swap, _ = v.usage(l.SwapTotal, l.SwapFree)

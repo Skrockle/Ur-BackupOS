@@ -1241,6 +1241,20 @@
     },
     {
       "arch": "x86_64",
+      "bytes": 675259,
+      "name": "smartmontools",
+      "sha256": "c921668719f5c9c256a8b2599d9b03b448148cc4142c73bc06501c5ff8524a0b",
+      "version": "7.4-9.el10"
+    },
+    {
+      "arch": "noarch",
+      "bytes": 32795,
+      "name": "smartmontools-selinux",
+      "sha256": "70c5e266ed50f7e9a01d06bd180d5836267fbd2aa4e64627b5af327915929f0b",
+      "version": "7.4-9.el10"
+    },
+    {
+      "arch": "x86_64",
       "bytes": 762404,
       "name": "sqlite-libs",
       "sha256": "2b6c636d08df4d8f79e7c843eb308c706f2bb24f8ddf016018af7722e6bdab1c",

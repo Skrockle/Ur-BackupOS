@@ -23,6 +23,7 @@ type browserStorageView struct {
 	Devices                      []browserStorageDevice
 	Pool                         *browserStoragePool
 	Health                       *browserPoolHealth
+	Disks                        *browserDisks // what the disks say about themselves
 }
 
 // browserStoragePool is the engine level view. Every value the engine did not
@@ -150,6 +151,7 @@ func (b *browserUI) storagePage(w http.ResponseWriter, r *http.Request, c state.
 	} else if b.poolHealth != nil {
 		v.Storage.Health = poolHealthView(v, b.poolHealth.health(r.Context()))
 	}
+	v.Storage.Disks = b.disksView(v, time.Now())
 	obs, err := b.storage(r.Context())
 	if errors.Is(err, errNoStorage) {
 		if b.poolHealth == nil {
