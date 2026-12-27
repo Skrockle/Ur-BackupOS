@@ -145,7 +145,7 @@ func TestNetworkChangesAreRecordedWithTheirOutcomeOrNotMade(t *testing.T) {
 	look := func() string {
 		ctx, stop := context.WithCancel(context.Background())
 		done := make(chan struct{})
-		go func() { defer close(done); b.watchSystem(ctx, time.Millisecond) }()
+		go func() { defer close(done); b.watchSystem(ctx, b.systemReporters(), time.Millisecond) }()
 		time.Sleep(50 * time.Millisecond)
 		stop()
 		<-done
