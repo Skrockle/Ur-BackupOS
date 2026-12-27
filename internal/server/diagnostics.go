@@ -101,12 +101,12 @@ var diagnosticsRules = []struct {
 	{regexp.MustCompile(`(?i)\b(pass\w*|secret\w*|token\w*|\w*key|authorization|cookie|credential\w*)(\s*[=:]\s*|\s+is\s+)("[^"]*"|\S+)(\s+\S{16,})?`), "$1$2<secret>"},
 	{regexp.MustCompile(`"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»|'[^']*'` + "|`[^`]*`"), "<text>"},
 	{regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://\S+`), "<address>"},
-	{regexp.MustCompile(`\S+@\S+\.\S+`), "<address>"},
 	{regexp.MustCompile(`(?i)\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b`), "<address>"},
 	{regexp.MustCompile(`\b\d{1,3}(\.\d{1,3}){3}(:\d+|/\d+)?\b`), "<address>"},
 	{regexp.MustCompile(`(?i)\[?\b[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}\b\]?`), "<address>"},
 	{regexp.MustCompile(`(?i)([a-z]:\\|\\\\|~/|\.{0,2}/)([^:;,()<>]|<[a-z]+>)*`), "<path>"},
 	{regexp.MustCompile(`\S*[/\\]\S*`), "<path>"},
+	{regexp.MustCompile(`\S+@\S+\.\S+`), "<address>"},
 	{regexp.MustCompile(`[A-Za-z0-9+_=-]{20,}`), "<value>"},
 }
 
