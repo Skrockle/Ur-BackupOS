@@ -221,7 +221,7 @@ type ownedLaunch struct {
 
 func (s *sourceProcess) invokeOwned(ctx context.Context, e *engine, store *state.Store, b Binding, c state.Claim, password []byte, root *os.File, launch ownedLaunch) (nativeResult, error) {
 	failed := nativeResult{Exit: -1, Quiet: true}
-	if s == nil || root == nil || (launch.backup == nil) == (launch.restore == nil) || nativeexec.VerifyBinary(s.binary, s.config.SHA256) != nil || nativeexec.VerifyBinary(e.binary, LinuxAMD64Digest) != nil || !c.StartBeforeKnown || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") || verifyConfig(b) != nil {
+	if s == nil || root == nil || (launch.backup == nil) == (launch.restore == nil) || nativeexec.VerifyBinary(s.binary, s.config.SHA256) != nil || nativeexec.VerifyBinary(e.binary, e.digest) != nil || !c.StartBeforeKnown || len(password) < 1 || len(password) > 1024 || bytes.ContainsAny(password, "\r\n\x00") || verifyConfig(b) != nil {
 		return failed, ErrUnavailable
 	}
 	repositoryPath := b.RepositoryPath

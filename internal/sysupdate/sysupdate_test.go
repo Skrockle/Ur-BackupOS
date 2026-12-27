@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +20,7 @@ var (
 
 func release() Release {
 	d := strings.Repeat("ab", 32)
-	return Release{1, product, 5, "1.0.5", strings.Repeat("c", 40), 3, 23, d, d, d, 1000}
+	return Release{Schema: 1, Product: product, Version: 5, Name: "1.0.5", Commit: strings.Repeat("c", 40), MinimumVersion: 3, StateSchema: 23, Restic: d, RustFS: d, Manifest: d, Unpacked: 1000}
 }
 
 func trust(t *testing.T) Trust {
@@ -44,7 +48,7 @@ func TestPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := io.ReadAll(p.Slot())
-	if err != nil || !bytes.Equal(got, slot) || p.Release != release() || !bytes.Equal(p.Root, tr.Root) {
+	if err != nil || !bytes.Equal(got, slot) || !reflect.DeepEqual(p.Release, release()) || !bytes.Equal(p.Root, tr.Root) {
 		t.Fatal(err, p.Release)
 	}
 	if err = p.Finish(); err != nil {
@@ -127,7 +131,7 @@ func TestReplacedReleaseKey(t *testing.T) {
 
 func TestAccept(t *testing.T) {
 	r := release()
-	fits := Installed{4, 22, r.Restic, r.RustFS}
+	fits := Installed{Version: 4, StateSchema: 22, Restic: r.Restic, RustFS: r.RustFS, Engines: []string{r.Restic}}
 	if err := r.Accept(fits); err != nil {
 		t.Fatal(err)
 	}
@@ -143,5 +147,61 @@ func TestAccept(t *testing.T) {
 		if err := r.Accept(have); !errors.Is(err, want) {
 			t.Errorf("%v, want %v", err, want)
 		}
+	}
+}
+
+func TestAcceptKnowsEveryEngineInUse(t *testing.T) {
+	r, older, foreign := release(), strings.Repeat("1", 64), strings.Repeat("2", 64)
+	r.ResticFrom = []string{older}
+	if !r.valid() {
+		t.Fatal("list refused")
+	}
+	for i, c := range []struct {
+		installed string
+		plans     []string
+		want      error
+	}{{older, nil, nil}, {older, []string{older, r.Restic}, nil}, {r.Restic, []string{older}, nil}, {foreign, nil, ErrRestic}, {older, []string{foreign}, ErrRestic}} {
+		have := Installed{Version: 4, StateSchema: 22, Restic: c.installed, RustFS: r.RustFS, Engines: c.plans}
+		if err := r.Accept(have); !errors.Is(err, c.want) {
+			t.Error(i, err)
+		}
+	}
+	for _, list := range [][]string{{r.Restic}, {"x"}, slices.Repeat([]string{older}, 9)} {
+		if r.ResticFrom = list; r.valid() {
+			t.Error("accepted", list)
+		}
+	}
+}
+
+func TestEnginesInUse(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "binding.json")
+	record := func(digit string) []byte {
+		return []byte(`{"engine_version":"1","engine_digest":"` + strings.Repeat(digit, 64) + `","format":1}`)
+	}
+	if err := os.WriteFile(outside, record("9"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{"a": record("1"), "b": record("1"), "c": record("2"), "d": []byte("{"), "e": nil} {
+		config := filepath.Join(dir, name, "restore-runtime/config")
+		if err := os.MkdirAll(config, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if content == nil {
+			err = os.Symlink(outside, filepath.Join(config, "binding.json"))
+		} else {
+			err = os.WriteFile(filepath.Join(config, "binding.json"), content, 0o600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := EnginesInUse(dir)
+	if err != nil || !slices.Equal(got, []string{strings.Repeat("1", 64), strings.Repeat("2", 64)}) {
+		t.Fatal(got, err)
+	}
+	if got, err = EnginesInUse(filepath.Join(dir, "none")); err != nil || got != nil {
+		t.Fatal(got, err)
 	}
 }

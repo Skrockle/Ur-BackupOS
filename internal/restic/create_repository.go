@@ -45,7 +45,7 @@ func CreateObjectRepository(ctx context.Context, store *state.Store, binary, run
 	}
 	defer root.Close()
 	defer guard.Close()
-	e, err := openEngine(binary, runtimeDirectory, guard)
+	e, err := openEngine(binary, engines[0].Digest, runtimeDirectory, guard)
 	if err != nil {
 		return none, err
 	}
