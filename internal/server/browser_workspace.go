@@ -510,6 +510,8 @@ func failureClassLabel(class string) string {
 		return "Abgebrochen oder Zeit überschritten"
 	case "other":
 		return "Sonstiger Fehler"
+	case "quota":
+		return "Speicherlimit erreicht"
 	}
 	return class
 }

@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 23
+const SchemaVersion = 24
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -292,7 +292,28 @@ var tablesV22 = func() map[string]string {
 	r["vault_events"] = strings.Replace(tablesV21["vault_events"], "'retention.requested'", "'retention.requested','system.requested','system.completed'", 1)
 	return r
 }()
-var tables = tablesV23
+
+// tablesV24 adds the cause "quota": the storage limit of a computer is reached.
+var tablesV24 = func() map[string]string {
+	r := map[string]string{}
+	for k, v := range tablesV23 {
+		r[k] = v
+	}
+	r["job_failures"] = strings.Replace(jobFailureTable, "'canceled','other'", "'canceled','other','quota'", 1)
+	return r
+}()
+var tables = tablesV24
+
+// migrateQuotaCauseTx rebuilds the closed list of causes. Existing causes stay
+// as they are; none is reinterpreted.
+func migrateQuotaCauseTx(ctx context.Context, tx *sql.Tx) error {
+	for _, q := range []string{"ALTER TABLE job_failures RENAME TO before_quota_cause", tablesV24["job_failures"], "INSERT INTO job_failures SELECT * FROM before_quota_cause", "DROP TABLE before_quota_cause", "PRAGMA user_version=24"} {
+		if _, err := tx.ExecContext(ctx, q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // migrateSystemEventsTx adds the two actions for changes to the system itself
 // (network, power and others). What changed is the subject, so a further
@@ -556,6 +577,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV21
 	} else if expected == 22 {
 		definitions = tablesV22
+	} else if expected == 23 {
+		definitions = tablesV23
 	}
 	var app, version int
 	var pageSize int

@@ -1124,5 +1124,6 @@
   "Konfiguration: Sicherung erstellen": "Configuration: create backup",
   "Konfiguration: Sicherung erstellt": "Configuration: backup created",
   "Konfiguration: Sicherung heruntergeladen": "Configuration: backup downloaded",
-  "Konfiguration: Sicherung fehlgeschlagen": "Configuration: backup failed"
+  "Konfiguration: Sicherung fehlgeschlagen": "Configuration: backup failed",
+  "Speicherlimit erreicht": "Storage limit reached"
 }

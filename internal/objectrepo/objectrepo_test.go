@@ -402,3 +402,43 @@ func TestInspectTellsEmptyInterruptedAndInitializedApart(t *testing.T) {
 		}
 	}
 }
+
+// Only the fixed answer of RustFS to a reached bucket quota ends a backup at
+// once; everything else stays a failure that is worth repeating.
+func TestReachedLimitIsToldApart(t *testing.T) {
+	quota := "<Error><Code>InvalidRequest</Code><Message>Bucket quota exceeded. Current usage: 9 bytes, limit: 9 bytes</Message></Error>"
+	for _, c := range []struct {
+		status int
+		body   string
+		want   int
+	}{
+		{400, quota, http.StatusInsufficientStorage},
+		{400, "<Error><Code>InvalidRequest</Code><Message>something else</Message></Error>", 502},
+		{400, "<Error><Code>AccessDenied</Code><Message>Bucket quota exceeded. x</Message></Error>", 502},
+		{400, "Bucket quota exceeded. ", 502},
+		{400, "", 502},
+		{400, quota[:60], 502},
+		{503, quota, 502},
+		{403, quota, 502},
+		{503, "<Error><Code>ServiceUnavailable</Code><Message>Storage reached its minimum free drive threshold.</Message></Error>", 502},
+	} {
+		fake, repository := fixture(t)
+		full := 0
+		repository.Full = func() { full++ }
+		fake.override = func(w http.ResponseWriter, r *http.Request) bool {
+			if r.Method != "PUT" {
+				return false
+			}
+			w.WriteHeader(c.status)
+			io.WriteString(w, c.body)
+			return true
+		}
+		w, _ := call(repository.Handler(Append), "POST", "/data/"+named("x"), "x")
+		if w.Code != c.want || (full == 1) != (c.want == http.StatusInsufficientStorage) {
+			t.Errorf("%d %q: %d, noted %d times", c.status, c.body, w.Code, full)
+		}
+		if strings.Contains(w.Body.String(), "usage") {
+			t.Error("storage message passed on")
+		}
+	}
+}

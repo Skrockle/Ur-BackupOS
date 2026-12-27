@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -280,7 +281,7 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 	pair, e := tls.X509KeyPair(adminChain, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: adminKeyDER}))
 	must(e)
 	apiClient := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: serverRoots, Certificates: []tls.Certificate{pair}}, DisableKeepAlives: true}, Timeout: 20 * time.Second}
-	finished := func(id string) {
+	outcome := func(id string) state.Job {
 		t.Helper()
 		var job state.Job
 		seen := ""
@@ -294,24 +295,44 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 			if e != nil || response.StatusCode != 200 {
 				t.Fatal("job unavailable", response.StatusCode, e)
 			}
-			if job.State == "succeeded" {
-				return
-			}
 			if job.State != seen {
 				seen = job.State
 				t.Logf("%s %s %s %s", job.Kind, job.State, job.FailureStage, job.FailureClass)
 			}
-			if job.State == "failed" {
+			if job.State == "failed" || job.State == "succeeded" {
 				break
 			}
 		}
-		t.Fatal(job.Kind, " ", job.State, " ", job.FailureStage, " ", job.FailureClass, "\n", agentOutput.String())
+		return job
+	}
+	finished := func(id string) {
+		t.Helper()
+		if job := outcome(id); job.State != "succeeded" {
+			t.Fatal(job.Kind, " ", job.State, " ", job.FailureStage, " ", job.FailureClass, "\n", agentOutput.String())
+		}
+	}
+	remoteLocks := func() string {
+		t.Helper()
+		identity, e := secrets.ReadIdentity(at("recovery/identity.txt"))
+		must(e)
+		plain, e := secrets.Unseal([]byte(sealed), identity)
+		must(e)
+		var rescue struct{ Endpoint, Bucket, Prefix, Password string }
+		must(json.Unmarshal(plain, &rescue))
+		list := exec.CommandContext(ctx, l.bin, "--no-cache", "--no-lock", "--cacert", env.caPath, "-r", "s3:"+rescue.Endpoint+"/"+rescue.Bucket+"/"+rescue.Prefix, "list", "locks")
+		list.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + at("tmp"), "TMPDIR=" + at("tmp"), "RESTIC_PASSWORD=" + rescue.Password, "AWS_ACCESS_KEY_ID=" + env.access, "AWS_SECRET_ACCESS_KEY=" + env.secret}
+		out, e := list.Output()
+		must(e)
+		return strings.TrimSpace(string(out))
 	}
 	point := strings.TrimPrefix(location, "/admin/jobs/detail?id=")
 	finished(point)
 	step("backup committed")
 	restore := func(id string) {
 		t.Helper()
+		pattern := filepath.Join(plans.Directory, name, "restore-target", "restore-*")
+		before, e := filepath.Glob(pattern)
+		must(e)
 		body, e := json.Marshal(map[string]any{"id": id, "point_job_id": point, "destination_id": "restore-" + name, "paths": []string{"."}})
 		must(e)
 		response, e := apiClient.Post("https://"+api+"/api/v1/restores", "application/json", bytes.NewReader(body))
@@ -321,8 +342,9 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 			t.Fatal("restore refused", response.StatusCode)
 		}
 		finished(id)
-		boxes, e := filepath.Glob(filepath.Join(plans.Directory, name, "restore-target", "restore-*"))
+		boxes, e := filepath.Glob(pattern)
 		must(e)
+		boxes = slices.DeleteFunc(boxes, func(box string) bool { return slices.Contains(before, box) })
 		if len(boxes) != 1 {
 			t.Fatal("restore boxes", len(boxes))
 		}
@@ -334,6 +356,42 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 	}
 	restore("back")
 	step("restore finished")
+
+	// The computer reaches its storage limit: one attempt, a named cause, no
+	// lock left, and the backup after raising the limit succeeds.
+	storage, e := rustfsiam.NewAdmin(env.endpoint, env.caPath, []byte(env.access), []byte(env.secret), nil)
+	must(e)
+	bucket := rustfsiam.SourceBucket(name)
+	must(storage.SetBucketQuota(ctx, bucket, 4<<20))
+	large := make([]byte, 40<<20)
+	rand.Read(large)
+	must(os.WriteFile(at("source/large.bin"), large, 0o600))
+	run := func() string {
+		t.Helper()
+		code, location := post("/admin/plans/run", url.Values{"id": {name}})
+		if code != 303 {
+			t.Fatal("backup not queued", code)
+		}
+		return strings.TrimPrefix(location, "/admin/jobs/detail?id=")
+	}
+	started := time.Now()
+	if job := outcome(run()); job.State != "failed" || job.FailureClass != "quota" || time.Since(started) > 90*time.Second {
+		t.Fatalf("full limit after %s: %+v\n%s", time.Since(started), job, agentOutput.String())
+	}
+	step("full limit reported")
+	await("/admin/agents/setup", "Speicherlimit erreicht")
+	await("/admin/agents/setup", "/admin/targets/detail?id=pool-"+name)
+	if locks := remoteLocks(); locks != "" {
+		t.Fatal("lock left behind: ", locks)
+	}
+	restore("full")
+	step("restore with a full limit finished")
+	must(storage.SetBucketQuota(ctx, bucket, 1<<30))
+	finished(run())
+	step("backup after raising the limit committed")
+	if body := await("/admin/agents/setup", name); strings.Contains(body, "Speicherlimit erreicht") {
+		t.Fatal("raised limit still shown")
+	}
 	stop()
 	if e := <-ended; e != nil {
 		t.Fatal(e)

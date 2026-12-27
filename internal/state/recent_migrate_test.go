@@ -6,6 +6,16 @@ import (
 	"testing"
 )
 
+// makeSchemaTwentyThree turns a current test store into one of schema 23.
+func makeSchemaTwentyThree(t *testing.T, s *Store) {
+	t.Helper()
+	for _, q := range []string{"ALTER TABLE job_failures RENAME TO current_failures", jobFailureTable, "INSERT INTO job_failures SELECT * FROM current_failures", "DROP TABLE current_failures", "PRAGMA user_version=23"} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // makeSchemaTwentyOne turns a current test store into one of schema 21.
 func makeSchemaTwentyOne(t *testing.T, s *Store) {
 	t.Helper()
@@ -19,6 +29,10 @@ func makeSchemaTwentyOne(t *testing.T, s *Store) {
 // makeRecentSchema covers the schemas that only added tables after 18.
 func makeRecentSchema(t *testing.T, s *Store, version int) {
 	t.Helper()
+	makeSchemaTwentyThree(t, s)
+	if version == 23 {
+		return
+	}
 	if version == 22 {
 		for _, q := range []string{"DROP TABLE backup_stats", "PRAGMA user_version=22"} {
 			if _, err := s.db.Exec(q); err != nil {
@@ -45,7 +59,7 @@ func makeRecentSchema(t *testing.T, s *Store, version int) {
 // Every released schema must have an explicit upgrade path. Schemas 19 and 20
 // had migration steps, but Migrate never opened them (found on the lab VM).
 func TestRecentSchemasMigrateToCurrent(t *testing.T) {
-	for _, version := range []int{19, 20, 21, 22} {
+	for _, version := range []int{19, 20, 21, 22, 23} {
 		ctx := context.Background()
 		s, dir := testStore(t)
 		seed(t, s)
@@ -75,5 +89,36 @@ func TestRecentSchemasMigrateToCurrent(t *testing.T) {
 		if err := old.Close(); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// The wider list of causes keeps every recorded cause and stays closed.
+func TestQuotaCauseMigrationKeepsRecordedCauses(t *testing.T) {
+	ctx := context.Background()
+	s, _, claim, _ := agentCompletionFixture(t)
+	defer s.Close()
+	makeSchemaTwentyThree(t, s)
+	insert := "INSERT OR REPLACE INTO job_failures(job_id,execution_id,stage,class,recorded) VALUES(?,?,'execute',?,7)"
+	if _, err := s.db.Exec(insert, claim.ID, claim.ExecutionID, "quota"); err == nil {
+		t.Fatal("schema 23 took the new cause")
+	}
+	if _, err := s.db.Exec(insert, claim.ID, claim.ExecutionID, "fenced"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateQuotaCauseTx(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if j := jobByID(t, s, claim.ID); j.FailureStage != "execute" || j.FailureClass != "fenced" {
+		t.Fatalf("cause lost: %+v", j)
+	}
+	if _, err := s.db.Exec(insert, claim.ID, claim.ExecutionID, "full"); err == nil {
+		t.Fatal("unknown cause accepted")
 	}
 }

@@ -161,6 +161,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("backup stats schema migration rejected")
 		}
 	}
+	if s.schema <= 23 {
+		if err = migrateQuotaCauseTx(ctx, tx); err != nil {
+			return errors.New("quota cause schema migration rejected")
+		}
+	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
 	}
