@@ -149,11 +149,18 @@ func (a *Adapter) recoverRestoreRejections(ctx context.Context, known map[string
 	if err != nil {
 		return nil, err
 	}
+	lost, err := a.lostRejections()
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range ledger {
 		if _, owned := a.bindings[e.PolicyID]; !owned {
 			continue
 		}
 		proof, ok := accepted[e.ExecutionID]
+		if !ok && lost[e] {
+			continue // recorded before this runtime was created anew
+		}
 		if !ok || proof.record.JobID != e.JobID || objectDigest(proof.record) != e.Digest {
 			return nil, ErrUncertain
 		}

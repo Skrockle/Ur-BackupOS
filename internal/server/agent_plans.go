@@ -98,6 +98,7 @@ func (p planPaths) registry() string      { return p.at("registry") }
 func (p planPaths) destinations() string  { return p.at("restore-registry") }
 func (p planPaths) runtime() string       { return p.at("restore-runtime") }
 func (p planPaths) scratch() string       { return p.at("restore-scratch") }
+func (p planPaths) rebuild() string       { return p.at("restore-rebuild") }
 func (p planPaths) target() string        { return p.at("restore-target") }
 
 func (c AgentPlans) plan(policy string) planPaths {
@@ -391,6 +392,9 @@ func openAgentPlan(cfg Config, r planRecord, store *state.Store, witness *auditn
 	if !matchesPlan(p.registry, r) || !storedPolicy(store, r) {
 		return nil, PlanMismatch
 	}
+	if _, err := os.Lstat(c.plan(r.PolicyID).rebuild()); !os.IsNotExist(err) {
+		return nil, PlanUnusable // creating the restore directories anew was interrupted
+	}
 	if open.tools(c, r) != nil {
 		return nil, PlanUnusable
 	}
@@ -571,7 +575,24 @@ func createAgentPlan(ctx context.Context, cfg Config, store *state.Store, witnes
 	if agentbinding.Initialize(paths.registry(), []agentbinding.Registration{{AgentID: r.AgentID, PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, SecretID: r.Password.ID, SecretVersion: r.Password.Version, Recipient: v.AgentRecipient, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256}}) != nil {
 		return errors.New("agent registration rejected")
 	}
-	own := c.profile(cfg, r)
+	if err = c.createRestoreDirectories(ctx, cfg, store, witness, r, initialize); err != nil {
+		return err
+	}
+	data, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	if privatefs.CreateBundle(paths.bundle(), planBundleKind, map[string][]byte{planBundleFile: data}) != nil {
+		return errors.New("plan bundle not confirmed")
+	}
+	return errors.Join(privatefs.SyncDirectory(paths.base), privatefs.SyncDirectory(c.Directory))
+}
+
+// createRestoreDirectories creates the destination profile, the runtime and the
+// scratch directory of one plan. The empty target directory exists already; the
+// profile pins that very directory.
+func (c AgentPlans) createRestoreDirectories(ctx context.Context, cfg Config, store *state.Store, witness *auditnet.Client, r planRecord, initialize func(context.Context, native.Config) error) error {
+	paths, own := c.plan(r.PolicyID), c.profile(cfg, r)
 	protected := []string{store.Directory(), c.VaultIdentity, c.RuntimeDirectory, cfg.KeyFile, paths.registry(), paths.runtime(), paths.scratch()}
 	if restorebinding.Initialize(paths.destinations(), []restorebinding.Registration{{ID: restoreDestinationID(r.PolicyID), PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, Root: paths.target()}}, protected) != nil {
 		return errors.New("restore destination rejected")
@@ -589,14 +610,7 @@ func createAgentPlan(ctx context.Context, cfg Config, store *state.Store, witnes
 	if validateAgentDispatchProfile(own) != nil {
 		return errors.New("agent registration rejected")
 	}
-	data, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	if privatefs.CreateBundle(paths.bundle(), planBundleKind, map[string][]byte{planBundleFile: data}) != nil {
-		return errors.New("plan bundle not confirmed")
-	}
-	return errors.Join(privatefs.SyncDirectory(paths.base), privatefs.SyncDirectory(c.Directory))
+	return nil
 }
 
 func initializeNativePlan(ctx context.Context, c native.Config) error {
