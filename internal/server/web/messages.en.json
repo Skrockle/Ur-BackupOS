@@ -1087,5 +1087,13 @@
   "Jetzt starten": "Start now",
   "Updatepaket hochladen": "Upload update package",
   "Die Appliance prüft die Signatur des Pakets, bevor sie es verwendet. Mit dem Hochladen ändert sich noch nichts.": "The appliance checks the signature of the package before using it. Uploading does not change anything yet.",
-  "Hochladen und prüfen": "Upload and check"
+  "Hochladen und prüfen": "Upload and check",
+  "Alle Platten in Benutzung": "All disks in use",
+  "Eine Platte fehlt": "One disk is missing",
+  "Keine Reserve mehr, ein weiterer Ausfall stoppt den Speicher": "No reserve left, one more failure stops the storage",
+  "Speicher gestoppt": "Storage stopped",
+  "Plattenzustand nicht bekannt": "Disk state unknown",
+  "Platten in Benutzung": "disks in use",
+  "angeschlossen, aber nicht geöffnet": "connected but not open",
+  "nicht gefunden": "not found"
 }
