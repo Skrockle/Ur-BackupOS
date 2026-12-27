@@ -144,34 +144,7 @@ func InitializeAgentPlans(c AgentPlans) error {
 // native owners accept only their own files, and a bundle pins the launcher
 // digest: the copy keeps an older plan usable after an update.
 func (c AgentPlans) installTool(program, name, digest string) error {
-	path := c.tool(name, digest)
-	if f, err := nativeexec.OpenBinary(path, digest); err == nil {
-		return f.Close()
-	}
-	source, err := os.Open(filepath.Join(c.ProgramDirectory, program))
-	if err != nil {
-		return errors.New("release program unavailable")
-	}
-	defer source.Close()
-	temporary := path + ".new"
-	if err = os.Remove(temporary); err != nil && !os.IsNotExist(err) {
-		return errors.New("private program copy unavailable")
-	}
-	out, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
-	if err != nil {
-		return errors.New("private program copy unavailable")
-	}
-	sum := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(out, sum), io.LimitReader(source, 64<<20+1))
-	syncErr := out.Sync()
-	if closeErr := out.Close(); copyErr != nil || syncErr != nil || closeErr != nil || hex.EncodeToString(sum.Sum(nil)) != digest {
-		_ = os.Remove(temporary)
-		return errors.New("release program does not match its digest")
-	}
-	if os.Rename(temporary, path) != nil {
-		return errors.New("private program copy unavailable")
-	}
-	return privatefs.SyncDirectory(filepath.Dir(path))
+	return nativeexec.InstallCopy(filepath.Join(c.ProgramDirectory, program), c.tool(name, digest), digest)
 }
 
 func (c AgentPlans) launcherDigest() (string, error) {

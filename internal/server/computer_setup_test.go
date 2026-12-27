@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -404,5 +405,47 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 	}
 	if _, err := o.setupFile(ctx, admin, "laptop", now.Add(30*time.Minute)); !errors.Is(err, errComputerConnected) {
 		t.Fatal("connected computer invited again", err)
+	}
+}
+
+// A saved setup must not block the next one, and the limit counts saved ones.
+func TestSecondComputerIsSetUp(t *testing.T) {
+	ctx := context.Background()
+	f := newComputerFixture(t)
+	admin := state.LocalVaultCaller()
+	o := f.owner()
+	begin := func(name string) error {
+		t.Helper()
+		c := f.setup
+		c.Name = name
+		done := make(chan error, 1)
+		go func() { done <- o.begin(ctx, admin, c) }()
+		select {
+		case err := <-done:
+			o.work.Wait()
+			return err
+		case <-time.After(30 * time.Second):
+			t.Fatal("setup blocked", name)
+			return nil
+		}
+	}
+	for _, name := range []string{"laptop", "desktop"} {
+		if err := begin(name); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	all, err := o.status()
+	if err != nil || len(all) != 2 || all[0].Step != ComputerPrepared || all[1].Step != ComputerPrepared {
+		t.Fatal(all, err)
+	}
+	for i := len(all); i < maxAgentPlans; i++ {
+		c := f.setup
+		c.Name = "saved" + strconv.Itoa(i)
+		if err := o.save(c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := begin("last"); !errors.Is(err, errComputerLimit) {
+		t.Fatal(err)
 	}
 }

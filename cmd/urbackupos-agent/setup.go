@@ -139,16 +139,17 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 	if request.Fingerprint() != s.Fingerprint {
 		return errors.New("setup file belongs to another computer")
 	}
-	cfg := computerConfig(p, programs, s)
+	cfg := computerConfig(p, engineDigest, s)
 	if !validAgentConfig(cfg) {
 		return agentsetup.ErrSetup
 	}
-	for path, digest := range map[string]string{cfg.Launcher.EnginePath: engineDigest, cfg.Launcher.LauncherPath: s.LauncherSHA256} {
-		f, err := nativeexec.OpenBinary(path, digest)
-		if err != nil {
-			return fmt.Errorf("%s has another version than the server or does not belong to the user of the agent", filepath.Base(path))
+	if err := os.Mkdir(p.at("tools"), 0o700); err != nil && !os.IsExist(err) {
+		return errors.New("agent directory cannot be created")
+	}
+	for _, tool := range []struct{ name, path, digest string }{{"restic", cfg.Launcher.EnginePath, engineDigest}, {"urbackupos-source-exec", cfg.Launcher.LauncherPath, s.LauncherSHA256}} {
+		if err := nativeexec.InstallCopy(filepath.Join(programs, tool.name), tool.path, tool.digest); err != nil {
+			return fmt.Errorf("%s is missing in %s or has another version than the server", tool.name, programs)
 		}
-		f.Close()
 	}
 	want, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
@@ -214,15 +215,15 @@ func installComputer(ctx context.Context, p setupPaths, programs, engineDigest s
 	return replacePrivate(p.config(), want)
 }
 
-func computerConfig(p setupPaths, programs string, s agentsetup.Setup) agentConfig {
-	launcher, engine := filepath.Join(programs, "urbackupos-source-exec"), filepath.Join(programs, "restic")
+func computerConfig(p setupPaths, engineDigest string, s agentsetup.Setup) agentConfig {
+	launcher, engine := p.at("tools/urbackupos-source-exec-"+s.LauncherSHA256), p.at("tools/restic-"+engineDigest)
 	return agentConfig{
 		ControllerURLs: s.ControllerURLs, ServerCAFile: p.at("server-ca.pem"), ClientCAFile: p.at("client-ca.pem"),
 		RequestDirectory: p.at("client-request"), IdentityFile: p.at("transport-identity/identity.txt"), CertificateFile: p.at("client.pem"),
 		GrantIdentityFile: p.at("grant-identity/identity.txt"), AgentID: s.AgentID, Instance: s.Instance, Binding: s.Binding,
 		NativeRepositoryID: s.NativeRepositoryID, NativeConfigSHA256: s.NativeConfigSHA256,
 		MaximumMillis: 86400000, WatchMillis: 86400000, PollMillis: 5000, Manifest: true, CertificateRenewal: true,
-		Launcher: launcherConfig{LauncherPath: launcher, LauncherSHA256: s.LauncherSHA256, EnginePath: engine, ProfileDir: p.at("source-profile"), Protected: []string{p.base, launcher, engine}, RepositoryPath: p.at("repository"), RuntimeDir: p.at("runtime"), Remote: true},
+		Launcher: launcherConfig{LauncherPath: launcher, LauncherSHA256: s.LauncherSHA256, EnginePath: engine, ProfileDir: p.at("source-profile"), Protected: []string{p.base}, RepositoryPath: p.at("repository"), RuntimeDir: p.at("runtime"), Remote: true},
 	}
 }
 

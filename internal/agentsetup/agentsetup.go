@@ -95,7 +95,11 @@ func DecodeRequest(text string) (Request, error) {
 	}
 	block, rest := pem.Decode(raw)
 	var r Request
-	if block == nil || block.Type != requestType || len(block.Headers) != 0 || len(bytes.TrimSpace(rest)) != 0 || strictjson.Decode(block.Bytes, &r) != nil || !r.valid() {
+	if block == nil || block.Type != requestType || len(block.Headers) != 0 || strictjson.Decode(block.Bytes, &r) != nil || !r.valid() {
+		return Request{}, ErrRequest
+	}
+	// "prepare" prints the fingerprint below the block; both are pasted together.
+	if line := string(bytes.TrimSpace(rest)); line != "" && line != "Fingerprint: "+r.Fingerprint() {
 		return Request{}, ErrRequest
 	}
 	return r, nil
