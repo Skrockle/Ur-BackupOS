@@ -48,6 +48,11 @@ type configHandoff struct {
 	free                  func(string) (uint64, error)
 
 	mu sync.Mutex
+
+	keyDir  string     // in memory; empty: files cannot be put back here
+	upload  sync.Mutex // one upload at a time
+	askedMu sync.Mutex
+	asked   configbackup.RestoreRequest
 }
 
 // configRecord remembers which state a file holds.
@@ -62,6 +67,8 @@ type browserConfigView struct {
 	Last                          string
 	Size                          string
 	KeyGood                       bool
+	Restore                       *browserConfigRestoreView
+	Release                       *browserConfigRelease
 }
 
 func newConfigHandoff(dir, requests string, store *state.Store, plans *AgentPlans, pool *poolHandoff) (*configHandoff, error) {
@@ -79,6 +86,12 @@ func newConfigHandoff(dir, requests string, store *state.Store, plans *AgentPlan
 }
 
 func configFormFields(path string) ([]string, bool) {
+	switch path {
+	case configPath + "/restore/apply", configPath + "/restore/discard":
+		return []string{"csrf", "code", "content"}, true
+	case configReleasePath:
+		return []string{"csrf", "locked"}, true
+	}
 	return []string{"csrf", "code", "key"}, strings.HasPrefix(path, configPath+"/")
 }
 
@@ -238,14 +251,14 @@ func (b *browserUI) configPage(w http.ResponseWriter, r *http.Request, c state.V
 	}
 	v.Title = "Konfiguration"
 	v.Section = "config"
-	view := &browserConfigView{Code: v.Accounts}
-	v.Config = view
 	h := b.config
 	if h == nil {
 		v.Notice = "Die Konfigurationssicherung ist auf diesem System nicht eingerichtet."
 		b.render(w, http.StatusOK, v)
 		return
 	}
+	view := &browserConfigView{}
+	v.Config = view
 	status := http.StatusOK
 	now := time.Now().UTC()
 	switch step {
@@ -259,11 +272,28 @@ func (b *browserUI) configPage(w http.ResponseWriter, r *http.Request, c state.V
 		typed := r.PostForm.Get("key")
 		status, v.Error = h.checkKey(typed)
 		view.KeyGood = v.Error == ""
+	case "restore/apply":
+		status, v.Error = b.configApply(r, c, v, now)
+	case "restore/discard":
+		status, v.Error = b.configDiscard(v, now)
+	case "release":
+		status, v.Error = b.configRelease(r, c, now)
 	default:
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
 		return
 	}
-	at, changed, err := h.last(r.Context())
+	b.configView(r.Context(), w, status, c, v, fail)
+}
+
+func (b *browserUI) configView(ctx context.Context, w http.ResponseWriter, status int, c state.VaultCaller, v browserView, fail func(int, string)) {
+	v.Title = "Konfiguration"
+	v.Section = "config"
+	if v.Config == nil {
+		v.Config = &browserConfigView{}
+	}
+	h, view, now := b.config, v.Config, time.Now().UTC()
+	view.Code = v.Accounts
+	at, changed, err := h.last(ctx)
 	if err != nil {
 		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
 		return
@@ -280,6 +310,10 @@ func (b *browserUI) configPage(w http.ResponseWriter, r *http.Request, c state.V
 	view.Busy = st.State == configbackup.Working
 	if st.State == configbackup.Failed && v.Error == "" && now.Sub(st.At) < configOffer {
 		v.Error = configReason(st.Reason)
+	}
+	if b.configRestoreView(ctx, c, &v, now) != nil {
+		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return
 	}
 	b.render(w, status, v)
 }

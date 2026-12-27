@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritt 1 (Herunterladen) ist gebaut, Zurückspielen und automatische Kopien fehlen. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritt 1 (Herunterladen) und Schritt 2 ([Zurückspielen](2026-12-27-config-restore.md)) sind gebaut, automatische Kopien fehlen. Teil von Stufe 2 der [Systemverwaltung](2026-12-27-system-administration.md).
 - REQ-SELF-001, REQ-SELF-002, REQ-CLIENT-001; SEC-003, SEC-008, SEC-010, SEC-016, SEC-019.
 - Problem: Geht die Systemplatte kaputt, sind die acht Datenplatten noch da, aber niemand kann sie öffnen. Schlüssel der Platten, Repository-Passwörter, Konten und Pläne liegen nur auf der Systemplatte. Das Rettungsbündel liegt ebenfalls dort und lässt sich nicht herunterladen.
 - `vault-export` und `vault-restore` sichern nur Zustand und Tresorschlüssel. Ein damit hergestellter Zustand bleibt gesperrt, bis ein Auditzeuge den Widerrufsstand bestätigt. Die Appliance hat keinen Zeugen und käme aus dieser Sperre nicht heraus.
@@ -119,8 +119,4 @@ Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschl
 - qemu mit dem Appliance-Image, SELinux ohne Meldungen: über die Seite erstellt (unter einer Sekunde, 19 KB ohne Pool), heruntergeladen und mit dem Papierschlüssel vom ersten Start geöffnet. Falscher App-Code und falscher Papierschlüssel werden abgelehnt.
 - Noch nicht geprüft: Datei eines Geräts mit echtem Pool.
 
-Offen, siehe Schritt 2. Vor dem Bau zu klären:
-
-- Wie der Abgleich neuere Sicherungen findet, die der alte Stand nicht kennt, und ob sie danach auswählbar sind.
-- Ob die Freigabe der Rechner eine Schemaänderung braucht. Falls ja, ist es Schema 25.
-- `deploy/appliance/systemd/rustfs.service` und `urbackupos-pool-open.service` bleiben unverändert; der Helfer startet sie nur.
+Geklärt mit Schritt 2: Die Freigabe der Rechner braucht keine Schemaänderung. Offen bis Schritt 3: Neuere Sicherungen, die der alte Stand nicht kennt, sind nicht auswählbar.

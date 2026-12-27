@@ -39,6 +39,8 @@ const (
 	applianceWebPort = 9301
 	applianceAdminID = "admin"
 	applianceConfig  = "server.json"
+	// applianceDirectory is the service directory of every appliance.
+	applianceDirectory = "/srv/ubos/server"
 	// applianceRecoveryRecipient holds the age public key of the recovery key.
 	applianceRecoveryRecipient = "recovery-recipient.txt"
 )

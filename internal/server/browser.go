@@ -51,6 +51,7 @@ type browserUI struct {
 	power                  *powerHandoff
 	hostSetup              *hostHandoff
 	updates                *updateHandoff
+	restored               *restoredGate
 	config                 *configHandoff
 	journal                journalReader
 	accounts               bool // console accounts are enabled
@@ -134,6 +135,7 @@ func csrfCookie(r *http.Request) string {
 	return value
 }
 func (b *browserUI) render(w http.ResponseWriter, status int, v browserView) {
+	b.markRestored(&v)
 	v.Title = v.Text(v.Title)
 	v.Error = v.Text(v.Error)
 	v.Notice = v.Text(v.Notice)
@@ -154,7 +156,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	limit := int64(4096)
-	if r.URL.Path == "/admin/agents/connect" || r.URL.Path == "/admin/agents/setup" || strings.HasPrefix(r.URL.Path, "/admin/users/") {
+	if r.URL.Path == "/admin/agents/connect" || r.URL.Path == "/admin/agents/setup" || r.URL.Path == configReleasePath || strings.HasPrefix(r.URL.Path, "/admin/users/") {
 		limit = 20 << 10
 	}
 	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
@@ -165,7 +167,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	for k, v := range r.PostForm {
-		multiple := userScopeField(r.URL.Path, k, len(v)) || (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || ((r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/create") && k == "serial" && len(v) >= 1 && len(v) <= 32)
+		multiple := userScopeField(r.URL.Path, k, len(v)) || (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || ((r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/create") && k == "serial" && len(v) >= 1 && len(v) <= 32) || (r.URL.Path == configReleasePath && k == "locked" && len(v) <= 256)
 		if (len(v) != 1 && !multiple) || !contains(allowed, k) {
 			return false
 		}
@@ -267,7 +269,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Overview = false
 		v.Identity = nil
 		v.Restore = nil
-		v.Update, v.Power = nil, nil
+		v.Update, v.Power, v.Config = nil, nil, nil
 		v.Headline = ""
 		b.render(w, status, v)
 	}
@@ -346,6 +348,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.Method == "POST" && r.URL.Path == "/admin/system/updates/upload" {
 		b.updateUpload(w, r, c, v, fail)
+		return
+	}
+	if r.Method == "POST" && r.URL.Path == configUploadPath {
+		b.configUpload(w, r, c, v, fail)
 		return
 	}
 	if r.Method == "POST" {

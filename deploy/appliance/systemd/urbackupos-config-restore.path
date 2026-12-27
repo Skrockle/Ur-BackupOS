@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS request to put a configuration backup back
+
+[Path]
+PathChanged=/var/lib/urbackupos-config/restore-request.json
+Unit=urbackupos-config-restore.service
+
+[Install]
+WantedBy=multi-user.target

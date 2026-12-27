@@ -381,8 +381,12 @@ func Extract(source io.Reader, identity, dest string) (m Manifest, err error) {
 		return m, ErrIdentity
 	}
 	plain, err := age.Decrypt(source, id)
-	if err != nil {
+	var other *age.NoIdentityMatchError
+	if errors.As(err, &other) {
 		return m, ErrIdentity
+	}
+	if err != nil {
+		return m, errContent
 	}
 	zip, err := gzip.NewReader(plain)
 	if err != nil {

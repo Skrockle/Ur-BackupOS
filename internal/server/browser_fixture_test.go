@@ -19,6 +19,7 @@ import (
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/hostmetrics"
 	"ur-backupos/internal/restorebinding"
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/sysupdate"
 	"ur-backupos/internal/testsupport"
@@ -213,12 +214,20 @@ func TestBrowserLiveFixture(t *testing.T) {
 	if err := os.Chmod(config, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	keys := t.TempDir()
+	if err := os.Chmod(keys, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	updates, enable := updateDirs(t)
 	updates.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", "fixture")
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
 		enable(c)
-		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir, c.ConfigSpoolDir = path, network, config, config
+		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir, c.ConfigSpoolDir, c.ConfigKeyDir = path, network, config, config, keys
+		if err := spool.Write(restoredConfigFile(*c), restoredRecord(), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}, true)
+	answerRestoreRequests(t, config)
 	offerConfigBackup(t, f, config)
 	f.server.browser.notify = testNotifier(t, f.server.browser, nil)
 	f.server.browser.notify.sender.Loopback = false

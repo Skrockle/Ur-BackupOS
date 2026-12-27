@@ -37,7 +37,7 @@ func (b *browserUI) systemReporters() (out []systemReporter) {
 		out = append(out, b.updates)
 	}
 	if b.config != nil {
-		out = append(out, b.config)
+		out = append(out, b.config, configRestoreReporter{b.config})
 	}
 	return out
 }
@@ -127,6 +127,16 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Konfiguration: Sicherung heruntergeladen")
 	case "config-failed":
 		return v.Text("Konfiguration: Sicherung fehlgeschlagen")
+	case "config-check":
+		return v.Text("Konfiguration: Datei zum Zurückspielen prüfen")
+	case "config-restore":
+		return v.Text("Konfiguration: zurückspielen")
+	case "config-restored":
+		return v.Text("Konfiguration: zurückgespielt")
+	case "config-restore-failed":
+		return v.Text("Konfiguration: nicht zurückgespielt")
+	case "config-release":
+		return v.Text("Konfiguration: Rechner freigegeben")
 	case "notify-mail":
 		return v.Text("Benachrichtigungen: Mail gespeichert")
 	case "notify-mail-removed":
