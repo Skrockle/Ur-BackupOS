@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**. Festgelegt ist die Updatequelle (zuerst Hochladen). Den Schlüsselbesitz entscheidet Justus; bis dahin entsteht kein echter Signaturschlüssel, und das Produktimage nimmt keine Testschlüssel an.
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**. Festgelegt sind die Updatequelle (zuerst Hochladen) und das Signieren in der CI. Noch zu bestätigen ist der Ort des Schlüssels. Bis dahin entsteht kein echter Schlüssel, und das Produktimage nimmt keine Testschlüssel an.
 - Betroffen: REQ-OPS-001, REQ-OPS-002, REQ-OPS-004, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
 - Vorhanden: [Zustandsmaschine, GRUB-Adapter und Verdrahtung mit dem Zustand](2026-12-05-ab-update-rollback.md), TUF-Prüfung für den Entwicklungskanal (`internal/updates`), Image mit zwei Slots.
 - Es fehlen: Updatepaket, Helfer, der den anderen Slot schreibt, Gesundheitsprüfung, Abgleich, Seite und der Nachweis in qemu.
@@ -22,17 +22,45 @@ Die Herkunft ist nicht der Schutz. Installiert wird nur, was die Signaturprüfun
 
 **Festgelegt: A zuerst, B später.** Beide nutzen dasselbe Paket und dieselbe Prüfung. B kommt hinzu, wenn die Adresse feststeht. C entfällt für die Appliance.
 
-### 2. Wer hält den Signaturschlüssel? (offen)
+### 2. Wer hält den Signaturschlüssel? (festgelegt)
 
-| Option | Vorteil | Nachteil |
-| --- | --- | --- |
-| A. Justus hält beide Schlüssel: Hauptschlüssel offline, Freigabeschlüssel mit Passwort auf dem eigenen Rechner | Ohne Justus entsteht kein Update; ein übernommener Bauserver kann nichts unterschreiben | Ein Handgriff je Version |
-| B. Hauptschlüssel offline bei Justus, Freigabeschlüssel in der CI | Automatisch | Wer die CI übernimmt, kann jedes Gerät übernehmen |
-| C. Alles auf dem Bauserver | Bequem | Wie B, und ein Verlust ist nicht heilbar |
+Justus hat am 27. Dezember 2026 entschieden: **automatisch in der CI**.
 
-Das Format passt für A und B: Hauptschlüssel offline, austauschbarer Freigabeschlüssel.
+- Der Freigabeschlüssel liegt als Secret in der CI und signiert nur dort.
+- Der Hauptschlüssel bleibt offline bei Justus, verschlüsselt auf zwei Datenträgern an zwei Orten. Er ersetzt den Freigabeschlüssel, wenn dieser gestohlen wurde. Der Schlüssel des Entwicklungskanals ist schon einmal verloren gegangen ([Ersatz des Trust-Roots](2026-11-15-development-tuf-root-replacement.md)); bei ausgelieferten Geräten hieße das Neuinstallation.
+- Verworfen: Justus unterschreibt jede Version von Hand (sicherer, aber ein Handgriff je Version); beide Schlüssel auf dem Bauserver (ein Diebstahl wäre nicht heilbar).
 
-**Empfehlung: A.** Der Hauptschlüssel wird nur gebraucht, um den Freigabeschlüssel zu ersetzen. Er liegt verschlüsselt auf zwei Datenträgern an zwei Orten. Der Schlüssel des Entwicklungskanals ist schon einmal verloren gegangen ([Ersatz des Trust-Roots](2026-11-15-development-tuf-root-replacement.md)); bei ausgelieferten Geräten hieße das Neuinstallation.
+Paketformat und Prüfung hängen nicht davon ab, wo unterschrieben wird.
+
+### 3. Wo in der CI? (von Justus noch zu bestätigen und einzurichten)
+
+Geprüft am 27. Dezember 2026 anhand der Gitea-Dokumentation und des eigenen Servers:
+
+- Geschützte Tags gibt es: Eine Liste legt fest, wer passende Tags anlegen, ändern oder löschen darf ([Protected tags](https://docs.gitea.com/usage/access-control/protected-tags/)). Der Schutz gilt dem Tag, nicht den Dateien einer Veröffentlichung.
+- Secrets lassen sich nicht auf Tags oder Branches beschränken. Die Doku nennt keine solche Einstellung, und Gitea ignoriert `environment` ([Vergleich mit GitHub Actions](https://docs.gitea.com/usage/actions/comparison)).
+- Folge: Als Secret in `Ur-BackupOS` wäre der Schlüssel für jeden erreichbar, der dort einen Branch pushen darf. Ein geänderter Workflow im eigenen Branch genügt. Ein eigener Workflow nur für Freigaben verhindert das nicht.
+
+**Vorschlag:** ein eigenes privates Repository, zum Beispiel `Ur-BackupOS-Release`.
+
+- Nur Justus darf dort schreiben. Es enthält nur den Freigabe-Workflow und die öffentliche Schlüsselkette.
+- Der Workflow wird dort von Hand mit einem Versions-Tag gestartet. Er holt genau diesen geschützten Tag aus `Ur-BackupOS`, baut Image und Slot-Archiv, unterschreibt und legt das Paket ab. Er läuft nie bei Pull Requests.
+- Bauen und Unterschreiben sind getrennte Jobs. Nur der zweite bekommt den Schlüssel; er führt keinen Code aus dem gebauten Stand aus, sondern eine festgelegte, vorher geprüfte Version von `urbackupos-sysrelease`.
+- Ein Runner nur für dieses Repository, jeder Lauf in einer frischen Umgebung ([Registrierung](https://docs.gitea.com/runner/registration/)). Der Imagebau braucht root und Loop-Geräte; deshalb eine eigene VM statt eines privilegierten Containers neben anderen Jobs.
+- Der Schlüssel steht nie in Log, Artefakt oder Befehlszeile. Der Workflow lehnt eine Versionsnummer ab, die nicht höher ist als die letzte.
+
+Restrisiko: Wer den Gitea-Server oder diese VM übernimmt, kann Updates unterschreiben, bis der Freigabeschlüssel ersetzt ist. Geräte erfahren vom Ersatz erst mit dem nächsten Paket, das sie prüfen.
+
+#### Anleitung zum Einrichten (für Justus, erst nach Bestätigung)
+
+1. Auf einem eigenen Rechner ohne CI: `urbackupos-sysrelease init --out schluessel`. Für beide Schlüssel ein eigenes, langes Passwort wählen.
+2. `root-key.age` auf zwei Datenträger kopieren, an zwei Orten aufbewahren und vom Rechner löschen. Das Passwort getrennt davon notieren.
+3. `appliance-root.json` als `deploy/updates/appliance-root.json` in `Ur-BackupOS` einchecken lassen. Erst Images ab diesem Stand nehmen Updates an.
+4. In Gitea das private Repository anlegen, ohne weitere Mitarbeiter und ohne Zugriff für vorhandene Tokens. `roots.json` dort einchecken.
+5. Unter „Einstellungen → Actions → Secrets“ den Inhalt von `release-key.age` und das Passwort als zwei Secrets ablegen.
+6. Unter „Einstellungen → Actions → Runner“ einen Registrierungstoken nur für dieses Repository erzeugen und damit die eigene VM anmelden.
+7. In `Ur-BackupOS` unter „Einstellungen → Tags“ das Muster für Versionen schützen und nur Justus erlauben.
+
+**Schlüssel gestohlen:** Datenträger anschließen, `urbackupos-sysrelease replace-release-key --keys … --out …`, neue Kette und neues Secret ablegen, sofort eine neue Version veröffentlichen.
 
 ## Entwurf
 
@@ -46,7 +74,7 @@ Das Format passt für A und B: Hauptschlüssel offline, austauschbarer Freigabes
 
 ### Slot schreiben
 
-- Der Helfer legt das Dateisystem im inaktiven Slot neu an, mit **derselben UUID** (`mkfs.xfs -m uuid=`), weil grub.cfg daran hängt. Danach entpackt er, setzt Rechte und Labels und schreibt `fstab` und `machine-id` für diesen Slot.
+- Der Helfer legt das Dateisystem im inaktiven Slot neu an, mit **derselben UUID** (`mkfs.xfs -m uuid=`), weil grub.cfg daran hängt. Danach entpackt er, setzt Rechte und Labels und schreibt `fstab` für diesen Slot. `machine-id` übernimmt er aus dem laufenden, denn es bleibt dasselbe Gerät.
 - Prüfung: Slot nur lesend einhängen und jeden Eintrag gegen das Manifest lesen. Zusätzliche Dateien sind ein Fehler, außer `fstab` und `machine-id`.
 - Das Gerät wird über Partitionsname, UUID und Slotnummer bestimmt. Es darf nicht eingehängt und nicht der laufende Slot sein; `slotswitch` prüft zusätzlich, dass der laufende Slot der bestätigte ist.
 - **Kernel je Slot:** grub.cfg nennt heute eine feste Kernelversion für beide Slots. Ein Update mit neuem Kernel würde nicht starten. Künftig heißen die Dateien in jedem Slot fest `/boot/vmlinuz` und `/boot/initramfs.img`; die Version steht nicht mehr in grub.cfg. Das Image muss dafür vor der ersten Auslieferung geändert werden. Geräte mit älterem Image werden neu installiert.
@@ -118,7 +146,7 @@ Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und brau
 | Archiv mit `..`, Links nach außen, Gerätedateien | Entpacken innerhalb des gehaltenen Slotverzeichnisses, nur Dateien, Verzeichnisse und Links aus dem Manifest |
 | Stromausfall | Journal je Schritt; der bestätigte Slot wird nie beschrieben |
 | Zu wenig Platz | Prüfung vor dem Schreiben |
-| Falsche Uhr | Ablauf wird nur mit abgeglichener Zeit geprüft; sonst Abbruch mit Hinweis |
+| Falsche Uhr | Geht sie nach, wird ein abgelaufenes Paket angenommen, aber nie eine ältere Version |
 
 4. **Rechte und Secrets:** Der Helfer braucht root für Einhängen, `mkfs` und GRUB. Er hat kein Netz. Auf dem Gerät liegen nur öffentliche Schlüssel.
 5. **Datenerhalt:** Zustand wird vor dem Wechsel gesichert und geprüft. Repositorys und Belege bleiben unverändert; ein Enginewechsel ist ein eigener Schritt.
