@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**, umgesetzt auf `claude/pool-degraded-start` und im qemu-Labor geprüft. Nicht gemergt, weil der Vorschlag festgeschriebene Regeln ändert (siehe unten). Die Entscheidung liegt bei Justus.
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **entschieden und umgesetzt**. Justus hat am 27. Dezember 2026 auf die Frage „Soll der Speicher auch mit sechs oder sieben Platten starten?“ „Ja, mit Warnung im Web“ gewählt. Der Start kommt deshalb erst zusammen mit der Warnung auf Übersicht und Speicherseite.
 - Problem: Der Pool übersteht im Betrieb den Ausfall von zwei Platten. Startet die Appliance danach neu, bleibt `rustfs.service` aus, bis alle acht Slots eingehängt sind. Eine ausgefallene Platte legt so nach dem nächsten Stromausfall Sicherung und Wiederherstellung still.
 - Betroffen: `storageprov.StartPool`/`CheckSlots`/`HostSlots` (neu), `urbackupos-storage pool-open`, `pool-ready` (neu) und `rustfs-run`, Units `rustfs.service` und `urbackupos-pool-open.service`.
 
@@ -14,11 +14,11 @@ Geprüft im Quelltext von RustFS 1.0.7 (gepatchter Stand AP36) und im Labor:
 - Die Prüfung auf getrennte Laufwerke lehnt nur zwei Pfade auf demselben Gerät ab. Ein einzelnes leeres Verzeichnis auf der Systemplatte fällt nicht auf.
 - Ein nicht vorhandenes Verzeichnis ist beim Start ein endgültiger Fehler. Geduldet wird nur „Zugriff verweigert“.
 
-## Optionen und Entscheidungsvorschlag
+## Optionen und Entscheidung
 
 1. Wie bisher nur mit acht Platten starten. Sicher, aber eine defekte Platte hält nach einem Neustart alles an.
 2. Bedingungen streichen. Verworfen: schreibt auf die Systemplatte.
-3. **Geschützter Platzhalter je fehlender Platte** (vorgeschlagen).
+3. **Geschützter Platzhalter je fehlender Platte** (gewählt).
 
 Ablauf von `pool-open`:
 
@@ -29,11 +29,13 @@ Ablauf von `pool-open`:
 
 Als fehlend gilt nur eine Platte, deren Datenträger nicht da ist. Fehlender Schlüssel, gescheitertes Entsperren oder Einhängen, doppelte oder anderswo geöffnete Platte: Der Pool startet weiterhin nicht.
 
+Für die Warnung schreibt `pool-open` vor dem Öffnen der ersten Platte die öffentliche Platzliste `/run/urbackupos-pool/slots.json`: Platz, Seriennummer und Volume-UUID, keine Schlüssel und keine Pfade. Nur root kann sie schreiben, der Serverbenutzer liest sie. Nach dem Neuaufsetzen des Pools schreibt der Pool-Helfer sie neu. Scheitert das Schreiben, bleibt keine alte Liste liegen; der Start des Speichers hängt nicht davon ab.
+
 `rustfs.service` prüft die Plätze zweimal selbst: als `ExecCondition` (`pool-ready`; der Dienst wird übersprungen, nicht als Fehler gemeldet) und unmittelbar vor `exec` in `rustfs-run`. Beide verlangen mindestens sechs verschiedene eingehängte Platten.
 
 ## Geänderte festgeschriebene Regeln
 
-- `AGENTS.md`, Schutzregeln: „Fehlende Schlüssel, unklare Sperren, **fehlender Mount** oder unbekannter Jobzustand führen zu Blockierung/Abgleich, niemals zur stillen Abschwächung des Schutzes.“ Der Vorschlag nimmt genau einen Fall aus: höchstens zwei fehlende Platten bei geschützten Plätzen. `AGENTS.md` ist auf dem Branch noch unverändert.
+- `AGENTS.md`, Schutzregeln: „Fehlende Schlüssel, unklare Sperren, **fehlender Mount** oder unbekannter Jobzustand führen zu Blockierung/Abgleich, niemals zur stillen Abschwächung des Schutzes.“ Ausgenommen ist genau ein Fall: höchstens zwei fehlende Platten bei geschützten Plätzen und Warnung im Web. Ausdrücklich ergänzt: nie auf das Mountverzeichnis einer fehlenden Platte schreiben.
 - [Pool im Image](2026-12-20-pool-create-rustfs.md): `ConditionPathIsMountPoint` für alle acht Slots und „Weniger als acht Slots eingehängt → RustFS startet nicht“.
 - [Pooldatei](2026-12-20-pool-file-ab.md): „RustFS startet weiterhin nur mit allen acht Slots“; der Betrieb mit fehlender Platte war dort als offener Punkt vermerkt.
 
@@ -50,7 +52,7 @@ Als fehlend gilt nur eine Platte, deren Datenträger nicht da ist. Fehlender Sch
    - Was bei fehlenden Platten geschrieben wird, liegt nur auf den übrigen. Bei sechs Platten gibt es für neue Daten keine Reserve, bis die Platten zurück und nachgezogen sind.
    - Im Labor beobachtet: Mit sieben Platten geschriebene Daten waren nicht lesbar, als s4 zurück, aber noch nicht nachgezogen war und zugleich zwei andere Platten fehlten. RustFS meldete einen Fehler statt falscher Daten. Nach Rückkehr der Platten waren alle Daten gleich.
    - RustFS schreibt laufend Fehlerzeilen über die Platzhalter, `pool-open` alle 30 Sekunden eine Meldung.
-   - Die Weboberfläche nennt eine fehlende Platte auf der Appliance bisher nirgends. Ohne Warnung fällt der Betrieb ohne Reserve nicht auf. Sie sollte vor oder mit diesem Start kommen.
+   - Die Warnung zeigt fehlende Platten. Ob eine zurückgekehrte Platte schon nachgezogen ist, zeigt sie nicht.
    - Neue Rechner lassen sich erst wieder einrichten, wenn alle Platten da sind. RustFS lehnt neue Buckets schon bei einer fehlenden Platte ab ([Speicher-Helfer](2026-12-27-pool-source-helper.md)).
    - Keine Betriebsfreigabe.
 

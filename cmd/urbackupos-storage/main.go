@@ -12,7 +12,8 @@
 //	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
 //	urbackupos-storage rustfs-init DIR CA-OUT (loopback credentials + TLS for rustfs.service, once)
 //	urbackupos-storage rustfs-run DIR MOUNT-ROOT ARGS... (exec the pinned engine with the credentials from DIR)
-//	urbackupos-storage pool-open POOL-FILE KEY-DIR MOUNT-ROOT (boot: open and mount the slots, one at a time)
+//	urbackupos-storage pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST (boot: open and mount the slots, one at a time)
+//	urbackupos-storage pool-slots POOL-FILE SLOT-LIST (public list of the slots for the display, no keys)
 //	urbackupos-storage pool-ready MOUNT-ROOT (exit 0 when the engine may start on these slots)
 package main
 
@@ -79,7 +80,19 @@ func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 4 && args[0] == "pool-open" {
+	if len(args) == 3 && args[0] == "pool-slots" {
+		if err := storageprov.PublishSlots(args[1], args[2]); err != nil {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 5 && args[0] == "pool-open" {
+		// Before the first disk opens, so that a missing one has a name. The
+		// list is for the display only and never keeps the pool closed.
+		if err := storageprov.PublishSlots(args[1], args[4]); err != nil {
+			fmt.Fprintln(stderr, "warning: slot list:", err)
+		}
 		ctx := context.Background()
 		res, err := storageprov.StartPool(ctx, runner{}, storageprov.HostSlots{}, args[1], args[2], args[3], storageprov.PoolStart{Grace: time.Minute, Step: 10 * time.Second})
 		if res.Degraded {
@@ -121,7 +134,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "rotate" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR MOUNT-ROOT ARGS... | pool-open POOL-FILE KEY-DIR MOUNT-ROOT | pool-ready MOUNT-ROOT")
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR MOUNT-ROOT ARGS... | pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST | pool-slots POOL-FILE SLOT-LIST | pool-ready MOUNT-ROOT")
 		return 2
 	}
 	info, err := os.Stat(args[1])

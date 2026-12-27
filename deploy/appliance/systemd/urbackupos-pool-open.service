@@ -13,7 +13,12 @@ ConditionPathExists=/srv/ubos/pool/pool.json
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/libexec/urbackupos/urbackupos-storage pool-open /srv/ubos/pool/pool.json /srv/ubos/keys /mnt/ubos-pool
+# Public list of the slots (names, serials, volume UUIDs; no keys) for the web
+# interface: written by root, readable for everyone.
+RuntimeDirectory=urbackupos-pool
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-storage pool-open /srv/ubos/pool/pool.json /srv/ubos/keys /mnt/ubos-pool /run/urbackupos-pool/slots.json
 # A slot that is missing or fails is reported (journal) and retried; the
 # storage engine starts with all slots. When one or two disks are still absent
 # after a minute, pool-open protects their places, starts the engine itself and
