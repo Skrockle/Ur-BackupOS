@@ -46,7 +46,6 @@ type AgentCompletion struct {
 	vaultIdentity string
 	instance      string
 	bindings      map[string]Binding
-	gated         bool
 	ctx           context.Context
 	cancel        context.CancelFunc
 	mu            sync.Mutex
@@ -115,7 +114,7 @@ func OpenAgentCompletion(ctx context.Context, c Config) (*AgentCompletion, error
 	for _, b := range c.Bindings {
 		bindings[b.PolicyID] = b
 	}
-	return &AgentCompletion{store: c.Store, engine: e, root: root, vaultIdentity: c.VaultIdentity, instance: instance, bindings: bindings, gated: c.AgentsGated, ctx: lifetime, cancel: cancel, closeDone: make(chan struct{})}, nil
+	return &AgentCompletion{store: c.Store, engine: e, root: root, vaultIdentity: c.VaultIdentity, instance: instance, bindings: bindings, ctx: lifetime, cancel: cancel, closeDone: make(chan struct{})}, nil
 }
 
 // CheckAgentCompletion validates a profile without opening the engine or
@@ -348,8 +347,7 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 		if e != nil {
 			return e
 		}
-		began := v.gatedStart(points, verified)
-		if !v.locksAbsent(ctx, b, password, creds, began) {
+		if !v.locksAbsent(ctx, b, password, creds) {
 			return ErrUncertain
 		}
 		if check != nil {
@@ -357,7 +355,7 @@ func (v *AgentCompletion) verify(ctx context.Context, c state.Claim, check func(
 				return e
 			}
 			current, e := v.rawDigests(ctx, b, password, creds)
-			if e != nil || !maps.Equal(current, raw) || !v.locksAbsent(ctx, b, password, creds, began) {
+			if e != nil || !maps.Equal(current, raw) || !v.locksAbsent(ctx, b, password, creds) {
 				return ErrUncertain
 			}
 			if _, e := v.store.InspectClaim(ctx, c, time.Now().UTC()); e != nil || ctx.Err() != nil {
@@ -381,21 +379,10 @@ func (v *AgentCompletion) rawDigests(ctx context.Context, b Binding, password []
 // its lock every five minutes, so an older lock belongs to an ended process.
 const nativeLockWindow = 30 * time.Minute
 
-// gatedStart is the start of the verified run by the clock of its computer, or
-// zero when the repository gate does not vouch for the runs before it.
-func (v *AgentCompletion) gatedStart(points []Snapshot, verified VerifiedAgentSnapshot) time.Time {
-	for _, point := range points {
-		if v.gated && point.ID == verified.SnapshotID {
-			return point.Time
-		}
-	}
-	return time.Time{}
-}
-
 // locksAbsent reports whether no engine currently works on the repository. In
 // S3 a computer that lost power leaves its lock behind; such a stale lock must
 // not keep every later backup unconfirmed. It is never removed here.
-func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password []byte, creds *s3Credentials, began time.Time) bool {
+func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password []byte, creds *s3Credentials) bool {
 	if !s3Repository(b) {
 		return nativeLocksAbsent(b)
 	}
@@ -412,24 +399,17 @@ func (v *AgentCompletion) locksAbsent(ctx context.Context, b Binding, password [
 			return false
 		}
 		content, err := v.engine.invoke(ctx, b, password, creds, time.Time{}, "cat", "lock", name, "--no-lock")
-		if err != nil || !staleLock(content.Stdout, time.Now(), began) {
+		if err != nil || !staleLock(content.Stdout, time.Now()) {
 			return false
 		}
 	}
 	return true
 }
 
-// staleLock accepts only a readable lock that is older than the window. With
-// a known start of the verified run it also accepts a shared lock taken before
-// that start: the gate shut the earlier runs of this computer out before it
-// admitted this one. The run's own lock is never older than its start.
-func staleLock(content []byte, now, began time.Time) bool {
+// staleLock accepts only a readable lock that is older than the window.
+func staleLock(content []byte, now time.Time) bool {
 	var lock struct {
-		Time      time.Time `json:"time"`
-		Exclusive bool      `json:"exclusive"`
+		Time time.Time `json:"time"`
 	}
-	if json.Unmarshal(content, &lock) != nil || lock.Time.IsZero() {
-		return false
-	}
-	return now.Sub(lock.Time) >= nativeLockWindow || !lock.Exclusive && lock.Time.Before(began)
+	return json.Unmarshal(content, &lock) == nil && !lock.Time.IsZero() && now.Sub(lock.Time) >= nativeLockWindow
 }
