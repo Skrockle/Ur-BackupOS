@@ -433,10 +433,14 @@ func (b *browserUI) poolFree(v browserView, now time.Time) string {
 		return ""
 	}
 	obs, err := readStorageObservation(b.storageObservationFile)
-	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime || obs.Capacity == nil {
+	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime {
 		return ""
 	}
-	return v.size(float64(*obs.Capacity.Free))
+	free, _, ok := obs.capacity()
+	if !ok {
+		return ""
+	}
+	return v.size(free)
 }
 
 func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principal) browserSummary {
