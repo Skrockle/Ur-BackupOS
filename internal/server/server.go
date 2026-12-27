@@ -118,6 +118,9 @@ type Config struct {
 	// package with the last answer and for the requests. They need PowerSpoolDir.
 	UpdateDir      string `json:"update_dir,omitempty"`
 	UpdateSpoolDir string `json:"update_spool_dir,omitempty"`
+	// ConfigDir enables the configuration backup: a private 0700 directory
+	// shared with the root helper urbackupos-config.
+	ConfigDir string `json:"config_dir,omitempty"`
 	// HostSpoolDir enables name, time zone and time servers: the private 0700
 	// directory shared with the root helper urbackupos-host.
 	HostSpoolDir string `json:"host_spool_dir,omitempty"`
@@ -477,6 +480,11 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				return nil, err
 			}
 			browser.updates, browser.power.updates = updates, updates
+		}
+		if cfg.ConfigDir != "" {
+			if browser.config, err = newConfigHandoff(cfg.ConfigDir, persistent, cfg.AgentPlans, browser.poolSpool); err != nil {
+				return nil, err
+			}
 		}
 		if cfg.HostMetrics != nil {
 			sampler, samplerErr := newHostMetricsSampler(cfg.HostMetrics)

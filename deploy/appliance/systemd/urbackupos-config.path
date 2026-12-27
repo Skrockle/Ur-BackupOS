@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS configuration backup request from the console
+
+[Path]
+PathChanged=/srv/ubos/config/request.json
+Unit=urbackupos-config.service
+
+[Install]
+WantedBy=multi-user.target

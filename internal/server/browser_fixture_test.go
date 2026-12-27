@@ -209,12 +209,17 @@ func TestBrowserLiveFixture(t *testing.T) {
 	if err := os.Chmod(network, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	config := t.TempDir()
+	if err := os.Chmod(config, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	updates, enable := updateDirs(t)
 	updates.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", "fixture")
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
 		enable(c)
-		c.StorageObservationFile, c.NetworkSpoolDir = path, network
+		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir = path, network, config
 	}, true)
+	offerConfigBackup(t, f, config)
 	f.StorageFile = path
 	attachSyntheticHostMetrics(t, f)
 	writeLiveBrowserFixture(t, f, manifest)

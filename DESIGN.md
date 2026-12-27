@@ -205,3 +205,7 @@ Katalogdetails sind als optionale FactsLabel-Disclosure der gemeinsamen Form sta
 ## Updates — 27 December 2026
 
 Die Seite „Updates“ zeigt immer nur den nächsten möglichen Schritt als Hauptknopf. Das Hochladen tritt daneben als `secondary` zurück. Während der Arbeit ersetzt eine nummerierte Schrittliste (`update-steps`, Kästchen wie in der Ersteinrichtung) die Knöpfe: erledigt mit Haken, laufend mit kräftigem Rahmen, Schriftgewicht und `aria-current="step"`, also nicht nur durch Farbe. Das Dateifeld ist das native Element mit den gemeinsamen Rand- und Flächentokens.
+
+## Konfiguration — 27 December 2026
+
+Die Seite „Konfiguration“ hat zwei Bereiche: die Sicherungsdatei und die Prüfung des Papierschlüssels. Liegt eine fertige Datei bereit, ist „Herunterladen“ mit Größe der Hauptknopf und „Neu erstellen“ tritt als `secondary` zurück. Während der Helfer arbeitet, steht dort nur der Zustand und „Aktualisieren“. Die Übersicht führt einen offenen Punkt mit Link, solange keine aktuelle Datei heruntergeladen wurde.

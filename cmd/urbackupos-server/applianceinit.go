@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/configbackup"
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/secrets"
@@ -280,6 +281,8 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		// Updates through the root helper urbackupos-sysupdate.
 		UpdateDir:      sysupdate.Directory,
 		UpdateSpoolDir: sysupdate.Spool,
+		// Configuration backup through the root helper urbackupos-config.
+		ConfigDir: configbackup.Directory,
 		// Name, time zone and time servers through urbackupos-host.
 		HostSpoolDir: "/var/lib/urbackupos-host",
 		// System journal through the reader urbackupos-journal.
