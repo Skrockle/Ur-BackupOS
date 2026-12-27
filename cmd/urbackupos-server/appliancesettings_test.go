@@ -126,7 +126,7 @@ func TestServerDirectoriesAreCreatedAfterTheMount(t *testing.T) {
 		}
 	}
 	directories := read("systemd/urbackupos-directories.service")
-	if !strings.Contains(unit, "server.json --appliance\n") || !strings.Contains(unit, "Wants=network-online.target urbackupos-directories.service\n") || !strings.Contains(directories, "Before=urbackupos-sysupdate-boot.service urbackupos-setup.service urbackupos-server.service\n") {
+	if !strings.Contains(unit, "server.json --appliance\n") || !strings.Contains(unit, "Wants=network-online.target urbackupos-directories.service ") || !strings.Contains(directories, "Before=urbackupos-sysupdate-boot.service urbackupos-setup.service urbackupos-server.service\n") {
 		t.Error("server unit does not wait for its directories")
 	}
 }
