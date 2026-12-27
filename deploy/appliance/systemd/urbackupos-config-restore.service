@@ -1,0 +1,30 @@
+[Unit]
+Description=UrBackupOS configuration restore (one request: check, apply or discard)
+RequiresMountsFor=/srv/ubos
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-config restore
+# Der Dienst haelt den Server an und startet ihn wieder. Bricht er ab, bringt
+# "settle" beim naechsten Start den Stand davor zurueck.
+TimeoutStartSec=30min
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_CHOWN CAP_FOWNER CAP_KILL CAP_SETUID CAP_SETGID
+ProtectHome=true
+ProtectSystem=strict
+# Als Ganzes: Einzelne Unterordner waeren getrennte Einhaengungen, zwischen
+# denen kein Umbenennen moeglich ist.
+ReadWritePaths=/srv/ubos /run/urbackupos-config
+InaccessiblePaths=-/mnt
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true

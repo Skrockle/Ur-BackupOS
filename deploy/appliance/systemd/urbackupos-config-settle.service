@@ -1,0 +1,28 @@
+[Unit]
+Description=UrBackupOS configuration restore: go back after an interruption
+# Laeuft vor allem, was /srv/ubos benutzt.
+DefaultDependencies=no
+Conflicts=shutdown.target
+RequiresMountsFor=/srv/ubos
+After=local-fs-pre.target
+Before=shutdown.target urbackupos-directories.service urbackupos-setup.service urbackupos-server.service urbackupos-sysupdate-boot.service urbackupos-pool-open.service urbackupos-host-restore.service urbackupos-firewall-restore.service urbackupos-network-restore.service rustfs.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-config settle
+TimeoutStartSec=5min
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_FOWNER
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ubos
+PrivateNetwork=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

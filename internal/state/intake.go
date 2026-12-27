@@ -118,6 +118,9 @@ func (s *Store) Idle(ctx context.Context) (bool, error) {
 	return err == nil && n == 0, err
 }
 
+// ErrNewerSchema: the copy was written by a newer version.
+var ErrNewerSchema = errors.New("snapshot schema is newer than this program")
+
 // VerifySnapshot checks a Backup copy read-only and returns its schema version.
 func VerifySnapshot(ctx context.Context, dir string) (int, error) {
 	source, err := canonicalDestination(dir)
@@ -130,8 +133,11 @@ func VerifySnapshot(ctx context.Context, dir string) (int, error) {
 	}
 	defer db.Close()
 	var version int
-	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version < 1 || version > schemaVersion {
+	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil || version < 1 {
 		return 0, errors.New("snapshot schema rejected")
+	}
+	if version > schemaVersion {
+		return 0, ErrNewerSchema
 	}
 	if err = validateVersion(ctx, db, version); err != nil {
 		return 0, errors.New("snapshot schema or integrity rejected")

@@ -126,6 +126,9 @@ type Config struct {
 	// file with the last answer and for the requests.
 	ConfigDir      string `json:"config_dir,omitempty"`
 	ConfigSpoolDir string `json:"config_spool_dir,omitempty"`
+	// ConfigKeyDir enables putting a backup back: a private directory in memory
+	// that takes the recovery key to the helper. It needs ConfigDir.
+	ConfigKeyDir string `json:"config_key_dir,omitempty"`
 	// NotifyDir enables notifications by mail and webhook: a private directory
 	// of the server, created on demand. It needs AgentPlans, whose vault key
 	// seals the credentials.
@@ -377,6 +380,12 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			return nil, errors.New("independent audit startup remains incomplete")
 		}
 	}
+	// After a configuration was put back nothing comes in from a computer until
+	// an administrator has looked at the list.
+	var restored *restoredGate
+	if persistent != nil {
+		restored = openRestoredGate(cfg, persistent)
+	}
 	verifyPeer := func(peer *tls.ConnectionState) (string, error) {
 		if peer == nil || len(peer.VerifiedChains) == 0 || len(peer.PeerCertificates) == 0 || len(peer.PeerCertificates) > 8 {
 			return "", errors.New("verified client certificate required")
@@ -497,7 +506,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			if browser.config, err = newConfigHandoff(cfg.ConfigDir, cfg.ConfigSpoolDir, persistent, cfg.AgentPlans, browser.poolSpool); err != nil {
 				return nil, err
 			}
+			if cfg.ConfigKeyDir != "" && cfg.AuditWitnessFile == "" {
+				info, e := os.Lstat(cfg.ConfigKeyDir)
+				if e != nil || !filepath.IsAbs(cfg.ConfigKeyDir) || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+					return nil, errors.New("invalid directory for the recovery key")
+				}
+				browser.config.keyDir = cfg.ConfigKeyDir
+			}
 		}
+		browser.restored = restored
 		if cfg.NotifyDir != "" {
 			if cfg.AgentPlans == nil {
 				return nil, errors.New("notifications need the vault key")
@@ -567,7 +584,15 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				return
 			}
 		}
+		wait := func() {
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, "computers wait for their release", http.StatusServiceUnavailable)
+		}
 		if cfg.ManagedIdentities && r.URL.Path == "/api/v1/identities/enroll" {
+			if restored.closed() {
+				wait()
+				return
+			}
 			fp, err := verifyPeer(r.TLS)
 			if err != nil {
 				http.Error(w, "client authentication required", http.StatusUnauthorized)
@@ -597,6 +622,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		principal, err := authorize(r.Context(), r.TLS)
 		if err != nil {
 			http.Error(w, "client authentication required", http.StatusUnauthorized)
+			return
+		}
+		if fp, _ := verifyPeer(r.TLS); restored.closed() && principals[fp].ID == "" {
+			wait()
 			return
 		}
 		if browser != nil && (r.URL.Path == "/" || strings.HasPrefix(r.URL.Path, "/admin/")) {

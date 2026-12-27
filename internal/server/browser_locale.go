@@ -165,6 +165,8 @@ func (v browserView) Status(state string) string {
 	switch state {
 	case "queued":
 		return v.Text("Wartend")
+	case neverStarts:
+		return v.Text("Wird nicht mehr gestartet")
 	case "running":
 		return v.Text("Läuft")
 	case "reconciling":

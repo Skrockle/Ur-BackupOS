@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
-	"io"
-	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -24,12 +22,6 @@ const (
 	updateAnswer = 90 * time.Second
 	// updateWork is longer than the helper may run (TimeoutStartSec, 45 min).
 	updateWork = 50 * time.Minute
-	// uploadPause bounds a stalled upload, uploadLimit a slow one.
-	uploadPause = 30 * time.Second
-	uploadLimit = 25 * time.Minute
-	// updateReserve stays free for the state database and its backup.
-	updateReserve = 512 << 20
-	uploadPart    = sysupdate.PackageFile + ".part"
 )
 
 // systemShare holds what the running slot says about itself.
@@ -75,7 +67,7 @@ func newUpdateHandoff(dir, requests string) (*updateHandoff, error) {
 	}
 	h := &updateHandoff{dir: dir, spool: requests, bootID: strings.TrimSpace(string(id)), free: freeSpace}
 	// An interrupted upload is worth nothing.
-	_ = os.Remove(filepath.Join(dir, uploadPart))
+	_ = os.Remove(h.file().part())
 	// Without a version there is no update, but the server has to start.
 	h.system, _ = sysupdate.ReadSystem(systemShare)
 	return h, nil
@@ -163,142 +155,9 @@ func updateDetail(r *sysupdate.Release) string {
 	return strings.ReplaceAll(r.Name, ".", "-")
 }
 
-// room is the largest file that may be uploaded now.
-func (h *updateHandoff) room() int64 {
-	free, err := h.free(h.dir)
-	if err != nil {
-		return 0
-	}
-	if info, err := os.Lstat(filepath.Join(h.dir, sysupdate.PackageFile)); err == nil && info.Mode().IsRegular() {
-		free += uint64(info.Size()) // a new upload replaces it
-	}
-	if free <= updateReserve {
-		return 0
-	}
-	return int64(min(free-updateReserve, sysupdate.MaxPackage))
-}
-
-var (
-	errUploadForm    = errors.New("Ungültiges Verwaltungsformular.")
-	errUploadSession = errors.New("Sitzung oder Formularschutz ungültig. Erneut anmelden.")
-	errUploadRoom    = errors.New("Die Datei ist zu groß, oder auf der Appliance fehlt der Platz.")
-	errUploadBroken  = errors.New("Das Hochladen wurde unterbrochen. Bitte erneut versuchen.")
-	errUploadStore   = errors.New("Die Datei konnte nicht gespeichert werden.")
-)
-
-// receive stores the upload. The form sends its token first, so nothing is
-// written for a request without session and form protection. alive repeats the
-// session check: a long upload counts as activity, and a signed-out session
-// ends it.
-func (h *updateHandoff) receive(w http.ResponseWriter, r *http.Request, alive func(token string) bool) error {
-	control := http.NewResponseController(w)
-	started := time.Now()
-	// The server's short limits suit forms, not a file of several hundred MB.
-	extend := func() error {
-		now := time.Now()
-		if now.Sub(started) > uploadLimit {
-			return errUploadBroken
-		}
-		if control.SetReadDeadline(now.Add(uploadPause)) != nil || control.SetWriteDeadline(now.Add(2*uploadPause)) != nil {
-			return errUploadBroken
-		}
-		return nil
-	}
-	if err := extend(); err != nil {
-		return err
-	}
-	if r.ContentLength <= 0 {
-		return errUploadForm
-	}
-	const envelope = 64 << 10
-	r.Body = http.MaxBytesReader(w, r.Body, sysupdate.MaxPackage+envelope)
-	form, err := r.MultipartReader()
-	if err != nil {
-		return errUploadForm
-	}
-	part, err := form.NextPart()
-	if err != nil || part.FormName() != "csrf" || part.FileName() != "" {
-		return errUploadForm
-	}
-	raw, err := io.ReadAll(io.LimitReader(part, 256))
-	if err != nil {
-		return errUploadForm
-	}
-	token := string(raw)
-	if !alive(token) {
-		return errUploadSession
-	}
-	room := h.room()
-	if r.ContentLength > room+envelope {
-		return errUploadRoom
-	}
-	if part, err = form.NextPart(); err != nil || part.FormName() != "package" {
-		return errUploadForm
-	}
-	if part.FileName() == "" {
-		return errors.New("Bitte zuerst eine Datei auswählen.")
-	}
-	return h.store(part, form, room, func() error {
-		if err := extend(); err != nil {
-			return err
-		}
-		if !alive(token) {
-			return errUploadSession
-		}
-		return nil
-	})
-}
-
-func (h *updateHandoff) store(part *multipart.Part, form *multipart.Reader, room int64, tick func() error) (err error) {
-	target, tmp := filepath.Join(h.dir, sysupdate.PackageFile), filepath.Join(h.dir, uploadPart)
-	for _, old := range []string{target, tmp} {
-		if err := os.Remove(old); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return errUploadStore
-		}
-	}
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return errUploadStore
-	}
-	defer func() {
-		_ = f.Close()
-		if err != nil {
-			_ = os.Remove(tmp)
-		}
-	}()
-	buffer := make([]byte, 256<<10)
-	last := time.Now()
-	for size := int64(0); ; {
-		n, readErr := part.Read(buffer)
-		if size += int64(n); size > room {
-			return errUploadRoom
-		}
-		if _, err = f.Write(buffer[:n]); err != nil {
-			return errUploadStore
-		}
-		if readErr == io.EOF {
-			if size == 0 {
-				return errors.New("Bitte zuerst eine Datei auswählen.")
-			}
-			break
-		}
-		if readErr != nil {
-			return errUploadBroken
-		}
-		if time.Since(last) > uploadPause/3 {
-			if err = tick(); err != nil {
-				return err
-			}
-			last = time.Now()
-		}
-	}
-	if _, more := form.NextPart(); more != io.EOF {
-		return errUploadForm
-	}
-	if f.Sync() != nil || f.Close() != nil || os.Rename(tmp, target) != nil {
-		return errUploadStore
-	}
-	return tick()
+// file is where an uploaded package goes.
+func (h *updateHandoff) file() fileUpload {
+	return fileUpload{dir: h.dir, file: sysupdate.PackageFile, limit: sysupdate.MaxPackage, free: h.free}
 }
 
 // updateReason explains a refusal of the helper.
@@ -425,7 +284,7 @@ func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, statu
 		view.Reason = updateReason(st.Reason)
 	}
 	view.Success = st.State == sysupdate.Done
-	view.MaxBytes = h.room()
+	view.MaxBytes = h.file().room()
 	view.Steps = updateSteps(st, power)
 	b.render(w, status, v)
 }
@@ -508,13 +367,6 @@ func (b *browserUI) updateUpload(w http.ResponseWriter, r *http.Request, c state
 		v.Error = message
 		b.updateView(r.Context(), w, status, v, fail)
 	}
-	alive := func(token string) bool {
-		if v.CSRF == "" || subtle.ConstantTimeCompare([]byte(token), []byte(v.CSRF)) != 1 {
-			return false
-		}
-		r.Header.Set("X-CSRF-Token", token)
-		return b.sessions.Check(r, c.Fingerprint, true) == nil
-	}
 	if !h.upload.TryLock() {
 		fail(http.StatusConflict, "Es wird schon eine Datei hochgeladen.")
 		return
@@ -525,7 +377,7 @@ func (b *browserUI) updateUpload(w http.ResponseWriter, r *http.Request, c state
 		fail(http.StatusConflict, "Dieser Schritt ist gerade nicht möglich.")
 		return
 	}
-	err := h.receive(w, r, alive)
+	_, err := h.file().receive(w, r, b.formAlive(r, c, v))
 	h.upload.Unlock()
 	switch {
 	case errors.Is(err, errUploadSession):
@@ -540,6 +392,17 @@ func (b *browserUI) updateUpload(w http.ResponseWriter, r *http.Request, c state
 		return
 	}
 	http.Redirect(w, r, "/admin/system/updates", http.StatusSeeOther)
+}
+
+// formAlive checks form protection and session for an upload.
+func (b *browserUI) formAlive(r *http.Request, c state.VaultCaller, v browserView) func(token string) bool {
+	return func(token string) bool {
+		if v.CSRF == "" || subtle.ConstantTimeCompare([]byte(token), []byte(v.CSRF)) != 1 {
+			return false
+		}
+		r.Header.Set("X-CSRF-Token", token)
+		return b.sessions.Check(r, c.Fingerprint, true) == nil
+	}
 }
 
 // Step numbers a list from one.

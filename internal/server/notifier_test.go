@@ -162,6 +162,42 @@ func TestNotifierReportsBackupsOncePerState(t *testing.T) {
 	none(t, tick(48*time.Hour))
 }
 
+func TestNotifierNamesTheStorageLimitInsteadOfTheFailure(t *testing.T) {
+	n, _, tick := watched(t)
+	set := func(s machineState, job, cause string) {
+		n.plans = func(context.Context) ([]notifyPlan, error) {
+			return []notifyPlan{{machineNights{Current: s, LastJob: job, LastOK: 1000, Cause: cause}, "plan-a", "laptop", true}}, nil
+		}
+	}
+	limit := func(got []string) {
+		t.Helper()
+		one(t, got, "Storage limit reached: laptop", "plan-a", `"storage-limit"`)
+		if strings.Contains(got[0], "Backup failed") || strings.Contains(got[0], `"backup-failed"`) {
+			t.Fatal(got[0])
+		}
+	}
+	set(machineFailed, "j1", "quota")
+	limit(tick(time.Minute))
+	none(t, tick(time.Hour))
+	set(machineRuns, "j2", "")
+	none(t, tick(time.Minute))
+	set(machineFailed, "j1", "quota")
+	none(t, tick(time.Minute))
+	set(machineFailed, "j2", "quota")
+	limit(tick(time.Minute))
+	set(machineFailed, "j3", "other")
+	one(t, tick(time.Minute), "Backup failed: laptop", `"backup-failed"`)
+	set(machineFailed, "j4", "quota")
+	limit(tick(time.Minute))
+
+	// Its rule is separate from the one for failed backups.
+	if err := n.change(func(s *notifySettings) error { s.Off = []notifyRule{{notifyQuota, "hook"}}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	set(machineFailed, "j5", "quota")
+	none(t, tick(time.Minute))
+}
+
 func TestNotifierReportsDisksStorageAndCertificates(t *testing.T) {
 	n, _, tick := watched(t)
 	complete := poolHealthFixture(t, -1).health(context.Background())

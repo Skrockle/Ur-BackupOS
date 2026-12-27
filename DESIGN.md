@@ -210,7 +210,9 @@ Die Seite „Updates“ zeigt immer nur den nächsten möglichen Schritt als Hau
 
 ## Konfiguration — 27 December 2026
 
-Die Seite „Konfiguration“ hat zwei Bereiche: die Sicherungsdatei und die Prüfung des Papierschlüssels. Liegt eine fertige Datei bereit, ist „Herunterladen“ mit Größe der Hauptknopf und „Neu erstellen“ tritt als `secondary` zurück. Während der Helfer arbeitet, steht dort nur der Zustand und „Aktualisieren“. Die Übersicht führt einen offenen Punkt mit Link, solange keine aktuelle Datei heruntergeladen wurde.
+Die Seite „Konfiguration“ hat drei Bereiche: die Sicherungsdatei, die Prüfung des Papierschlüssels und das Zurückspielen. Liegt eine fertige Datei bereit, ist „Herunterladen“ mit Größe der Hauptknopf und „Neu erstellen“ tritt als `secondary` zurück. Während der Helfer arbeitet, steht dort nur der Zustand und „Aktualisieren“. Die Übersicht führt einen offenen Punkt mit Link, solange keine aktuelle Datei heruntergeladen wurde.
+
+Der Bereich „Konfiguration zurückspielen“ zeigt immer nur einen Schritt: Hochladen, Prüfung läuft, Ansicht der geprüften Datei oder laufender Tausch. In der Ansicht stehen Gerät, Zeitpunkt, letztes Backup, Rechner und Konten als Faktenliste, eine andere Adresse und das Ersetzen des bisherigen Stands als `notice`. „Zurückspielen“ ist der Hauptknopf, „Verwerfen“ tritt als `secondary` zurück. Warten Rechner nach dem Zurückspielen auf ihre Freigabe, steht „Rechner freigeben“ als erster Bereich der Seite: Tabelle mit letztem Backup und einem Kästchen „Gesperrt lassen“ je Rechner, ein Knopf.
 
 ## Benachrichtigungen — 27 December 2026
 
