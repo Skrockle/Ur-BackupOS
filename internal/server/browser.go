@@ -46,6 +46,7 @@ type browserUI struct {
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
 	quota                  *quotaHandoff
+	network                *networkHandoff
 	targetBuckets          map[string][]string
 	roots                  *x509.CertPool
 	bindings               map[string]access.Principal
@@ -82,6 +83,7 @@ type browserView struct {
 	Storage                                                    *browserStorageView
 	System                                                     *browserSystemView
 	Firewall                                                   *browserFirewallView
+	Network                                                    *browserNetworkView
 	Pool                                                       *browserPoolView
 	Agents                                                     *browserAgentsView
 	CanConnect                                                 bool
@@ -342,6 +344,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/setup/firewall" || r.URL.Path == "/admin/setup/firewall/apply" || r.URL.Path == "/admin/setup/firewall/confirm" {
 		b.firewallPage(w, r, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/system/network" || strings.HasPrefix(r.URL.Path, "/admin/system/network/") {
+		b.networkPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/targets/quota" {

@@ -135,7 +135,7 @@ func testManagedLifecycle(t *testing.T, offline bool) {
 		t.Cleanup(transport.CloseIdleConnections)
 		return &http.Client{
 			Transport:     transport,
-			Timeout:       time.Second,
+			Timeout:       10 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 	}

@@ -1,0 +1,238 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"ur-backupos/internal/networkprov"
+	"ur-backupos/internal/strictjson"
+)
+
+// networkHandoff is the only link to the root helper urbackupos-network: a
+// private spool directory. The console writes a small request, a root-owned
+// systemd path unit starts the helper, which validates it again, keeps the
+// change on trial and writes the status.
+type networkHandoff struct {
+	dir          string
+	listen       netip.Addr
+	serverCAFile string
+	// current finds the interface of the listen address; tests replace it.
+	current func(netip.Addr) (string, netip.Prefix, error)
+}
+
+type networkStatus struct {
+	State     string              `json:"state"`
+	Config    networkprov.Config  `json:"config"`
+	Digest    string              `json:"digest"`
+	Address   string              `json:"address"`
+	At        time.Time           `json:"at"`
+	ExpiresAt *time.Time          `json:"expires_at"`
+	Saved     *networkprov.Config `json:"saved"`
+	Error     string              `json:"error"`
+}
+
+type browserNetworkView struct {
+	Interface, Address, Mode            string // now
+	State, Expires, Trial, TrialAddress string
+	CanConfirm, Failed                  bool
+	ServerCA                            string
+	FormMode, FormAddress, FormGateway  string
+	FormDNS                             string
+}
+
+func interfaceOf(want netip.Addr) (string, netip.Prefix, error) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return "", netip.Prefix{}, err
+	}
+	for _, iface := range ifaces {
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			if prefix, err := netip.ParsePrefix(a.String()); err == nil && prefix.Addr().Unmap() == want {
+				return iface.Name, prefix, nil
+			}
+		}
+	}
+	return "", netip.Prefix{}, errors.New("listen address not found")
+}
+
+func newNetworkHandoff(dir string, listen netip.Addr, serverCAFile string) (*networkHandoff, error) {
+	info, err := os.Lstat(dir)
+	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return nil, errors.New("invalid network spool directory")
+	}
+	return &networkHandoff{dir: dir, listen: listen, serverCAFile: serverCAFile, current: interfaceOf}, nil
+}
+
+func (h *networkHandoff) readStatus() (networkStatus, bool) {
+	var st networkStatus
+	f, err := os.OpenFile(filepath.Join(h.dir, "status.json"), os.O_RDONLY|oNoFollow, 0)
+	if err != nil {
+		return st, false
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 8<<10 {
+		return st, false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 8<<10))
+	if err != nil || strictjson.Decode(data, &st) != nil {
+		return networkStatus{}, false
+	}
+	if st.State == "trial" && (st.ExpiresAt == nil || !time.Now().Before(*st.ExpiresAt)) {
+		st.State = "expired"
+	}
+	return st, true
+}
+
+func (h *networkHandoff) writeRequest(action, actor string, cfg networkprov.Config, digest string) error {
+	data, err := json.Marshal(map[string]any{"action": action, "actor": actor, "config": cfg, "digest": digest})
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(h.dir, "request.json.tmp")
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(h.dir, "request.json"))
+}
+
+func (h *networkHandoff) webURL(host, address string) string {
+	_, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return ""
+	}
+	return "https://" + net.JoinHostPort(address, port)
+}
+
+func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+	if !v.CanManage {
+		fail(http.StatusForbidden, "Die Netzwerkeinstellungen benötigen Administratorrechte.")
+		return
+	}
+	if (r.URL.Path == "/admin/system/network") != (r.Method == http.MethodGet) || r.URL.RawQuery != "" {
+		fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
+		return
+	}
+	v.Title = "Netzwerk"
+	v.Section = "network"
+	h := b.network
+	if h == nil {
+		v.Network = &browserNetworkView{}
+		v.Notice = "Die Netzwerkeinstellungen sind auf diesem System nicht eingerichtet."
+		b.render(w, http.StatusOK, v)
+		return
+	}
+	view := &browserNetworkView{FormMode: networkprov.ModeDHCP, Mode: v.Text("Automatisch (DHCP)")}
+	v.Network = view
+	name, prefix, err := h.current(h.listen)
+	if err != nil {
+		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return
+	}
+	view.Interface, view.Address, view.FormAddress = name, prefix.String(), prefix.String()
+	if h.serverCAFile != "" {
+		view.ServerCA = certificateFingerprint(h.serverCAFile)
+	}
+	st, known := h.readStatus()
+	if known && st.Saved != nil && st.Saved.Mode == networkprov.ModeStatic {
+		view.Mode, view.FormMode = v.Text("Fest eingetragen"), networkprov.ModeStatic
+		view.FormAddress, view.FormGateway, view.FormDNS = st.Saved.Address, st.Saved.Gateway, strings.Join(st.Saved.DNS, "\n")
+	}
+	if known && st.State == "trial" && st.Address == h.listen.String() {
+		view.Mode = v.Text("Automatisch (DHCP)")
+		if st.Config.Mode == networkprov.ModeStatic {
+			view.Mode = v.Text("Fest eingetragen")
+		}
+	}
+	status := http.StatusOK
+	switch r.URL.Path {
+	case "/admin/system/network/apply":
+		status = b.networkApply(r, &v, view, st)
+	case "/admin/system/network/confirm", "/admin/system/network/revert":
+		confirm := r.URL.Path == "/admin/system/network/confirm"
+		action, notice := "revert", "Rücknahme gesendet. Gleich gilt wieder die vorherige Einstellung."
+		if confirm {
+			action, notice = "confirm", "Bestätigung gesendet. Der Status wird gleich aktualisiert."
+		}
+		switch {
+		case !known || st.State != "trial" || r.PostForm.Get("digest") != st.Digest:
+			v.Error, status = "Es läuft kein Test, der bestätigt werden kann.", http.StatusConflict
+		case confirm && st.Address != h.listen.String():
+			// Only a browser that came in through the new address proves that
+			// it can be reached.
+			v.Error, status = "Bestätigen geht nur über die neue Adresse.", http.StatusConflict
+		case h.writeRequest(action, v.Principal.ID, st.Config, st.Digest) != nil:
+			v.Error, status = "Anfrage konnte nicht abgelegt werden.", http.StatusServiceUnavailable
+		default:
+			v.Notice, known = notice, false
+		}
+	}
+	if known && v.Notice == "" {
+		switch st.State {
+		case "trial":
+			view.State, view.Trial, view.Expires = v.Text("Test läuft"), st.Digest, v.Date(*st.ExpiresAt)
+			view.CanConfirm = st.Address == h.listen.String()
+			if !view.CanConfirm {
+				view.TrialAddress = h.webURL(b.host, st.Address)
+			}
+		case "expired":
+			view.State = v.Text("Test abgelaufen")
+		case "reverted":
+			view.State = v.Text("Zurückgenommen")
+		case "failed":
+			view.State, view.Failed = v.Text("Fehlgeschlagen"), true
+		case "saved":
+			view.State = v.Text("Dauerhaft aktiv")
+		}
+	}
+	b.render(w, status, v)
+}
+
+func (b *browserUI) networkApply(r *http.Request, v *browserView, view *browserNetworkView, st networkStatus) int {
+	view.FormMode = r.PostForm.Get("mode")
+	view.FormAddress, view.FormGateway, view.FormDNS = strings.TrimSpace(r.PostForm.Get("address")), strings.TrimSpace(r.PostForm.Get("gateway")), r.PostForm.Get("dns")
+	cfg := networkprov.Config{Interface: view.Interface, Mode: view.FormMode}
+	if cfg.Mode == networkprov.ModeStatic {
+		cfg.Address, cfg.Gateway, cfg.DNS = view.FormAddress, view.FormGateway, parseNetworks(view.FormDNS)
+	}
+	cfg, err := networkprov.Normalize(cfg)
+	if err != nil {
+		v.Error = "Die Angaben passen nicht zusammen. Adresse mit Präfix eintragen, zum Beispiel 192.168.1.20/24. Das Gateway muss im selben Netz liegen."
+		return http.StatusUnprocessableEntity
+	}
+	if st.State == "trial" {
+		v.Error = "Es läuft schon ein Test. Erst bestätigen, zurücknehmen oder ablaufen lassen."
+		return http.StatusConflict
+	}
+	active, err := b.store.ActiveExecutions(r.Context())
+	if err != nil {
+		v.Error = "Zustand konnte nicht geladen werden. Seite erneut öffnen."
+		return http.StatusServiceUnavailable
+	}
+	if active != 0 {
+		v.Error = "Es laufen noch Aufträge. Die Änderung würde sie unterbrechen. Bitte warten, bis sie fertig sind."
+		return http.StatusConflict
+	}
+	if b.network.writeRequest("apply", v.Principal.ID, cfg, networkprov.Digest(cfg)) != nil {
+		v.Error = "Anfrage konnte nicht abgelegt werden."
+		return http.StatusServiceUnavailable
+	}
+	v.Notice = "Test gestartet. In etwa einer halben Minute an der neuen Adresse anmelden und dort bestätigen. Ohne Bestätigung gilt nach zwei Minuten wieder die alte Einstellung."
+	if cfg.Mode == networkprov.ModeStatic {
+		address, _, _ := strings.Cut(cfg.Address, "/")
+		view.TrialAddress = b.network.webURL(b.host, address)
+	}
+	return http.StatusOK
+}

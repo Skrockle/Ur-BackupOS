@@ -1,0 +1,9 @@
+[Unit]
+Description=UrBackupOS network change request from the console
+
+[Path]
+PathChanged=/var/lib/urbackupos-network/request.json
+Unit=urbackupos-network.service
+
+[Install]
+WantedBy=multi-user.target
