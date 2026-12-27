@@ -266,7 +266,7 @@ func (b *browserUI) setupKey(w http.ResponseWriter, r *http.Request, c state.Vau
 			_, _ = w.Write([]byte("Ur-BackupOS https://" + b.host + "\r\n" + v.Text("Wiederherstellungsschlüssel") + "\r\n" + key + "\r\n"))
 			return
 		}
-		v.Title = "Wiederherstellungsschlüssel"
+		v.Title = "Schlüssel aufbewahren"
 		v.First = &browserSetupView{Key: true, Recovery: key, Lost: key == ""}
 		b.render(w, http.StatusOK, v)
 		return
@@ -280,7 +280,7 @@ func (b *browserUI) setupKey(w http.ResponseWriter, r *http.Request, c state.Vau
 	}
 	key := b.recoveryKey.read()
 	if key == "" || r.PostForm.Get("noted") != "yes" {
-		v.Title = "Wiederherstellungsschlüssel"
+		v.Title = "Schlüssel aufbewahren"
 		v.First = &browserSetupView{Key: true, Recovery: key, Lost: key == ""}
 		if key != "" {
 			v.Error = "Zuerst bestätigen, dass der Schlüssel aufbewahrt ist."
