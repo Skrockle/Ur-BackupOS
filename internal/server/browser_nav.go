@@ -51,6 +51,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"firewall", v.CanManage, v.Text("Firewall"), "/admin/setup/firewall"},
 			{"power", v.CanManage, v.Text("Neustart"), "/admin/system/power"},
 			{"energy", v.CanManage, v.Text("Energie"), "/admin/energy"},
+			{"users", v.CanManage && v.Accounts, v.Text("Benutzer"), "/admin/users"},
 			{"identities", v.CanManage, v.Text("Identitäten"), "/admin/identities"},
 			{"vault", true, v.Text("Schlüssel-Metadaten"), "/admin/vault"},
 			{"audit", v.CanAudit, v.Text("Sicherheitsnachweise"), "/admin/audit"}}},

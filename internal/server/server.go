@@ -410,6 +410,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.ConsoleAccounts {
 			browser.sessions.EnableAccounts()
+			browser.accounts = true
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
 		if cfg.PoolSpoolDir != "" {

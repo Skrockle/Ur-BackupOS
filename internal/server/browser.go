@@ -48,6 +48,7 @@ type browserUI struct {
 	quota                  *quotaHandoff
 	network                *networkHandoff
 	power                  *powerHandoff
+	accounts               bool // console accounts are enabled
 	targetBuckets          map[string][]string
 	roots                  *x509.CertPool
 	bindings               map[string]access.Principal
@@ -86,6 +87,8 @@ type browserView struct {
 	Firewall                                                   *browserFirewallView
 	Network                                                    *browserNetworkView
 	Power                                                      *browserPowerView
+	Users                                                      *browserUsersView
+	Accounts                                                   bool // signed in with a console account
 	Pool                                                       *browserPoolView
 	Agents                                                     *browserAgentsView
 	CanConnect                                                 bool
@@ -135,7 +138,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	limit := int64(4096)
-	if r.URL.Path == "/admin/agents/connect" || r.URL.Path == "/admin/agents/setup" {
+	if r.URL.Path == "/admin/agents/connect" || r.URL.Path == "/admin/agents/setup" || strings.HasPrefix(r.URL.Path, "/admin/users/") {
 		limit = 20 << 10
 	}
 	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
@@ -146,7 +149,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	for k, v := range r.PostForm {
-		multiple := (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || ((r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/create") && k == "serial" && len(v) >= 1 && len(v) <= 32)
+		multiple := userScopeField(r.URL.Path, k, len(v)) || (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || ((r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/create") && k == "serial" && len(v) >= 1 && len(v) <= 32)
 		if (len(v) != 1 && !multiple) || !contains(allowed, k) {
 			return false
 		}
@@ -232,6 +235,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), Palette: browserPalette(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanConnect = b.agentConnectable(v)
+	v.Accounts = b.accounts && !b.recovery && gate == nil && r.TLS != nil && len(r.TLS.PeerCertificates) == 0
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
@@ -315,7 +319,11 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	v.CSRF = csrfCookie(r)
 	if r.Method == "POST" {
-		if !browserForm(w, r, browserAllowedFields(r.URL.Path)...) {
+		fields, known := userFields(r.URL.Path)
+		if !known {
+			fields = browserAllowedFields(r.URL.Path)
+		}
+		if !browserForm(w, r, fields...) {
 			fail(400, "Ungültiges Verwaltungsformular.")
 			return
 		}
@@ -354,6 +362,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/power" || strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
 		b.powerPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/users" || strings.HasPrefix(r.URL.Path, "/admin/users/") {
+		b.usersPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/targets/quota" {
@@ -669,8 +681,16 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Columns = []string{"Identität", "Rolle", "Zustand", "Quellen", "Repositories", "Aktion"}
 		var identities []state.IdentityMetadata
 		identities, err = b.store.ListIdentities(r.Context(), c)
+		people := map[string]bool{}
+		if v.Accounts && err == nil {
+			var accounts []state.ConsoleAccount
+			accounts, err = b.store.ConsoleAccounts(r.Context(), c, time.Now())
+			for _, a := range accounts {
+				people[a.ID] = true
+			}
+		}
 		for _, m := range identities {
-			v.Rows = append(v.Rows, browserRow{Cells: []string{m.ID, string(m.Role), v.Status(m.State), strings.Join(m.SourceIDs, ", "), strings.Join(m.RepositoryIDs, ", ")}, ID: m.ID, Revoke: b.managed && !b.recovery && m.State != "revoked"})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{m.ID, string(m.Role), v.Status(m.State), strings.Join(m.SourceIDs, ", "), strings.Join(m.RepositoryIDs, ", ")}, ID: m.ID, Revoke: b.managed && !b.recovery && m.State != "revoked" && !people[m.ID]})
 		}
 	case "/admin/audit":
 		if !v.CanAudit {

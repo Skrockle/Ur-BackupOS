@@ -89,6 +89,20 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Neustart oder Ausschalten: abgebrochen")
 	case "power-failed":
 		return v.Text("Neustart oder Ausschalten: nicht ausgeführt")
+	case "user-create":
+		return v.Text("Benutzer: angelegt")
+	case "user-rights":
+		return v.Text("Benutzer: Rechte geändert")
+	case "user-reset":
+		return v.Text("Benutzer: Zugang zurückgesetzt")
+	case "user-disable":
+		return v.Text("Benutzer: gesperrt")
+	case "user-enable":
+		return v.Text("Benutzer: entsperrt")
+	case "user-remove":
+		return v.Text("Benutzer: entfernt")
+	case "user-password":
+		return v.Text("Benutzer: eigenes Passwort geändert")
 	case "firewall-apply":
 		return v.Text("Firewall: erproben")
 	case "firewall-confirm":

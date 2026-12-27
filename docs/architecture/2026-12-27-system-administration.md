@@ -75,7 +75,7 @@ Gemeinsam ist allen: Netz, Zeit, Benutzer, Neustart, Updates, Protokoll und Bena
 ### 4. Benutzer
 
 - Seite: Konto anlegen (Rolle, Quellen, Ziele), Passwort und zweiten Faktor zurücksetzen, sperren. Der Server zeigt ein erzeugtes Einmalpasswort genau einmal.
-- Kein Root-Helfer nötig: Der Server besitzt die Konten bereits. Die heutigen Funktionen gelten als lokaler Aufruf `local-admin`; sie bekommen einen Weg mit frischer Rechteprüfung und dem echten Akteur im Audit.
+- Kein Root-Helfer nötig: Der Server besitzt die Konten bereits. [Umgesetzt](2026-12-27-user-administration.md).
 - Das letzte aktive Administratorkonto lässt sich nicht sperren oder herabstufen. Kritische Änderungen verlangen den zweiten Faktor erneut.
 
 ### 5. Firewall

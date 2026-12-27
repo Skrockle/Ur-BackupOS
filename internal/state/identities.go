@@ -371,6 +371,11 @@ func (s *Store) RevokeIdentityAuthorized(ctx context.Context, id string, actor a
 			if err != nil || current.ID != actor.ID || !current.Allows(access.ManageIdentities, access.Scope{}) {
 				return errIdentity
 			}
+			// Console accounts have their own way with a second factor.
+			var account int
+			if s.schema >= 21 && (tx.QueryRowContext(ctx, "SELECT count(*) FROM console_accounts WHERE identity_id=?", id).Scan(&account) != nil || account != 0) {
+				return errIdentity
+			}
 		}
 		return revokeIdentityTx(ctx, tx, id, actor.ID, now)
 	})
