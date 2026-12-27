@@ -20,7 +20,7 @@ func withEngines(t *testing.T, list []nativeexec.Restic, versions ...string) {
 func TestRuntimeKeepsTheEngineItWasCreatedWith(t *testing.T) {
 	old, next := nativeexec.Restic{Version: "1.0", Digest: strings.Repeat("1", 64)}, nativeexec.Restic{Version: "2.0", Digest: strings.Repeat("2", 64)}
 	cfg, _, _ := destinationFixture(t)
-	if _, err := RuntimeEngine(cfg.RuntimeDirectory); err == nil {
+	if _, err := runtimeEngine(cfg.RuntimeDirectory); err == nil {
 		t.Fatal("missing runtime has an engine")
 	}
 	of := func(e nativeexec.Restic) runtimeManifest {
@@ -48,14 +48,14 @@ func TestRuntimeKeepsTheEngineItWasCreatedWith(t *testing.T) {
 	// Version and digest belong together, and a dropped engine is refused.
 	for _, list := range [][]nativeexec.Restic{{next}, {next, {Version: "1.1", Digest: old.Digest}}, {next, {Version: old.Version, Digest: next.Digest}}} {
 		engines = list
-		if digest, err := RuntimeEngine(cfg.RuntimeDirectory); !errors.Is(err, errForeignEngine) || digest != "" {
-			t.Fatal(list, digest, err)
+		if pin, err := runtimeEngine(cfg.RuntimeDirectory); !errors.Is(err, errForeignEngine) || pin != (nativeexec.Restic{}) {
+			t.Fatal(list, pin, err)
 		}
 	}
 	if err = os.WriteFile(filepath.Join(cfg.RuntimeDirectory, "config", runtimeFile), []byte(`{"engine_version":"2.0"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = RuntimeEngine(cfg.RuntimeDirectory); err == nil {
+	if _, err = runtimeEngine(cfg.RuntimeDirectory); err == nil {
 		t.Fatal("changed record accepted", err)
 	}
 }

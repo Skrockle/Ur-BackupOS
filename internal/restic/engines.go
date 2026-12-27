@@ -26,13 +26,8 @@ func readableVersion(program string) bool {
 	return false
 }
 
-// RuntimeEngine returns the digest of the engine an existing runtime was
-// created with. Any engine outside the list of this release is refused.
-func RuntimeEngine(directory string) (string, error) {
-	pin, err := runtimeEngine(directory)
-	return pin.Digest, err
-}
-
+// runtimeEngine returns the engine an existing runtime names. Any engine
+// outside the list of this release is refused.
 func runtimeEngine(directory string) (nativeexec.Restic, error) {
 	bundle, err := privatefs.ReadBundle(filepath.Join(directory, "config"), runtimeKind, []string{runtimeFile})
 	if err != nil {

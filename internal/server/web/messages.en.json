@@ -1326,6 +1326,7 @@
   "ersetzt": "replaced",
   "unlesbar": "unreadable",
   "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized",
+  "Plan arbeitet mit der neuen restic-Version": "Plan uses the new restic version",
   "Das Sicherheitsprotokoll ist voll. Anmeldung und Sicherungen sind gesperrt.": "The security ledger is full. Sign-in and backups are blocked.",
   "Abgelehnt: keine Berechtigung": "Refused: not permitted",
   "Abgelehnt: ungültige Anfrage": "Refused: invalid request",

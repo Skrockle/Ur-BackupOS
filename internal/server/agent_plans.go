@@ -110,14 +110,14 @@ func (c AgentPlans) tool(name, digest string) string {
 }
 func (c AgentPlans) engine() string { return c.tool("restic", nativeexec.ResticLinuxAMD64Digest) }
 
-// planEngine is the engine that restores of the plan run with: the one its
-// runtime was created with. Without a usable record it is the current one; the
-// runtime itself then refuses.
-func (c AgentPlans) planEngine(policy string) string {
-	if digest, err := native.RuntimeEngine(c.plan(policy).runtime()); err == nil {
-		return digest
+// programs are the engine and the launcher that restores of the plan run with:
+// those its runtime names. The plan names the launcher of its setup; without a
+// runtime a new one is created with that one and the current engine.
+func (c AgentPlans) programs(r planRecord) native.RuntimePrograms {
+	if p, err := native.ReadRuntimePrograms(c.plan(r.PolicyID).runtime()); err == nil {
+		return p
 	}
-	return nativeexec.ResticLinuxAMD64Digest
+	return native.RuntimePrograms{Engine: nativeexec.ResticLinuxAMD64Digest, Launcher: r.LauncherSHA256}
 }
 
 const (
@@ -177,15 +177,15 @@ func (c AgentPlans) launcherDigest() (string, error) {
 // profile is the server configuration of exactly one plan. Every check of the
 // separately configured sections applies to it unchanged.
 func (c AgentPlans) profile(cfg Config, r planRecord) Config {
-	paths := c.plan(r.PolicyID)
+	paths, programs := c.plan(r.PolicyID), c.programs(r)
 	restore := r.binding()
 	restore.RestoreOnly = true
 	cfg.AgentPlans = nil
 	cfg.AgentDispatch = c.dispatch(paths.registry())
 	cfg.AgentCompletion = c.completionJobs([]native.Binding{r.binding()})
 	cfg.LocalJobs = &LocalJobs{
-		Binary: c.tool("restic", c.planEngine(r.PolicyID)), RuntimeDirectory: paths.runtime(), VaultIdentity: c.VaultIdentity, Bindings: []native.Binding{restore},
-		SourceProcess: &native.SourceProcessConfig{Binary: c.tool(launcherProgram, r.LauncherSHA256), SHA256: r.LauncherSHA256, ScratchDirectory: paths.scratch(), MaximumMillis: planMaxRun.Milliseconds()},
+		Binary: c.tool("restic", programs.Engine), RuntimeDirectory: paths.runtime(), VaultIdentity: c.VaultIdentity, Bindings: []native.Binding{restore},
+		SourceProcess: &native.SourceProcessConfig{Binary: c.tool(launcherProgram, programs.Launcher), SHA256: programs.Launcher, ScratchDirectory: paths.scratch(), MaximumMillis: planMaxRun.Milliseconds()},
 		Workers:       planBackups + planRestores, OperationMillis: planMaxRun.Milliseconds(), LeaseMillis: planLease.Milliseconds(), RecoveryMillis: planRecovery.Milliseconds(),
 		Restores: &LocalRestores{Automatic: true, LiteralV2: true, Destinations: []LocalRestoreDestination{{Registry: paths.destinations(), DestinationID: restoreDestinationID(r.PolicyID), PolicyID: r.PolicyID}}},
 	}
@@ -254,7 +254,8 @@ var nativePlanOpener = planOpener{
 	tools: func(c AgentPlans, r planRecord) error {
 		// An engine of the release before is no longer part of this one; its
 		// private copy has to be there already.
-		return errors.Join(c.installTool(engineProgram, "restic", nativeexec.ResticLinuxAMD64Digest), c.installTool(engineProgram, "restic", c.planEngine(r.PolicyID)), c.installTool(launcherProgram, launcherProgram, r.LauncherSHA256))
+		programs := c.programs(r)
+		return errors.Join(c.installTool(engineProgram, "restic", nativeexec.ResticLinuxAMD64Digest), c.installTool(engineProgram, "restic", programs.Engine), c.installTool(launcherProgram, launcherProgram, programs.Launcher))
 	},
 	restore: func(c native.Config) (planAdapter, error) { return native.Open(context.Background(), c) },
 	completion: func(cfg Config, store *state.Store, witness *auditnet.Client) (*agentCompletionService, error) {
@@ -271,6 +272,7 @@ type planServices struct {
 	dispatch   *agentDispatchService
 	gateway    *restgateway.Gateway
 	objects    []*objectrepo.Repository
+	restores   []planAdapter // like records
 }
 
 // openAgentPlans never fails: a fault blocks its plan and stays visible, the
@@ -408,6 +410,10 @@ func openAgentPlan(cfg Config, r planRecord, store *state.Store, witness *auditn
 	if _, err := os.Lstat(c.plan(r.PolicyID).rebuild()); !os.IsNotExist(err) {
 		return nil, PlanUnusable // creating the restore directories anew was interrupted
 	}
+	// A record prepared for a newer engine is put in place before the runtime
+	// opens. If that fails the old one still counts, and the plan keeps running.
+	_ = native.TakeSuccessor(c.plan(r.PolicyID).runtime())
+	own = c.profile(cfg, r)
 	if open.tools(c, r) != nil {
 		return nil, PlanUnusable
 	}
@@ -517,6 +523,7 @@ func (out *planServices) assemble(cfg Config, store *state.Store, witness *audit
 	for _, p := range plans {
 		out.records = append(out.records, p.record)
 		out.objects = append(out.objects, p.repository)
+		out.restores = append(out.restores, p.restore)
 	}
 	return nil
 }
