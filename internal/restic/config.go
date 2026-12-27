@@ -38,6 +38,7 @@ type Binding struct {
 	// ServiceOwner lets restored files of another computer belong to the
 	// service user. Only a restore-only binding may ask for it, and the pinned
 	// launcher must know it: the runtime manifest fixes both together.
+	// The completion check of the same plan reads its points by the same rule.
 	ServiceOwner bool `json:"service_owner,omitempty"`
 	// S3 repository binding (RepositoryKind "s3"): the pinned TLS endpoint,
 	// the per-source append-only bucket and the repository prefix inside it.

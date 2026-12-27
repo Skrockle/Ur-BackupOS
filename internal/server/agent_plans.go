@@ -85,7 +85,7 @@ type planRecord struct {
 }
 
 func (r planRecord) binding() native.Binding {
-	return native.Binding{PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256, SourcePath: r.SourcePath, RepositoryKind: "s3", CACertPath: r.CACertPath, Endpoint: r.Endpoint, Bucket: r.Bucket, Prefix: r.Prefix, Password: r.Password, S3AccessKey: &r.AccessKey, S3SecretKey: &r.SecretKey}
+	return native.Binding{PolicyID: r.PolicyID, SourceID: r.SourceID, RepositoryID: r.RepositoryID, NativeRepositoryID: r.NativeRepositoryID, NativeConfigSHA256: r.NativeConfigSHA256, SourcePath: r.SourcePath, RepositoryKind: "s3", CACertPath: r.CACertPath, Endpoint: r.Endpoint, Bucket: r.Bucket, Prefix: r.Prefix, Password: r.Password, S3AccessKey: &r.AccessKey, S3SecretKey: &r.SecretKey, ServiceOwner: r.ServiceOwner}
 }
 
 func restoreDestinationID(policy string) string { return "restore-" + policy }
@@ -168,7 +168,7 @@ func (c AgentPlans) launcherDigest() (string, error) {
 func (c AgentPlans) profile(cfg Config, r planRecord) Config {
 	paths := c.plan(r.PolicyID)
 	restore := r.binding()
-	restore.RestoreOnly, restore.ServiceOwner = true, r.ServiceOwner
+	restore.RestoreOnly = true
 	cfg.AgentPlans = nil
 	cfg.AgentDispatch = c.dispatch(paths.registry())
 	cfg.AgentCompletion = c.completionJobs([]native.Binding{r.binding()})
