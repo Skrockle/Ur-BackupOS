@@ -913,5 +913,7 @@
   "Gesendet. In wenigen Sekunden gelten die neuen Angaben; die Seite dann neu laden.": "Sent. The new settings apply in a few seconds; then reload the page.",
   "Name und Zeit: ändern": "Name and time: change",
   "Name und Zeit: übernommen": "Name and time: applied",
-  "Name und Zeit: fehlgeschlagen": "Name and time: failed"
+  "Name und Zeit: fehlgeschlagen": "Name and time: failed",
+  "Firewall: Grundregel": "Firewall: default rule",
+  "Netzwerk: auf DHCP zurückgesetzt": "Network: reset to DHCP"
 }

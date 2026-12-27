@@ -1,0 +1,20 @@
+[Unit]
+Description=UrBackupOS firewall reset from the emergency menu
+RequiresMountsFor=/srv/ubos
+After=nftables.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-firewall reset
+TimeoutStartSec=1min
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-firewall /srv/ubos/system
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+InaccessiblePaths=-/mnt -/srv/ubos/server -/srv/ubos/keys -/srv/ubos/rescue

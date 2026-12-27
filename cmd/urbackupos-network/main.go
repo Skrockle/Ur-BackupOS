@@ -3,6 +3,7 @@
 //
 //	urbackupos-network handle   (one request of the server)
 //	urbackupos-network restore  (before NetworkManager at system start)
+//	urbackupos-network reset    (emergency menu at the device: DHCP)
 //
 // The server writes the request into its private spool directory; this helper
 // validates it again. The spool belongs to the unprivileged server, so every
@@ -115,8 +116,10 @@ func run(args []string, l layout, r networkprov.Runner, now time.Time, stderr io
 		st, err = handle(l, r, now, stderr)
 	case len(args) == 1 && args[0] == "restore":
 		st, err = restore(l)
+	case len(args) == 1 && args[0] == "reset":
+		st, err = reset(l, r, now)
 	default:
-		fmt.Fprintln(stderr, "usage: urbackupos-network {handle|restore}")
+		fmt.Fprintln(stderr, "usage: urbackupos-network {handle|restore|reset}")
 		return 2
 	}
 	st.At = now
@@ -154,6 +157,30 @@ func restore(l layout) (status, error) {
 		return status{}, err
 	}
 	return status{State: "saved", Config: *saved, Digest: networkprov.Digest(*saved), Saved: saved}, nil
+}
+
+// reset goes back to DHCP. The setup before stays next to it. Without an
+// answer from a DHCP server the new setting remains and NetworkManager goes on
+// asking.
+func reset(l layout, r networkprov.Runner, now time.Time) (status, error) {
+	st := status{Actor: identifiers.LocalAdmin, State: "default"}
+	ctx := context.Background()
+	if record, err := readTrial(l.trial, now); err == nil {
+		_ = networkprov.Revert(ctx, r, l.profiles, record.Trial)
+		_ = os.Remove(l.trial)
+	}
+	saved, readErr := readSaved(l.saved)
+	if saved == nil && readErr == nil {
+		return st, nil
+	}
+	if err := os.Rename(l.saved, l.saved+".old"); err != nil {
+		return st, errors.New("saved network setup not removed")
+	}
+	if readErr != nil {
+		// A broken setup never reached NetworkManager.
+		return st, nil
+	}
+	return st, networkprov.UseDHCP(ctx, r, l.profiles, saved.Interface)
 }
 
 func handle(l layout, r networkprov.Runner, now time.Time, stderr io.Writer) (st status, err error) {

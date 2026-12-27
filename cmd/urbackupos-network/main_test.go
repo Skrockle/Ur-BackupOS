@@ -176,3 +176,42 @@ func TestSystemStartWithoutOrWithABrokenSetupFallsBackToDHCP(t *testing.T) {
 		t.Fatal(files)
 	}
 }
+
+func TestResetGoesBackToDHCP(t *testing.T) {
+	l, nm := fixture(t), &fakeNM{}
+	reset := func() (int, status) {
+		code := run([]string{"reset"}, l, nm, time.Now().UTC(), &bytes.Buffer{})
+		return code, readStatus(t, l)
+	}
+	if code, st := reset(); code != 0 || st.State != "default" || len(nm.calls) != 0 {
+		t.Fatal("nothing to reset", code, st, nm.calls)
+	}
+	data, _ := json.Marshal(wanted)
+	if err := os.WriteFile(l.saved, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"restore"}, l, nm, time.Now().UTC(), &bytes.Buffer{}); code != 0 {
+		t.Fatal("restore", code)
+	}
+	code, st := reset()
+	calls := strings.Join(nm.calls, "\n")
+	if code != 0 || st.State != "default" || st.Actor != "local-admin" || st.Saved != nil || !strings.Contains(calls, "connection reload") || !strings.Contains(calls, "ifname enp1s0") {
+		t.Fatal(code, st, calls)
+	}
+	left, _ := filepath.Glob(filepath.Join(l.profiles, "*"))
+	if len(left) != 1 {
+		t.Fatal("profiles", left)
+	}
+	if text, _ := os.ReadFile(left[0]); strings.Contains(string(text), "192.168.1.30") || !strings.Contains(string(text), "method=auto") {
+		t.Fatal(string(text))
+	}
+	if saved, err := readSaved(l.saved); saved != nil || err != nil {
+		t.Fatal("still saved", err)
+	}
+	if err := os.WriteFile(l.saved, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, st = reset(); code != 0 || st.State != "default" {
+		t.Fatal("broken setup", code, st)
+	}
+}

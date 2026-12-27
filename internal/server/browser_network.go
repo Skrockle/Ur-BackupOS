@@ -262,7 +262,7 @@ func (h *networkHandoff) report() (systemReport, bool) {
 	}
 	out := systemReport{actor: st.Actor, change: state.SystemChange{Subject: "network-" + st.State, Detail: networkDetail(st.Config)}, at: st.At}
 	switch st.State {
-	case "saved", "reverted":
+	case "saved", "reverted", "default":
 		out.ok = true
 	case "expired":
 		if st.ExpiresAt == nil {

@@ -241,3 +241,34 @@ func TestWrongCodesLockTheAccountAndOwnPasswordEndsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRescueAtTheDeviceReopensOnlyAdministrators(t *testing.T) {
+	a, old := newAccountTest(t)
+	ctx := context.Background()
+	if err := a.s.CreateConsoleAccount(ctx, access.Principal{ID: "pruefer", Role: access.Auditor}, "ein startpasswort", a.now); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"pruefer", "niemand"} {
+		if password, names, err := a.s.RescueAdministrator(ctx, id, a.now); !errors.Is(err, ErrNoAdministrator) || password != "" || strings.Join(names, " ") != "chef" {
+			t.Fatal(id, password, names, err)
+		}
+	}
+	if _, err := a.s.db.Exec("UPDATE console_accounts SET locked_until=? WHERE identity_id='chef'", accountDisabled); err != nil {
+		t.Fatal(err)
+	}
+	password, _, err := a.s.RescueAdministrator(ctx, "chef", a.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = a.s.ConsoleAccounts(ctx, old, a.now); err == nil {
+		t.Fatal("old session survives")
+	}
+	if _, err = a.login("chef"); err == nil {
+		t.Fatal("old password and factor still valid")
+	}
+	a.enroll("chef", password)
+	var events int
+	if a.s.db.QueryRow("SELECT count(*) FROM vault_events WHERE actor='local-admin' AND subject='user-reset' AND job_id='chef'").Scan(&events) != nil || events != 1 {
+		t.Fatal("not recorded", events)
+	}
+}

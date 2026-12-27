@@ -1,0 +1,40 @@
+[Unit]
+Description=UrBackupOS emergency menu on %I
+After=systemd-user-sessions.service systemd-tmpfiles-setup.service getty-pre.target
+Conflicts=getty@%i.service serial-getty@%i.service
+Before=getty.target
+ConditionPathExists=/dev/%I
+# Without /srv/ubos the menu still offers restart and power off.
+
+[Service]
+# idle: the messages of the system start come first.
+Type=idle
+ExecStart=/usr/libexec/urbackupos/urbackupos-console
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/%I
+TTYReset=yes
+TTYVHangup=yes
+Environment=TERM=linux
+Restart=always
+RestartSec=3
+# No such terminal on this hardware: 3 from the menu, 208 from systemd.
+RestartPreventExitStatus=3 208
+UMask=0077
+NoNewPrivileges=true
+# SETUID/SETGID: the reset of an administrator runs as the server user.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=-/srv/ubos/server /run/urbackupos-console
+PrivateTmp=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+InaccessiblePaths=-/mnt -/srv/ubos/keys
+
+[Install]
+WantedBy=getty.target
