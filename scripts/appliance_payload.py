@@ -42,6 +42,7 @@ COMPONENTS = (
     "urbackupos-server",
     "urbackupos-source-exec",
     "urbackupos-storage",
+    "urbackupos-sysupdate",
     "urbackupos-update",
 )
 ENGINES = ("restic", "rustfs")

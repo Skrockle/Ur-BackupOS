@@ -319,7 +319,7 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-sysupdate.path urbackupos-sysupdate-boot.service urbackupos-sysupdate-settle.service urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   # Notfallmenue statt Anmeldung auf Bildschirm und serieller Konsole. Niemand kann
   # sich dort anmelden; logind oeffnet auch auf den anderen Konsolen keine Anmeldung.
   chroot "$root" systemctl enable urbackupos-console@tty1.service urbackupos-console@ttyS0.service

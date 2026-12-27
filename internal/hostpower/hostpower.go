@@ -55,7 +55,7 @@ func (r Request) Check(bootID string, now time.Time) error {
 
 // BusyUnits must be at rest before the system goes down: an interrupted run
 // would leave work half done.
-var BusyUnits = []string{"urbackupos-pool.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-network.service", "urbackupos-firewall.service", "urbackupos-host.service", "urbackupos-setup.service"}
+var BusyUnits = []string{"urbackupos-pool.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-network.service", "urbackupos-firewall.service", "urbackupos-host.service", "urbackupos-setup.service", "urbackupos-sysupdate.service"}
 
 // Busy reads the answer of "systemctl is-active" for BusyUnits. It prints one
 // state per unit and fails when none is active, so only the answer counts.
