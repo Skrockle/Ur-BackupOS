@@ -107,7 +107,49 @@ async function main() {
     await page.getByRole('link', { name: 'Nächste Seite' }).click();
     await expect(page.locator('tbody tr')).toHaveCount(3);
     await steady('/admin/sources/detail?id=web-01', 'machine-empty');
+    await steady('/admin/restores/new', 'restore-missing');
+    await expect(page.locator('main')).toContainText('Entsteht beim Einrichten eines Rechners');
+    await expect(page.locator('main form')).toHaveCount(0);
     checks.push('computers: filter, sort, detail, night selection, history, 360 to 1440 px, four colours');
+
+    await page.goto(fixture.url + '/admin/overview');
+    const search = page.getByRole('combobox', { name: 'Rechner und Seiten suchen' });
+    const hits = page.getByRole('option');
+    await page.keyboard.press('Control+k');
+    await expect(search).toBeFocused();
+    await expect(hits).toHaveCount(12);
+    await search.fill('erp');
+    await expect(hits).toHaveCount(1);
+    await accessibility('search');
+    await page.screenshot({ path: path.join(output, 'search-1440.png') });
+    await search.fill('zzz');
+    await expect(page.getByText('Nichts gefunden')).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(search).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(search).not.toBeVisible();
+    await page.keyboard.press('Control+k');
+    await expect(search).toHaveValue('');
+    await search.fill('system');
+    await page.keyboard.press('ArrowDown');
+    await expect(hits.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await search.fill('firewall');
+    await page.keyboard.press('Enter');
+    await page.waitForURL('**/admin/setup/firewall');
+    for (const width of [1080, 390, 360]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'search overflow at ' + width);
+      await page.getByRole('button', { name: 'Rechner und Seiten suchen', exact: true }).click();
+      await search.fill('db');
+      await page.screenshot({ path: path.join(output, 'search-' + width + '.png') });
+      const box = await hits.first().boundingBox();
+      assert(box.height >= 43.5 && box.x >= 0 && box.x + box.width <= width, 'hit size at ' + width);
+      if (width > 360) await page.keyboard.press('Escape');
+    }
+    await hits.first().click();
+    await page.waitForURL('**/admin/sources/detail?id=db-01');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    checks.push('search: Ctrl+K, filter, arrow keys, Enter, Escape, click, 360 to 1440 px');
     assert.deepEqual(problems, []);
     console.log(JSON.stringify({ result: 'passed', checks: checks.length, browser: browser.version() }));
   } finally {
