@@ -8,13 +8,13 @@
 
 ## Optionen und Entscheidung
 
-1. Eigener Dienst mit eigener Warteschlange. Mehr Rechte, mehr Zustand, kein Nutzen bei fünf Ereignissen. Verworfen.
+1. Eigener Dienst mit eigener Warteschlange. Mehr Rechte, mehr Zustand, kein Nutzen bei so wenigen Ereignissen. Verworfen.
 2. Ereignisse an den Stellen verschicken, an denen sie entstehen. Ein Neustart oder ein toter Mailserver verliert dann Meldungen, und jede Stelle bräuchte eigene Wiederholungen. Verworfen.
 3. **Gewählt:** Der Server prüft jede Minute, was gerade nicht stimmt, und vergleicht es mit dem, was er schon gemeldet hat.
 
 Regeln:
 
-- Fünf Ereignisse: Backup fehlgeschlagen, Backup überfällig, Platte fehlt, Speicher zu 80 % belegt (noch einmal bei 95 %), Zertifikat läuft in 30 Tagen ab (noch einmal bei 7 Tagen).
+- Sechs Ereignisse: Backup fehlgeschlagen, Speicherlimit erreicht (statt „Backup fehlgeschlagen“, einmal je Sicherung), Backup überfällig, Platte fehlt, Speicher zu 80 % belegt (noch einmal bei 95 %), Zertifikat läuft in 30 Tagen ab (noch einmal bei 7 Tagen).
 - Jeder Zustand wird je Weg einmal gemeldet. Neu ist er erst wieder, wenn er sich ändert, zum Beispiel beim nächsten fehlgeschlagenen Auftrag oder bei einer weiteren Platte. Mehrere Meldungen einer Minute kommen in einer Nachricht.
 - Als gemeldet gilt nur, was die Gegenseite angenommen hat. Sonst folgen weitere Versuche, erst nach einer Minute, später höchstens stündlich. Solange nichts ankommt, zeigt die Übersicht einen offenen Punkt.
 - Lässt sich ein Zustand gerade nicht feststellen, bleibt der bisherige stehen. Unbekannt ist weder Alarm noch Entwarnung.

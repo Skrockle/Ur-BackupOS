@@ -39,6 +39,7 @@ type notifyEvent string
 
 const (
 	notifyFailed  notifyEvent = "backup-failed"
+	notifyQuota   notifyEvent = "storage-limit"
 	notifyOverdue notifyEvent = "backup-overdue"
 	notifyDisk    notifyEvent = "disk"
 	notifyStorage notifyEvent = "storage"
@@ -51,6 +52,7 @@ var notifyEvents = []struct {
 	Label string
 }{
 	{notifyFailed, "Backup fehlgeschlagen"},
+	{notifyQuota, "Speicherlimit erreicht"},
 	{notifyOverdue, "Backup überfällig"},
 	{notifyDisk, "Platte fehlt"},
 	{notifyStorage, "Speicher zu 80 % belegt"},
@@ -366,8 +368,15 @@ func (n *notifier) look(ctx context.Context) (found []notifyCondition, hold func
 		}
 		switch plan.Current {
 		case machineRuns, machineUnclear:
-			held = append(held, string(notifyFailed)+"/"+p.id, string(notifyOverdue)+"/"+p.id)
+			held = append(held, string(notifyFailed)+"/"+p.id, string(notifyQuota)+"/"+p.id, string(notifyOverdue)+"/"+p.id)
 		case machineFailed:
+			if plan.Cause == "quota" {
+				// Its own event: the way out is a higher limit, not another attempt.
+				found = append(found, notifyCondition{Event: notifyQuota, Key: p.id, Token: plan.LastJob, Text: func(v browserView) (string, string) {
+					return v.Text("Speicherlimit erreicht") + ": " + p.source, last(v)
+				}})
+				continue
+			}
 			found = append(found, notifyCondition{Event: notifyFailed, Key: p.id, Token: plan.LastJob, Text: func(v browserView) (string, string) {
 				detail := last(v)
 				if plan.Cause != "" {
