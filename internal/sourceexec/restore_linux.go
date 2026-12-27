@@ -117,7 +117,7 @@ func RestoreWorker() int {
 	if err != nil {
 		return reject("restore-worker-view")
 	}
-	if closeForExec() != nil || sourceguard.SealRestoreForExec(files) != nil {
+	if closeForExec() != nil || sourceguard.SealRestoreForExec(files) != nil || p.ServiceOwner && sourceguard.DenyOwnerChange() != nil {
 		return reject("restore-worker-boundary")
 	}
 	if os.Getppid() != frame.ParentPID || !restoreParentSignal() || !startPermitted(timing, cutoff, time.Now()) || !startTickPermitted(timing, frame.StartTick) {

@@ -36,6 +36,16 @@ func manifestEntries(c *restoreCatalog) ([]sourcemanifest.Entry, error) {
 	return entries, nil
 }
 
+// savedEntries reads the saved tree of one point. The manifest holds no modes:
+// setuid, setgid and sticky bits are accepted where the restore clears them.
+func savedEntries(ctx context.Context, b Binding, snapshot string, load func(kind, id string) ([]byte, error)) ([]sourcemanifest.Entry, error) {
+	catalog, err := loadOwnedRestoreCatalog(ctx, b.SourcePath, snapshot, b.ServiceOwner, load)
+	if err != nil {
+		return nil, err
+	}
+	return manifestEntries(catalog)
+}
+
 // VerifyManifest compares the execution's verified data point exactly against
 // a structural manifest from the source launcher. It is read-only native
 // evidence for the completion owner, never a commit, and it does not learn the
@@ -61,7 +71,7 @@ func (v *AgentCompletion) compareManifest(operation context.Context, c state.Cla
 		_, err := v.store.InspectClaim(operation, c, time.Now().UTC())
 		return err == nil && operation.Err() == nil
 	}
-	catalog, err := loadNativeRestoreCatalog(operation, b.SourcePath, proof.SnapshotID, func(kind, id string) ([]byte, error) {
+	actual, err := savedEntries(operation, b, proof.SnapshotID, func(kind, id string) ([]byte, error) {
 		if !current() {
 			return nil, ErrUnavailable
 		}
@@ -71,10 +81,6 @@ func (v *AgentCompletion) compareManifest(operation context.Context, c state.Cla
 		}
 		return r.Stdout, err
 	})
-	if err != nil {
-		return err
-	}
-	actual, err := manifestEntries(catalog)
 	if err != nil {
 		return err
 	}
