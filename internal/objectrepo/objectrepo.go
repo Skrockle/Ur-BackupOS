@@ -610,3 +610,33 @@ func (h *handler) unlock(ctx context.Context, w http.ResponseWriter, name string
 		unavailable(w)
 	}
 }
+
+// Inspect tells an empty prefix from an initialized or interrupted
+// repository: config is nil when none is stored, used reports any object.
+func (r *Repository) Inspect(ctx context.Context) (config []byte, used bool, err error) {
+	p, err := r.page(ctx, r.root(), "")
+	if err != nil {
+		return nil, false, err
+	}
+	if len(p.Contents) == 0 {
+		return nil, *p.Truncated, nil
+	}
+	response, err := r.do(ctx, http.MethodGet, r.key("config", ""), nil, nil, nil, 0, emptyDigest)
+	if err != nil {
+		return nil, true, err
+	}
+	defer discard(response)
+	if response.StatusCode == http.StatusNotFound && errorCode(response.Body) == "NoSuchKey" {
+		return nil, true, nil
+	}
+	config, err = io.ReadAll(io.LimitReader(response.Body, 64<<10+1))
+	if err != nil || response.StatusCode != http.StatusOK || len(config) == 0 || len(config) > 64<<10 {
+		return nil, true, ErrUnavailable
+	}
+	return config, true, nil
+}
+
+// CreatedPrefixes are the only places where the console creates a repository
+// in the bucket of a source. An interrupted attempt keeps its place because
+// object lock protects it; the storage key may release locks below each one.
+func CreatedPrefixes() []string { return []string{"r1", "r2", "r3", "r4", "r5"} }
