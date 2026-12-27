@@ -62,5 +62,18 @@ Rückfall auf eine ältere Version: Ergänzte alte Pläne laufen dort wie vorher
 
 - Vorher rot: `TestRestoreRootSurvivesAnotherDeviceNumber`.
 - `TestOldRestoreProfileIsCompletedOnlyWhileItMatches`, `TestAnotherRestoreRootIsRefused`, `TestBoxSurvivesAnotherDeviceNumber`, `TestSourceRootSurvivesAnotherDeviceNumber`, `TestDirectoryPinUsesTheFileSystemAndTheInode`, `TestFileSystemWithoutIdentifierKeepsTheOldRule`, Sperrgrund in `agent_plans_test.go`.
-LABOR
+- `TestRebuiltPlanKnowsItsNewRestoreFolder`: Ein nach dem Zurückspielen der Konfiguration neu aufgebauter Plan kennt seinen Ordner ebenfalls dauerhaft. `TestComputerSetupVomFormularBisZumRestore` läuft bis zur Wiederherstellung auf einer neuen Systemplatte durch.
+- Image in qemu, acht Datenplatten, zwei echte Rechner: einer mit einem Plan aus der Version davor, einer mit einem neuen Plan. Mit der alten Version waren die Pläne ohne Platte 3 und mit der Systemplatte als `vda` gesperrt. Mit der neuen lief nach jedem Kaltstart je Rechner eine Sicherung und eine Wiederherstellung, und Inhalte, Rechte, Zeiten und Verweise stimmten mit der Quelle überein:
+
+| Anordnung | Systemplatte |
+| --- | --- |
+| ohne Platte 3 | `vdh` |
+| ohne Platten 3 und 6 | `vdg` |
+| Systemplatte zuerst | `vda` |
+| Systemplatte zuerst, ohne Platte 5 | `vda` |
+| Datenplatten in umgekehrter Reihenfolge | `vdi` |
+| Ausgangslage | `vdi` |
+
+- Übergang: Beim ersten Start mit der neuen Version in falscher Reihenfolge blieb der alte Plan gesperrt, geschrieben wurde nichts. Nach einem Start in der ursprünglichen Reihenfolge war er ergänzt und lief danach in jeder Anordnung.
+- Strom weg während einer Wiederherstellung, Start ohne eine Platte: Vor dem ersten Schreiben wurde sie von selbst wiederholt. Mitten im Schreiben blieb sie bei „Abgleich erforderlich“, und nach dem [Routervertrag](2026-10-30-adapter-routing.md) standen alle Pläne, weil der Beleg für das Prozessende fehlt. In unveränderter Reihenfolge geschah genau dasselbe. Nach `restore-abandon` liefen beide Pläne wieder, auch ohne die Platte.
 - Keine Betriebsfreigabe.

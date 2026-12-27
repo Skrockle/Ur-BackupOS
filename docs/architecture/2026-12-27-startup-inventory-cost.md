@@ -29,5 +29,5 @@ Nicht geändert: Läuft die Zeit trotzdem ab, stehen weiter alle Pläne. Eine Gr
 ## Nachweis und Freigabe
 
 - `TestStartupReadsEachRepositoryOnce`: zwei Pläne mit je 50 Wiederherstellungen, ein Lesevorgang je Plan; fremder Punkt, fremder Auftrag, fremde Ausführung und offener Auftrag werden weiter abgelehnt.
-MESSUNG
+- Im Image mit zwei Rechnern und sechs fertigen Wiederherstellungen gemessen: vorher 30 Aufrufe, nachher 8. Die Messung mit 50 steht am Issue #33.
 - Keine Betriebsfreigabe.
