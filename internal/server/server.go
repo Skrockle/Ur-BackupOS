@@ -432,7 +432,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 		}
 		if cfg.FirewallSpoolDir != "" {
-			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir, int(addr.Port())); err != nil {
+			if browser.firewall, err = newFirewallHandoff(cfg.FirewallSpoolDir); err != nil {
 				return nil, err
 			}
 		}

@@ -1,20 +1,20 @@
 [Unit]
-Description=UrBackupOS firewall helper (applies one validated request)
+Description=UrBackupOS firewall helper (one request: networks for console and agents)
+RequiresMountsFor=/srv/ubos
+After=nftables.service
 
 [Service]
 Type=oneshot
-# The last argument is the console port; the helper refuses any other port.
-ExecStart=/usr/libexec/urbackupos/urbackupos-firewall handle /var/lib/urbackupos-firewall/request.json /var/lib/urbackupos-firewall/status.json /run/urbackupos-firewall/trial.json 9301
-RuntimeDirectory=urbackupos-firewall
-RuntimeDirectoryMode=0700
-RuntimeDirectoryPreserve=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-firewall handle
+TimeoutStartSec=1min
 NoNewPrivileges=true
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_DAC_OVERRIDE
 ProtectHome=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/urbackupos-firewall
+ReadWritePaths=/var/lib/urbackupos-firewall /srv/ubos/system
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
-ProtectKernelModules=true
 ProtectControlGroups=true
-InaccessiblePaths=-/mnt -/var/lib/ubos-lab-keys
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+InaccessiblePaths=-/mnt -/srv/ubos/server -/srv/ubos/keys -/srv/ubos/rescue

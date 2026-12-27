@@ -240,10 +240,9 @@ else
   chroot "$root" systemctl disable sshd.service || true
 fi
 
-# Mit Produkt: Agenten/API (9300, mTLS) und Weboberflaeche (9301). Die Firewallseite
-# der Konsole kann das spaeter auf Netze begrenzen.
-ubos_rule=""
-[ -z "${UBOS_IMAGE_PAYLOAD:-}" ] || ubos_rule="tcp dport { 9300, 9301 } accept"
+# Agenten/API (9300, mTLS) und Weboberflaeche (9301) stehen in der Kette ubos_access.
+# Sie ist im Grundregelwerk leer; urbackupos-firewall fuellt sie beim Start aus der
+# gespeicherten Einstellung der Konsole, ohne Einstellung mit "alle Netze".
 
 # Firewall: alles Eingehende verboten, ausser Loopback, Antworten und (nur mit Labor-Schluessel) SSH.
 cat > "$root/etc/sysconfig/nftables.conf" <<NFT
@@ -258,7 +257,9 @@ table inet ubos_filter {
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, echo-request } accept
     udp dport 546 accept
     $ssh_rule
-    $ubos_rule
+    jump ubos_access
+  }
+  chain ubos_access {
   }
   chain forward {
     type filter hook forward priority 0; policy drop;
@@ -287,12 +288,12 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Datenpool: Pool-Pfad-Unit an (die Konsole legt den Pool an, Bestaetigung per
 # Phrase und Plan-Digest), RustFS an (startet erst, wenn alle acht Slots
 # eingehaengt sind). Die Pfad-Units fuer Quellen und Quota starten nur auf eine
-# Anfrage des Servers. Die Firewall-Pfad-Unit bleibt aus.
+# Anfrage des Servers, ebenso Firewall und Neustart.
 # Netzwerk: gespeicherte Adresse vor NetworkManager bereitlegen, Aenderungen der
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke
@@ -304,7 +305,7 @@ User=urbackupos
 ExecStartPre=/bin/sleep 5
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path | paste -sd, -) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path | paste -sd, -) firewall=$$(systemctl show -P Result urbackupos-firewall-restore.service) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
 [Install]
 WantedBy=multi-user.target
 UNIT
