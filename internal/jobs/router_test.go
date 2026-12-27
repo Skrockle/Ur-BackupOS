@@ -284,3 +284,50 @@ func TestRouterCatalogCapabilitiesAreExactAndImmutable(t *testing.T) {
 		t.Fatal("catalog routing changed", err)
 	}
 }
+
+// A running backup of a restore-only policy belongs to the agent dispatch
+// owner. Two restore runtimes behind one router must start next to it.
+func TestRouterLeavesAgentBackupsToTheirOwner(t *testing.T) {
+	restoreOnly := func(policy string) *routedProbe {
+		return &routedProbe{scope: state.ClaimScope{PolicyIDs: []string{policy}, RestoreOnly: []string{policy}, Kinds: []string{"restore"}, Restores: []state.RestoreClaimCapability{{PolicyID: policy, DestinationID: "restore-" + policy, DestinationDigest: strings.Repeat("a", 64), Selection: state.RestoreWholeRoot}}}}
+	}
+	restore := routedClaim("restore", "a", "reconciling")
+	restore.Kind = "restore"
+	build := func() (*Router, *routedProbe) {
+		t.Helper()
+		a, b := restoreOnly("a"), restoreOnly("b")
+		r, err := NewRouter(a, b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, a
+	}
+	r, a := build()
+	if err := r.Recover(context.Background(), []state.Claim{routedClaim("backup", "b", "reconciling"), restore}); err != nil {
+		t.Fatal("agent backup blocked the restore owner:", err)
+	}
+	if len(a.inventory) != 1 || a.inventory[0].ID != "restore" {
+		t.Fatal("restore not routed to its owner")
+	}
+	if got := r.ClaimScope().RestoreOnly; !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Fatal("restore-only policies lost:", got)
+	}
+	// A blocked plan has no adapter here. Its agent backup is no conflict
+	// either, but an unfinished restore of it still blocks everything.
+	r, _ = build()
+	if err := r.Recover(context.Background(), []state.Claim{routedClaim("backup", "blocked", "running")}); err == nil {
+		t.Fatal("unknown running policy accepted")
+	}
+	r, _ = build()
+	r.AgentPolicies("blocked")
+	if err := r.Recover(context.Background(), []state.Claim{routedClaim("backup", "blocked", "running")}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = build()
+	r.AgentPolicies("blocked")
+	lost := routedClaim("lost", "blocked", "reconciling")
+	lost.Kind = "restore"
+	if err := r.Recover(context.Background(), []state.Claim{lost}); err == nil {
+		t.Fatal("unfinished restore without its owner accepted")
+	}
+}
