@@ -31,7 +31,7 @@ Select/Listbox ist bewusst native; OS-Popupgeometrie und -bedienung sind akzepti
 
 ## Component behavior
 
-Buttons teilen primary/secondary/danger, Fokusrahmen und 44px Mindesthöhe. Hover Innenrand, Active abgedunkelt, Busy aria-busy/deaktivierter Submit mit Text; Server bestätigt pessimistisch. Felder haben Label, Fehlerbanner und aria-invalid bei falscher ID. Geheimnisfelder, Autosave und Bulk sind nicht Teil des Blocks. Die gemeinsame Textarea-/Reviewvariante für Restore ist unten beschrieben. Fehler erhalten Fokus; sichere Abbruchaktion zuerst auf der Widerrufsvorschau.
+Buttons teilen primary/secondary/danger, Fokusrahmen und 44px Mindesthöhe. Hover aufgehellt bzw. kräftiger Rand, Active abgedunkelt, Busy aria-busy/deaktivierter Submit mit Text; Server bestätigt pessimistisch. Felder haben Label, Fehlerbanner und aria-invalid bei falscher ID. Geheimnisfelder, Autosave und Bulk sind nicht Teil des Blocks. Die gemeinsame Textarea-/Reviewvariante für Restore ist unten beschrieben. Fehler erhalten Fokus; sichere Abbruchaktion zuerst auf der Widerrufsvorschau.
 
 ## Dataset navigation
 
@@ -51,11 +51,11 @@ Aufnahme/Rotation erfolgen weiterhin lokal, ohne irreführende Browserbuttons. K
 
 ## Navigation and responsive behavior
 
-Titel pro Route, sichtbare Hauptnavigation und aria-current. Verbotene globale Rolle erhält 403-Seite; nicht vorhandenes Objekt 404. Unter 800px Navigation als Zeilen, horizontale Tabellen behalten alle Spalten/Aktionen, Region fokussierbar. Lange IDs umbrechen; keine abgeschnittenen Werte. Skiplink und sichtbarer Fokus. Native vollständige Navigation ohne SPA-Skeleton oder blockierenden Overlay.
+Titel pro Route, sichtbare Hauptnavigation und aria-current. Verbotene globale Rolle erhält 403-Seite; nicht vorhandenes Objekt 404. Fünf Bereiche als Hauptnavigation, Seiten des Bereichs in einer zweiten Zeile, aria-current auf beiden Ebenen; nicht erlaubte Punkte fehlen. Unter 760px liegen die Bereiche als feste Leiste unten und verdecken den Fokus nicht. Horizontale Tabellen behalten alle Spalten/Aktionen, Region fokussierbar. Lange IDs umbrechen; keine abgeschnittenen Werte. Skiplink und sichtbarer Fokus. Native vollständige Navigation ohne SPA-Skeleton oder blockierenden Overlay.
 
 ## Overlays and feedback
 
-Geschäftsvariante Sicherheitswiderruf: eigene Bestätigungsseite, exakte ID und Folgen, Abbrechen vor Gefahrbutton. Keine native Confirmbox, Modals, Toastwarteschlange oder versteckten Tooltips. Störungs-/Recoverybanner bleiben dauerhaft. Wesentliche Hinweise stehen im Text. Kein Draft/Autosave und keine ungespeicherten produktiven Textänderungen.
+Geschäftsvariante Sicherheitswiderruf: eigene Bestätigungsseite, exakte ID und Folgen, Abbrechen vor Gefahrbutton. Keine native Confirmbox, Modals oder Toastwarteschlange. Erklärungen öffnet das gemeinsame Info-i per Zeiger, Tastaturfokus oder Tippen; sein Text ist zugleich der zugängliche Name. Störungs-/Recoverybanner bleiben dauerhaft. Folgen unumkehrbarer Aktionen, Fehler und Sperren stehen im Text. Kein Draft/Autosave und keine ungespeicherten produktiven Textänderungen.
 
 ## Async and resilience
 

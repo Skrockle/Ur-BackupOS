@@ -188,7 +188,7 @@ func TestBrowserEnglishCatalogueCoversAllUIPaths(t *testing.T) {
 }
 
 func TestBrowserPaletteCookieIsAllowlisted(t *testing.T) {
-	for value, want := range map[string]string{"": "slate", "nord": "nord", "tokyo": "tokyo", "evil\"><x": "slate", "NORD": "slate", "slate": "slate"} {
+	for value, want := range map[string]string{"": "kobalt", "tanne": "tanne", "pflaume": "pflaume", "graphit": "graphit", "kobalt": "kobalt", "evil\"><x": "kobalt", "TANNE": "kobalt", "slate": "kobalt", "nord": "kobalt", "tokyo": "kobalt"} {
 		r, _ := http.NewRequest("GET", "/admin/overview", nil)
 		if value != "" {
 			r.AddCookie(&http.Cookie{Name: paletteCookie, Value: value})
@@ -198,9 +198,9 @@ func TestBrowserPaletteCookieIsAllowlisted(t *testing.T) {
 		}
 	}
 	r, _ := http.NewRequest("GET", "/admin/overview", nil)
-	r.AddCookie(&http.Cookie{Name: paletteCookie, Value: "nord"})
-	r.AddCookie(&http.Cookie{Name: paletteCookie, Value: "dracula"})
-	if got := browserPalette(r); got != "slate" {
+	r.AddCookie(&http.Cookie{Name: paletteCookie, Value: "tanne"})
+	r.AddCookie(&http.Cookie{Name: paletteCookie, Value: "pflaume"})
+	if got := browserPalette(r); got != "kobalt" {
 		t.Fatalf("duplicate cookies must fall back, got %q", got)
 	}
 }
