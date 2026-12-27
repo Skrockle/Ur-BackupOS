@@ -59,6 +59,7 @@ type browserMachineView struct {
 
 type browserMachineJob struct {
 	ID, At, Kind, State, StateText, Plan, Target, Cause string
+	Select, RestoreHref                                 string
 	Restored                                            bool
 }
 
@@ -451,6 +452,9 @@ func (b *browserUI) machineDetail(r *http.Request, c state.VaultCaller, v *brows
 			return false
 		}
 		job := v.machineJob(jobs[i], data.restored)
+		if slices.ContainsFunc(b.restorePoints(c, *v, data.jobs), func(p restorePoint) bool { return p.job.ID == job.ID }) {
+			job.RestoreHref = "/admin/restores/new?point=" + url.QueryEscape(job.ID)
+		}
 		view.Job = &job
 	}
 
@@ -494,7 +498,9 @@ func (b *browserUI) machineDetail(r *http.Request, c state.VaultCaller, v *brows
 	}
 	from, to := v.paginate(len(shown), func(page int) string { return link(query.Get("job"), tab, page) })
 	for _, j := range shown[from:to] {
-		view.Rows = append(view.Rows, v.machineJob(j, data.restored))
+		row := v.machineJob(j, data.restored)
+		row.Select = link(j.ID, tab, v.Page)
+		view.Rows = append(view.Rows, row)
 	}
 	v.Title, v.Machine = m.ID, view
 	return true

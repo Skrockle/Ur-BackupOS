@@ -987,5 +987,17 @@
   "Ansicht": "View",
   "noch nie": "never",
   "Ursache": "Cause",
-  "Jedes erfolgreiche Backup steht hier, auch wenn die Aufbewahrung es inzwischen entfernt hat. Ob der Stand noch vorhanden ist, wird vor der Wiederherstellung geprüft.": "Every successful backup is listed here, even if retention has removed it since. Whether the point still exists is checked before a restore."
+  "Jedes erfolgreiche Backup steht hier, auch wenn die Aufbewahrung es inzwischen entfernt hat. Ob der Stand noch vorhanden ist, wird vor der Wiederherstellung geprüft.": "Every successful backup is listed here, even if retention has removed it since. Whether the point still exists is checked before a restore.",
+  "Stand": "Point",
+  "Stand auswählen": "Choose a point",
+  "Dateien": "Files",
+  "Ziel": "Destination",
+  "Noch nicht möglich": "Not possible yet",
+  "Vorhanden": "Present",
+  "Berechtigung": "Permission",
+  "Betriebsart": "Operating mode",
+  "Administrator oder Backup-Operator nötig": "Administrator or backup operator required",
+  "Entsteht beim Einrichten eines Rechners": "Created when a computer is set up",
+  "Backup mit Restoreziel": "Backup with a restore destination",
+  "Kein Backup gehört zu einem Restoreziel Ihres Bereichs": "No backup belongs to a restore destination in your scope"
 }

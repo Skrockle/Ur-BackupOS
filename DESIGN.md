@@ -137,7 +137,7 @@ Gemeinsames Template für alle Seiten, eindeutiger Dokumenttitel. `browser_nav.g
 | Übersicht | Übersicht |
 | Rechner | Rechner, Backuppläne, Jobpools, Aufträge, Agent anbinden |
 | Speicher | Speicher, Pool, Sicherungsziele |
-| Wiederherstellen | Wiederherstellung vorbereiten mit Dateikatalog und Vorschau |
+| Wiederherstellen | Rechner und Stand, Dateien, Ziel, Vorschau |
 | System | Systemleistung, Firewall, Energie, Identitäten, Schlüssel-Metadaten, Sicherheitsnachweise |
 
 Ein Punkt ohne Berechtigung wird nicht angezeigt; ein Bereich ohne erlaubte Seite entfällt, sein Link öffnet sonst die erste erlaubte Seite. Die Anzeige ersetzt keine Rechteprüfung der Seite. Bei nur einer Seite entfällt die zweite Zeile. Vor der Anmeldung gibt es keine Navigation.
@@ -148,6 +148,8 @@ Ein Punkt ohne Berechtigung wird nicht angezeigt; ein Bereich ohne erlaubte Seit
 Darunter stehen Handlungsbedarf, dann aktive und geplante Aufträge. Die Einrichtungsliste erscheint nur, solange ein Schritt offen ist: ohne Rechner zuerst, sonst zuletzt.
 
 **Rechner** (`browser_machines.go`, `machines.html`): Die Kopffläche der Liste trägt Zählfelder als Filter und die Aktionen „Quelle registrieren“ und „Rechner anbinden“. Spalten sind Zustand, 14 Nächte als Streifen, letztes Backup, nächster Lauf, System und Verbindung, sortierbar über die Spaltenköpfe. „Im Pool“ erscheint nur, wenn die Buckets eines Rechners gemessen sind und kein anderer Rechner hineinschreibt. Unter 760px wird jede Zeile zu einem Block mit beschrifteten Werten. Die Detailseite zeigt dieselben Nächte groß; ein Feld wählt den Auftrag darunter. „Jetzt sichern“ steht nur an Plänen, die laufen können. Wiederherstellungspunkte und Verlauf teilen sich eine Tabelle mit 25 Zeilen je Seite.
+
+**Wiederherstellen** (`browser_restores.go`, `restore.html`, `catalog.html`): Der Punkt steht immer in der Navigation, am unteren Rand kurz „Restore“. Die Kopffläche nennt Rechner und Stand und zeigt dessen Nächte; nur eine Nacht mit wiederherstellbarem Stand ist ein Link. Darunter links die Dateien, rechts das Ziel, auf schmalen Geräten untereinander. Neuester Stand und ein einziges Ziel sind vorbelegt. Fehlt eine Voraussetzung, zeigt die Seite statt des Formulars die Liste dessen, was vorhanden ist und was fehlt.
 
 ### Forms and overlays
 

@@ -36,6 +36,7 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 		"overview=/admin/overview",
 		"machines=/admin/sources /admin/sources /admin/plans /admin/jobs",
 		"storage=/admin/targets",
+		"restore=/admin/restores/new",
 		"system=/admin/vaultpage",
 	}, "\n")
 	if got := navSummary(operator); got != want {

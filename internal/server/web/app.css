@@ -46,6 +46,7 @@ main:focus-visible{outline:0}
 .areas a:hover{color:inherit}
 .areas a[aria-current]{color:inherit;border-bottom-color:currentColor}
 .areas svg{display:none;width:22px;height:22px}
+.areas .short{display:none}
 .bar-tools{display:flex;align-items:center;gap:8px;margin-left:auto}
 .bar-tools form{margin:0}
 .bar-tools form button,.display-settings>summary{display:flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid rgb(255 255 255/.45);background:none;color:inherit;font-weight:500;white-space:nowrap;cursor:pointer}
@@ -238,6 +239,20 @@ thead th a:hover,thead th[aria-sort] a{color:var(--color-text)}
 .tabs-info{display:flex;align-items:center;margin-bottom:6px}
 .facts+.point-list{border-top:0}
 
+.section-heading>.button:last-child{margin-left:0}
+tr[aria-current]{box-shadow:inset 3px 0 0 var(--color-primary)}
+tr[aria-current]>td:first-child{padding-left:12px}
+
+/* Restore: point, files and destination */
+.stage-pick label{color:var(--color-field-muted);font-weight:500}
+.stage-pick select{width:auto;min-width:14rem;flex:1 1 auto}
+.stage-pick button{border-color:rgb(255 255 255/.5);background:none;color:inherit}
+.pick{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:var(--space-section) 56px;align-items:start}
+.pick>section+section{position:sticky;top:20px}
+.pick .facts{margin-top:18px}
+.pick .form-facts{margin-top:18px}
+.point[data-state=done]::before{border:0;background:var(--color-primary)}
+
 /* Overview */
 .two-columns{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:var(--space-section) 56px;align-items:start}
 .point-list{padding:0;list-style:none}
@@ -274,9 +289,7 @@ a.metric:hover>span{color:var(--color-text);text-decoration:underline}
 
 /* Forms */
 .workspace-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr));gap:var(--space-section) 56px}
-.workspace-columns.catalog-columns{grid-template-columns:minmax(0,1fr)}
 .configuration,.login,.confirmation,main form>.field{max-width:46rem}
-.catalog-columns .configuration{max-width:none}
 .login form,.confirmation form{margin-top:20px}
 .confirmation h2{margin-bottom:12px}
 .confirmation p{margin-bottom:14px}
@@ -317,7 +330,8 @@ dialog::backdrop{background:rgb(8 9 12/.6)}
 dialog p{margin-top:10px}
 
 @media(max-width:1080px){
-.two-columns{grid-template-columns:minmax(0,1fr)}
+.two-columns,.pick{grid-template-columns:minmax(0,1fr)}
+.pick>section+section{position:static}
 .nights{--nights:21}
 .nights [data-hide=wide]{display:none}
 .brand{margin-right:8px}
@@ -338,7 +352,8 @@ body{padding-bottom:var(--areas-height)}
 .stage .areas :focus-visible{outline-color:var(--color-primary);outline-offset:-3px}
 .areas a:hover{color:var(--color-text)}
 .areas a[aria-current]{color:var(--color-primary);border-top-color:currentColor;font-weight:600}
-.areas svg{display:block}
+.areas svg,.areas .short{display:block}
+.areas .long{display:none}
 .stage h1{padding:14px 0 20px}
 .stage-top{padding:14px 0 18px}
 .figures{gap:10px 26px}
