@@ -1,0 +1,29 @@
+[Unit]
+Description=UrBackupOS network setup (saved address before NetworkManager starts)
+# The confirmed setup lives on the services partition, not in /etc of the
+# running system slot, so it survives an A/B update.
+RequiresMountsFor=/srv/ubos
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=network-pre.target NetworkManager.service
+Wants=network-pre.target
+# A failure does not hold NetworkManager back: it then asks DHCP.
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-network restore
+TimeoutStartSec=30s
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/urbackupos-network /run/NetworkManager/system-connections
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+InaccessiblePaths=-/mnt -/srv/ubos/server -/srv/ubos/keys -/srv/ubos/rescue
+
+[Install]
+WantedBy=multi-user.target

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"net/netip"
@@ -51,4 +53,18 @@ func (cfg Config) AgentEndpoint(now time.Time) (AgentEndpoint, error) {
 		return AgentEndpoint{}, errors.New("server certificate does not match its CA or address")
 	}
 	return AgentEndpoint{ServerCAPEM: trust, URLs: []string{"https://" + addr.String()}}, nil
+}
+
+// certificateFingerprint is the SHA-256 of a certificate file, or empty.
+func certificateFingerprint(path string) string {
+	data, err := updates.ReadLocal(path, 16<<10, false)
+	if err != nil {
+		return ""
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return ""
+	}
+	sum := sha256.Sum256(block.Bytes)
+	return hex.EncodeToString(sum[:])
 }

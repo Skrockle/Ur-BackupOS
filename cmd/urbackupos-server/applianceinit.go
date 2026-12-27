@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -47,44 +46,14 @@ const (
 )
 
 // interfaceAddrs lists the candidate addresses; tests replace it.
-var interfaceAddrs = systemInterfaceAddrs
+var interfaceAddrs = server.SystemAddresses
 
-func systemInterfaceAddrs() ([]netip.Addr, error) {
-	ifaces, err := net.Interfaces()
-	if err != nil {
-		return nil, err
-	}
-	var out []netip.Addr
-	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range addrs {
-			if prefix, err := netip.ParsePrefix(a.String()); err == nil {
-				out = append(out, prefix.Addr().Unmap())
-			}
-		}
-	}
-	return out, nil
-}
-
-// pickListenIP returns the one private IPv4 address of the appliance. No
-// address or several are an error: the operator then names one explicitly.
 func pickListenIP(addrs []netip.Addr) (netip.Addr, error) {
-	var found []netip.Addr
-	for _, a := range addrs {
-		if a.Is4() && a.IsPrivate() {
-			found = append(found, a)
-		}
+	ip, err := server.PickListenAddress(addrs)
+	if err != nil {
+		return ip, fmt.Errorf("%w; pass --listen-ip", err)
 	}
-	if len(found) != 1 {
-		return netip.Addr{}, fmt.Errorf("expected exactly one private IPv4 address, found %d; pass --listen-ip", len(found))
-	}
-	return found[0], nil
+	return ip, nil
 }
 
 type applianceInitReport struct {
@@ -295,6 +264,8 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		PoolMountRoot:          "/mnt/ubos-pool",
 		// Bucket limits through the root helper urbackupos-quota.
 		QuotaSpoolDir: "/var/lib/urbackupos-quota",
+		// Address of the appliance through the root helper urbackupos-network.
+		NetworkSpoolDir: "/var/lib/urbackupos-network",
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),

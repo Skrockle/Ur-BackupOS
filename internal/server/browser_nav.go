@@ -47,6 +47,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"restores", v.CanRestore, v.Text("Wiederherstellen"), "/admin/restores/new"}}},
 		{"system", v.Text("System"), v.Section, []page{
 			{"system", v.CanManage, v.Text("Systemleistung"), "/admin/system"},
+			{"network", v.CanManage, v.Text("Netzwerk"), "/admin/system/network"},
 			{"firewall", v.CanManage, v.Text("Firewall"), "/admin/setup/firewall"},
 			{"energy", v.CanManage, v.Text("Energie"), "/admin/energy"},
 			{"identities", v.CanManage, v.Text("Identitäten"), "/admin/identities"},

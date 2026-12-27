@@ -86,7 +86,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" {
+	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" || cfg.NetworkSpoolDir != "/var/lib/urbackupos-network" {
 		t.Fatalf("pool page not configured: %+v", cfg)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, applianceRecoveryRecipient)); err != nil || !strings.HasPrefix(string(got), "age1") {
@@ -97,7 +97,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if err := os.Chmod(cfg.PoolSpoolDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg.QuotaSpoolDir = cfg.PoolSpoolDir
+	cfg.QuotaSpoolDir, cfg.NetworkSpoolDir = cfg.PoolSpoolDir, cfg.PoolSpoolDir
 	// The vault has its own key, apart from the key of the intermediate CA.
 	vaultKey, err := secrets.ReadRecipient(filepath.Join(dir, "vault-key/recipient.txt"))
 	if err != nil {
