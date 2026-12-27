@@ -130,3 +130,23 @@ func TestServerDirectoriesAreCreatedAfterTheMount(t *testing.T) {
 		t.Error("server unit does not wait for its directories")
 	}
 }
+
+// Without this entry lsblk hides the open pool disks from the server, and the
+// storage page never sees the pool.
+func TestServerUnitMayLookUpOpenPoolDisksButNotReadThem(t *testing.T) {
+	data, err := os.ReadFile("../../deploy/appliance/systemd/urbackupos-server.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unit := string(data)
+	for _, want := range []string{"\nDevicePolicy=closed\n", "\nDeviceAllow=block-device-mapper m\n"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	for _, line := range strings.Split(unit, "\n") {
+		if (strings.HasPrefix(line, "After=") || strings.HasPrefix(line, "Wants=")) && !strings.Contains(line, "modprobe@dm_mod.service") {
+			t.Errorf("the device name is unknown before its module is loaded: %s", line)
+		}
+	}
+}
