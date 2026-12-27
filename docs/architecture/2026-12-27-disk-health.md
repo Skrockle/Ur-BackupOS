@@ -36,5 +36,5 @@
 
 - Tests: Antworten von ATA, SAS und NVMe, ausfallende, abgenutzte und stumme Platten, unsinnige Werte, ruhende Platte, veralteter Status, Rechte, einmalige Meldung je Zustand.
 - Browserprobe: 360 bis 1440 px, vier Farben, hell und dunkel.
-- qemu: QEMU_NACHWEIS
+- qemu: Systemplatte und zwei Datenplatten an SATA zeigten Urteil, Temperatur, Betriebsstunden und Sektoren, eine Platte an SCSI „Keine SMART-Werte“. Der zweite Lauf kam nach 30 Minuten von selbst. Der Leser kam mit seinen eingeschränkten Rechten aus, `smartd` war gesperrt. Nicht in qemu geprüft: NVMe und SAS, eine ruhende und eine ausfallende Platte.
 - Offen: Prüfung mit echten Platten. qemu ahmt nur wenige Werte nach.
