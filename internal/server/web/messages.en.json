@@ -1229,5 +1229,6 @@
   "Konfiguration: zurückspielen": "Configuration: restore",
   "Konfiguration: zurückgespielt": "Configuration: restored",
   "Konfiguration: nicht zurückgespielt": "Configuration: not restored",
-  "Konfiguration: Rechner freigegeben": "Configuration: computers released"
+  "Konfiguration: Rechner freigegeben": "Configuration: computers released",
+  "Wiederherstellungsordner nicht wiedererkannt": "Restore folder not recognized"
 }

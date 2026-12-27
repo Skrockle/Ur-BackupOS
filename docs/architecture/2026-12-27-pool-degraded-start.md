@@ -83,3 +83,5 @@ Für die Warnung schreibt `pool-open` vor dem Öffnen der ersten Platte die öff
 
 - `/run/urbackupos-pool` gehört root (0755), `slots.json` ebenso (0644). Der Dienstbenutzer liest sie in der Sandbox des Servers, Schreiben wird abgelehnt. Keine SELinux-Ablehnung an Liste oder Platten.
 - Erst dieser Lauf zeigte: `DevicePolicy=closed` der Server-Unit verbarg geöffnete Platten, die Seite nannte einen laufenden Speicher „gestoppt“. Behoben mit `DeviceAllow=block-device-mapper m` (#164). Gegenprobe in derselben Sandbox, als Dienstbenutzer und als root: `/dev/dm-0` lesen und zum Schreiben öffnen abgelehnt, auch über einen selbst angelegten Geräteknoten.
+
+Die Pläne der Rechner überstehen eine geänderte Plattenreihenfolge seit [Verzeichnisse wiedererkennen](2026-12-27-directory-identity.md).

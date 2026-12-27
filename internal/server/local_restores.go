@@ -74,6 +74,9 @@ func configureLocalRestores(cfg Config, c LocalJobs, witness *auditnet.Client, r
 		}
 		seen[key] = true
 		registry, err := restorebinding.Open(d.Registry, protected)
+		if errors.Is(err, restorebinding.ErrRoot) {
+			return errors.Join(reject, err)
+		}
 		if err != nil {
 			return reject
 		}

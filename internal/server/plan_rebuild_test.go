@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/load"
+	"ur-backupos/internal/privatefs"
 	native "ur-backupos/internal/restic"
 	"ur-backupos/internal/state"
 )
@@ -87,6 +88,49 @@ func TestRebuiltPlanOpensAgain(t *testing.T) {
 	s := f.reopen(t)
 	if ids := planIDs(s); len(ids) != 1 || len(s.blocked) != 0 || s.jobs.restoreDestinations[0].ID() != "restore-a" {
 		t.Fatal(ids, s.blocked)
+	}
+}
+
+// A rebuilt plan must survive the next change of the disk order as well: its
+// new restore folder is recognized by the file system, not the device number.
+func TestRebuiltPlanKnowsItsNewRestoreFolder(t *testing.T) {
+	f := newPlanFixture(t, "a", "b")
+	f.create(t, "a")
+	f.create(t, "b")
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	p := newDisk(t, f, "a")
+	newDisk(t, f, "b")
+	for _, plan := range []string{"a", "b"} {
+		if _, err := f.rebuild(plan); err != nil {
+			t.Fatal(plan, err)
+		}
+	}
+	root, err := os.Open(p.target())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin, err := privatefs.PinDirectory(root)
+	root.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pin.Stable != "" {
+		found := false
+		for _, data := range contents(t, p.destinations()) {
+			found = found || strings.Contains(data, `"stable_identity":"`+pin.Stable+`"`)
+		}
+		if !found {
+			t.Fatal("rebuilt restore folder known by its device number only")
+		}
+	}
+	if err := errors.Join(os.Rename(p.target(), p.target()+"-old"), os.Mkdir(p.target(), 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	s := f.reopen(t)
+	if !reflect.DeepEqual(planIDs(s), []string{"b"}) || !reflect.DeepEqual(s.blocked, []BlockedPlan{{"a", PlanDirectory}}) {
+		t.Fatal("other restore folder accepted after a rebuild", planIDs(s), s.blocked)
 	}
 }
 

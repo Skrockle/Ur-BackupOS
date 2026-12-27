@@ -26,9 +26,7 @@ func TestEndedRestoreJournalIsNarrow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s.TargetIdentity, err = restoreBoxIdentity(box); err != nil {
-			t.Fatal(err)
-		}
+		s.TargetIdentity = box.Identity()
 		box.Close()
 		return journal, b, s
 	}
