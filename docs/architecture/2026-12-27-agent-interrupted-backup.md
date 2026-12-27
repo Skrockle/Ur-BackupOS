@@ -88,5 +88,13 @@ Berührte festgeschriebene Regeln:
 
 - Vorher rot: `TestInterruptedAgentBackupIsReleasedForANewAttempt`, `TestEndedAgentBackupIsCheckedAfterAServerRestart`.
 - `TestInterruptedAgentBackupTakesThreeAttempts`, `TestReportedEndIsReleasedOnlyAfterTheCheck`, `TestRepositoryIsOpenOnlyForTheCurrentExecution` (alte Ausführung neben der neuen, laufende Anfrage hält die Freigabe auf), `TestReportedFailureAndSilenceEndTheRun`, `TestSilenceAfterTheReportedEndKeepsTheClaimForTheCheck`, `TestIncompleteBackupIsRepeatedOnlyWhenShutOut`, `TestBackendsServeOnlyTheAdmittedExecution`, `TestLostTerminalReportIsRepeatedWhileStillOffered`, `TestReportedEndClosesTheAccessBeforeTheCheck`, `TestSharedLocksEndWithTheClosedAccess`.
-LABOR
+- Labor (qemu, Appliance-Image mit SELinux im Modus Enforcing, zweiter Rechner mit echtem Agenten, 900 MB Zufallsdaten, Platten gedrosselt), 27. Dezember 2026:
+
+| Unterbrechung | Ergebnis |
+| --- | --- |
+| Appliance hart aus, etwa zwei Minuten nach Beginn | nach dem Start „Abgleich erforderlich“, dann von selbst zweiter Versuch mit neuer Ausführung. Die Abschlussprüfung hing zuerst an liegengebliebenen Sperren; mit geschlossenem Zugang als Beleg war der Auftrag 43 s nach dem Serverstart erfolgreich, vier alte Sperren lagen noch da |
+| Rechner dreimal hart aus | jedes Mal neuer Versuch nach der Rückkehr, nach dem dritten „Fehlgeschlagen“, kein vierter, nie „Erfolgreich“ |
+| Rechner eingefroren, nach der Freigabe aufgeweckt | nach fünf Minuten Schweigen freigegeben, zweiter Versuch mit neuer Ausführung. Er scheiterte nach 15 Minuten, siehe unten; der dritte war erfolgreich |
+
+- Der zweite Versuch nach dem Einfrieren scheiterte am vollen Speicherlimit von 2 GB, das im Labor gesetzt war. Der Server meldet restic dafür nur „nicht erreichbar“ (502), restic wiederholt deshalb 15 Minuten lang. Nach dem Anheben des Limits lief derselbe dritte Versuch durch. Ein volles Limit verbraucht also alle drei Versuche und wird nicht als Ursache angezeigt; das ist offen.
 - Keine Betriebsfreigabe.
