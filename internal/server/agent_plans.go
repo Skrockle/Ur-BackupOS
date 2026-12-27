@@ -55,7 +55,7 @@ const (
 	planLease    = 30 * time.Second
 	planMaxRun   = 24 * time.Hour
 	planVerify   = time.Hour
-	planRecovery = time.Minute
+	planRecovery = 5 * time.Minute // all plans together, the limit of the runner
 	// planPresence is far above the poll interval of a set-up computer.
 	planPresence = 5 * time.Minute
 )
