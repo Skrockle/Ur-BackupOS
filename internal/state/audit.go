@@ -108,7 +108,13 @@ func (s *Store) AuditStatus(ctx context.Context) (out AuditInfo, err error) {
 			return e
 		}
 		var pending int
-		if tx.QueryRowContext(ctx, "SELECT coalesce((SELECT max(seq) FROM vault_events),0),coalesce((SELECT max(seq) FROM identity_events),0),(SELECT count(*) FROM audit_pending),(SELECT count(*) FROM vault_events),(SELECT count(*) FROM identity_events),(SELECT count(*) FROM audit_receipts)").Scan(&out.VaultLocal, &out.IdentityLocal, &pending, &out.VaultEventsUsed, &out.IdentityEventsUsed, &out.AuditReceiptsUsed) != nil {
+		if tx.QueryRowContext(ctx, "SELECT coalesce((SELECT max(seq) FROM vault_events),0),coalesce((SELECT max(seq) FROM identity_events),0),(SELECT count(*) FROM audit_pending),(SELECT count(*) FROM audit_receipts)").Scan(&out.VaultLocal, &out.IdentityLocal, &pending, &out.AuditReceiptsUsed) != nil {
+			return errAudit
+		}
+		if out.VaultEventsUsed, e = ledgerUsed(ctx, tx, "vault_events"); e != nil {
+			return errAudit
+		}
+		if out.IdentityEventsUsed, e = ledgerUsed(ctx, tx, "identity_events"); e != nil {
 			return errAudit
 		}
 		out.PublicationPending = pending != 0

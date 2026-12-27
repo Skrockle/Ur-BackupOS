@@ -120,7 +120,7 @@ func runVault(ctx context.Context, args []string, out io.Writer) (result error) 
 	case "vault-list":
 		response, err = store.ListVault(ctx, owner)
 	case "vault-audit":
-		response, err = store.VaultAudit(ctx, owner)
+		response, err = store.VaultAuditAll(ctx, owner)
 	case "vault-export":
 		err = store.ExportVaultRecovery(ctx, owner, identity, recipient, stage, destination)
 		response = struct {

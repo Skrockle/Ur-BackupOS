@@ -9,11 +9,10 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 24
+const SchemaVersion = 25
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
-const maxDatabaseBytes = 64 << 20
 
 // No secrets or executable configuration belongs in this initial metadata schema.
 var tablesV1 = map[string]string{
@@ -302,7 +301,7 @@ var tablesV24 = func() map[string]string {
 	r["job_failures"] = strings.Replace(jobFailureTable, "'canceled','other'", "'canceled','other','quota'", 1)
 	return r
 }()
-var tables = tablesV24
+var tables = tablesV25
 
 // migrateQuotaCauseTx rebuilds the closed list of causes. Existing causes stay
 // as they are; none is reinterpreted.
@@ -514,6 +513,11 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 	if err = migrateAuditTx(ctx, tx, ""); err != nil {
 		return err
 	}
+	for _, name := range ledgerAdditions {
+		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
+			return err
+		}
+	}
 	for _, query := range []string{fmt.Sprintf("PRAGMA application_id=%d", applicationID), fmt.Sprintf("PRAGMA user_version=%d", schemaVersion)} {
 		if _, err = tx.ExecContext(ctx, query); err != nil {
 			return err
@@ -531,7 +535,16 @@ type schemaReader interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
+// validateVersion checks the schema and every record.
 func validateVersion(ctx context.Context, db schemaReader, expected int) error {
+	if err := validateDefinition(ctx, db, expected); err != nil {
+		return err
+	}
+	return validateContents(ctx, db, expected)
+}
+
+// validateDefinition checks version and tables without reading the records.
+func validateDefinition(ctx context.Context, db schemaReader, expected int) error {
 	definitions := tables
 	if expected == 1 {
 		definitions = tablesV1
@@ -579,6 +592,8 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		definitions = tablesV22
 	} else if expected == 23 {
 		definitions = tablesV23
+	} else if expected == 24 {
+		definitions = tablesV24
 	}
 	var app, version int
 	var pageSize int
@@ -604,7 +619,7 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 		if err = rows.Scan(&kind, &name, &definition); err != nil {
 			break
 		}
-		if kind != "table" || definitions[name] == "" || strings.Join(strings.Fields(definition), " ") != strings.Join(strings.Fields(definitions[name]), " ") {
+		if definitions[name] == "" || kind != schemaKind(definitions[name]) || strings.Join(strings.Fields(definition), " ") != strings.Join(strings.Fields(definitions[name]), " ") {
 			err = errors.New("unrecognized state schema")
 			break
 		}
@@ -621,23 +636,31 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	if seen != len(definitions) {
 		return errors.New("incomplete state schema")
 	}
+	return nil
+}
+
+func validateContents(ctx context.Context, db schemaReader, expected int) error {
 	var integrity string
-	if err = db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&integrity); err != nil || integrity != "ok" {
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check(1)").Scan(&integrity); err != nil || integrity != "ok" {
 		return errors.New("state integrity check failed")
 	}
-	rows, err = db.QueryContext(ctx, "PRAGMA foreign_key_check")
+	rows, err := db.QueryContext(ctx, "PRAGMA foreign_key_check")
 	if err != nil {
 		return err
 	}
 	hasViolation := rows.Next()
-	rowErr = rows.Err()
+	rowErr := rows.Err()
 	rows.Close()
 	if hasViolation || rowErr != nil {
 		return errors.New("state references invalid")
 	}
 	for _, name := range []string{"sources", "targets", "policies", "jobs"} {
 		var count int
-		if err = db.QueryRowContext(ctx, "SELECT count(*) FROM "+name).Scan(&count); err != nil || count > maxObjects {
+		limit := maxObjects
+		if name == "jobs" {
+			limit = maxJobs
+		}
+		if err = db.QueryRowContext(ctx, "SELECT count(*) FROM "+name).Scan(&count); err != nil || count > limit {
 			return errors.New("state object limit exceeded")
 		}
 	}
@@ -693,6 +716,11 @@ func validateVersion(ctx context.Context, db schemaReader, expected int) error {
 	}
 	if expected >= 21 {
 		if err = validateConsoleAccounts(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 25 {
+		if err := validateDenialGroups(ctx, db); err != nil {
 			return err
 		}
 	}

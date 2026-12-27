@@ -135,7 +135,7 @@ func runIdentity(ctx context.Context, args []string, out io.Writer) (result erro
 			Revoked bool `json:"revoked"`
 		}{true})
 	}
-	audit, err := store.IdentityAudit(ctx)
+	audit, err := store.IdentityAuditAll(ctx)
 	if err != nil {
 		return err
 	}

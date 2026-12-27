@@ -39,7 +39,7 @@ func newLab(t *testing.T, ready bool) *lab {
 	l := &lab{busy: "inactive", answer: rescued{Password: "aaaaa-bbbbb-ccccc-ddddd", Administrators: []string{"admin"}}, addrs: []netip.Addr{netip.MustParseAddr("192.168.1.5")}}
 	l.key, _ = secrets.ReadIdentity(filepath.Join(identity, "identity.txt"))
 	recipient, _ := os.ReadFile(filepath.Join(identity, "recipient.txt"))
-	f := files{recipient: filepath.Join(dir, "recipient.txt"), config: filepath.Join(dir, "server.json"), serverDir: dir, notice: filepath.Join(dir, "notice"), setup: filepath.Join(dir, "setup.env"), hostname: filepath.Join(dir, "hostname")}
+	f := files{recipient: filepath.Join(dir, "recipient.txt"), config: filepath.Join(dir, "server.json"), serverDir: dir, notice: filepath.Join(dir, "notice"), setup: filepath.Join(dir, "setup.env"), hostname: filepath.Join(dir, "hostname"), full: filepath.Join(dir, "ledger-full")}
 	write := func(path, text string) {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -183,5 +183,18 @@ func TestNoticeOfTheFirstStartCanBeCleared(t *testing.T) {
 	screen := l.types("5", "1")
 	if _, after, _ := strings.Cut(screen, "Cleared"); strings.Contains(after, "GEHEIM") || strings.Count(screen, "GEHEIM") != 1 {
 		t.Fatal(screen)
+	}
+}
+
+func TestScreenNamesAFullLog(t *testing.T) {
+	l := newLab(t, true)
+	if strings.Contains(l.types(""), "LOG FULL") {
+		t.Fatal("shown without reason")
+	}
+	if err := os.WriteFile(l.m.files.full, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(l.types(""), "LOG FULL") {
+		t.Fatal("reason hidden")
 	}
 }

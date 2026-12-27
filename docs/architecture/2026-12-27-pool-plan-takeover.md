@@ -64,9 +64,8 @@ Zwei Sicherungen gleichzeitig, daneben eine Wiederherstellung, höchstens acht P
 7. Alternativen: `server.json` umschreiben, im Betrieb nachladen und eine gemeinsame Restore-Laufzeit, alle in der Vorlage verworfen.
 8. Restrisiken:
    - **Rechner fällt während einer Sicherung endgültig aus**: Er belegt seinen Platz bis zu 24 Stunden; so lange wartet auch eine Übernahme, und währenddessen startet kein anderer Auftrag. Danach bleibt der Auftrag nach der bestehenden Regel der [Vergabe](2026-12-03-agent-dispatch-owner.md) auf Dauer ungeklärt und sperrt weitere Sicherungen und Wiederherstellungen dieses Rechners. Einen Weg, ihn aufzulösen, gibt es bisher nur für Wiederherstellungen. Das muss vor dem Dauerbetrieb gelöst sein und ist ein eigenes Arbeitspaket.
-   - Der Zustand nimmt insgesamt höchstens 4096 Vergaben an Rechner auf, bei acht täglichen Sicherungen gut 500 Tage. Danach startet keine Sicherung mehr.
+   - Zustand und Runner nahmen höchstens 4096 Aufträge auf; [seit Schema 25](2026-12-27-ledger-limits.md) reichen sie zehn Jahre.
    - Eine neue restic-Version macht bestehende Restore-Laufzeiten unbrauchbar. Vor dem ersten solchen Update muss ein geprüfter Übergang stehen.
-   - Der Runner prüft beim Start höchstens 4096 Aufträge. Danach startet kein Auftrag mehr.
    - Bestehende Appliances haben kein Feld `agent_plans` und behalten ihr bisheriges Verhalten.
    - Das Restoreziel liegt im kleinen Dienstbereich; eine Platzprüfung fehlt.
    - Der Start der Programme aus `/srv/ubos` ist unter SELinux nicht geprüft. Keine Betriebsfreigabe.

@@ -75,7 +75,7 @@ func allVaultVersions(ctx context.Context, db schemaReader) ([]VaultSecret, erro
 }
 
 func (s *Store) ExportVaultRecovery(ctx context.Context, c VaultCaller, identityFile, recipientFile, stage, destination string) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	exportID := randomID()
 	var identity, recipient string
@@ -202,7 +202,7 @@ func parseVaultArchive(plain []byte) (map[string][]byte, error) {
 // versions on new paths and commits recovery_pending BEFORE state.db is named.
 // No command clears that gate without the later external revocation workflow.
 func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, keyOut string) error {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	if ctx.Err() != nil {
 		return errVaultRecovery
@@ -374,6 +374,11 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 			return errVaultRecovery
 		}
 	}
+	if manifest.Schema <= 24 {
+		if err = migrateLedgersTx(ctx, tx); err != nil {
+			return errVaultRecovery
+		}
+	}
 	result, err := tx.ExecContext(ctx, "UPDATE vault_config SET recovery_pending=1 WHERE id=1")
 	if err != nil {
 		return errVaultRecovery
@@ -388,11 +393,9 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 	if strictjson.Decode(contents["manifest.json"], &manifest) != nil {
 		return errVaultRecovery
 	}
-	var events int
-	if tx.QueryRowContext(ctx, "SELECT count(*) FROM vault_events").Scan(&events) != nil {
+	if room := vaultRoom(ctx, tx, "recovery.staged", 1); room != nil && room != ErrLedgerFull {
 		return errVaultRecovery
-	}
-	if events < maxVaultEvents {
+	} else if room == nil {
 		if err = vaultEvent(ctx, tx, "local-admin", manifest.ExportID, "", "recovery.staged", true, time.Now().UTC()); err != nil {
 			return errVaultRecovery
 		}
