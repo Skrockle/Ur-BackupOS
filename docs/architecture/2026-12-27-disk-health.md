@@ -9,7 +9,7 @@
 ## Optionen und Entscheidung
 
 1. SMART in Go selbst sprechen. Das wäre eine zweite Umsetzung für ATA, SAS und NVMe samt Sonderfällen je Hersteller. Verworfen.
-2. `smartd` als dauernder Dienst. Er meldet per Mail am System vorbei und bräuchte eine zweite Konfiguration. Verworfen; der Dienst bleibt aus.
+2. `smartd` als dauernder Dienst. Er meldet per Mail am System vorbei und bräuchte eine zweite Konfiguration. Verworfen; der Dienst ist im Image gesperrt, weil Rocky ihn sonst beim ersten Start einschaltet.
 3. **Gewählt:** `smartctl` aus Rocky BaseOS (smartmontools 7.4-9.el10), aufgerufen von einem eigenen Root-Helfer `urbackupos-disks`, eine Minute nach dem Start und dann alle 30 Minuten.
 
 - **Herkunft:** `smartmontools` und das vom Paket verlangte `smartmontools-selinux` kommen aus dem signierten Paketverzeichnis von Rocky BaseOS. Sie stehen mit SHA-256 in der Paketliste des Images. Die übrigen Pakete behalten ihre Fassung.
