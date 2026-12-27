@@ -35,6 +35,11 @@ type Binding struct {
 	// owner and destinations. SourcePath is the native restore prefix
 	// (<snapshot>:<path>), not a local worker root.
 	RestoreOnly bool `json:"restore_only,omitempty"`
+	// ServiceOwner lets restored files of another computer belong to the
+	// service user. Only a restore-only binding may ask for it, and the pinned
+	// launcher must know it: the runtime manifest fixes both together.
+	// The completion check of the same plan reads its points by the same rule.
+	ServiceOwner bool `json:"service_owner,omitempty"`
 	// S3 repository binding (RepositoryKind "s3"): the pinned TLS endpoint,
 	// the per-source append-only bucket and the repository prefix inside it.
 	// The repository format stays pinned by NativeRepositoryID and the
@@ -294,6 +299,9 @@ func validateConfig(ctx context.Context, c Config, create bool) (runtimeManifest
 		// backend is not qualified for restores) and must not carry a source
 		// profile. Its SourcePath is the native restore prefix of the client
 		// source, never a local worker root.
+		if b.ServiceOwner && !b.RestoreOnly {
+			return runtimeManifest{}, ErrUnavailable
+		}
 		if b.RestoreOnly && (restRepository(b) || !c.RestoreTargets || !c.RestoreJobs || c.SourceProcess == nil || b.SourceProfileDirectory != "" || b.SourceProfileSHA256 != "") {
 			return runtimeManifest{}, ErrUnavailable
 		}

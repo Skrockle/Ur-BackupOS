@@ -331,3 +331,86 @@ func TestRouterLeavesAgentBackupsToTheirOwner(t *testing.T) {
 		t.Fatal("unfinished restore without its owner accepted")
 	}
 }
+
+// An execution without a result closes its own plan; the other plan runs.
+func TestRunnerRouterFencesOnlyTheReportedPlan(t *testing.T) {
+	s, _ := store(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for _, err := range []error{
+		s.CreateSource(ctx, state.Source{ID: "source-second", Kind: "linux"}),
+		s.CreateTarget(ctx, state.Target{ID: "target-second", Kind: "local"}),
+		s.CreatePolicy(ctx, state.Policy{ID: "second", SourceID: "source-second", TargetID: "target-second"}),
+		s.Enqueue(ctx, state.Job{ID: "job-second", PolicyID: "second"}),
+	} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, b := probe("policy"), probe("second")
+	a.recoverFn = func(context.Context) error { return ErrPlanFenced }
+	router, err := NewRouter(a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executed := make(chan struct{})
+	runCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	runner := Runner{Store: s, Adapter: &watchedRouter{router, executed}, Workers: 1, OperationTimeout: time.Second}
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(runCtx) }()
+	select {
+	case <-executed:
+	case err := <-done:
+		t.Fatal("other plan blocked", err)
+	}
+	stop()
+	<-done
+	if a.inspections != 0 || a.executions != 0 {
+		t.Fatal("fenced plan was used")
+	}
+	inventory, err := s.Inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range inventory {
+		if c.PolicyID == "policy" && (c.Attempt != 0 || c.State != "queued") {
+			t.Fatal("fenced plan claimed", c.State)
+		}
+	}
+	if _, err := router.Inspect(ctx, routedClaim("j", "policy", "running")); err == nil {
+		t.Fatal("fenced plan inspected")
+	}
+}
+
+type watchedRouter struct {
+	*Router
+	executed chan struct{}
+}
+
+func (w *watchedRouter) Execute(ctx context.Context, c state.Claim) error {
+	err := w.Router.Execute(ctx, c)
+	select {
+	case <-w.executed:
+	default:
+		close(w.executed)
+	}
+	return err
+}
+
+func TestRouterWithEveryPlanFencedStaysClosed(t *testing.T) {
+	a := probe("a")
+	a.recoverFn = func(context.Context) error { return ErrPlanFenced }
+	r, _ := NewRouter(a)
+	if r.Recover(context.Background(), nil) == nil {
+		t.Fatal("router without a usable plan opened")
+	}
+	// A second child with a real conflict still closes everything.
+	a, b, c := probe("a"), probe("b"), probe("c")
+	a.recoverFn = func(context.Context) error { return ErrPlanFenced }
+	c.recoverFn = func(context.Context) error { return errors.New("unknown native operation") }
+	r, _ = NewRouter(a, b, c)
+	if r.Recover(context.Background(), nil) == nil || r.Execute(context.Background(), routedClaim("j", "b", "running")) == nil {
+		t.Fatal("conflict confined to one plan")
+	}
+}

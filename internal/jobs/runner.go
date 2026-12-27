@@ -29,6 +29,12 @@ type Adapter interface {
 // ScopedAdapter advertises finite executor capabilities, not user permissions.
 type ScopedAdapter interface{ ClaimScope() state.ClaimScope }
 
+// ErrPlanFenced is the only recovery error that a Router confines to the
+// policies of the reporting adapter. The adapter has completed its whole
+// inventory, every record belongs to it, and at least one execution has
+// verifiably ended without a complete result. Any other error keeps all closed.
+var ErrPlanFenced = errors.New("execution without a result; its plan stays blocked")
+
 // ErrAdapterFenced requires a fresh owner before any further native work.
 var ErrAdapterFenced = errors.New("adapter owner fenced; restart and independent recovery required")
 
@@ -129,6 +135,15 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	if err = ctx.Err(); err != nil {
 		return err
+	}
+	if scoped, ok := r.Adapter.(ScopedAdapter); ok {
+		// Recovery may have fenced plans; their jobs must not be claimed.
+		scope := scoped.ClaimScope()
+		if err = scope.Validate(); err != nil {
+			return err
+		}
+		scope = scope.Clone()
+		r.scope = &scope
 	}
 	if err = r.Store.PlanDue(ctx, time.Now().UTC()); err != nil {
 		return err

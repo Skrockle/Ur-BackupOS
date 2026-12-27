@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"ur-backupos/internal/state"
@@ -21,6 +22,7 @@ type Router struct {
 	kinds    map[string]bool
 	scope    state.ClaimScope
 	agent    map[string]bool // policies whose backups another owner executes
+	fenced   map[int]bool    // children with an execution without a result
 	phase    atomic.Uint32   // 0: new, 1: recovery started/failed, 2: all recovered
 }
 
@@ -121,12 +123,23 @@ func (r *Router) AgentPolicies(ids ...string) {
 	}
 }
 
+// ClaimScope omits the policies of fenced children once recovery is complete.
 func (r *Router) ClaimScope() state.ClaimScope {
-	return r.scope.Clone()
+	scope := r.scope.Clone()
+	if r.phase.Load() != 2 || len(r.fenced) == 0 {
+		return scope
+	}
+	fenced := func(id string) bool { return r.fenced[r.policies[id]] }
+	scope.PolicyIDs = slices.DeleteFunc(scope.PolicyIDs, fenced)
+	scope.RestoreOnly = slices.DeleteFunc(scope.RestoreOnly, fenced)
+	scope.Restores = slices.DeleteFunc(scope.Restores, func(c state.RestoreClaimCapability) bool { return fenced(c.PolicyID) })
+	scope.Catalogs = slices.DeleteFunc(scope.Catalogs, func(c state.CatalogClaimCapability) bool { return fenced(c.PolicyID) })
+	return scope
 }
 
 // Recover can run once. A partial failure cannot be retried on the same router;
 // already recovered children must not be mistaken for a globally safe inventory.
+// A child that returns ErrPlanFenced keeps only its own policies closed.
 func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 	if !r.phase.CompareAndSwap(0, 1) || len(inventory) > 4096 {
 		return ErrRouting
@@ -135,6 +148,7 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 		return err
 	}
 	batches := make([][]state.Claim, len(r.children))
+	fenced := map[int]bool{}
 	seen := make(map[string]bool, len(inventory))
 	for _, c := range inventory {
 		if seen[c.ID] {
@@ -157,13 +171,19 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := child.Recover(ctx, batches[i]); err != nil {
+		if err := child.Recover(ctx, batches[i]); err == ErrPlanFenced {
+			fenced[i] = true
+		} else if err != nil {
 			return ErrRouting
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if len(fenced) == len(r.children) {
+		return ErrRouting
+	}
+	r.fenced = fenced
 	r.phase.Store(2)
 	return nil
 }
@@ -176,7 +196,7 @@ func (r *Router) child(ctx context.Context, c state.Claim) (Adapter, error) {
 		return nil, ErrRouting
 	}
 	i, ok := r.policies[c.PolicyID]
-	if !ok || !r.kinds[c.Kind] {
+	if !ok || !r.kinds[c.Kind] || r.fenced[i] {
 		return nil, ErrRouting
 	}
 	return r.children[i], nil

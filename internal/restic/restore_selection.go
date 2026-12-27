@@ -35,7 +35,7 @@ func selectRestoreCatalog(ctx context.Context, c *restoreCatalog, paths []string
 			parents[parent] = true
 		}
 	}
-	selected := &restoreCatalog{Root: c.Root, Entries: make(map[string]nativeTreeNode), Trees: c.Trees}
+	selected := &restoreCatalog{Root: c.Root, Entries: make(map[string]nativeTreeNode), Trees: c.Trees, ServiceOwner: c.ServiceOwner}
 	for name, node := range c.Entries {
 		if ctx.Err() != nil {
 			return nil, ErrUnavailable
@@ -49,11 +49,24 @@ func selectRestoreCatalog(ctx context.Context, c *restoreCatalog, paths []string
 		}
 		if include {
 			selected.Entries[name] = node
+			if bits := c.Special[name]; bits != 0 {
+				selected.addSpecial(name, bits)
+			}
 			if node.Type == "file" {
 				selected.Files++
 				selected.Bytes += node.Size
 			}
 		}
 	}
+	if bits := c.Special["."]; bits != 0 {
+		selected.addSpecial(".", bits)
+	}
 	return selected, nil
+}
+
+func (c *restoreCatalog) addSpecial(name string, bits uint32) {
+	if c.Special == nil {
+		c.Special = map[string]uint32{}
+	}
+	c.Special[name] = bits
 }

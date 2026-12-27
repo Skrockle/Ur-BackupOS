@@ -18,6 +18,10 @@ type RestoreReceipt struct {
 	Bytes              uint64    `json:"bytes"`
 	VerificationMillis int64     `json:"verification_millis"`
 	RestoreMillis      *int64    `json:"restore_millis,omitempty"`
+	// ServiceOwner: the restored files belong to the service user.
+	ServiceOwner  bool `json:"service_owner,omitempty"`
+	OwnersChanged int  `json:"owners_changed,omitempty"`
+	ModesCleared  int  `json:"modes_cleared,omitempty"`
 }
 type RestoreView struct {
 	ID            string          `json:"id"`
@@ -32,7 +36,7 @@ func projectRestoreReceipt(p restoreEvidence) *RestoreReceipt {
 	if p.completion == nil {
 		return nil
 	}
-	receipt := &RestoreReceipt{SourceTime: p.completion.SourceTime.UTC(), CheckedAt: p.verification.CheckedAt.UTC(), Entries: p.check.Entries, Files: p.check.Files, Bytes: p.check.Bytes, VerificationMillis: p.verification.VerificationMillis}
+	receipt := &RestoreReceipt{SourceTime: p.completion.SourceTime.UTC(), CheckedAt: p.verification.CheckedAt.UTC(), Entries: p.check.Entries, Files: p.check.Files, Bytes: p.check.Bytes, VerificationMillis: p.verification.VerificationMillis, ServiceOwner: p.completion.ServiceOwner, OwnersChanged: p.completion.OwnersChanged, ModesCleared: p.completion.ModesCleared}
 	if p.completion.Format == 2 {
 		millis := p.completion.RestoreMillis
 		receipt.RestoreMillis = &millis

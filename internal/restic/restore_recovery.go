@@ -115,7 +115,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim) (proof res
 			return proof, nil, ErrUncertain
 		}
 		done, err := decodeRestoreCompletion(raw, start, process, root, check, verification)
-		if err != nil || done.SnapshotID != request.PointReference || done.SnapshotDigest != digest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
+		if err != nil || done.ServiceOwner != plan.ServiceOwner || done.SnapshotID != request.PointReference || done.SnapshotDigest != digest || !a.knownRestoreCompletionUnchanged(c.ExecutionID, done) {
 			return proof, nil, ErrUncertain
 		}
 		proof.completion = &done
@@ -188,6 +188,7 @@ func restoreBoxIdentity(box *restoretarget.Box) (string, error) {
 func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]state.Claim) (map[string]restoreEvidence, error) {
 	accepted := map[string]restoreEvidence{}
 	observed := map[string]string{}
+	fenced := false
 	entries, err := boundedEntries(a.config.RuntimeDirectory, maxOperations+8)
 	if err != nil {
 		return nil, err
@@ -210,7 +211,15 @@ func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]st
 		}
 		proof, e, err := a.restoreEvidence(ctx, c)
 		if err != nil {
-			return nil, err
+			destination, ended := a.endedRestorePrefix(ctx, c)
+			if !ended {
+				return nil, err
+			}
+			// Belongs to this runtime and has ended, but has no result. The
+			// rest of the inventory still has to be complete.
+			observed[execution] = destination.ID()
+			fenced = true
+			continue
 		}
 		e.Close()
 		observed[execution] = proof.destination.ID()
@@ -255,8 +264,87 @@ func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]st
 			}
 		}
 	}
+	if fenced {
+		return nil, jobs.ErrPlanFenced
+	}
 	return accepted, nil
 }
+
+// endedRestorePrefix reports an active execution of this runtime whose process
+// has verifiably ended and whose check then stopped. Every record written so
+// far must be valid and bound to it, the box must be the reserved one, and
+// nothing else may lie in the journal. It is no result and permits no retry.
+// Without a receipt of the ended process, or with all records present and yet
+// no accepted evidence, the case is a contradiction, not a prefix.
+func (a *Adapter) endedRestorePrefix(ctx context.Context, c state.Claim) (restorebinding.Binding, bool) {
+	var none restorebinding.Binding
+	if c.State != "running" && c.State != "reconciling" {
+		return none, false
+	}
+	request, destination, err := a.restoreDestination(ctx, c)
+	if err != nil || c.Reference != "" || !nativeLocksAbsent(a.bindings[c.PolicyID]) {
+		return none, false
+	}
+	journal := filepath.Join(a.config.RuntimeDirectory, "restore-target-"+c.ExecutionID)
+	start, err := loadRestoreStart(filepath.Join(journal, "start"))
+	if err != nil || start.Instance != a.manifest.Instance || start.JobID != c.ID || start.PolicyID != c.PolicyID || start.ExecutionID != c.ExecutionID || start.Attempt != c.Attempt || start.IntentDigest != objectDigest(request) || start.DestinationDigest != destination.Fingerprint() {
+		return none, false
+	}
+	return destination, endedRestoreJournal(journal, destination, start)
+}
+
+func endedRestoreJournal(journal string, destination restorebinding.Binding, start restoreStartRecord) bool {
+	process, err := readRestoreProcess(filepath.Join(journal, "process"), start)
+	if err != nil || !process.Started || !process.Quiescent {
+		return false
+	}
+	expected := map[string]bool{".complete": true, "reservation.json": true, "ready": true, "start": true, "process": true}
+	entries, err := boundedEntries(journal, 8)
+	if err != nil {
+		return false
+	}
+	present := map[string]bool{}
+	for _, entry := range entries {
+		present[entry.Name()] = true
+	}
+	// The order in which the checks write their records.
+	if present["root-check"] {
+		expected["root-check"] = true
+		root, err := loadRestoreRoot(filepath.Join(journal, "root-check"), "restic-restore-root-check-v1")
+		if err != nil || root.StartDigest != objectDigest(start) || root.ProcessDigest != objectDigest(process) {
+			return false
+		}
+		if present["root-metadata"] {
+			expected["root-metadata"] = true
+			if readRestoreRoot(filepath.Join(journal, "root-metadata"), "restic-restore-root-metadata-v1", root) != nil {
+				return false
+			}
+			if present["verify-check"] {
+				expected["verify-check"] = true
+				check, err := loadRestoreVerificationCheck(filepath.Join(journal, "verify-check"))
+				if err != nil || check.StartDigest != objectDigest(start) || check.ProcessDigest != objectDigest(process) || check.RootDigest != objectDigest(root) {
+					return false
+				}
+			}
+		}
+	}
+	if len(entries) != len(expected) {
+		return false
+	}
+	for _, entry := range entries {
+		if !expected[entry.Name()] || entry.IsDir() != (entry.Name() != ".complete" && entry.Name() != "reservation.json") {
+			return false
+		}
+	}
+	box, err := restoretarget.Open(journal, destination, restoretarget.Request{JobID: start.JobID, PolicyID: start.PolicyID, ExecutionID: start.ExecutionID, Attempt: start.Attempt, IntentDigest: start.IntentDigest})
+	if err != nil {
+		return false
+	}
+	defer box.Close()
+	identity, err := restoreBoxIdentity(box)
+	return err == nil && identity == start.TargetIdentity
+}
+
 func (a *Adapter) inspectRestore(ctx context.Context, claim state.Claim) (outcome state.Outcome, resultErr error) {
 	outcome = state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Unknown}
 	ctx, leave, err := a.enter(ctx)

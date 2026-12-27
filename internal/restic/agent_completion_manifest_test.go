@@ -75,3 +75,28 @@ func TestManifestEntriesProjectAuthenticatedCatalog(t *testing.T) {
 		t.Fatal("unqualified node kind projected into a manifest")
 	}
 }
+
+// A program with special mode bits must not keep its backup open forever.
+func TestSavedEntriesWithSpecialModes(t *testing.T) {
+	source := catalogNode("source", "dir")
+	program := catalogNode("program", "file")
+	setuid := os.ModeSetuid | 0o755
+	program.Mode = &setuid
+	load := func(kind, id string) ([]byte, error) {
+		if kind == "tree" {
+			return catalogJSON(t, source), nil
+		}
+		return catalogJSON(t, program), nil
+	}
+	b := Binding{SourcePath: "/data/source", ServiceOwner: true}
+	got, err := savedEntries(context.Background(), b, "point", load)
+	want := []sourcemanifest.Entry{{Path: "program", Kind: "file", Size: program.Size}}
+	if err != nil || sourcemanifest.Compare(want, got) != nil {
+		t.Fatal(got, err)
+	}
+	// Without the rule the point could not be restored: no success either.
+	b.ServiceOwner = false
+	if got, err = savedEntries(context.Background(), b, "point", load); err == nil || got != nil {
+		t.Fatal("special modes accepted without the rule")
+	}
+}
