@@ -29,7 +29,6 @@
 | Zugänge des Speicherdienstes | `/srv/ubos/rustfs`, `rustfs-ca.pem` |
 | Poolbeschreibung und Plattenschlüssel | `/srv/ubos/pool`, `/srv/ubos/keys` |
 | Manifest mit Version, Schema, Zeit, Größen und Prüfsummen | neu |
-
 | Rettungsbündel des Pools (LUKS-Header und Schlüssel) | neuestes aus `/srv/ubos/rescue`, unverändert |
 
 Damit gibt es nur eine Datei und einen Weg. Das Rettungsbündel ist schon an denselben Papierschlüssel verschlüsselt und wiegt bei acht Platten etwa 128 MiB; einen eigenen Knopf bekommt es nicht. Ohne Rettungsbündel, Plattenschlüssel oder Zugänge des Speicherdienstes entsteht bei vorhandenem Pool keine Datei. In das Bündel hineinsehen kann der Helfer nicht. Automatische Kopien lassen es weg, weil es sich nur mit dem Pool ändert.
