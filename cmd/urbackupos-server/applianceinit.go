@@ -276,7 +276,9 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		NetworkSpoolDir: "/var/lib/urbackupos-network",
 		// Restart and power off through the root helper urbackupos-power.
 		PowerSpoolDir: "/var/lib/urbackupos-power",
-		AgentPlans:    &plans,
+		// Name, time zone and time servers through urbackupos-host.
+		HostSpoolDir: "/var/lib/urbackupos-host",
+		AgentPlans:   &plans,
 		ClientIssuer: &server.ClientIssuer{
 			RequestDir:      path("intermediate-request"),
 			IdentityFile:    path("appliance-key/identity.txt"),

@@ -135,6 +135,12 @@ FSTAB
 mkdir -p "$root/srv/ubos"
 echo ubos-appliance > "$root/etc/hostname"
 echo 'LANG=C.UTF-8' > "$root/etc/locale.conf"
+# Zeitserver stehen nicht in chrony.conf, sondern in einer eigenen Quelldatei, die
+# urbackupos-host bei jedem Start aus der Einstellung der Konsole schreibt.
+sed -i '/^pool /d' "$root/etc/chrony.conf"
+echo 'sourcedir /etc/chrony.d' >> "$root/etc/chrony.conf"
+mkdir -p "$root/etc/chrony.d"
+echo 'pool 2.rocky.pool.ntp.org iburst' > "$root/etc/chrony.d/ubos.sources"
 
 # Skripte, die wir mit --noscripts uebersprungen haben, nur soweit noetig nachziehen.
 chroot "$root" systemd-machine-id-setup
@@ -288,12 +294,12 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Datenpool: Pool-Pfad-Unit an (die Konsole legt den Pool an, Bestaetigung per
 # Phrase und Plan-Digest), RustFS an (startet erst, wenn alle acht Slots
 # eingehaengt sind). Die Pfad-Units fuer Quellen und Quota starten nur auf eine
-# Anfrage des Servers, ebenso Firewall und Neustart.
+# Anfrage des Servers, ebenso Firewall, Name und Zeit, Neustart.
 # Netzwerk: gespeicherte Adresse vor NetworkManager bereitlegen, Aenderungen der
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   cat > "$root/etc/systemd/system/ubos-payload-marker.service" <<'UNIT'
 [Unit]
 Description=UrBackupOS Nutzlastmarke
