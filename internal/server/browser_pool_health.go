@@ -25,7 +25,7 @@ const (
 type poolHealthWatch struct {
 	observe func(context.Context) storageprov.PoolHealth
 	// use is what is occupied on one mounted slot.
-	use  func(slot string) (used, size uint64, err error)
+	use  func(slot string) (slotUse, error)
 	wait time.Duration
 	now  func() time.Time
 
@@ -40,10 +40,14 @@ type poolHealthWatch struct {
 func newPoolHealthWatch(r storageprov.Runner, slotList, mountRoot string) *poolHealthWatch {
 	return &poolHealthWatch{wait: poolHealthWait, now: time.Now, observe: func(ctx context.Context) storageprov.PoolHealth {
 		return storageprov.ObservePoolHealth(ctx, r, slotList, mountRoot)
-	}, use: func(slot string) (uint64, uint64, error) { return mountUse(filepath.Join(mountRoot, slot)) }}
+	}, use: func(slot string) (slotUse, error) { return mountUse(filepath.Join(mountRoot, slot)) }}
 }
 
-type slotUse struct{ used, size uint64 }
+// slotUse is one mounted file system; device is its "major:minor".
+type slotUse struct {
+	used, size uint64
+	device     string
+}
 
 // measured is the state with the occupied space from the same observation.
 func (p *poolHealthWatch) measured(ctx context.Context) (storageprov.PoolHealth, map[string]slotUse, time.Time) {
@@ -73,8 +77,8 @@ func (p *poolHealthWatch) health(ctx context.Context) storageprov.PoolHealth {
 				if p.use == nil {
 					break
 				}
-				if used, size, err := p.use(m.Slot); err == nil && size > 0 && used <= size {
-					uses[m.Slot] = slotUse{used, size}
+				if u, err := p.use(m.Slot); err == nil && u.size > 0 && u.used <= u.size {
+					uses[m.Slot] = u
 				}
 			}
 			p.mu.Lock()

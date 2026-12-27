@@ -2,7 +2,11 @@
 
 package server
 
-import "golang.org/x/sys/unix"
+import (
+	"fmt"
+
+	"golang.org/x/sys/unix"
+)
 
 func freeSpace(path string) (uint64, error) {
 	var stat unix.Statfs_t
@@ -12,11 +16,16 @@ func freeSpace(path string) (uint64, error) {
 	return stat.Bavail * uint64(stat.Bsize), nil
 }
 
-// mountUse is the used part and the size of a file system.
-func mountUse(path string) (used, size uint64, err error) {
+// mountUse is the used part, the size and the device of a file system.
+func mountUse(path string) (slotUse, error) {
 	var stat unix.Statfs_t
 	if err := unix.Statfs(path, &stat); err != nil {
-		return 0, 0, err
+		return slotUse{}, err
 	}
-	return (stat.Blocks - min(stat.Bavail, stat.Blocks)) * uint64(stat.Bsize), stat.Blocks * uint64(stat.Bsize), nil
+	var info unix.Stat_t
+	if err := unix.Stat(path, &info); err != nil {
+		return slotUse{}, err
+	}
+	block := uint64(stat.Bsize)
+	return slotUse{(stat.Blocks - min(stat.Bavail, stat.Blocks)) * block, stat.Blocks * block, fmt.Sprintf("%d:%d", unix.Major(info.Dev), unix.Minor(info.Dev))}, nil
 }

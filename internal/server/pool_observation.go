@@ -34,7 +34,18 @@ func (b *browserUI) storage(ctx context.Context) (storageObservation, error) {
 	if h.State == storageprov.PoolUnknown {
 		return storageObservation{}, errNoStorage
 	}
-	return poolObservation(h, uses, at), nil
+	obs := poolObservation(h, uses, at)
+	if sampler := b.hostMetrics.Load(); sampler != nil {
+		if view := sampler.View(); !view.Stale {
+			for i, d := range obs.Devices {
+				if r, ok := view.Devices[uses[d.Name].device]; ok && d.State == "online" {
+					read, written := uint64(r.Read), uint64(r.Written)
+					obs.Devices[i].ReadBps, obs.Devices[i].WriteBps = &read, &written
+				}
+			}
+		}
+	}
+	return obs, nil
 }
 
 func poolObservation(h storageprov.PoolHealth, uses map[string]slotUse, at time.Time) storageObservation {

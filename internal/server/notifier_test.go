@@ -166,7 +166,7 @@ func TestNotifierReportsDisksStorageAndCertificates(t *testing.T) {
 	n, _, tick := watched(t)
 	complete := poolHealthFixture(t, -1).health(context.Background())
 	health, used := complete, 50
-	n.ui.poolHealth = &poolHealthWatch{wait: time.Second, now: n.now, observe: func(context.Context) storageprov.PoolHealth { return health }, use: func(string) (uint64, uint64, error) { return uint64(used), 100, nil }}
+	n.ui.poolHealth = &poolHealthWatch{wait: time.Second, now: n.now, observe: func(context.Context) storageprov.PoolHealth { return health }, use: func(string) (slotUse, error) { return slotUse{uint64(used), 100, ""}, nil }}
 	none(t, tick(time.Minute))
 
 	broken := poolHealthFixture(t, -1, 3).health(context.Background())
