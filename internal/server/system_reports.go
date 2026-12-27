@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -74,6 +75,16 @@ func auditAction(v browserView, e state.VaultEvent) string {
 }
 
 func auditSubject(v browserView, e state.VaultEvent) string {
+	if e.Action == "identity.denied" {
+		switch e.Subject {
+		case state.DeniedAccess:
+			return v.Text("Abgelehnt: keine Berechtigung")
+		case state.DeniedRequest:
+			return v.Text("Abgelehnt: ungültige Anfrage")
+		case state.DeniedSession:
+			return v.Text("Abgelehnt: Sitzung beendet")
+		}
+	}
 	if !strings.HasPrefix(e.Action, "system.") {
 		return e.Subject
 	}
@@ -194,8 +205,12 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 	return e.Subject
 }
 
-// auditDetail shows the address of a network change the way it was entered.
-func auditDetail(e state.VaultEvent) string {
+// auditDetail shows the address of a network change the way it was entered and
+// the refusals an entry stands for besides its own.
+func auditDetail(v browserView, e state.VaultEvent) string {
+	if n, first, last, ok := state.HeldDenials(e); ok {
+		return fmt.Sprintf(v.Text("%s weitere: %s bis %s"), v.Number(n), v.Date(first), v.Date(last))
+	}
 	if strings.HasPrefix(e.Subject, "update-") {
 		return strings.ReplaceAll(e.JobID, "-", ".")
 	}

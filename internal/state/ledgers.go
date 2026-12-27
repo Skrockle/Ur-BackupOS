@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -36,15 +38,30 @@ const (
 
 	// reservedPages (8 MiB) do the same for the file.
 	reservedPages = 2048
-
-	// deniedEventsPerHour bounds what rejected callers can write. All of them
-	// are counted; only the first ones of an hour get an entry of their own.
-	deniedEventsPerHour = 4
-	deniedEventsWindow  = 1024
 )
 
 // ErrLedgerFull: the ledger of security events takes no further entry.
 var ErrLedgerFull = errors.New("security ledger is full")
+
+// fullMarker is a private empty file in the state directory while entries are
+// refused. The console on the screen of the appliance shows it without opening
+// the state. It only informs: losing it changes nothing else.
+const fullMarker = "ledger-full"
+
+func (s *Store) markFull() {
+	if s.full {
+		return
+	}
+	s.full = true
+	if f, err := os.OpenFile(filepath.Join(s.directory, fullMarker), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600); err == nil {
+		f.Close()
+	}
+}
+
+func (s *Store) clearFull() {
+	s.full = false
+	_ = os.Remove(filepath.Join(s.directory, fullMarker))
+}
 
 // ledgerUsed is the number of entries. Sequences have no gaps, so both ends
 // suffice; counting would read the whole ledger with every new entry.
@@ -93,14 +110,6 @@ func pagesUsed(ctx context.Context, db schemaReader) (int64, error) {
 	}
 	err := db.QueryRowContext(ctx, "PRAGMA freelist_count").Scan(&free)
 	return pages - free, err
-}
-
-// denialNoted tells whether this hour already has its entries. It looks at the
-// end of the ledger only.
-func denialNoted(ctx context.Context, tx *sql.Tx, now time.Time) (bool, error) {
-	var n int
-	err := tx.QueryRowContext(ctx, "SELECT count(*) FROM vault_events WHERE seq>(SELECT max(seq) FROM vault_events)-? AND action='identity.denied' AND occurred>?", deniedEventsWindow, now.Add(-time.Hour).Unix()).Scan(&n)
-	return n >= deniedEventsPerHour, err
 }
 
 // LedgerUse is how full one bounded record of the state is.
@@ -270,25 +279,27 @@ func (s *Store) IdentityAuditAll(ctx context.Context) (IdentityAudit, error) {
 	}
 }
 
-// Indexes of schema 25: the two questions that would otherwise read the whole
-// ledger, and the jobs that are not finished.
-var ledgerIndexes = []string{"vault_events_release", "vault_events_system", "job_runs_open"}
+// Additions of schema 25: the refusals held back, indexes for the two
+// questions that would otherwise read the whole ledger, and one for the jobs
+// that are not finished.
+var ledgerAdditions = []string{"identity_denial_groups", "vault_events_release", "vault_events_system", "job_runs_open"}
 
 var tablesV25 = func() map[string]string {
 	r := map[string]string{}
 	for k, v := range tablesV24 {
 		r[k] = v
 	}
+	r["identity_denial_groups"] = denialGroupTable
 	r["vault_events_release"] = `CREATE INDEX vault_events_release ON vault_events(job_id) WHERE action='secret.released'`
 	r["vault_events_system"] = `CREATE INDEX vault_events_system ON vault_events(occurred) WHERE action='system.completed'`
 	r["job_runs_open"] = `CREATE INDEX job_runs_open ON job_runs(state) WHERE state IN ('queued','running','reconciling')`
 	return r
 }()
 
-// migrateLedgersTx adds the indexes. Every record stays as it is. The new
+// migrateLedgersTx adds them. Every record stays as it is. The new
 // version number keeps older programs, which end at 8192 entries, away.
 func migrateLedgersTx(ctx context.Context, tx *sql.Tx) error {
-	for _, name := range ledgerIndexes {
+	for _, name := range ledgerAdditions {
 		if _, err := tx.ExecContext(ctx, tablesV25[name]); err != nil {
 			return err
 		}

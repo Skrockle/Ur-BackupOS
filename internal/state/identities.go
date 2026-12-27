@@ -201,7 +201,9 @@ func identityDenial(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	_, err := tx.ExecContext(ctx, "UPDATE identity_denials SET count=min(count+1,9223372036854775806),last_at=max(last_at,?) WHERE id=1", now.Unix())
 	return err
 }
-func (s *Store) NoteIdentityDenial(ctx context.Context, now time.Time) error {
+
+// NoteIdentityDenial counts a refused request and records it, see Denied.
+func (s *Store) NoteIdentityDenial(ctx context.Context, by Denied, now time.Time) error {
 	if !validTime(now) {
 		return errIdentity
 	}
@@ -216,11 +218,7 @@ func (s *Store) NoteIdentityDenial(ctx context.Context, now time.Time) error {
 		// The denial fact itself leaves the local counter as a bounded,
 		// sanitized change-ledger event that the independent witness
 		// acknowledges. No attempted input values are preserved.
-		noted, err := denialNoted(ctx, tx, now)
-		if err != nil || noted {
-			return err
-		}
-		return vaultEvent(ctx, tx, "", "", "", "identity.denied", false, now.UTC())
+		return noteDenialTx(ctx, tx, by, now)
 	})
 }
 

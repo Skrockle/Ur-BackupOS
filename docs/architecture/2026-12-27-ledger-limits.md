@@ -15,7 +15,7 @@
 | Aufträge, Vergaben, Fenster | je 4096 | etwa 17 Monaten | keine neuen Aufträge |
 | Snapshots je Repository | 4096 (4 MiB) | etwa 5,5 Jahren | kein bestätigter Abschluss |
 
-Außerdem schrieb jede abgelehnte Anfrage ein Tresorereignis. Ein gesperrter Rechner, der weiter fragt, hätte das Protokoll allein füllen können.
+Außerdem schrieb jede abgelehnte Anfrage ein Tresorereignis. Fehlerhafte oder unerlaubte Anfragen in Schleife hätten das Protokoll allein füllen können. Die normale Auftragsabfrage eines gesperrten Rechners gehört nicht dazu: Sie endet mit 401 und schrieb nie einen Eintrag.
 
 ## Entscheidung
 
@@ -33,10 +33,15 @@ Außerdem schrieb jede abgelehnte Anfrage ein Tresorereignis. Ein gesperrter Rec
 2. **Größe:** 12,8 MB nach einem Jahr, 62 MB nach fünf, 124 MB nach zehn, alle wachsenden Tabellen zusammen. 240 MiB liegen unter den 256 MiB, die eine Konfigurationskopie je Datei annimmt.
 3. **Kein Zugriff liest alles.** Die Zahl der Ereignisse folgt aus erster und letzter Nummer, weil die Folge lückenlos ist; das prüft der Start. Nachweisseiten lesen nur ihre 25 Zeilen. Drei Indizes beantworten die Fragen, die sonst das ganze Protokoll läsen. Suche und die eingeschränkte Sicht eines Prüfers gehen weiter durch das ganze Protokoll.
 4. **Der Start prüft jeden Eintrag einmal** statt zweimal und hat dafür zwei Minuten statt zehn Sekunden. Zwischen beiden Prüfungen lag die Sperre ohnehin beim selben Prozess. Eine Kopie des Zustands hält den Dienst nur noch während des Kopierens an, nicht während ihrer Prüfung.
-5. **Reserve für Menschen:** Die letzten 4096 Tresorereignisse und 8 MiB der Datei bekommen nur Anmeldung, Abmeldung und Verwaltung. Schlüsselausgabe, Wiederherstellungsaufträge und Ablehnungen enden vorher. Ist auch die Reserve verbraucht, nennt die Anmeldeseite den Grund.
-6. **Ablehnungen:** Jede wird gezählt, höchstens vier je Stunde bekommen einen eigenen Eintrag. Die Einträge enthielten auch bisher nur den Zeitpunkt.
+5. **Reserve für Menschen:** Die letzten 4096 Tresorereignisse und 8 MiB der Datei bekommen nur Anmeldung, Abmeldung und Verwaltung. Schlüsselausgabe, Wiederherstellungsaufträge und Ablehnungen enden vorher. Ist auch die Reserve verbraucht, nennt die Anmeldeseite den Grund. Das Notfallmenü am Bildschirm der Appliance zeigt „Protokoll voll“, sobald der erste Eintrag abgelehnt wurde. Es liest dafür nur, ob die leere Datei `ledger-full` im Zustandsordner liegt. Sie verschwindet mit der nächsten Änderung, sobald wieder Platz ist.
+6. **Ablehnungen:** Jede wird gezählt. Je Anfragendem und Grund bekommen höchstens vier je Stunde einen eigenen Eintrag.
+   - Anfragender ist die Identität zum Zertifikat, das TLS geprüft hat, auch wenn es ersetzt oder gesperrt ist. Alle Unbekannten teilen sich `unverified`. Höchstens 16 Identitäten haben je Stunde eigene Einträge, weitere teilen sich `further-identities`.
+   - Gründe: keine Berechtigung, ungültige Anfrage, beendete Sitzung. Inhalte der Anfrage stehen nie im Eintrag.
+   - Der nächste Eintrag derselben Gruppe nennt, wie viele zurückgehalten wurden, mit erstem und letztem Zeitpunkt. Die Zahlen stehen in `identity_denial_groups` und überstehen einen Neustart.
+   - Kommt keine weitere Ablehnung, bleibt die Zahl nur in dieser Tabelle und erscheint in keinem Eintrag. Die Gesamtzahl zählt sie mit.
+   - Erfolgreiche Zugriffe werden weiter einzeln protokolliert.
 7. **Warnung:** `Store.LedgerUsage` nennt je Tabelle Name, Füllstand und Grenze, ab 80 % `Warn`. Das Datum, an dem sie voll ist, folgt aus den letzten 90 Tagen und fehlt bei weniger als 30 Tagen Verlauf.
-8. **Schema 25.** Die Umstellung legt nur die Indizes an. Ältere Programme lehnen den Zustand ab, statt an der alten Grenze zu scheitern.
+8. **Schema 25.** Die Umstellung legt nur die Indizes und die leere Tabelle für Ablehnungen an. Ältere Programme lehnen den Zustand ab, statt an der alten Grenze zu scheitern.
 
 Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ein externer Zeuge als Pflicht (die Appliance hat keinen; mit Zeugen wird wie bisher archiviert).
 
@@ -44,7 +49,7 @@ Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ei
 
 1. Schutzgüter: Nachweise über Schlüsselausgaben und Rechte, Verfügbarkeit der Sicherungen.
 2. Vertrauensgrenzen: unverändert.
-3. Angreifer/Fehler: Ein gesperrter Rechner oder falsche Anmeldungen füllen das Protokoll nicht mehr. Bei einer Flut fehlen einzelne Zeitpunkte, die Gesamtzahl und der letzte Zeitpunkt bleiben. Manipulierte Einträge und Lücken lehnt der Start weiter ab.
+3. Angreifer/Fehler: Abgelehnte Anfragen füllen das Protokoll nicht mehr, und ein lauter Anfragender verdeckt keinen anderen. Bei einer Flut fehlen einzelne Zeitpunkte; Anzahl, erster und letzter bleiben. Manipulierte Einträge und Lücken lehnt der Start weiter ab.
 4. Rechte und Secrets: keine neuen. Ein Prüfer sieht weiter nur seinen Bereich, auch bei Suche und Seitenzahl.
 5. Datenerhalt: Kein Eintrag wird geändert. Ohne Eintrag gibt es weiter keine Schlüsselausgabe. Vor der Umstellung entsteht die geprüfte Kopie.
 6. Wiederherstellung: Alte Rettungsarchive ab Schema 4 werden weiter angenommen. Das Rettungsarchiv nimmt die größere Datei auf; Export und Rückspielen halten sie im Arbeitsspeicher.
@@ -54,7 +59,7 @@ Verworfen: alte Einträge löschen oder zusammenfassen (Verlust an Nachweis); ei
 ## Nachweis und Freigabe
 
 - `TestTenYearsOfEightComputersFit`: 29 200 Sicherungen und 262 800 Tresorereignisse öffnen, lesen, kopieren. Auf dem Entwicklungsrechner: Öffnen 2 s, neuer Eintrag 13 ms, Nachweisseite 1 ms, Suche 0,2 s, Kopie 3 s.
-- `TestFullLedgerKeepsRoomForPeople`, `TestRejectedCallersCannotFillTheLedger`, `TestAuditPagesReachEveryEntry`, `TestLedgerUsageWarnsAndEstimates`, `TestStateFileGrowsWithinItsLimit`, `TestRecentSchemasMigrateToCurrent` (jetzt mit 24), `TestSnapshotListOfTenYears`.
+- `TestFullLedgerKeepsRoomForPeople`, `TestRejectedCallersCannotFillTheLedger`, `TestLoudRequesterHidesNobody`, `TestHeldDenialsSurviveARestart`, `TestManyRequestersShareEntries`, `TestScreenNamesAFullLog`, `TestAuditPagesReachEveryEntry`, `TestLedgerUsageWarnsAndEstimates`, `TestStateFileGrowsWithinItsLimit`, `TestRecentSchemasMigrateToCurrent` (jetzt mit 24), `TestSnapshotListOfTenYears`.
 - Die Zeilen sind nachgestellt, ihre Zahl je Sicherung stammt aus 97 Aufträgen im Labor (neun Ereignisse).
 - Offen: Startdauer und Anmeldung mit vollem Protokoll im Image. Keine Betriebsfreigabe.
 - Rückfall: nur mit der Kopie von vor der Umstellung.

@@ -69,6 +69,7 @@ type Store struct {
 	paused    atomic.Bool
 	held      atomic.Bool
 	blocked   atomic.Bool
+	full      bool // guarded by gate, see fullMarker
 }
 
 // Directory identifies the immutable private state root for trusted path isolation.
@@ -199,6 +200,9 @@ func openVersionMode(ctx context.Context, dir string, create bool, version int, 
 	}
 	if mode != "wal" || synchronous != 2 || foreignKeys != 1 {
 		return nil, errors.New("required state durability settings unavailable")
+	}
+	if _, e := os.Lstat(filepath.Join(dir, fullMarker)); e == nil {
+		s.full = true
 	}
 	if version == schemaVersion && !inspection {
 		if _, err = s.db.ExecContext(ctx, "UPDATE job_runs SET state='reconciling',claim_token='',owner_epoch=?,lease_until=0,next_run=0 WHERE state IN ('running','reconciling')", s.epoch); err != nil {

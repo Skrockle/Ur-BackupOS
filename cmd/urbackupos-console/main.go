@@ -47,6 +47,7 @@ func main() {
 			notice:    "/run/issue.d/50-urbackupos.issue",
 			setup:     "/run/urbackupos-console/setup.env",
 			hostname:  "/proc/sys/kernel/hostname",
+			full:      "/srv/ubos/server/state/ledger-full",
 		},
 		systemctl: systemctl, rescue: rescue, addresses: server.SystemAddresses, pause: time.Sleep,
 	}

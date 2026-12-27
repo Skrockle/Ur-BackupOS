@@ -2,8 +2,10 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"ur-backupos/internal/state"
 )
@@ -32,5 +34,17 @@ func TestLedgerPageEndsAtTheLastPage(t *testing.T) {
 func TestFullLedgerIsNamedAtSignIn(t *testing.T) {
 	if evidenceProblem(state.ErrLedgerFull) == evidenceProblem(errors.New("other")) || !strings.Contains(evidenceProblem(state.ErrLedgerFull), "voll") {
 		t.Fatal("reason hidden")
+	}
+}
+
+func TestRefusalNamesTheOnesHeldBack(t *testing.T) {
+	at := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	e := state.VaultEvent{Action: "identity.denied", Subject: state.DeniedAccess, JobID: fmt.Sprintf("37-%d-%d", at.Unix(), at.Add(time.Hour).Unix())}
+	v := browserView{Language: "en"}
+	if got := auditDetail(v, e); !strings.HasPrefix(got, "37 more: ") || !strings.Contains(got, v.Date(at)) {
+		t.Fatal(got)
+	}
+	if got := auditSubject(v, e); got != "Refused: not permitted" {
+		t.Fatal(got)
 	}
 }

@@ -296,7 +296,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {
-			_ = b.store.NoteIdentityDenial(r.Context(), time.Now())
+			_ = b.store.NoteIdentityDenial(r.Context(), state.Denied{ID: c.Principal.ID, Reason: state.DeniedAccess}, time.Now())
 		}
 		v.Title = "Zugriff prüfen"
 		v.Error = message
@@ -821,7 +821,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			if !e.Accepted {
 				result = "abgelehnt"
 			}
-			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, auditAction(v, e), auditSubject(v, e), auditDetail(e), v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
+			v.Rows = append(v.Rows, browserRow{Cells: []string{strconv.Itoa(e.Sequence), v.Date(e.Occurred), e.Actor, auditAction(v, e), auditSubject(v, e), auditDetail(v, e), v.Text(result)}, ID: e.Subject, Alternate: e.JobID})
 		}
 	case "/admin/identity-audit":
 		if !v.CanManage {

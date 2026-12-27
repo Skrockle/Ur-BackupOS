@@ -147,7 +147,7 @@ func TestTenYearsOfEightComputersFit(t *testing.T) {
 	}
 	step("audit search", from)
 	from = time.Now()
-	if err = s.NoteIdentityDenial(ctx, now); err != nil {
+	if err = s.NoteIdentityDenial(ctx, Denied{}, now); err != nil {
 		t.Fatal(err)
 	}
 	step("new entry", from)
@@ -190,8 +190,12 @@ func TestFullLedgerKeepsRoomForPeople(t *testing.T) {
 	if err := s.UseJobSecret(ctx, claim, VaultReference{ID: "nas-password", Version: 1}, key, func(io.Reader) error { return nil }); err == nil {
 		t.Fatal("key released into the reserve")
 	}
-	if err := s.NoteIdentityDenial(ctx, now); err != ErrLedgerFull {
+	if err := s.NoteIdentityDenial(ctx, Denied{}, now); err != ErrLedgerFull {
 		t.Fatal("rejected callers use up the reserve", err)
+	}
+	marker := filepath.Join(s.Directory(), fullMarker)
+	if _, err := os.Lstat(marker); err != nil {
+		t.Fatal("the console cannot name the reason", err)
 	}
 	admin := VaultCaller{Principal: access.Principal{ID: "chef", Role: access.Administrator}, Fingerprint: strings.Repeat("b", 64), Bootstrap: true}
 	if err := s.RecordBrowserEvent(ctx, admin, "browser.login"); err != nil {
@@ -200,6 +204,19 @@ func TestFullLedgerKeepsRoomForPeople(t *testing.T) {
 	fillVaultEvents(t, s, 8192, now.Add(-time.Hour), 0)
 	if err := s.RecordBrowserEvent(ctx, admin, "browser.login"); err != ErrLedgerFull {
 		t.Fatal("reason not named", err)
+	}
+	if _, err := os.Lstat(marker); err != nil {
+		t.Fatal(err)
+	}
+	// The witness took the entries: the notice goes with the next change.
+	if _, err := s.db.Exec("DELETE FROM vault_events WHERE seq<=8000"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordBrowserEvent(ctx, admin, "browser.login"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(marker); !os.IsNotExist(err) {
+		t.Fatal("notice stays", err)
 	}
 }
 
@@ -217,17 +234,17 @@ func TestRejectedCallersCannotFillTheLedger(t *testing.T) {
 		return
 	}
 	for n := range 100 {
-		if err := s.NoteIdentityDenial(ctx, now.Add(time.Duration(n)*time.Second)); err != nil {
+		if err := s.NoteIdentityDenial(ctx, Denied{}, now.Add(time.Duration(n)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if n, counted := entries(); n != deniedEventsPerHour || counted != 100 {
+	if n, counted := entries(); n != deniedEntries || counted != 100 {
 		t.Fatalf("%d entries, %d counted", n, counted)
 	}
-	if err := s.NoteIdentityDenial(ctx, now.Add(2*time.Hour)); err != nil {
+	if err := s.NoteIdentityDenial(ctx, Denied{}, now.Add(2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if n, counted := entries(); n != deniedEventsPerHour+1 || counted != 101 {
+	if n, counted := entries(); n != deniedEntries+1 || counted != 101 {
 		t.Fatalf("next hour: %d entries, %d counted", n, counted)
 	}
 }

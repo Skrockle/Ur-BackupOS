@@ -513,7 +513,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 	if err = migrateAuditTx(ctx, tx, ""); err != nil {
 		return err
 	}
-	for _, name := range ledgerIndexes {
+	for _, name := range ledgerAdditions {
 		if _, err = tx.ExecContext(ctx, tables[name]); err != nil {
 			return err
 		}
@@ -716,6 +716,11 @@ func validateContents(ctx context.Context, db schemaReader, expected int) error 
 	}
 	if expected >= 21 {
 		if err = validateConsoleAccounts(ctx, db); err != nil {
+			return err
+		}
+	}
+	if expected >= 25 {
+		if err := validateDenialGroups(ctx, db); err != nil {
 			return err
 		}
 	}

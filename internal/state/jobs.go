@@ -86,7 +86,13 @@ func (s *Store) transaction(ctx context.Context, fn func(context.Context, *sql.T
 	}
 	defer tx.Rollback()
 	if err = fn(ctx, tx); err != nil {
+		if errors.Is(err, ErrLedgerFull) {
+			s.markFull()
+		}
 		return err
+	}
+	if s.full && vaultRoom(ctx, tx, "secret.released", 1) == nil {
+		defer s.clearFull()
 	}
 	if err = tx.Commit(); err != nil {
 		return errors.New("job commit not confirmed")
