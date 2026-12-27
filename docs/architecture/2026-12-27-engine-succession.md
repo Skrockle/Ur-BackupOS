@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Claude im Auftrag von Justus. Status: vorläufig entschieden, Teile 1 und 2 umgesetzt.
+- 27. Dezember 2026, Claude im Auftrag von Justus. Status: vorläufig entschieden, umgesetzt.
 - Schritt 6 der [Systemupdates](2026-12-27-system-updates.md); dort stehen Optionen und Wahl (Option A). REQ-OPS-002, REQ-SELF-001; SEC-018, SEC-019, SEC-023; #33.
 - Problem: Das Programm kannte genau eine restic-Version. Nach einem Update mit einer anderen wären alle Pläne gesperrt und alle vorhandenen Sicherungen unlesbar gewesen.
 
@@ -22,9 +22,13 @@
    - Die Plandatei bleibt unverändert. Ihr Launcher gilt nur noch, solange keine Laufzeit besteht.
    - Neu angelegte Wiederherstellungsverzeichnisse auf neuer Systemplatte bekommen Engine und Launcher der laufenden Version. Der Launcher aus der Konfigurationsdatei könnte die neue Engine nicht starten.
    - Pläne aus der Zeit vor #161 behalten ihre Regel für fremde Eigentümer. Auch sie steht in den Belegen früherer Wiederherstellungen; wer die neue Regel will, richtet den Rechner neu ein.
-3. **Offen: neue restic-Version** aufnehmen und qualifizieren.
+3. **Umgesetzt: restic 0.20.0** ist die aktuelle Version, 0.19.1 die davor ([Profil](../../deploy/backends/README.md)). Das Programm ist 73 MB groß; die Grenze für mitgelieferte Programme steigt deshalb von 64 auf 128 MiB.
+4. **Umgesetzt: Rechner.**
+   - Ein aktualisierter Agent startet restic und Launcher, mit denen der Rechner eingerichtet wurde, weiter. Vorher hätte er jede Sicherung verweigert.
+   - Die Einrichtungsdatei nennt jetzt den Launcher der laufenden Serverversion statt den aus dem Plan. Sind auf dem Rechner die passenden Programme installiert, wechselt er beim erneuten Einspielen auf beide. Sind sie es nicht, behält er seine bisherigen und übernimmt nur Adressen und Zertifikat.
+   - Kein Wechsel ohne neue Einrichtungsdatei: Ein Rechner mit neuerem restic als der Server würde Sicherungen schreiben, die der Server nicht bestätigt.
 
-Bis 3 fertig ist, enthält die Liste nur die heutige Version. Am Verhalten ändert sich damit nichts.
+Ein Gerät ohne Teil 1 lehnt ein Update mit restic 0.20.0 ab. Es braucht zuerst eine Version mit Teil 1 und 2 und restic 0.19.1.
 
 ## Verpflichtende Sicherheitsbewertung
 

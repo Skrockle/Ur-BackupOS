@@ -4,7 +4,16 @@
 
 Quellen vor Entpacken gegen die **GPG-geprüfte** `SHA256SUMS` des jeweiligen Releases und den Manifestdigest prüfen. Signaturschlüssel-Fingerprint: `CF8F18F2844575973F79D4E191A6868BD3F7A907`. Einen unbekannten heruntergeladenen Schlüssel nicht allein wegen der dazu passenden Signatur als vertrauenswürdig behandeln. Hier wurde derselbe bereits separat geprüfte Release-Schlüssel der nativen Vorprüfung verwendet.
 
-Reproduktion mit exakt Go 1.27.3, Linux/amd64, im jeweiligen entpackten Herstellerquellverzeichnis; `URBACKUPOS_REPO` bezeichnet diesen Checkout, `URBACKUPOS_BUILD` ein neues isoliertes Ausgabeverzeichnis. Buildausgaben dürfen keine vorhandene aktive Engine überschreiben.
+Unter `profiles` steht der Stand, den das Produkt mitliefert. `previous` nennt die restic-Version davor: Das Produkt liefert sie nicht mehr aus, startet aber vorhandene private Kopien weiter ([Übergang](../../docs/architecture/2026-12-27-engine-succession.md)). Ein Test vergleicht beide Listen mit `internal/nativeexec`.
+
+Reproduktion mit exakt der im Profil genannten Go-Version (`GOTOOLCHAIN=go1.27.5` für restic 0.20.0, sonst Go 1.27.3), Linux/amd64, im jeweiligen entpackten Herstellerquellverzeichnis; `URBACKUPOS_REPO` bezeichnet diesen Checkout, `URBACKUPOS_BUILD` ein neues isoliertes Ausgabeverzeichnis. Buildausgaben dürfen keine vorhandene aktive Engine überschreiben.
+
+```bash
+CGO_ENABLED=0 GOTOOLCHAIN=go1.27.5 go build \
+  -modfile="$URBACKUPOS_REPO/deploy/backends/restic-0.20.0-ubos.1.mod" \
+  -trimpath -buildvcs=false -ldflags '-buildid= -X main.version=0.20.0' \
+  -o "$URBACKUPOS_BUILD/restic-ubos.1" ./cmd/restic
+```
 
 ```bash
 CGO_ENABLED=0 GOTOOLCHAIN=local go build \
@@ -21,6 +30,8 @@ CGO_ENABLED=0 GOTOOLCHAIN=local go build \
 ```
 
 Vor Ausführung Binärdigest gegen Manifest prüfen und die neuen lokalen Dateien auf 0700 setzen. Native Tests verlangen weiterhin ausdrückliches Opt-in und isolierten synthetischen Laborparent. Diese Profile sind kein Installationsauftrag, kein Applianceupdate und keine Betriebsfreigabe. Alte Laufzeitjournale mit anderem Enginepin dürfen nicht still übernommen werden; die kompatible Betriebs-/Updatemigration ist noch zu qualifizieren. Das native Repositoryformat bleibt unverändert.
+
+restic 0.20.0 ubos.1 weicht vom Hersteller nur in `golang.org/x/net` 0.65.0 (GO-2026-7051) und den dadurch angehobenen `x/crypto`, `x/sys`, `x/term` und `x/text` ab. `govulncheck` 1.9.0 am 27. Dezember 2026: keine erreichbare Lücke.
 
 Die bekannte Schwachstellenprüfung ist zeitgebunden und muss vor jeder Lieferung wiederholt werden. Scan ohne bekannte betroffene Symbole beweist keine allgemeine Fehlerfreiheit. [Prüfbericht und verbleibende Grenzen](../../docs/development/2026-10-30-rest-gateway.md).
 
