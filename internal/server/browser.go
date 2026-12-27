@@ -32,7 +32,7 @@ type browserUI struct {
 	sessions               *access.Sessions
 	store                  *state.Store
 	host                   string
-	agentHost              string // listener of the agents, not of this console
+	agentEndpoint          func(time.Time) (AgentEndpoint, error)
 	recovery, managed      bool
 	jobs                   *localJobService
 	plans                  *agentPlanOwner

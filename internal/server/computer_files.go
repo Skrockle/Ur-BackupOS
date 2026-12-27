@@ -18,6 +18,9 @@ import (
 	"ur-backupos/internal/updates"
 )
 
+// errAgentEndpoint keeps a file from being issued that no agent could use.
+var errAgentEndpoint = errors.New("agents would refuse the server certificate")
+
 var errRescueMissing = errors.New("rescue bundle not downloaded yet")
 
 // computerRescue opens one computer's repository without this appliance's
@@ -106,7 +109,7 @@ func (o *computerSetupOwner) setupFile(ctx context.Context, caller state.VaultCa
 	}
 	endpoint, err := o.cfg.AgentEndpoint(now)
 	if err != nil {
-		return nil, err
+		return nil, errAgentEndpoint
 	}
 	clientCA, err := updates.ReadLocal(o.cfg.ClientCAFile, 16<<10, false)
 	if err != nil {

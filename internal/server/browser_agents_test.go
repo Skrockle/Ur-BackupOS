@@ -57,8 +57,27 @@ func TestAgentConfigUsesTheAgentListener(t *testing.T) {
 	f, admin, api := separateConsole(t, nil)
 	fresh := issue(t, &f.ca, 90, x509.ExtKeyUsageClientAuth, false)
 	code, body := catalogBrowserCall(t, f, admin, "POST", "/admin/agents/connect", url.Values{"csrf": {admin.csrf}, "source": {"hidden"}, "target": {"hidden"}, "certificate": {string(fresh.certPEM)}})
-	if code != 200 || !strings.Contains(body, "https://"+api+"/api/v1/identities/enroll") || !strings.Contains(body, "&#34;controller_url&#34;: &#34;https://"+api+"&#34;") || strings.Contains(body, "https://"+strings.TrimPrefix(f.URL, "https://")) {
+	if code != 200 || !strings.Contains(body, "https://"+api+"/api/v1/identities/enroll") || !strings.Contains(body, "&#34;controller_urls&#34;: [\n    &#34;https://"+api+"&#34;") || strings.Contains(body, "https://"+strings.TrimPrefix(f.URL, "https://")) {
 		t.Fatal("agent sent to the console listener", code)
+	}
+}
+
+// Without a server CA the certificate itself is the anchor. One that agents
+// would refuse gives no token and no configuration, only its reason.
+func TestAgentInvitationNeedsAUsableServerCertificate(t *testing.T) {
+	f, admin, _ := separateConsole(t, nil)
+	fresh := issue(t, &f.ca, 90, x509.ExtKeyUsageClientAuth, false)
+	invite := func() (int, string) {
+		return catalogBrowserCall(t, f, admin, "POST", "/admin/agents/connect", url.Values{"csrf": {admin.csrf}, "source": {"hidden"}, "target": {"hidden"}, "certificate": {string(fresh.certPEM)}})
+	}
+	good := f.server.browser.agentEndpoint
+	f.server.browser.agentEndpoint = func(now time.Time) (AgentEndpoint, error) { return good(now.Add(20 * 365 * 24 * time.Hour)) }
+	if code, body := invite(); code != 503 || !strings.Contains(body, "would refuse the certificate") || strings.Contains(body, "/enroll") {
+		t.Fatal("unusable certificate not shown", code)
+	}
+	f.server.browser.agentEndpoint = good
+	if code, body := invite(); code != 200 || !strings.Contains(body, "BEGIN CERTIFICATE") {
+		t.Fatal("old appliance cannot invite", code)
 	}
 }
 

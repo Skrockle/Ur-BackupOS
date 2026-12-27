@@ -176,6 +176,8 @@ func computerError(err error) (int, string) {
 		return http.StatusConflict, "Die letzte Einrichtungsdatei gilt noch. Nach zehn Minuten eine neue herunterladen."
 	case errors.Is(err, errComputerConnected):
 		return http.StatusConflict, "Dieser Rechner ist bereits angebunden."
+	case errors.Is(err, errAgentEndpoint):
+		return http.StatusServiceUnavailable, "Rechner würden das Zertifikat dieses Servers ablehnen. Zuerst Adresse und Zertifikat der Appliance prüfen."
 	case errors.Is(err, errComputerUnknown):
 		return http.StatusNotFound, "Objekt nicht gefunden oder nicht für Ihren Bereich freigegeben."
 	}

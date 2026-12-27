@@ -356,8 +356,18 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 	if _, err := o.setupFile(ctx, operator, "laptop", now); err == nil {
 		t.Fatal("setup file without administrator")
 	}
+	// A certificate for another address invites nobody.
+	listen := o.cfg.Listen
+	o.cfg.Listen = "127.0.0.2:9300"
+	if _, err := o.setupFile(ctx, admin, "laptop", now); !errors.Is(err, errAgentEndpoint) {
+		t.Fatal("unusable certificate", err)
+	}
+	o.cfg.Listen = listen
 	var files []agentsetup.Setup
 	for i := range 2 {
+		if i == 1 { // set up before the server CA existed
+			o.cfg.ServerCAFile = ""
+		}
 		at := now.Add(time.Duration(i) * 11 * time.Minute)
 		data, err := o.setupFile(ctx, admin, "laptop", at)
 		if err != nil {
@@ -371,6 +381,9 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 			t.Fatal("secret in the setup file")
 		}
 		files = append(files, s)
+	}
+	if files[1].ServerCA != string(cert) || files[0].ServerCA == string(cert) {
+		t.Fatal("wrong trust anchor for the agent")
 	}
 	s := files[1]
 	plan, _ := readAgentPlan(*f.cfg.AgentPlans, "laptop")
