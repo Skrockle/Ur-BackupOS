@@ -98,6 +98,7 @@ type browserView struct {
 	CanConnect                                                             bool
 	Machines                                                               *browserMachinesView
 	Machine                                                                *browserMachineView
+	Restore                                                                *browserRestoreView
 }
 
 func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*browserUI, error) {
@@ -255,6 +256,8 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Rows = nil
 		v.Overview = false
 		v.Identity = nil
+		v.Restore = nil
+		v.Headline = ""
 		b.render(w, status, v)
 	}
 	if c.Principal.Validate() != nil || (c.Principal.Role != access.Administrator && c.Principal.Role != access.BackupOperator && c.Principal.Role != access.Auditor) {

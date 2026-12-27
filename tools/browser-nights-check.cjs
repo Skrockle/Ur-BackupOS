@@ -107,6 +107,9 @@ async function main() {
     await page.getByRole('link', { name: 'Nächste Seite' }).click();
     await expect(page.locator('tbody tr')).toHaveCount(3);
     await steady('/admin/sources/detail?id=web-01', 'machine-empty');
+    await steady('/admin/restores/new', 'restore-missing');
+    await expect(page.locator('main')).toContainText('Entsteht beim Einrichten eines Rechners');
+    await expect(page.locator('main form')).toHaveCount(0);
     checks.push('computers: filter, sort, detail, night selection, history, 360 to 1440 px, four colours');
     assert.deepEqual(problems, []);
     console.log(JSON.stringify({ result: 'passed', checks: checks.length, browser: browser.version() }));

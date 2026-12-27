@@ -210,7 +210,6 @@ func (b *browserUI) catalogRoute(w http.ResponseWriter, r *http.Request, c state
 			fail(503, "Dateikatalog ist derzeit nicht verfügbar.")
 			return true
 		}
-		v.Notice = "Die Dateiauswahl erstellt noch keinen Restoreauftrag. Verzeichnisse schließen ihre Nachkommen ein."
 		if len(paths) > 0 {
 			f.AlternateAction = f.Action
 			f.AlternateLabel = "Auswahl übernehmen"
@@ -227,6 +226,14 @@ func (b *browserUI) catalogRoute(w http.ResponseWriter, r *http.Request, c state
 	_, selectionErr := literalpaths.CanonicalPaths([]string{directory})
 	f.Catalog.CurrentSelectable = selectionErr == nil
 	v.Form = f
+	v.Restore = &browserRestoreView{}
+	if snapshot, e := b.store.Snapshot(r.Context()); e == nil {
+		for _, job := range visibleJobs(snapshot, c.Principal) {
+			if job.ID == intent.PointJobID {
+				v.Headline = v.restoreHeadline(job)
+			}
+		}
+	}
 	b.render(w, code, *v)
 	return true
 }
