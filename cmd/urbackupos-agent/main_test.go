@@ -134,3 +134,21 @@ func TestAgentConfigRejectsUnsafeValues(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentConfigTakesOneAddressOrAListOfTheSameController(t *testing.T) {
+	root := testsupport.TempDir(t)
+	single := `"controller_url": "https://controller.invalid"`
+	list := strings.Replace(configContent(root), single, `"controller_urls": ["https://192.168.1.20:9300", "https://10.0.0.5:9300"]`, 1)
+	if cfg, e := readAgentConfig(writeConfig(t, list)); e != nil || cfg.ControllerURL != "" || len(cfg.ControllerURLs) != 2 {
+		t.Fatal("address list refused", e)
+	}
+	for _, bad := range []string{
+		single + `, "controller_urls": ["https://10.0.0.5:9300"]`,
+		`"controller_urls": []`,
+		`"controller_urls": ["https://192.168.1.20:9300", "http://10.0.0.5:9300"]`,
+	} {
+		if _, e := readAgentConfig(writeConfig(t, strings.Replace(configContent(root), single, bad, 1))); e == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}

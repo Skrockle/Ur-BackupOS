@@ -53,6 +53,7 @@ type Config struct {
 	CertificateFile        string               `json:"certificate_file"`
 	KeyFile                string               `json:"key_file"`
 	ClientCAFile           string               `json:"client_ca_file"`
+	ServerCAFile           string               `json:"server_ca_file,omitempty"`
 	Clients                []Client             `json:"clients"`
 	StateDir               string               `json:"state_dir,omitempty"`
 	ManagedIdentities      bool                 `json:"managed_identities,omitempty"`

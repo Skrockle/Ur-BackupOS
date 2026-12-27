@@ -11,6 +11,10 @@ ConditionPathExists=/srv/ubos/server/server.json
 Type=simple
 User=urbackupos
 Group=urbackupos
+# Neue Adresse (DHCP oder Netzwerkseite): Konfiguration und Serverzertifikat
+# mitziehen, mit denselben Rechten. Ohne Adresse scheitert der Start und
+# versucht es erneut.
+ExecStartPre=/usr/libexec/urbackupos/urbackupos-server appliance-address --config /srv/ubos/server/server.json
 ExecStart=/usr/libexec/urbackupos/urbackupos-server serve --config /srv/ubos/server/server.json
 Restart=on-failure
 RestartSec=10s

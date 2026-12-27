@@ -5,10 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -47,7 +44,6 @@ const (
 	applianceConfig  = "server.json"
 	// applianceRecoveryRecipient holds the age public key of the recovery key.
 	applianceRecoveryRecipient = "recovery-recipient.txt"
-	serverCertLifetime         = 2 * 365 * 24 * time.Hour
 )
 
 // interfaceAddrs lists the candidate addresses; tests replace it.
@@ -96,6 +92,7 @@ type applianceInitReport struct {
 	ListenIP      string `json:"listen_ip"`
 	WebURL        string `json:"web_url"`
 	TLSSHA256     string `json:"web_certificate_sha256"`
+	ServerCA256   string `json:"server_ca_sha256"`
 	ConsoleUser   string `json:"console_account"`
 	RootRecipient string `json:"root_recipient"`
 }
@@ -243,11 +240,25 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	if err = privatefs.CreateBundle(path("status-client"), "appliance-status-client-v1", map[string][]byte{"client.pem": statusChain, "client-key.pem": pemBlock("PRIVATE KEY", statusKeyDER)}); err != nil {
 		return report, "", err
 	}
-	certPEM, keyPEM, tlsSum, err := selfSignedServerCertificate(ip, now)
+	// The server certificate comes from its own CA, apart from the client CA:
+	// agents trust the CA, so a new address does not cut them off.
+	if err = pki.InitializeServerCA(path(applianceServerCA), now); err != nil {
+		return report, "", err
+	}
+	serverCAFile := filepath.Join(path(applianceServerCA), "ca.pem")
+	certPEM, keyPEM, err := pki.IssueServer(path(applianceServerCA), ip, now)
 	if err != nil {
 		return report, "", err
 	}
-	if err = privatefs.CreateBundle(path("web-tls"), "appliance-server-tls-v1", map[string][]byte{"server.pem": certPEM, "server-key.pem": keyPEM}); err != nil {
+	tlsSum, err := pemSum(certPEM)
+	if err != nil {
+		return report, "", err
+	}
+	caSum, err := certificateSum(serverCAFile)
+	if err != nil {
+		return report, "", err
+	}
+	if err = privatefs.CreateBundle(path(applianceTLSBundle), applianceTLSKind, map[string][]byte{"server.pem": certPEM, "server-key.pem": keyPEM}); err != nil {
 		return report, "", err
 	}
 	password, err := onetimePassword()
@@ -272,6 +283,7 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		CertificateFile:    path("web-tls/server.pem"),
 		KeyFile:            path("web-tls/server-key.pem"),
 		ClientCAFile:       path("root-ca/ca.pem"),
+		ServerCAFile:       serverCAFile,
 		Clients:            []server.Client{{Fingerprint: statusCert.Fingerprint(), Role: string(access.DevelopmentStatus)}},
 		StateDir:           stateDir,
 		ManagedIdentities:  true,
@@ -296,39 +308,16 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 	if err = writeNewPrivateFile(path(applianceConfig), append(data, '\n')); err != nil {
 		return report, "", err
 	}
-	report = applianceInitReport{Initialized: true, ListenIP: ip.String(), WebURL: cfg.BrowserOrigin, TLSSHA256: tlsSum, ConsoleUser: applianceAdminID, RootRecipient: recipient}
+	report = applianceInitReport{Initialized: true, ListenIP: ip.String(), WebURL: cfg.BrowserOrigin, TLSSHA256: tlsSum, ServerCA256: caSum, ConsoleUser: applianceAdminID, RootRecipient: recipient}
 	return report, applianceNotice(report, password, recoveryIdentity), nil
 }
 
-func selfSignedServerCertificate(ip netip.Addr, now time.Time) (certPEM, keyPEM []byte, sum string, err error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, nil, "", errors.New("generate server key")
+func firstCertificate(data []byte) (*x509.Certificate, error) {
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, errors.New("read certificate")
 	}
-	number, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
-	if err != nil {
-		return nil, nil, "", errors.New("generate serial")
-	}
-	template := &x509.Certificate{
-		SerialNumber:          number,
-		Subject:               pkix.Name{CommonName: "Ur-BackupOS appliance " + ip.String()},
-		NotBefore:             now.Add(-time.Minute),
-		NotAfter:              now.Add(serverCertLifetime),
-		KeyUsage:              x509.KeyUsageDigitalSignature,
-		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		BasicConstraintsValid: true,
-		IPAddresses:           []net.IP{ip.AsSlice()},
-	}
-	der, err := x509.CreateCertificate(rand.Reader, template, template, key.Public(), key)
-	if err != nil {
-		return nil, nil, "", errors.New("create server certificate")
-	}
-	keyDER, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return nil, nil, "", errors.New("encode server key")
-	}
-	digest := sha256.Sum256(der)
-	return pemBlock("CERTIFICATE", der), pemBlock("PRIVATE KEY", keyDER), hex.EncodeToString(digest[:]), nil
+	return x509.ParseCertificate(block.Bytes)
 }
 
 func pemBlock(kind string, der []byte) []byte {
@@ -381,6 +370,8 @@ func applianceNotice(r applianceInitReport, password, recovery string) string {
 Weboberflaeche / Web console:  %s
 Zertifikat SHA-256 / Certificate SHA-256:
   %s
+Server-CA SHA-256 (bleibt bei neuer Adresse / stays with a new address):
+  %s
 Konto / Account:  %s
 Einmalpasswort / One-time password:  %s
   Bei der ersten Anmeldung den zweiten Faktor (TOTP) einrichten.
@@ -392,5 +383,5 @@ Wiederherstellungsschluessel der Wurzel-CA / Root CA recovery key:
 Diese Anzeige verschwindet beim naechsten Neustart.
 This notice disappears at the next restart.
 =====================================================
-`, r.WebURL, r.TLSSHA256, r.ConsoleUser, password, recovery)
+`, r.WebURL, r.TLSSHA256, r.ServerCA256, r.ConsoleUser, password, recovery)
 }
