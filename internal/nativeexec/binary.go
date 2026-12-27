@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"ur-backupos/internal/privatefs"
 )
 
@@ -47,4 +48,37 @@ func VerifyBinary(f *os.File, expected string) error {
 		return ErrUnavailable
 	}
 	return nil
+}
+
+// InstallCopy keeps a private copy of an installed program at path. OpenBinary
+// accepts only files of the running user, while a package installs programs for
+// root; the digest decides, not the owner of the source.
+func InstallCopy(source, path, digest string) error {
+	if f, err := OpenBinary(path, digest); err == nil {
+		return f.Close()
+	}
+	in, err := os.Open(source)
+	if err != nil {
+		return errors.New("release program unavailable")
+	}
+	defer in.Close()
+	temporary := path + ".new"
+	if err = os.Remove(temporary); err != nil && !os.IsNotExist(err) {
+		return errors.New("private program copy unavailable")
+	}
+	out, err := os.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		return errors.New("private program copy unavailable")
+	}
+	sum := sha256.New()
+	_, copyErr := io.Copy(io.MultiWriter(out, sum), io.LimitReader(in, 64<<20+1))
+	syncErr := out.Sync()
+	if closeErr := out.Close(); copyErr != nil || syncErr != nil || closeErr != nil || hex.EncodeToString(sum.Sum(nil)) != digest {
+		_ = os.Remove(temporary)
+		return errors.New("release program does not match its digest")
+	}
+	if os.Rename(temporary, path) != nil {
+		return errors.New("private program copy unavailable")
+	}
+	return privatefs.SyncDirectory(filepath.Dir(path))
 }

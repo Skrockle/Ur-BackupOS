@@ -23,6 +23,7 @@ import (
 
 	"ur-backupos/internal/agentsetup"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/nativeexec"
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/testsupport"
@@ -98,9 +99,10 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	front.Config.ErrorLog = log.New(io.Discard, "", 0)
 	front.StartTLS()
 	t.Cleanup(front.Close)
-	must(os.Mkdir(f.programs, 0o700))
-	must(os.WriteFile(filepath.Join(f.programs, "restic"), []byte("engine"), 0o700))
-	must(os.WriteFile(filepath.Join(f.programs, "urbackupos-source-exec"), []byte("launcher"), 0o700))
+	// Installed programs belong to root and everybody may run them.
+	must(os.Mkdir(f.programs, 0o755))
+	must(os.WriteFile(filepath.Join(f.programs, "restic"), []byte("engine"), 0o755))
+	must(os.WriteFile(filepath.Join(f.programs, "urbackupos-source-exec"), []byte("launcher"), 0o755))
 	sum := func(s string) string { d := sha256.Sum256([]byte(s)); return hex.EncodeToString(d[:]) }
 	f.engine = sum("engine")
 	must(os.Mkdir(at("documents"), 0o755))
@@ -140,6 +142,9 @@ func TestPrepareKeepsKeysAndPrintsNoSecret(t *testing.T) {
 	if first.String() != second.String() {
 		t.Fatal("repeated prepare changed the keys")
 	}
+	if _, err := agentsetup.DecodeRequest(first.String()); err != nil {
+		t.Fatal("the form refuses the complete output", err)
+	}
 	block, fingerprint, ok := strings.Cut(first.String(), "Fingerprint: ")
 	request, err := agentsetup.DecodeRequest(block)
 	if !ok || err != nil || request.Fingerprint() != strings.TrimSpace(fingerprint) {
@@ -172,6 +177,13 @@ func TestInstallConnectsAndMayBeRepeated(t *testing.T) {
 	cfg, err := readAgentConfig(f.paths.config())
 	if err != nil || !cfg.Launcher.Remote || !cfg.CertificateRenewal || cfg.AgentID != "agent-pc" {
 		t.Fatal("configuration not usable", err)
+	}
+	for path, digest := range map[string]string{cfg.Launcher.EnginePath: f.engine, cfg.Launcher.LauncherPath: f.setup.LauncherSHA256} {
+		program, err := nativeexec.OpenBinary(path, digest)
+		if err != nil {
+			t.Fatal("agent cannot start its program", path, err)
+		}
+		program.Close()
 	}
 	before, _ := os.ReadFile(cfg.CertificateFile)
 	// The same or an older file must not replace a working certificate.
