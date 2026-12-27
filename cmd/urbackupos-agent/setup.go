@@ -26,6 +26,9 @@ const (
 	defaultProgramPath    = "/usr/libexec/urbackupos"
 )
 
+// effectiveUser is replaced by tests.
+var effectiveUser = os.Geteuid
+
 // setupPaths is the private directory of one computer. It lies on a persistent
 // file system: the runtime directory carries the lock of a running backup.
 type setupPaths struct{ base string }
@@ -41,6 +44,9 @@ func runPrepare(args []string, out io.Writer) error {
 	dir := flags.String("dir", defaultAgentDirectory, "private agent directory")
 	if flags.Parse(args) != nil || flags.NArg() != 0 || !privatePath(*dir) {
 		return errors.New("usage: urbackupos-agent prepare [--dir <absolute-directory>]")
+	}
+	if effectiveUser() == 0 {
+		return errors.New("run the agent as the user who owns the files, not as root")
 	}
 	request, err := prepareComputer(setupPaths{*dir})
 	if err != nil {

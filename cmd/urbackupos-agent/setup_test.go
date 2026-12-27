@@ -242,3 +242,21 @@ func TestInstallRefusesWhatDoesNotBelongTogether(t *testing.T) {
 		t.Fatal("existing setup replaced by another plan")
 	}
 }
+
+// The launcher refuses to read files as root. Keys created by root would lead
+// to an agent that connects and then fails every backup.
+func TestPrepareRefusesRoot(t *testing.T) {
+	dir := filepath.Join(testsupport.TempDir(t), "agent")
+	defer func(before func() int) { effectiveUser = before }(effectiveUser)
+	effectiveUser = func() int { return 0 }
+	if e := runPrepare([]string{"--dir", dir}, io.Discard); e == nil || !strings.Contains(e.Error(), "root") {
+		t.Fatal(e)
+	}
+	if _, e := os.Lstat(dir); !os.IsNotExist(e) {
+		t.Fatal("directory created", e)
+	}
+	effectiveUser = func() int { return 1000 }
+	if e := runPrepare([]string{"--dir", dir}, io.Discard); e != nil {
+		t.Fatal(e)
+	}
+}
