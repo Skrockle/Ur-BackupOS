@@ -1,0 +1,10 @@
+[Unit]
+Description=UrBackupOS update request from the console
+RequiresMountsFor=/srv/ubos
+
+[Path]
+PathChanged=/srv/ubos/update/request.json
+Unit=urbackupos-sysupdate.service
+
+[Install]
+WantedBy=multi-user.target

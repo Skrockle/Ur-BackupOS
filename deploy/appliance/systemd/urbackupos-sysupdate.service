@@ -1,0 +1,22 @@
+[Unit]
+Description=UrBackupOS update helper (check, write the other slot, switch)
+RequiresMountsFor=/srv/ubos /boot/efi
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/urbackupos/urbackupos-sysupdate handle
+TimeoutStartSec=45min
+NoNewPrivileges=true
+UMask=0077
+RuntimeDirectory=urbackupos-sysupdate
+RuntimeDirectoryMode=0700
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ubos/update /srv/ubos/system /srv/ubos/server /boot/efi
+PrivateTmp=true
+PrivateNetwork=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictRealtime=true
+LockPersonality=true

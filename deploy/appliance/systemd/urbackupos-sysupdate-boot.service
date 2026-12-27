@@ -1,0 +1,28 @@
+[Unit]
+Description=UrBackupOS update: before the server starts (new state schema, return to the old version)
+RequiresMountsFor=/srv/ubos /boot/efi
+After=systemd-tmpfiles-setup.service
+Before=urbackupos-server.service urbackupos-setup.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-sysupdate boot
+TimeoutStartSec=5min
+NoNewPrivileges=true
+UMask=0077
+RuntimeDirectory=urbackupos-sysupdate
+RuntimeDirectoryMode=0700
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/srv/ubos /boot/efi
+PrivateTmp=true
+PrivateNetwork=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
