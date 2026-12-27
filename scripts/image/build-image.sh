@@ -169,6 +169,10 @@ chroot "$root" systemd-tmpfiles --create || true
 chroot "$root" depmod "$kver"
 # Feste Namen: grub.cfg liegt einmal auf der EFI-Partition und gilt fuer beide Slots.
 # Jeder Slot bringt so seinen eigenen Kernel mit (Updates, #33).
+# Die Paketskripte laufen nicht: Ohne diesen Schritt fehlt der Vertrauensspeicher,
+# und keine ausgehende TLS-Verbindung (Mail, Webhook, ACME) kommt zustande.
+chroot "$root" update-ca-trust extract
+[ -s "$root/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem" ] || { echo "Vertrauensspeicher fehlt" >&2; exit 1; }
 chroot "$root" dracut --force --no-hostonly --add-drivers "xfs vfat virtio_blk virtio_pci nvme" \
   "/boot/initramfs.img" "$kver"
 cp "$root/usr/lib/modules/$kver/vmlinuz" "$root/boot/vmlinuz"
