@@ -91,6 +91,9 @@ func compareRestoreSelection(ctx context.Context, c *restoreCatalog, paths []str
 					}
 					if strings.HasPrefix(child, name+"/") {
 						subset.Entries[child] = entry
+						if bits := c.Special[child]; bits != 0 {
+							subset.addSpecial(child, bits)
+						}
 						if entry.Type == "file" {
 							subset.Files++
 							subset.Bytes += entry.Size

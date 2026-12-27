@@ -20,6 +20,28 @@ type restoreCatalog struct {
 	Files   int
 	Bytes   uint64
 	Trees   int
+	// ServiceOwner and Special are set only for files of another computer:
+	// Special holds the setuid, setgid and sticky bits (07000) by name. The
+	// nodes then carry the mode without them, and the target must too.
+	ServiceOwner bool              `json:"-"` // bound by the plan of the execution
+	Special      map[string]uint32 `json:",omitempty"`
+}
+
+const specialModes = os.ModeSetuid | os.ModeSetgid | os.ModeSticky
+
+func takeSpecialMode(n *nativeTreeNode) uint32 {
+	if n.Mode == nil || n.Type != "dir" && n.Type != "file" || *n.Mode&specialModes == 0 {
+		return 0
+	}
+	var bits uint32
+	for flag, bit := range map[os.FileMode]uint32{os.ModeSetuid: 0o4000, os.ModeSetgid: 0o2000, os.ModeSticky: 0o1000} {
+		if *n.Mode&flag != 0 {
+			bits |= bit
+		}
+	}
+	mode := *n.Mode &^ specialModes
+	n.Mode = &mode
+	return bits
 }
 
 func validateCatalogNode(n nativeTreeNode) error {
@@ -68,10 +90,20 @@ func validateCatalogNode(n nativeTreeNode) error {
 }
 
 func buildRestoreCatalog(ctx context.Context, root nativeTreeNode, load func(string) ([]byte, error)) (*restoreCatalog, error) {
+	return buildOwnedRestoreCatalog(ctx, root, false, load)
+}
+
+func buildOwnedRestoreCatalog(ctx context.Context, root nativeTreeNode, serviceOwner bool, load func(string) ([]byte, error)) (*restoreCatalog, error) {
+	special := map[string]uint32{}
+	if serviceOwner {
+		if bits := takeSpecialMode(&root); bits != 0 {
+			special["."] = bits
+		}
+	}
 	if root.Type != "dir" || validateCatalogNode(root) != nil {
 		return nil, ErrProtocol
 	}
-	c := &restoreCatalog{Root: root, Entries: map[string]nativeTreeNode{}}
+	c := &restoreCatalog{Root: root, Entries: map[string]nativeTreeNode{}, ServiceOwner: serviceOwner}
 	cache := map[string][]nativeTreeNode{}
 	active := map[string]bool{}
 	readBytes, expandedBytes := 0, 0
@@ -109,6 +141,10 @@ func buildRestoreCatalog(ctx context.Context, root nativeTreeNode, load func(str
 			if ctx.Err() != nil {
 				return ErrUnavailable
 			}
+			var bits uint32
+			if serviceOwner {
+				bits = takeSpecialMode(&node)
+			}
 			if validateCatalogNode(node) != nil || len(c.Entries) >= maxRestoreEntries {
 				return ErrProtocol
 			}
@@ -128,6 +164,9 @@ func buildRestoreCatalog(ctx context.Context, root nativeTreeNode, load func(str
 				return ErrProtocol
 			}
 			c.Entries[name] = node
+			if bits != 0 {
+				special[name] = bits
+			}
 			if node.Type == "file" {
 				if node.Size > maxRestoreBytes-c.Bytes {
 					return ErrProtocol
@@ -157,5 +196,27 @@ func buildRestoreCatalog(ctx context.Context, root nativeTreeNode, load func(str
 		return nil, err
 	}
 	c.Trees = len(cache)
+	if len(special) != 0 {
+		c.Special = special
+	}
 	return c, nil
+}
+
+// ownersChanged counts the entries, with the root, of a saved owner other than
+// the service user this process runs as.
+func (c *restoreCatalog) ownersChanged() int {
+	if !c.ServiceOwner {
+		return 0
+	}
+	uid, gid, count := uint32(os.Geteuid()), uint32(os.Getegid()), 0
+	changed := func(n nativeTreeNode) {
+		if *n.UID != uid || *n.GID != gid {
+			count++
+		}
+	}
+	changed(c.Root)
+	for _, node := range c.Entries {
+		changed(node)
+	}
+	return count
 }
