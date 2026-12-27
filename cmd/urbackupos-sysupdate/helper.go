@@ -335,8 +335,11 @@ func (h *helper) active(ctx context.Context, unit string) bool {
 // attempt, because the state must be put back while nobody uses it.
 func (h *helper) boot(ctx context.Context) error {
 	j, err := h.machine.Journal()
-	if err != nil || j.Step == slotswitch.StepIdle || j.Step == slotswitch.StepDone {
+	if err != nil {
 		return err
+	}
+	if j.Step == slotswitch.StepIdle || j.Step == slotswitch.StepDone {
+		return h.settled(j)
 	}
 	running, err := h.loader.Running(ctx)
 	if err != nil {
@@ -353,6 +356,24 @@ func (h *helper) boot(ctx context.Context) error {
 		return nil // settle restarts into the old slot
 	}
 	return h.resume(ctx)
+}
+
+// settled corrects a status that a power cut left behind: without an open
+// switch nothing is in progress, and the console must not wait or stay locked.
+func (h *helper) settled(j slotswitch.Journal) error {
+	var st sysupdate.Status
+	data, err := spool.Read(filepath.Join(h.spool, sysupdate.StatusFile), 8<<10)
+	if err != nil || strictjson.Decode(data, &st) != nil || (st.State != sysupdate.Working && st.State != sysupdate.Trying) {
+		return nil
+	}
+	switch {
+	case st.State == sysupdate.Trying && j.Outcome == slotswitch.OutcomeConfirmed:
+		return h.report(&st, sysupdate.Done)
+	case st.State == sysupdate.Trying && j.Step == slotswitch.StepDone:
+		return h.report(&st, sysupdate.Returned)
+	}
+	st.Reason = sysupdate.Reason(nil)
+	return h.report(&st, sysupdate.Failed)
 }
 
 // settle runs after the server started. Its unit restarts the system when it
@@ -378,6 +399,10 @@ func (h *helper) resume(ctx context.Context) error {
 		return err
 	}
 	st := sysupdate.Status{Action: sysupdate.ActionStart, BootID: h.bootID}
+	if j.Step == slotswitch.StepDone {
+		// The package has served its purpose and takes up half a gigabyte.
+		_ = os.Remove(filepath.Join(h.spool, sysupdate.PackageFile))
+	}
 	if p, err := h.prepared(); err == nil {
 		st.Actor, st.Release = p.Actor, &p.Release
 	}

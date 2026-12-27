@@ -87,6 +87,23 @@ async function main() {
     await expect(page.locator('main form')).toHaveCount(0);
     await accessibility(page, 'German dark system performance');
     await page.screenshot({ path: path.join(output, 'system-performance-desktop.png'), fullPage: true });
+    await page.goto(fixture.url + '/admin/system/updates');
+    await expect(page.getByRole('region', { name: 'Appliance', exact: true })).toContainText('1.0.1');
+    await expect(page.getByRole('button', { name: 'Jetzt starten', exact: true })).toBeVisible();
+    await accessibility(page, 'German dark updates');
+    const upload = page.getByRole('button', { name: 'Hochladen und prüfen', exact: true });
+    await upload.click();
+    await expect(page.getByRole('alert')).toHaveText('Bitte zuerst eine Datei auswählen.');
+    await expect(page.getByLabel('Datei', { exact: true })).toBeFocused();
+    await accessibility(page, 'updates without a file');
+    await page.screenshot({ path: path.join(output, 'updates-desktop.png'), fullPage: true });
+    await page.getByLabel('Datei', { exact: true }).setInputFiles({ name: 'update.ubos', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3 << 20, 7) });
+    await upload.click();
+    await expect(page.locator('.update-steps [aria-current=step]')).toContainText('Paket und Signatur prüfen');
+    await expect(page.locator('input[type=file]')).toHaveCount(0);
+    await accessibility(page, 'update in progress');
+    await page.screenshot({ path: path.join(output, 'updates-running.png'), fullPage: true });
+    checks.push('update package: missing file refused, upload with session and form protection, progress steps');
     await page.goto(fixture.url + '/admin/overview');
     checks.push('read-only system performance page with charts, unknown temperatures and no forms');
 

@@ -48,6 +48,7 @@ type browserUI struct {
 	network                *networkHandoff
 	power                  *powerHandoff
 	hostSetup              *hostHandoff
+	updates                *updateHandoff
 	journal                journalReader
 	accounts               bool // console accounts are enabled
 	targetBuckets          map[string][]string
@@ -88,6 +89,8 @@ type browserView struct {
 	Firewall                                                               *browserFirewallView
 	Network                                                                *browserNetworkView
 	Power                                                                  *browserPowerView
+	Update                                                                 *browserUpdateView
+	Trial                                                                  bool // a new version runs on trial
 	Host                                                                   *browserHostView
 	Journal                                                                *browserJournalView
 	Zone                                                                   *time.Location // of every date; nil is UTC
@@ -242,6 +245,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	browserHeaders(w)
 	v := browserView{Language: browserLanguage(r), Theme: browserTheme(r), Palette: browserPalette(r), CanAudit: c.Principal.Role == access.Administrator || c.Principal.Role == access.Auditor, Principal: c.Principal, Recovery: b.recovery, CanManage: c.Principal.Allows(access.ManageIdentities, access.Scope{}), Page: 1}
 	v.Zone = b.zone()
+	v.Trial = b.updates.trial()
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanConnect = b.agentConnectable(v)
 	v.Accounts = b.accounts && !b.recovery && gate == nil && r.TLS != nil && len(r.TLS.PeerCertificates) == 0
@@ -258,6 +262,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.Overview = false
 		v.Identity = nil
 		v.Restore = nil
+		v.Update, v.Power = nil, nil
 		v.Headline = ""
 		b.render(w, status, v)
 	}
@@ -329,6 +334,15 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	v.CSRF = csrfCookie(r)
+	// A restart ends the trial; the old version then runs again.
+	if v.Trial && r.Method == "POST" && r.URL.Path != "/admin/logout" && !strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
+		fail(409, trialLocked)
+		return
+	}
+	if r.Method == "POST" && r.URL.Path == "/admin/system/updates/upload" {
+		b.updateUpload(w, r, c, v, fail)
+		return
+	}
 	if r.Method == "POST" {
 		fields, known := userFields(r.URL.Path)
 		if !known {
@@ -336,6 +350,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		}
 		if !known {
 			fields, known = hostFields(r.URL.Path)
+		}
+		if !known {
+			fields, known = updateFields(r.URL.Path)
 		}
 		if !known {
 			fields = browserAllowedFields(r.URL.Path)
@@ -388,6 +405,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/system/power" || strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
 		b.powerPage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == "/admin/system/updates" || strings.HasPrefix(r.URL.Path, "/admin/system/updates/") {
+		b.updatesPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/users" || strings.HasPrefix(r.URL.Path, "/admin/users/") {

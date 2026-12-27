@@ -4,7 +4,7 @@
 
 - 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden. Schritte 3 und 4 der Updates über zwei Systemslots.
 - REQ-OPS-002, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
-- Baut auf der [Zustandsmaschine](2026-12-05-ab-update-rollback.md) und dem [Updatepaket](2026-12-27-update-package.md) auf. Die Seite in der Oberfläche folgt; ohne sie stellt niemand eine Anfrage.
+- Baut auf der [Zustandsmaschine](2026-12-05-ab-update-rollback.md) und dem [Updatepaket](2026-12-27-update-package.md) auf. Anfragen stellt die [Seite „Updates“](2026-12-27-update-page.md).
 - Solange `deploy/updates/appliance-root.json` fehlt, lehnt der Helfer jedes Paket ab.
 
 ## Entscheidung
@@ -36,7 +36,7 @@
 5. **Datenerhalt:** Der bestätigte Slot wird nie beschrieben. Die Zustandssicherung bleibt bis zum nächsten Update liegen; beim Rückfall bleibt auch die ersetzte Datenbank erhalten.
 6. **Wiederherstellung:** Rettungsbündel und Restore hängen nicht am Slot.
 7. **Verworfen:** Prüfung nur im Server; Slot über `/dev/disk/by-partlabel` (trifft auch eine fremde Platte); Zustand als root öffnen.
-8. **Restrisiken:** Ein Kernel, der ohne Absturz hängt, braucht einen Hardware-Watchdog oder einen Menschen. Änderungen in der Oberfläche während der Probe gingen beim Rückfall verloren; die Sperre dafür kommt mit der Seite. Neue Einstellungen in `server.json` hebt ein Update noch nicht an.
+8. **Restrisiken:** Ein Kernel, der ohne Absturz hängt, braucht einen Hardware-Watchdog oder einen Menschen. Während der Probe ist die Oberfläche nur lesbar, weil Änderungen beim Rückfall verloren gingen. Neue Einstellungen in `server.json` hebt ein Update noch nicht an.
 
 ## Nachweis und Freigabe
 
