@@ -2,15 +2,15 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**. Updatequelle und Schlüsselbesitz entscheidet Justus; bis dahin entsteht kein echter Signaturschlüssel.
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**. Festgelegt ist die Updatequelle (zuerst Hochladen). Den Schlüsselbesitz entscheidet Justus; bis dahin entsteht kein echter Signaturschlüssel, und das Produktimage nimmt keine Testschlüssel an.
 - Betroffen: REQ-OPS-001, REQ-OPS-002, REQ-OPS-004, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
 - Vorhanden: [Zustandsmaschine, GRUB-Adapter und Verdrahtung mit dem Zustand](2026-12-05-ab-update-rollback.md), TUF-Prüfung für den Entwicklungskanal (`internal/updates`), Image mit zwei Slots.
 - Es fehlen: Updatepaket, Helfer, der den anderen Slot schreibt, Gesundheitsprüfung, Abgleich, Seite und der Nachweis in qemu.
 - Nicht Teil davon: Updates der Agenten auf den Rechnern, Updates von shim, GRUB und der EFI-Partition.
 
-## Offene Entscheidungen für Justus
+## Updatequelle und Schlüssel
 
-### 1. Woher kommen Updates?
+### 1. Woher kommen Updates? (festgelegt)
 
 Die Herkunft ist nicht der Schutz. Installiert wird nur, was die Signaturprüfung besteht, egal woher die Datei kommt.
 
@@ -20,15 +20,17 @@ Die Herkunft ist nicht der Schutz. Installiert wird nur, was die Signaturprüfun
 | B. Abruf über HTTPS von einer festen Adresse | „Neue Version vorhanden“ auf der Übersicht, ein Klick | Der Ort muss öffentlich lesbar und dauerhaft erreichbar sein |
 | C. GitHub-Releases wie im Entwicklungskanal | Code vorhanden | Privates Repository verlangt ein Token auf jedem Gerät; bindet das Produkt an GitHub |
 
-**Empfehlung: A zuerst, B danach.** Beide nutzen dasselbe Paket und dieselbe Prüfung. B kommt hinzu, wenn die Adresse feststeht. C entfällt für die Appliance.
+**Festgelegt: A zuerst, B später.** Beide nutzen dasselbe Paket und dieselbe Prüfung. B kommt hinzu, wenn die Adresse feststeht. C entfällt für die Appliance.
 
-### 2. Wer hält den Signaturschlüssel?
+### 2. Wer hält den Signaturschlüssel? (offen)
 
 | Option | Vorteil | Nachteil |
 | --- | --- | --- |
 | A. Justus hält beide Schlüssel: Hauptschlüssel offline, Freigabeschlüssel mit Passwort auf dem eigenen Rechner | Ohne Justus entsteht kein Update; ein übernommener Bauserver kann nichts unterschreiben | Ein Handgriff je Version |
 | B. Hauptschlüssel offline bei Justus, Freigabeschlüssel in der CI | Automatisch | Wer die CI übernimmt, kann jedes Gerät übernehmen |
 | C. Alles auf dem Bauserver | Bequem | Wie B, und ein Verlust ist nicht heilbar |
+
+Das Format passt für A und B: Hauptschlüssel offline, austauschbarer Freigabeschlüssel.
 
 **Empfehlung: A.** Der Hauptschlüssel wird nur gebraucht, um den Freigabeschlüssel zu ersetzen. Er liegt verschlüsselt auf zwei Datenträgern an zwei Orten. Der Schlüssel des Entwicklungskanals ist schon einmal verloren gegangen ([Ersatz des Trust-Roots](2026-11-15-development-tuf-root-replacement.md)); bei ausgelieferten Geräten hieße das Neuinstallation.
 
@@ -84,9 +86,16 @@ Für A gilt:
 3. Das Anheben ist ein eigener Schritt nach der Bestätigung: keine laufende Ausführung, vollständige Inventur, neuer Beleg neben dem alten, Lesetest des Repositorys mit der neuen Engine, dann atomarer Wechsel mit Audit.
 4. Ein Update, dessen Engineliste die Engine einer vorhandenen Laufzeit nicht enthält, wird **vor** dem Schreiben abgelehnt.
 
-Solange restic gleich bleibt, geht der erste Update-Stand ohne diesen Umbau. Punkt 4 gehört aber von Anfang an dazu.
+5. „Punkt lesbar“ ist eine eigene Liste, getrennt von „Programm ausführbar“. `parseSnapshots` in `internal/restic/protocol.go` verlangt heute je Sicherungspunkt genau die aktuelle Version. Alte Punkte müssen nach dem Anheben lesbar bleiben, auch aus weiter zurückliegenden Versionen.
+6. Jeder Rechner bringt sein eigenes restic mit. Appliance und Agent müssen eine Zeit lang mit verschiedenen Versionen am selben Repository arbeiten können.
+
+Bis dieser Umbau steht, lehnt der Helfer ein Paket mit anderer restic-Version **vor** dem Schreiben ab und nennt den Grund.
 
 Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und braucht dieselbe Behandlung.
+
+### Neue RustFS-Version
+
+Ändert eine neue RustFS-Version das Format auf den Datenträgern, kann der alte Slot den Pool nach einem Rückfall vielleicht nicht mehr lesen. Der Pool liegt außerhalb des gesicherten Zustands und lässt sich nicht zurücksetzen. Bis Lesbarkeit in beide Richtungen nachgewiesen ist, lehnt der Helfer auch Pakete mit anderer RustFS-Version vor dem Schreiben ab.
 
 ### Helfer und Seite
 
@@ -126,10 +135,10 @@ Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und brau
 5. Seite und Notfallmenü.
 6. Übergang für eine neue restic-Version.
 
-Für Schritt 6 sind Änderungen in fremdem Arbeitsbereich nötig und vorher abzustimmen:
+Schritt 6 beginnt erst, wenn die laufenden Arbeiten an Poolplänen und Wiederherstellung abgeschlossen sind. Er ändert:
 
 - `internal/nativeexec/pins.go`: Liste statt einer Konstante.
-- `internal/restic/config.go`, `engine.go`, `protocol.go`: Engine aus dem Beleg statt aus der Konstante.
+- `internal/restic/config.go`, `engine.go`, `protocol.go`: Engine aus dem Beleg statt aus der Konstante; eigene Liste lesbarer Punktversionen.
 - `internal/restoreview`, `internal/sourceexec`: Der Launcher prüft die Engine selbst. Alte Launcher kennen nur ihre alte Engine; Launcher und Engine werden deshalb gemeinsam angehoben.
 - `internal/server/agent_plans.go`: `engine()` je Plan; heute steht nur die Prüfsumme des Launchers im Plan.
 
@@ -142,7 +151,7 @@ In qemu, nur mit Testschlüsseln:
 - Update mit neuem Kernel und angehobenem Schema, danach Sicherung und Wiederherstellung.
 - Rückfall bei: Kernel startet nicht, Server startet nicht, Migration schlägt fehl, Gerät hängt.
 - Strom weg in jedem Schritt des Journals.
-- Ablehnung von: falscher Signatur, älterer Version, abgelaufenem Paket, verändertem Archiv, zu großem Archiv, unbekannter Engine.
+- Ablehnung von: falscher Signatur, älterer Version, abgelaufenem Paket, verändertem Archiv, zu großem Archiv, geänderter restic- oder RustFS-Version.
 - Neue restic-Version: bestehende Laufzeit startet weiter, Anheben, Rückfall vor dem Anheben.
 
 Noch nichts davon ist ausgeführt. Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.
