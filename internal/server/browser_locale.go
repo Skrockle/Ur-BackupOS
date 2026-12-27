@@ -161,13 +161,6 @@ func (v browserView) UnixDate(unix int64) string {
 }
 
 // Stable technical states stay in data attributes/diagnostics; users read labels.
-// PipStatus names the job state behind one pip; an empty state is unknown, never success.
-func (v browserView) PipStatus(state string) string {
-	if state == "" {
-		return v.Text("Keine Aufträge")
-	}
-	return v.Status(state)
-}
 func (v browserView) Status(state string) string {
 	switch state {
 	case "queued":
