@@ -16,11 +16,19 @@ import (
 type diskProfile struct {
 	Profile      Profile `json:"profile"`
 	RootIdentity string  `json:"root_identity"`
+	// StableIdentity recognizes the root after a restart. Its presence is
+	// format 2; without it RootIdentity alone decides.
+	StableIdentity string `json:"stable_identity,omitempty"`
+}
+
+func (d diskProfile) pin() privatefs.DirectoryPin {
+	return privatefs.DirectoryPin{Root: d.RootIdentity, Stable: d.StableIdentity}
 }
 
 // Description is immutable private metadata, never a live source capability.
 type Description struct {
 	stored    diskProfile
+	record    []byte
 	digest    [32]byte
 	directory string
 	binding   agentwire.Binding
@@ -36,12 +44,11 @@ func Describe(directory string, binding agentwire.Binding, protected []string) (
 	if strictjson.Decode(files["profile.json"], &stored) != nil || stored.Profile.Validate(binding) != nil || !isolated(stored.Profile, directory, protected) {
 		return nil, ErrProfile
 	}
-	root, e := hex.DecodeString(stored.RootIdentity)
-	if e != nil || len(root) != 32 || hex.EncodeToString(root) != stored.RootIdentity {
+	if !stored.pin().Valid(stored.pin().Format()) {
 		return nil, ErrProfile
 	}
 	binding.PolicyIDs = append([]string(nil), binding.PolicyIDs...)
-	return &Description{stored, sha256.Sum256(files["profile.json"]), directory, binding, append([]string(nil), protected...)}, nil
+	return &Description{stored, files["profile.json"], sha256.Sum256(files["profile.json"]), directory, binding, append([]string(nil), protected...)}, nil
 }
 func (d *Description) Profile() Profile {
 	if d == nil {
@@ -73,8 +80,15 @@ func (d *Description) Open() (*Handle, error) {
 	if e != nil {
 		return nil, e
 	}
-	identity, e := directoryIdentity(handle.identity)
-	if e != nil || identity != current.stored.RootIdentity {
+	root, e := handle.root.Open(".")
+	if e != nil {
+		handle.Close()
+		return nil, ErrProfile
+	}
+	defer root.Close()
+	// Opening the profile compared the held root with the path already.
+	pin, e := current.stored.pin().Adopt(d.directory, current.record, root)
+	if e != nil || !pin.Matches(root) {
 		handle.Close()
 		return nil, ErrProfile
 	}
@@ -123,11 +137,16 @@ func Initialize(destination string, p Profile, binding agentwire.Binding, protec
 		return e
 	}
 	defer handle.Close()
-	identity, e := directoryIdentity(handle.identity)
+	root, e := handle.root.Open(".")
 	if e != nil {
 		return ErrProfile
 	}
-	data, e := json.Marshal(diskProfile{Profile: p, RootIdentity: identity})
+	pin, e := privatefs.PinDirectory(root)
+	root.Close()
+	if e != nil {
+		return ErrProfile
+	}
+	data, e := json.Marshal(diskProfile{Profile: p, RootIdentity: pin.Root, StableIdentity: pin.Stable})
 	if e != nil || len(data) > 64<<10 {
 		return ErrProfile
 	}

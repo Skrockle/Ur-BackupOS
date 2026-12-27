@@ -79,11 +79,11 @@ func TestRestoreRejectionRecoveryScopesGlobalLedgerAndRefusesMissingOwnedJournal
 		t.Fatal(err)
 	}
 	a := &Adapter{config: cfg, bindings: map[string]Binding{"own-policy": {PolicyID: "own-policy"}}}
-	if proofs, err := a.recoverRestoreRejections(ctx, map[string]state.Claim{}); err != nil || len(proofs) != 0 {
+	if proofs, err := a.recoverRestoreRejections(ctx, map[string]state.Claim{}, nil); err != nil || len(proofs) != 0 {
 		t.Fatal("foreign ledger adopted or blocked unrelated owner", err)
 	}
 	a.bindings["foreign-policy"] = Binding{PolicyID: "foreign-policy"}
-	if _, err := a.recoverRestoreRejections(ctx, map[string]state.Claim{c.ID: c}); err == nil {
+	if _, err := a.recoverRestoreRejections(ctx, map[string]state.Claim{c.ID: c}, nil); err == nil {
 		t.Fatal("owned terminal ledger without journal accepted")
 	}
 }

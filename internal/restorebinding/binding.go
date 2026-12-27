@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,10 @@ import (
 
 var ErrBinding = errors.New("private restore destination binding rejected")
 
+// ErrRoot is ErrBinding for one reason: the directory at the stored path is not
+// the one this profile was created for.
+var ErrRoot = fmt.Errorf("%w: another directory", ErrBinding)
+
 type Registration struct{ ID, PolicyID, SourceID, RepositoryID, Root string }
 type record struct {
 	ID           string `json:"id"`
@@ -25,17 +30,26 @@ type record struct {
 	RepositoryID string `json:"repository_id"`
 	Root         string `json:"root"`
 	RootIdentity string `json:"root_identity"`
+	// StableIdentity recognizes Root after a restart (format 2). Without it
+	// the device number in RootIdentity has to be the same again.
+	StableIdentity string `json:"stable_identity,omitempty"`
 }
+
+func (r record) pin() privatefs.DirectoryPin {
+	return privatefs.DirectoryPin{Root: r.RootIdentity, Stable: r.StableIdentity}
+}
+
 type disk struct {
 	Format   int      `json:"format"`
 	Bindings []record `json:"bindings"`
 }
-type Registry struct{ bindings []record }
+type Registry struct{ bindings []Binding }
 
 // Binding deliberately has no exported fields or JSON constructor. Only an
 // opened private registry can mint a nonzero checked value.
 type Binding struct {
 	record record
+	pin    privatefs.DirectoryPin // of the record, completed for format 1
 	loaded bool
 }
 
@@ -52,42 +66,44 @@ func (b Binding) Fingerprint() string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
-func digest(value string) bool {
-	data, err := hex.DecodeString(value)
-	return err == nil && len(data) == 32 && hex.EncodeToString(data) == value
-}
 func validRecord(r record) bool {
 	for _, id := range []string{r.ID, r.PolicyID, r.SourceID, r.RepositoryID} {
 		if !identifiers.Valid(id) {
 			return false
 		}
 	}
-	return filepath.IsAbs(r.Root) && filepath.Clean(r.Root) == r.Root && r.Root != string(filepath.Separator) && len(r.Root) <= 4096 && !strings.ContainsAny(r.Root, "\r\n\x00") && digest(r.RootIdentity)
+	return filepath.IsAbs(r.Root) && filepath.Clean(r.Root) == r.Root && r.Root != string(filepath.Separator) && len(r.Root) <= 4096 && !strings.ContainsAny(r.Root, "\r\n\x00") && r.pin().Valid(r.pin().Format())
 }
 func contains(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
 	return err == nil && (rel == "." || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
-func identity(path string) (string, error) {
+
+// openRoot opens the directory at exactly this path, never through a link.
+func openRoot(path string) (*os.File, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path || path == string(filepath.Separator) {
-		return "", ErrBinding
+		return nil, ErrBinding
 	}
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil || canonical != path {
-		return "", ErrBinding
+		return nil, ErrBinding
 	}
 	if _, err := privatefs.Destination(filepath.Join(path, "checked-leaf")); err != nil {
-		return "", ErrBinding
+		return nil, ErrBinding
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() || !privatefs.PrivateOwned(info) {
-		return "", ErrBinding
+		return nil, ErrBinding
 	}
-	value, err := privatefs.DirectoryIdentity(info)
+	f, err := os.Open(path)
 	if err != nil {
-		return "", ErrBinding
+		return nil, ErrBinding
 	}
-	return value, nil
+	if opened, err := f.Stat(); err != nil || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, ErrBinding
+	}
+	return f, nil
 }
 func isolated(root, bundle string, protected []string) bool {
 	if len(protected) < 1 || len(protected) > 128 {
@@ -108,27 +124,32 @@ func isolated(root, bundle string, protected []string) bool {
 	return true
 }
 func validDisk(d disk) bool {
-	if d.Format != 1 || len(d.Bindings) < 1 || len(d.Bindings) > 32 {
+	if len(d.Bindings) < 1 || len(d.Bindings) > 32 {
 		return false
 	}
 	seen := map[string]bool{}
 	roots := map[string]string{}
 	identities := map[string]string{}
+	format := 1
 	for i, r := range d.Bindings {
+		format = max(format, r.pin().Format())
 		key := r.ID + ":" + r.PolicyID
-		if !validRecord(r) || seen[key] || roots[r.ID] != "" && roots[r.ID] != r.Root || identities[r.RootIdentity] != "" && identities[r.RootIdentity] != r.ID {
+		if !validRecord(r) || seen[key] || roots[r.ID] != "" && roots[r.ID] != r.Root || identities[r.RootIdentity] != "" && identities[r.RootIdentity] != r.ID || r.StableIdentity != "" && identities[r.StableIdentity] != "" && identities[r.StableIdentity] != r.ID {
 			return false
 		}
 		for _, other := range d.Bindings[:i] {
-			if (contains(r.Root, other.Root) || contains(other.Root, r.Root)) && (r.ID != other.ID || r.Root != other.Root || r.RootIdentity != other.RootIdentity) {
+			if (contains(r.Root, other.Root) || contains(other.Root, r.Root)) && (r.ID != other.ID || r.Root != other.Root || r.pin() != other.pin()) {
 				return false
 			}
 		}
 		seen[key] = true
 		roots[r.ID] = r.Root
 		identities[r.RootIdentity] = r.ID
+		if r.StableIdentity != "" {
+			identities[r.StableIdentity] = r.ID
+		}
 	}
-	return true
+	return d.Format == format
 }
 
 // Initialize provisions metadata only. It never creates a restore target,
@@ -139,11 +160,17 @@ func Initialize(destination string, registrations []Registration, protected []st
 	}
 	d := disk{Format: 1}
 	for _, registration := range registrations {
-		value, err := identity(registration.Root)
+		root, err := openRoot(registration.Root)
+		if err != nil {
+			return ErrBinding
+		}
+		pin, err := privatefs.PinDirectory(root)
+		root.Close()
 		if err != nil || !isolated(registration.Root, destination, protected) {
 			return ErrBinding
 		}
-		d.Bindings = append(d.Bindings, record{registration.ID, registration.PolicyID, registration.SourceID, registration.RepositoryID, registration.Root, value})
+		d.Bindings = append(d.Bindings, record{registration.ID, registration.PolicyID, registration.SourceID, registration.RepositoryID, registration.Root, pin.Root, pin.Stable})
+		d.Format = max(d.Format, pin.Format())
 	}
 	if !validDisk(d) {
 		return ErrBinding
@@ -166,19 +193,33 @@ func Open(directory string, protected []string) (*Registry, error) {
 	if len(files["bindings.json"]) > 64<<10 || strictjson.Decode(files["bindings.json"], &d) != nil || !validDisk(d) {
 		return nil, ErrBinding
 	}
+	registry := &Registry{}
 	for _, r := range d.Bindings {
-		current, err := identity(r.Root)
-		if err != nil || current != r.RootIdentity || !isolated(r.Root, directory, protected) {
+		if !isolated(r.Root, directory, protected) {
 			return nil, ErrBinding
 		}
+		root, err := openRoot(r.Root)
+		if err != nil {
+			return nil, err
+		}
+		pin, err := r.pin().Adopt(directory, files["bindings.json"], root)
+		same := err == nil && pin.Matches(root)
+		root.Close()
+		if err != nil {
+			return nil, ErrBinding
+		}
+		if !same {
+			return nil, ErrRoot
+		}
+		registry.bindings = append(registry.bindings, Binding{record: r, pin: pin, loaded: true})
 	}
-	return &Registry{bindings: d.Bindings}, nil
+	return registry, nil
 }
 func (r *Registry) Lookup(destination, policy string) (Binding, error) {
 	if r != nil {
 		for _, entry := range r.bindings {
-			if entry.ID == destination && entry.PolicyID == policy {
-				return Binding{record: entry, loaded: true}, nil
+			if entry.ID() == destination && entry.PolicyID() == policy {
+				return entry, nil
 			}
 		}
 	}
@@ -188,9 +229,13 @@ func (b Binding) Check() error {
 	if !b.Valid() {
 		return ErrBinding
 	}
-	current, err := identity(b.record.Root)
-	if err != nil || current != b.record.RootIdentity {
+	root, err := openRoot(b.record.Root)
+	if err != nil {
 		return ErrBinding
+	}
+	defer root.Close()
+	if !b.pin.Matches(root) {
+		return ErrRoot
 	}
 	return nil
 }
@@ -221,14 +266,9 @@ func (b Binding) OpenParent() (*os.Root, error) {
 		root.Close()
 		return nil, ErrBinding
 	}
+	defer file.Close()
 	info, err := file.Stat()
-	file.Close()
-	if err != nil {
-		root.Close()
-		return nil, ErrBinding
-	}
-	current, err := privatefs.DirectoryIdentity(info)
-	if err != nil || current != b.record.RootIdentity || !privatefs.PrivateOwned(info) || b.Check() != nil {
+	if err != nil || !b.pin.Matches(file) || !privatefs.PrivateOwned(info) || b.Check() != nil {
 		root.Close()
 		return nil, ErrBinding
 	}

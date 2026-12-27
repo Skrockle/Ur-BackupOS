@@ -85,7 +85,7 @@ func (p restoreRejectionEvidence) unchanged() bool {
 	return err == nil && r == p.record && rejectionAbsent(p.runtime, p.destination, r.ExecutionID)
 }
 
-func (a *Adapter) rejectionEvidence(ctx context.Context, c state.Claim) (restoreRejectionEvidence, error) {
+func (a *Adapter) rejectionEvidence(ctx context.Context, c state.Claim, startup *startupPoints) (restoreRejectionEvidence, error) {
 	var proof restoreRejectionEvidence
 	if !a.literalRestoreProfile() || c.Reference != "" || c.State != "running" && c.State != "reconciling" && c.State != "failed" {
 		return proof, ErrUncertain
@@ -103,11 +103,11 @@ func (a *Adapter) rejectionEvidence(ctx context.Context, c state.Claim) (restore
 	if err != nil {
 		return proof, ErrUncertain
 	}
-	digest, err := a.restorePointDigest(ctx, c, b, pointJob, request)
+	digest, err := a.restorePointDigest(ctx, c, b, pointJob, request, startup)
 	if err != nil || digest != r.SnapshotDigest {
 		return proof, ErrUncertain
 	}
-	points, err := a.rawDigests(ctx, b)
+	points, err := a.evidenceDigests(ctx, c, b, startup)
 	if err != nil || points[r.SnapshotID] != r.SnapshotDigest || verifyConfig(b) != nil || !nativeLocksAbsent(b) {
 		return proof, ErrUncertain
 	}
@@ -120,7 +120,7 @@ func (a *Adapter) rejectionEvidence(ctx context.Context, c state.Claim) (restore
 	return restoreRejectionEvidence{r, d, a.config.RuntimeDirectory}, nil
 }
 
-func (a *Adapter) recoverRestoreRejections(ctx context.Context, known map[string]state.Claim) (map[string]restoreRejectionEvidence, error) {
+func (a *Adapter) recoverRestoreRejections(ctx context.Context, known map[string]state.Claim, startup *startupPoints) (map[string]restoreRejectionEvidence, error) {
 	accepted := map[string]restoreRejectionEvidence{}
 	entries, err := boundedEntries(a.config.RuntimeDirectory, maxOperations+8)
 	if err != nil {
@@ -139,7 +139,7 @@ func (a *Adapter) recoverRestoreRejections(ctx context.Context, known map[string
 		if err != nil || !ok || c.ExecutionID != execution {
 			return nil, ErrUncertain
 		}
-		proof, err := a.rejectionEvidence(ctx, c)
+		proof, err := a.rejectionEvidence(ctx, c, startup)
 		if err != nil {
 			return nil, err
 		}
@@ -300,7 +300,7 @@ func (a *Adapter) PreflightRestoreSelection(ctx context.Context, claim state.Cla
 		if writeRestoreBundle(journal, "restic-restore-rejection-v1", "rejection.json", r) != nil {
 			return ErrUncertain
 		}
-		proof, err := a.rejectionEvidence(op.ctx, op.claim)
+		proof, err := a.rejectionEvidence(op.ctx, op.claim, nil)
 		if err != nil || proof.record != r || !proof.unchanged() {
 			return ErrUncertain
 		}
@@ -324,7 +324,7 @@ func (a *Adapter) PreflightRestoreSelection(ctx context.Context, claim state.Cla
 
 func (a *Adapter) inspectRestoreRejection(ctx context.Context, current state.Claim) (outcome state.Outcome, resultErr error) {
 	outcome = state.Outcome{JobID: current.ID, ExecutionID: current.ExecutionID, Status: state.Unknown}
-	proof, err := a.rejectionEvidence(ctx, current)
+	proof, err := a.rejectionEvidence(ctx, current, nil)
 	if err != nil {
 		return outcome, err
 	}
@@ -351,7 +351,7 @@ func (a *Adapter) inspectRestoreRejection(ctx context.Context, current state.Cla
 		if _, err := selectRestoreCatalog(op.ctx, catalog, op.request.Paths); !errors.Is(err, ErrIdentity) {
 			return ErrIdentity
 		}
-		fresh, err := a.rejectionEvidence(op.ctx, op.claim)
+		fresh, err := a.rejectionEvidence(op.ctx, op.claim, nil)
 		if err != nil || fresh.record != proof.record || !proof.unchanged() {
 			return ErrUncertain
 		}
