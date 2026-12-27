@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Entscheidungsvorlage (Claude im Auftrag von Justus). Status: vorgeschlagen, noch kein Code. Gelesen auf main 49efe60.
+- 27. Dezember 2026, Entscheidungsvorlage (Claude im Auftrag von Justus). Status: vorgeschlagen, noch kein Code; die vier offenen Produktfragen sind als Annahmen gesetzt, nicht als Entscheidung von Justus. Gelesen auf main 49efe60.
 - Problem: Sicherung und Wiederherstellung [über den Pool](2026-12-27-pool-backup-restore-path.md) funktionieren im Test, sind auf der Appliance aber nicht einrichtbar. Die nötigen Schritte sind Kommandos bei gestopptem Server; die Appliance hat keine Shell.
 - Ziel: Ein Administrator richtet im Web einen Rechner samt Plan ein. Danach sichert der Rechner in den Pool, und derselbe Plan lässt sich wiederherstellen.
 - Betroffen: REQ-UI-002, REQ-UI-003, REQ-RET-001, SEC-004, SEC-007, SEC-009, SEC-010; `internal/server`, `internal/rustfsiam`, `internal/restic`, `cmd/urbackupos-agent`, ein neuer Root-Helfer und die Units im Image.
@@ -76,7 +76,7 @@ Zwei Folgen:
 
 Grenzen:
 
-- **Neustart nach einer Wiederherstellung**: Nach einem abgeschlossenen `restore_only`-Restore fragt der Start den Sicherungspunkt erneut ab, erhält ohne laufenden Auftrag aber kein Passwort ([restore_point.go](../../internal/restic/restore_point.go)); die Wiederanlaufprüfung scheitert und der Server startet nicht. PR #122 behebt das für lokale Repositorys und schließt Netzrepositorys ausdrücklich aus. Für den Pool muss die Korrektur S3 einschließen, bevor die Einrichtung den Server neu startet. Befund aus dem Quelltext, für S3 noch nicht durch einen Test belegt.
+- **Neustart nach einer Wiederherstellung**: Nach einem abgeschlossenen `restore_only`-Restore fragt der Start den Sicherungspunkt erneut ab, erhält ohne laufenden Auftrag aber kein Passwort ([restore_point.go](../../internal/restic/restore_point.go)); die Wiederanlaufprüfung scheitert und der Server startet nicht. PR #122 behebt das für lokale Repositorys und schließt Netzrepositorys ausdrücklich aus. Für den Pool muss die Korrektur S3 einschließen, bevor die Einrichtung den Server neu startet. Für S3 am 27. Dezember 2026 nachgestellt: `TestNativeAgentPointProductRestoreAusRustFS` endet beim zweiten Serverstart mit `local job inventory failed`. Die Korrektur folgt als eigener PR nach #122.
 - Der Router nimmt höchstens acht Teile auf. Für v1 heißt das höchstens acht Pläne; mehr braucht eine eigene Prüfung der Grenze.
 - Ein Manifest enthält die Digests von restic und Launcher. Ein [A/B-Update](2026-12-05-ab-update-rollback.md) mit anderer Version macht jede bestehende Restore-Laufzeit unbrauchbar. Ein geprüfter Übergang muss vor dem ersten solchen Update stehen.
 - Der Dateibaum (`catalogs`) ist für `restore_only` gesperrt ([local_restores.go](../../internal/server/local_restores.go)). Ausgewählt wird zunächst alles oder per Texteingabe.
@@ -104,10 +104,12 @@ Grenzen:
 
 ## Fragen an Justus
 
-1. **Sperrfrist und Speicherlimit**: Wie lange sollen Sicherungen unlöschbar sein, und wie viel Platz bekommt ein Rechner? Empfehlung: 14 Tage; das Limit ist ein Pflichtfeld ohne Vorgabe.
-2. **Restoreziel**: Wohin sollen Wiederherstellungen? Empfehlung: zunächst ein Ordner im Dienstbereich mit Platzprüfung vor dem Start, nur für kleinere Mengen. Zurück auf den Rechner oder auf einen USB-Datenträger wäre ein eigener Schritt.
-3. **Rechner, die länger als 24 Stunden aus sind**: neue Einladung von Hand oder eine längere Frist zum Erneuern? Empfehlung: für diesen Schritt neue Einladung, die Frist danach getrennt entscheiden. Eine längere Frist macht gestohlene Zertifikate länger nutzbar.
-4. **Rettungsbündel**: Darf die Einrichtung ohne Download als fertig gelten? Empfehlung: nein.
+Bis Justus anders entscheidet, wird mit den folgenden Annahmen gebaut. Sie sind Vorschläge und von Justus noch nicht bestätigt.
+
+1. **Sperrfrist und Speicherlimit**: Wie lange sollen Sicherungen unlöschbar sein, und wie viel Platz bekommt ein Rechner? **Annahme:** Die Sperrfrist ist ein Formularfeld mit der Vorgabe 14 Tage; das Limit ist ein Pflichtfeld ohne Vorgabe.
+2. **Restoreziel**: Wohin sollen Wiederherstellungen? **Annahme:** zunächst ein Ordner im Dienstbereich mit Platzprüfung vor dem Start, nur für kleinere Mengen. Zurück auf den Rechner oder auf einen USB-Datenträger wäre ein eigener Schritt.
+3. **Rechner, die länger als 24 Stunden aus sind**: neue Einladung von Hand oder eine längere Frist zum Erneuern? **Annahme:** für diesen Schritt neue Einladung, die Frist danach getrennt entscheiden. Eine längere Frist macht gestohlene Zertifikate länger nutzbar.
+4. **Rettungsbündel**: Darf die Einrichtung ohne Download als fertig gelten? **Annahme:** nein, sie ist erst nach dem Download fertig.
 
 Technische Punkte (Neustart nur im Leerlauf, höchstens acht Pläne in v1, eigener Helfer) gelten ohne Einwand wie empfohlen.
 
