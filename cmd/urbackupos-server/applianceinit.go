@@ -282,7 +282,8 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		UpdateDir:      sysupdate.Directory,
 		UpdateSpoolDir: sysupdate.Spool,
 		// Configuration backup through the root helper urbackupos-config.
-		ConfigDir: configbackup.Directory,
+		ConfigDir:      configbackup.Directory,
+		ConfigSpoolDir: configbackup.Spool,
 		// Name, time zone and time servers through urbackupos-host.
 		HostSpoolDir: "/var/lib/urbackupos-host",
 		// System journal through the reader urbackupos-journal.

@@ -110,13 +110,15 @@ Ohne heruntergeladene Datei hilft die Kopie im Pool nicht, denn ohne Plattenschl
 ## Umsetzung von Schritt 1
 
 - `internal/configbackup`: Format, feste Liste erlaubter Pfade für Schreiben und Lesen, Manifest mit Prüfsummen am Ende.
-- `urbackupos-config`: Root-Helfer ohne Netz, darf nur `/srv/ubos/config` beschreiben. Der Server legt dort eine geprüfte Kopie der Datenbank ab, der Helfer löscht sie danach. Verschlüsselt wird an die root-eigene Kopie des Papierschlüssels unter `/srv/ubos/rescue`.
+- `urbackupos-config`: Root-Helfer ohne Netz, darf nur `/srv/ubos/config` beschreiben. Anfragen liegen unter `/var/lib/urbackupos-config`, weil systemd Dateien unter `/srv/ubos` nach der SELinux-Regel nicht lesen darf. Der Server legt dort eine geprüfte Kopie der Datenbank ab, der Helfer löscht sie danach. Verschlüsselt wird an die root-eigene Kopie des Papierschlüssels unter `/srv/ubos/rescue`.
 - Seite „Konfiguration“ und offener Punkt auf der Übersicht. Ob sich etwas geändert hat, zeigt ein Digest über Rechner, Ziele, Pläne, Identitäten, Konten und Schlüsselversionen (`Store.ConfigurationMark`) sowie der letzte Abschluss des Poolhelfers.
 
 ## Nachweis und Freigabe
 
 - Tests: vollständiger Hin- und Rückweg, fremder Schlüssel, abgeschnittene und veränderte Datei, untergeschobene Pfade und Rechte, fehlende Bestandteile, Links; Helfer mit fehlender, fremder und alter Anfrage; Seite mit Formularschutz, Rollen, Platzmangel, stummem Helfer und abgelaufener Datei.
 - Browserprobe 360 bis 1440 px, vier Farben, hell und dunkel, WCAG A/AA ohne Befund.
+- qemu mit dem Appliance-Image, SELinux ohne Meldungen: über die Seite erstellt (unter einer Sekunde, 19 KB ohne Pool), heruntergeladen und mit dem Papierschlüssel vom ersten Start geöffnet. Falscher App-Code und falscher Papierschlüssel werden abgelehnt.
+- Noch nicht geprüft: Datei eines Geräts mit echtem Pool.
 
 Offen, siehe Schritt 2. Vor dem Bau zu klären:
 

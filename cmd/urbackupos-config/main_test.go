@@ -36,10 +36,10 @@ func TestHandle(t *testing.T) {
 		reason string
 	}{
 		"good":            {func(layout) {}, ""},
-		"no request":      {func(l layout) { os.Remove(filepath.Join(l.dir, "request.json")) }, "request"},
-		"foreign request": {func(l layout) { write(t, filepath.Join(l.dir, "request.json"), `{"actor":"admin","path":"/etc"}`) }, "request"},
+		"no request":      {func(l layout) { os.Remove(filepath.Join(l.spool, "request.json")) }, "request"},
+		"foreign request": {func(l layout) { write(t, filepath.Join(l.spool, "request.json"), `{"actor":"admin","path":"/etc"}`) }, "request"},
 		"old request": {func(l layout) {
-			write(t, filepath.Join(l.dir, "request.json"), `{"actor":"admin","at":"2026-12-27T09:50:00Z"}`)
+			write(t, filepath.Join(l.spool, "request.json"), `{"actor":"admin","at":"2026-12-27T09:50:00Z"}`)
 		}, "request"},
 		"no recipient": {func(l layout) { os.Remove(filepath.Join(l.root, "rescue/recipient.txt")) }, "recipient"},
 		"no snapshot":  {func(l layout) { os.RemoveAll(filepath.Join(l.dir, "state")) }, "content"},
@@ -51,8 +51,8 @@ func TestHandle(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
-			l := layout{root, filepath.Join(root, "config"), t.TempDir()}
-			for file, content := range map[string]string{"server/server.json": "{}", "server/vault-key/identity.txt": "v", "rescue/recipient.txt": id.Recipient().String() + "\n", "config/state/state.db": "copy", "config/backup.age": "earlier", "config/request.json": `{"actor":"admin","at":"2026-12-27T09:59:59Z"}`} {
+			l := layout{root, filepath.Join(root, "config"), filepath.Join(root, "spool"), t.TempDir()}
+			for file, content := range map[string]string{"server/server.json": "{}", "server/vault-key/identity.txt": "v", "rescue/recipient.txt": id.Recipient().String() + "\n", "config/state/state.db": "copy", "config/backup.age": "earlier", "spool/request.json": `{"actor":"admin","at":"2026-12-27T09:59:59Z"}`} {
 				write(t, filepath.Join(root, file), content)
 			}
 			c.change(l)

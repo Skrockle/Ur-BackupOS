@@ -217,7 +217,7 @@ func TestBrowserLiveFixture(t *testing.T) {
 	updates.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", "fixture")
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
 		enable(c)
-		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir = path, network, config
+		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir, c.ConfigSpoolDir = path, network, config, config
 	}, true)
 	offerConfigBackup(t, f, config)
 	f.StorageFile = path

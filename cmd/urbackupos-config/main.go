@@ -29,10 +29,10 @@ import (
 
 const requestAge = 5 * time.Minute
 
-type layout struct{ root, dir, share string }
+type layout struct{ root, dir, spool, share string }
 
 func main() {
-	os.Exit(run(os.Args[1:], layout{"/srv/ubos", configbackup.Directory, "/usr/share/urbackupos"}, func() time.Time { return time.Now().UTC() }, os.Stderr))
+	os.Exit(run(os.Args[1:], layout{"/srv/ubos", configbackup.Directory, configbackup.Spool, "/usr/share/urbackupos"}, func() time.Time { return time.Now().UTC() }, os.Stderr))
 }
 
 func run(args []string, l layout, clock func() time.Time, stderr io.Writer) int {
@@ -60,7 +60,7 @@ func run(args []string, l layout, clock func() time.Time, stderr io.Writer) int 
 
 func (l layout) handle(st *configbackup.Status, clock func() time.Time) error {
 	var req configbackup.Request
-	data, err := spool.Read(filepath.Join(l.dir, configbackup.RequestFile), 4<<10)
+	data, err := spool.Read(filepath.Join(l.spool, configbackup.RequestFile), 4<<10)
 	if err != nil || strictjson.Decode(data, &req) != nil || !identifiers.Valid(req.Actor) {
 		return errors.New("invalid request")
 	}

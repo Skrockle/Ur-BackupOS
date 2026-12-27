@@ -8,7 +8,6 @@ ExecStart=/usr/libexec/urbackupos/urbackupos-config handle
 TimeoutStartSec=10min
 Nice=10
 IOSchedulingClass=idle
-UMask=0077
 NoNewPrivileges=true
 CapabilityBoundingSet=CAP_DAC_OVERRIDE
 ProtectHome=true

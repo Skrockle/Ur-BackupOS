@@ -32,7 +32,9 @@ import (
 const (
 	Format = 1
 	// Directory belongs to the server; the root helper writes the file there.
-	Directory    = "/srv/ubos/config"
+	Directory = "/srv/ubos/config"
+	// Spool takes the requests: SELinux lets systemd watch files there.
+	Spool        = "/var/lib/urbackupos-config"
 	RequestFile  = "request.json"
 	StatusFile   = "status.json"
 	PackageFile  = "backup.age"

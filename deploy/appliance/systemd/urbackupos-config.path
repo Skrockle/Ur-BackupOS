@@ -2,7 +2,7 @@
 Description=UrBackupOS configuration backup request from the console
 
 [Path]
-PathChanged=/srv/ubos/config/request.json
+PathChanged=/var/lib/urbackupos-config/request.json
 Unit=urbackupos-config.service
 
 [Install]

@@ -22,7 +22,7 @@ func configFixture(t *testing.T) (*browserFixture, string) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return browserFixtureWithConfig(t, false, false, func(c *Config) { c.ConfigDir = dir }), dir
+	return browserFixtureWithConfig(t, false, false, func(c *Config) { c.ConfigDir, c.ConfigSpoolDir = dir, dir }), dir
 }
 
 // configAnswer is what the root helper would leave.

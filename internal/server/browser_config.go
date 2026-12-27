@@ -39,11 +39,11 @@ const (
 // configHandoff asks the root helper urbackupos-config for the encrypted file
 // and hands it to the browser. The server never sees its content.
 type configHandoff struct {
-	dir, recipient string
-	store          *state.Store
-	plans          *AgentPlans
-	pool           *poolHandoff
-	free           func(string) (uint64, error)
+	dir, spool, recipient string
+	store                 *state.Store
+	plans                 *AgentPlans
+	pool                  *poolHandoff
+	free                  func(string) (uint64, error)
 
 	mu sync.Mutex
 }
@@ -62,12 +62,14 @@ type browserConfigView struct {
 	KeyGood                       bool
 }
 
-func newConfigHandoff(dir string, store *state.Store, plans *AgentPlans, pool *poolHandoff) (*configHandoff, error) {
-	info, err := os.Lstat(dir)
-	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New("invalid configuration backup directory")
+func newConfigHandoff(dir, requests string, store *state.Store, plans *AgentPlans, pool *poolHandoff) (*configHandoff, error) {
+	for _, d := range []string{dir, requests} {
+		info, err := os.Lstat(d)
+		if err != nil || !filepath.IsAbs(d) || filepath.Clean(d) != d || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+			return nil, errors.New("invalid configuration backup directory")
+		}
 	}
-	h := &configHandoff{dir: dir, store: store, plans: plans, pool: pool, free: freeSpace}
+	h := &configHandoff{dir: dir, spool: requests, store: store, plans: plans, pool: pool, free: freeSpace}
 	if plans != nil && plans.Setup != nil {
 		h.recipient = plans.Setup.RecoveryRecipient
 	}
@@ -178,7 +180,7 @@ func (h *configHandoff) create(ctx context.Context, actor string, now time.Time)
 	if err = spool.Write(h.at(configAskFile), configRecord{now, mark}, 0o600); err != nil {
 		return err
 	}
-	return spool.Write(h.at(configbackup.RequestFile), configbackup.Request{Actor: actor, At: now}, 0o600)
+	return spool.Write(filepath.Join(h.spool, configbackup.RequestFile), configbackup.Request{Actor: actor, At: now}, 0o600)
 }
 
 // offer opens the finished file as long as it may be fetched.
