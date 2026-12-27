@@ -1184,5 +1184,8 @@
   "Zertifizierungsstelle der Appliance": "Certificate authority of the appliance",
   "Zertifizierungsstelle der Rechner": "Certificate authority of the computers",
   "Ausstellung für Rechner": "Issuing for computers",
-  "Webzertifikat": "Web certificate"
+  "Webzertifikat": "Web certificate",
+  "Pool wird angelegt": "Pool is being created",
+  "Pool eingerichtet": "Pool set up",
+  "noch nicht eingerichtet": "not set up yet"
 }

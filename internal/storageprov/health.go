@@ -47,6 +47,8 @@ type PoolHealth struct {
 	State   PoolState     `json:"state"`
 	Mounted int           `json:"mounted"`
 	Missing []MissingSlot `json:"missing,omitempty"`
+	// Members are the disks in use, in the order of their slots.
+	Members []Member `json:"members,omitempty"`
 }
 
 // CheckPoolHealth derives the state from one device observation. slots are the
@@ -64,7 +66,7 @@ func CheckPoolHealth(devices []Device, slots []PoolSlot, mountRoot string) PoolH
 	}
 	// PoolMembers refuses an open slot that is not mounted at its place. Here
 	// that slot is simply not in use, so the disks are looked at one by one.
-	mounted, attached := map[string]bool{}, map[string]bool{}
+	mounted, attached := map[string]Member{}, map[string]bool{}
 	for _, d := range devices {
 		if d.Type != "disk" || d.FSType != "crypto_LUKS" {
 			continue
@@ -82,10 +84,10 @@ func CheckPoolHealth(devices []Device, slots []PoolSlot, mountRoot string) PoolH
 			continue
 		}
 		m := members[0]
-		if mounted[m.Slot] || len(slots) != 0 && recorded[m.Slot].LUKSUUID != m.UUID {
+		if mounted[m.Slot].Slot != "" || len(slots) != 0 && recorded[m.Slot].LUKSUUID != m.UUID {
 			return unknown
 		}
-		mounted[m.Slot] = true
+		mounted[m.Slot] = m
 	}
 	if len(slots) == 0 && len(mounted) == 0 {
 		return unknown
@@ -96,8 +98,9 @@ func CheckPoolHealth(devices []Device, slots []PoolSlot, mountRoot string) PoolH
 		if len(slots) != 0 && recorded[slot].Slot == "" {
 			return unknown
 		}
-		if mounted[slot] {
+		if m, ok := mounted[slot]; ok {
 			h.Mounted++
+			h.Members = append(h.Members, m)
 			continue
 		}
 		h.Missing = append(h.Missing, MissingSlot{Slot: slot, Serial: recorded[slot].Serial, Attached: attached[slot]})

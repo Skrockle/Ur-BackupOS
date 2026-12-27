@@ -164,8 +164,9 @@ func TestNotifierReportsBackupsOncePerState(t *testing.T) {
 
 func TestNotifierReportsDisksStorageAndCertificates(t *testing.T) {
 	n, _, tick := watched(t)
-	health, used := storageprov.PoolHealth{State: storageprov.PoolComplete}, 50
-	n.ui.poolHealth = &poolHealthWatch{wait: time.Second, now: n.now, observe: func(context.Context) storageprov.PoolHealth { return health }, full: func(storageprov.PoolHealth) int { return used }}
+	complete := poolHealthFixture(t, -1).health(context.Background())
+	health, used := complete, 50
+	n.ui.poolHealth = &poolHealthWatch{wait: time.Second, now: n.now, observe: func(context.Context) storageprov.PoolHealth { return health }, use: func(string) (uint64, uint64, error) { return uint64(used), 100, nil }}
 	none(t, tick(time.Minute))
 
 	broken := poolHealthFixture(t, -1, 3).health(context.Background())
@@ -179,7 +180,7 @@ func TestNotifierReportsDisksStorageAndCertificates(t *testing.T) {
 	health = poolHealthFixture(t, 1, 3).health(context.Background())
 	none(t, tick(time.Minute))
 	one(t, tick(6*time.Minute), "No reserve left", "LAB0001")
-	health = storageprov.PoolHealth{State: storageprov.PoolComplete}
+	health = complete
 	none(t, tick(time.Minute))
 
 	for _, step := range []struct {

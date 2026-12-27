@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"slices"
 	"testing"
 	"time"
@@ -137,7 +138,7 @@ func TestOverviewNamesOnlyWhatIsMissingOrStandsStill(t *testing.T) {
 	v := browserView{Language: "de", CanConnect: true}
 	v.Summary = browserSummary{SourceCount: 1, TargetCount: 1, PlanCount: 1, AgentCount: 1, AgentsKnown: true}
 	missing := func() []browserSetupStep {
-		return slices.DeleteFunc(b.setupSteps(v), func(s browserSetupStep) bool { return s.Done })
+		return slices.DeleteFunc(b.setupSteps(context.Background(), v), func(s browserSetupStep) bool { return s.Done })
 	}
 	if got := missing(); len(got) != 0 || len(b.openPoints(v)) != 0 {
 		t.Fatalf("notice without a gap: %+v", got)
