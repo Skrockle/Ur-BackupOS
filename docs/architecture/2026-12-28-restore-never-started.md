@@ -3,7 +3,7 @@
 ## Kontext
 
 - 28. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: umgesetzt, **Entscheidung des Projektinhabers steht aus**. Vorher nicht mergen.
-- Betroffene Anforderungen: REQ-RST (Wiederherstellung), SEC zu Abgleich und Sperren. Issues #33, #17. Ergänzt die [Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
+- Betroffene Anforderungen: REQ-JOB-001, REQ-JOB-003, SEC-011, SEC-012. Issues #33, #17. Ergänzt die [Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
 
 Endet nur der Server, während eine Wiederherstellung vorbereitet wird, sperrte das bisher alle Rechner bis zum Neustart der Maschine. Im Labor kam das unter Last vor.
 
@@ -37,4 +37,5 @@ Der Auftrag bleibt „Abgleich erforderlich“. Er wird nicht wiederholt. Frei g
 
 - `internal/restic`: vorher rot. Gegenproben: Startbeleg vorhanden, auch mit laufendem Prozess im Zielordner; halber Startbeleg; Prozessbeleg ohne Start; Zielordner nicht leer, ersetzt oder fehlend; beschädigte oder halbe Reservierung und Bestätigung; fremder Eintrag; anderer Auftrag oder andere Anfrage.
 - `internal/nativelab` mit restic 0.20.0: Serverende vor dem Start sperrt nur den Plan, nach dem Startbeleg alle. Sobald der Prozess sichtbar ist, liegt der Startbeleg vollständig vor.
+- Labor am 28. Dezember 2026 (QEMU-Appliance, synthetische Daten): Server zwischen Bestätigung der Zielbox und Startbeleg mit SIGKILL beendet, Maschine nicht neu gestartet. Nur der betroffene Rechner war gesperrt, eine neue Wiederherstellung des anderen lief währenddessen und gelang. Nach dem Knopf lief der betroffene wieder.
 - Keine Betriebsfreigabe.
