@@ -31,7 +31,7 @@ func TestAgentEndpointNamesTheAgentListenerAndItsTrust(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cert, key, err := pki.IssueServer(filepath.Join(base, "ca"), netip.MustParseAddr("192.168.1.20"), now)
+	cert, key, err := pki.IssueServer(filepath.Join(base, "ca"), netip.MustParseAddr("192.168.1.20"), nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}

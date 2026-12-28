@@ -6,6 +6,7 @@ package hostsetup
 import (
 	"errors"
 	"net/netip"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -82,4 +83,15 @@ func Sources(s Setup) string {
 		b.WriteString("server " + server + " iburst\n")
 	}
 	return b.String()
+}
+
+// SystemName is the name the system runs under, if it is one that Normalize
+// accepts.
+func SystemName() (string, bool) {
+	data, err := os.ReadFile("/proc/sys/kernel/hostname")
+	if err != nil {
+		return "", false
+	}
+	s, err := Normalize(Setup{Name: string(data), Zone: "UTC"})
+	return s.Name, err == nil
 }

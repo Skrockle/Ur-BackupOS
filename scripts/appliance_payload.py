@@ -36,6 +36,7 @@ COMPONENTS = (
     "urbackupos-firewall",
     "urbackupos-host",
     "urbackupos-journal",
+    "urbackupos-mdns",
     "urbackupos-network",
     "urbackupos-pool",
     "urbackupos-pool-source",

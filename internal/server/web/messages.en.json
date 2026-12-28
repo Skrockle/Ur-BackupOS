@@ -1382,5 +1382,6 @@
   "Appliance: eingerichtet": "Appliance: set up",
   "Wiederherstellungsschlüssel: Aufbewahrung bestätigt": "Recovery key: safekeeping confirmed",
   "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten.": "The certificate of a computer expires soon or has expired. Switch the computer on.",
-  "Sie brauchen ihn zum Wiederherstellen und einmal im Jahr zum Erneuern der Zertifikate.": "You need it to restore and once a year to renew the certificates."
+  "Sie brauchen ihn zum Wiederherstellen und einmal im Jahr zum Erneuern der Zertifikate.": "You need it to restore and once a year to renew the certificates.",
+  "Im Heimnetz öffnet auch https://NAME.local:9301 diese Oberfläche. Das Zertifikat bekommt einen neuen Namen beim nächsten Start.": "In the home network, https://NAME.local:9301 opens this console as well. The certificate gets a new name at the next start."
 }

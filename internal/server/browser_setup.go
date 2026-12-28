@@ -174,7 +174,7 @@ func (b *browserUI) setupAdmin(w http.ResponseWriter, r *http.Request, v browser
 		return
 	}
 	// There is no session yet, so no token either: the origin must be our own.
-	if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != "https://"+b.host {
+	if !b.sessions.SameOrigin(r) {
 		fail(403, "Formularschutz ungültig. Seite neu öffnen.")
 		return
 	}

@@ -328,7 +328,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		fail(403, "Diese Rolle hat keinen Zugang zur Verwaltung.")
 		return
 	}
-	if r.Host != b.host || r.URL.RawPath != "" || len(r.URL.RawQuery) > 256 || r.URL.ForceQuery {
+	if !b.sessions.Serves(r.Host) || r.URL.RawPath != "" || len(r.URL.RawQuery) > 256 || r.URL.ForceQuery {
 		fail(400, "Ungültiger Verwaltungsaufruf.")
 		return
 	}

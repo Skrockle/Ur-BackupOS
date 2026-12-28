@@ -1,0 +1,36 @@
+[Unit]
+Description=UrBackupOS name in the local network (<name>.local)
+After=network.target urbackupos-host-restore.service
+
+[Service]
+ExecStart=/usr/libexec/urbackupos/urbackupos-mdns
+Restart=always
+RestartSec=10
+# Eigener Benutzer ohne Rechte: liest Pakete aus dem Netz. ProtectHostname
+# fehlt mit Absicht, sonst saehe der Dienst einen neuen Namen nicht.
+DynamicUser=true
+MemoryMax=64M
+TasksMax=16
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+ProtectClock=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_NETLINK
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/mnt -/srv/ubos
+
+[Install]
+WantedBy=multi-user.target

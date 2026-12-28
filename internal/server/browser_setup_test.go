@@ -33,7 +33,15 @@ func TestFirstStartInTheBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	oldName := systemName
+	systemName = func() (string, bool) { return "keller-nas", true }
+	t.Cleanup(func() { systemName = oldName })
+	hostSpool := filepath.Join(home, "host")
+	if err = os.Mkdir(hostSpool, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
+		c.HostSpoolDir = hostSpool
 		st, err := state.Initialize(ctx, filepath.Join(home, "state"))
 		if err != nil {
 			t.Fatal(err)
@@ -70,11 +78,15 @@ func TestFirstStartInTheBrowser(t *testing.T) {
 	form := func(name, password, repeat string) url.Values {
 		return url.Values{"username": {name}, "password": {password}, "password2": {repeat}}
 	}
+	local := "keller-nas.local" + web[strings.LastIndex(web, ":"):]
 	// A foreign page, also one whose name points here, creates nothing.
 	for _, change := range []func(*http.Request){
 		func(r *http.Request) { r.Header.Set("Origin", "https://evil.example") },
 		func(r *http.Request) { r.Header.Del("Origin") },
 		func(r *http.Request) { r.Host = "evil.example"; r.Header.Set("Origin", "https://evil.example") },
+		func(r *http.Request) { r.Host = local; r.Header.Set("Origin", "https://evil.example") },
+		func(r *http.Request) { r.Host = local },
+		func(r *http.Request) { r.Header.Set("Origin", "https://"+local) },
 	} {
 		r, _ := http.NewRequest("POST", origin+setupPath, strings.NewReader(form("dieb", "ein eigenes passwort", "ein eigenes passwort").Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -88,6 +100,19 @@ func TestFirstStartInTheBrowser(t *testing.T) {
 		if res.StatusCode != 403 && res.StatusCode != 400 {
 			t.Fatal("foreign page", res.StatusCode)
 		}
+	}
+	// The appliance's own name works like its address.
+	named, _ := http.NewRequest("POST", origin+setupPath, strings.NewReader(form("Herr Admin", "ein eigenes passwort", "ein eigenes passwort").Encode()))
+	named.Host = local
+	named.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	named.Header.Set("Origin", "https://"+local)
+	res, err := first.client.Do(named)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 422 {
+		t.Fatal("own name", res.StatusCode)
 	}
 	setup := func(a *accountBrowser, name, password, repeat string, want int, text string) string {
 		t.Helper()
