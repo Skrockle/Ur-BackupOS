@@ -30,7 +30,10 @@ const usage = `usage:
   urbackupos-sysrelease replace-release-key --keys DIR --out DIR
   urbackupos-sysrelease pack --slot DIR --out DIR
   urbackupos-sysrelease sign --keys DIR --release DIR --out FILE
-Passphrases are asked for; --passphrase-file reads one passphrase for both keys.`
+  urbackupos-sysrelease verify --root FILE --package FILE [--out DIR]
+Passphrases are asked for; --passphrase-file reads one passphrase for both keys.
+verify checks a package like an appliance that trusts FILE; with --out it then
+writes the parts of a release and their list.`
 
 const (
 	rootsFile      = "roots.json"
@@ -48,7 +51,7 @@ func main() {
 }
 
 type options struct {
-	out, keys, slot, release, passphrase string
+	out, keys, slot, release, passphrase, root, pkg string
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -63,7 +66,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&o.slot, "slot", "", "")
 	flags.StringVar(&o.release, "release", "", "")
 	flags.StringVar(&o.passphrase, "passphrase-file", "", "")
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || o.out == "" {
+	flags.StringVar(&o.root, "root", "", "")
+	flags.StringVar(&o.pkg, "package", "", "")
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (o.out == "" && args[0] != "verify") {
 		return errors.New(usage)
 	}
 	switch args[0] {
@@ -99,6 +104,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return o.pack(ctx, out)
 	case "sign":
 		return o.sign(out)
+	case "verify":
+		return o.verify(out)
 	}
 	return errors.New(usage)
 }
@@ -174,6 +181,50 @@ func (o options) sign(out io.Writer) error {
 		return err
 	}
 	_, err = fmt.Fprintf(out, "Signed %s (%d), commit %s.\n", r.Name, r.Version, r.Commit)
+	return err
+}
+
+// verify reads the package completely, as an appliance does, before it writes
+// any part of it.
+func (o options) verify(out io.Writer) error {
+	root, err := os.ReadFile(o.root)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(o.pkg)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	p, err := sysupdate.Open(f, root, time.Now())
+	if err != nil {
+		return err
+	}
+	if err = p.Finish(); err != nil {
+		return err
+	}
+	if o.out != "" {
+		if _, err = f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err = os.Mkdir(o.out, 0o755); err != nil {
+			return err
+		}
+		list, err := sysupdate.Split(f, p.Release, sysupdate.PartBytes, func(name string) (io.WriteCloser, error) {
+			return os.OpenFile(filepath.Join(o.out, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		})
+		if err != nil {
+			return err
+		}
+		data, err := list.Encode()
+		if err != nil {
+			return err
+		}
+		if err = writeNew(filepath.Join(o.out, sysupdate.PartListName(list.Name)), data, 0o644); err != nil {
+			return err
+		}
+	}
+	_, err = fmt.Fprintf(out, "Verified %s (%d), commit %s.\n", p.Release.Name, p.Release.Version, p.Release.Commit)
 	return err
 }
 
