@@ -16,11 +16,11 @@
 Ablauf:
 
 - `urbackupos-console` ersetzt die Anmeldeaufforderung auf `tty1` und `ttyS0`. Weitere Textkonsolen öffnen keine Anmeldung.
-- Das Menü zeigt Name, Adresse, Fingerabdrücke und ob der Dienst läuft. Der Hinweis der Ersteinrichtung mit Einmalpasswort und Schlüssel steht darüber, bis ihn jemand dort als notiert löscht oder das Gerät neu startet.
+- Das Menü zeigt Name, Adresse, Fingerabdrücke und ob der Dienst läuft, dazu ob die [Einrichtung im Browser](2026-12-20-appliance-first-start.md) noch offen ist oder die Konfiguration fehlt. Schlüssel und Passwort des ersten Starts stehen dort seit dem 28. Dezember nicht mehr.
 - Ohne Schlüssel: Netz auf DHCP, Neustart, Ausschalten, bei mehreren Adressen die Auswahl für die Ersteinrichtung. Wer am Gerät steht, kann auch den Stecker ziehen.
 - Mit Schlüssel: Administrator zurücksetzen und Firewall-Grundregel. Das Menü leitet aus der Eingabe den öffentlichen Teil ab und vergleicht ihn mit `/srv/ubos/rescue/recipient.txt`, die nur root ändern kann. Den Schlüssel speichert es nicht und gibt ihn nicht weiter.
 - Die Konsole hat US-Belegung. Eine Eingabe mit deutscher Tastatur (Y und Z vertauscht, anderer Bindestrich) erkennt das Menü ebenfalls; die Prüfsumme im Schlüssel verhindert Verwechslungen. Alle Auswahlen sind Ziffern.
-- Zum Zurücksetzen hält das Menü den Dienst an und ruft `urbackupos-server administrator-rescue` mit den Rechten des Serverbenutzers auf. Das Konto bekommt ein Einmalpasswort und richtet den zweiten Faktor neu ein. Sperren und offene Sitzungen enden. Das gilt nur für bestehende Administratoren.
+- Zum Zurücksetzen hält das Menü den Dienst an und ruft `urbackupos-server administrator-rescue` mit den Rechten des Serverbenutzers auf. Das Konto bekommt ein Einmalpasswort, legt bei der Anmeldung ein eigenes fest und hat danach keinen zweiten Faktor mehr; ihn richtet es im eigenen Konto wieder ein. Sperren und offene Sitzungen enden. Das gilt nur für bestehende Administratoren.
 - Netz und Firewall setzen die vorhandenen Helfer mit `reset` zurück. Die alte Einstellung bleibt daneben als `.old` liegen.
 - Im Auditbuch steht dafür das Konto `local-admin`.
 - GRUB: `superusers` ist gesetzt, aber es gibt kein Kennwort. Startzeile und Befehlszeile lassen sich damit am Gerät nicht mehr öffnen. Beide Slots starten ohne Frage.

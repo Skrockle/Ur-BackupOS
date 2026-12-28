@@ -11,7 +11,7 @@
 Menschen und Maschinen werden getrennt.
 
 1. **Weboberfläche:** eigener Listener, nur Server-TLS, kein Client-Zertifikat. Serverzertifikat per ACME (Let's Encrypt, DNS-01 für einen internen Namen), ersatzweise aus der eigenen Zwischen-CA. Automatische Erneuerung im Server.
-2. **Anmeldung von Menschen:** Benutzerkonten im Zustand, Passwort (argon2id) plus zweiter Faktor (Passkey/WebAuthn, ersatzweise TOTP). Sitzung per Cookie über den vorhandenen Sitzungs-/CSRF-Owner. Rollen wie heute aus dem Zustand.
+2. **Anmeldung von Menschen:** Benutzerkonten im Zustand, Passwort (argon2id) plus zweiter Faktor (Passkey/WebAuthn, ersatzweise TOTP; seit dem 28. Dezember [freiwillig](2026-12-06-console-accounts.md)). Sitzung per Cookie über den vorhandenen Sitzungs-/CSRF-Owner. Rollen wie heute aus dem Zustand.
 3. **Maschinen (Agenten, API, Zeuge):** eigener Listener mit Pflicht-mTLS wie heute.
 4. **Zweistufige PKI:** Wurzel-CA bleibt offline (Rettungsbündel). Eine eng begrenzte Zwischen-CA auf der Appliance (nur ClientAuth-Blätter, pathlen 0, Laufzeit z. B. ein Jahr, Schlüssel verschlüsselt) stellt Agentenzertifikate aus.
 5. **Agentenerneuerung:** Nach etwa zwei Dritteln der Laufzeit holt der Agent über mTLS mit dem noch gültigen Zertifikat ein neues (`POST /api/v1/agent/renew`, nur CSR als Eingabe). Der Server prüft die Identität frisch im Zustand, stellt aus und rotiert den Fingerabdruck atomar über denselben Identitätsowner, mit Audit. Laufzeit 1 bis 7 Tage. Widerruf wirkt sofort, weil jede Anfrage gegen den Zustand geprüft wird.
