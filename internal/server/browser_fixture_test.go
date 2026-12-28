@@ -222,6 +222,7 @@ func TestBrowserLiveFixture(t *testing.T) {
 	updates.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", "fixture")
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) {
 		enable(c)
+		c.UpdateSourceDir = syntheticSearch(t)
 		c.StorageObservationFile, c.NetworkSpoolDir, c.ConfigDir, c.ConfigSpoolDir, c.ConfigKeyDir = path, network, config, config, keys
 		if err := spool.Write(restoredConfigFile(*c), restoredRecord(), 0o600); err != nil {
 			t.Fatal(err)

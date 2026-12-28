@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/sysupdate"
 	"ur-backupos/internal/updatesource"
 )
@@ -358,4 +360,23 @@ func TestUploadJoinsTheParts(t *testing.T) {
 	if err := send(u, name(1), name(2)); err != errUploadForm {
 		t.Fatal(err)
 	}
+}
+
+// syntheticSearch is a source that found a version and then went away.
+func syntheticSearch(t *testing.T) string {
+	t.Helper()
+	page := &releasePage{}
+	page.publish(t, "1.0.3", 3, "0123456789abc")
+	list, err := sysupdate.ParsePartList([]byte(page.files[sysupdate.PartListName("1.0.3")]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "source")
+	at := time.Now().UTC()
+	st := searchState{Format: searchFormat, Source: "https://127.0.0.1:1/a/b", At: at, Next: at.Add(time.Hour), Reason: "connect", Failed: 1, Tag: "v1.0.3", List: &list}
+	set := searchSettings{Format: searchFormat, Source: updatesource.Source{Address: st.Source}}
+	if err := errors.Join(os.Mkdir(dir, 0o700), spool.Write(filepath.Join(dir, searchSettingsFile), set, 0o600), spool.Write(filepath.Join(dir, searchStateFile), st, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

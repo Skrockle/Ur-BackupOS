@@ -20,7 +20,7 @@ Die Herkunft ist nicht der Schutz. Installiert wird nur, was die Signaturprüfun
 | B. Abruf über HTTPS von einer festen Adresse | „Neue Version vorhanden“ auf der Übersicht, ein Klick | Der Ort muss öffentlich lesbar und dauerhaft erreichbar sein |
 | C. GitHub-Releases wie im Entwicklungskanal | Code vorhanden | Privates Repository verlangt ein Token auf jedem Gerät; bindet das Produkt an GitHub |
 
-**Festgelegt: A zuerst, B später.** Beide nutzen dasselbe Paket und dieselbe Prüfung. B kommt hinzu, wenn die Adresse feststeht. C entfällt für die Appliance.
+**Festgelegt: A und B.** Beide nutzen dasselbe Paket und dieselbe Prüfung. Die Adresse für B sind die Veröffentlichungen von `https://git.gozdzik.online/Justus/Ur-BackupOS`, siehe Abschnitt 5. C entfällt für die Appliance.
 
 ### 2. Wer hält den Signaturschlüssel? (festgelegt)
 
@@ -53,6 +53,18 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 - `urbackupos-publish` legt einen Entwurf an, lädt jede Datei einzeln hoch und wieder herunter und veröffentlicht den Entwurf erst, wenn alle stimmen. Eine vorhandene Version überschreibt es nie. Nach einem Fehler bleibt der Entwurf stehen. Veröffentlichungen löscht niemand automatisch.
 - Die Liste der Teile (`ur-backupos-<Version>.parts.json`) ist nicht signiert. Sie sagt nur, welcher Teil fehlt oder beschädigt ist. Ob ein Paket installiert wird, entscheidet allein die Signatur des zusammengesetzten Pakets.
 - Probe am 28. Dezember 2026: 90.000.000 Byte über die öffentliche Adresse in einen Entwurf geladen (19 s) und unverändert zurückgeholt (20 s). Ohne Anmeldung war der Entwurf nicht abrufbar. Der Entwurf ist wieder gelöscht.
+
+### 5. Suchen und Herunterladen
+
+- Der Server sucht einmal am Tag zu einem zufälligen Zeitpunkt und auf Knopfdruck. Er lädt eine neuere Version von selbst herunter. Beides lässt sich abschalten. Eingespielt wird nie von selbst: Die Übersicht zeigt „Neue Version“, den Start bestätigt ein Administrator wie bisher.
+- Der Helfer bleibt ohne Netz. Er bekommt das zusammengesetzte Paket an derselben Stelle wie eine hochgeladene Datei und prüft es genauso.
+- `internal/updatesource` behandelt jede Antwort als fremd: Größen- und Zeitgrenzen, Weiterleitungen nur zum selben Host, Entwürfe, Vorabversionen und fremde Tags zählen nicht. Die Downloadadresse entsteht aus der eingestellten Quelle, nicht aus der Antwort. Die Seite zeigt nur eigene Fehlertexte.
+- Die Teile werden einzeln geladen und geprüft. Ein beschädigter Teil wird bis zu dreimal neu geladen, nach einem Abbruch geht es beim nächsten fehlenden Teil weiter. Nach einem Fehler wartet der nächste Versuch 15 Minuten, dann jedes Mal doppelt so lange, höchstens einen Tag. 512 MiB bleiben immer frei.
+- Die Quelle stellen Administratoren ein, die Änderung steht im Audit. `http://` geht nur mit einer privaten IP-Adresse. „Zertifikat nicht prüfen“ gilt nur für diese Quelle. Signatur, Version und Schutz vor älteren Versionen gelten immer.
+- Von Hand lassen sich auch alle Teile einer Version auf einmal hochladen.
+- Einstellungen und Fortschritt liegen unter `/srv/ubos/server/update-source`. In die Sicherung der Konfiguration kommen nur die Einstellungen.
+
+**Angenommenes Restrisiko:** Wer im Heimnetz mitliest oder die Antwort verändert, kann Updates verschweigen, aber keine fremden einspielen.
 
 ## Entwurf
 
@@ -138,6 +150,8 @@ Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und brau
 | Archiv mit `..`, Links nach außen, Gerätedateien | Entpacken innerhalb des gehaltenen Slotverzeichnisses, nur Dateien, Verzeichnisse und Links aus dem Manifest |
 | Stromausfall | Journal je Schritt; der bestätigte Slot wird nie beschrieben |
 | Zu wenig Platz | Prüfung vor dem Schreiben |
+| Quelle antwortet falsch, endlos oder gar nicht | Größen- und Zeitgrenzen, Prüfsumme je Teil, wachsender Abstand; entscheidend bleibt die Signatur |
+| Quelle lenkt den Server auf andere Rechner im Netz | Weiterleitung nur zum selben Host, `http` nur zu privaten Adressen; Quelle ändern nur Administratoren |
 | Falsche Uhr | Geht sie nach, wird ein abgelaufenes Paket angenommen, aber nie eine ältere Version |
 
 4. **Rechte und Secrets:** Der Helfer braucht root für Einhängen, `mkfs` und GRUB. Er hat kein Netz. Auf dem Gerät liegen nur öffentliche Schlüssel.
