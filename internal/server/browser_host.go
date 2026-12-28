@@ -39,6 +39,7 @@ type hostStatus struct {
 type browserHostView struct {
 	Ready, Failed                 bool
 	Now, Clock, MaxError, Servers string
+	Moved                         string // the page under its new name
 	Form                          hostsetup.Setup
 	Zones                         []string
 }
@@ -161,5 +162,8 @@ func (b *browserUI) hostApply(r *http.Request, c state.VaultCaller, v *browserVi
 		return typed, http.StatusServiceUnavailable
 	}
 	v.Notice = "Gesendet. In wenigen Sekunden gelten die neuen Angaben; die Seite dann neu laden."
+	if v.Host.Moved = movedTo(r.Host, setup.Name); v.Host.Moved != "" {
+		v.Notice = "Gesendet. In wenigen Sekunden gilt nur noch der neue Name."
+	}
 	return setup, http.StatusOK
 }
