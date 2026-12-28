@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -84,6 +85,9 @@ func TestAgentRenewalRotatesThroughIntermediate(t *testing.T) {
 	if strings.Contains(string(body), "PRIVATE KEY") {
 		t.Fatal("private key in renewal response")
 	}
+	if left := time.Until(renewed.NotAfter); left > 24*time.Hour {
+		t.Fatal("agent from before got a certificate that it refuses", left)
+	}
 	// Only one rotation may be pending per identity (it expires after 5 min).
 	if status, _ := post(agentOld, "/api/v1/agent/renew", map[string]string{"csr_pem": csr(newKey)}); status != 403 {
 		t.Fatal("second pending rotation", status)
@@ -115,18 +119,27 @@ func TestOverviewWarnsAboutExpiringAgentCertificates(t *testing.T) {
 		caller = state.VaultCaller{Principal: p, Fingerprint: fp, Bootstrap: true}
 	}
 	v := browserView{Principal: caller.Principal, CanManage: true}
-	// The fixture's agent certificate ends within the hour.
+	db, err := sql.Open("sqlite", filepath.Join(f.server.state.Directory(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// 28 of 30 days are over.
+	now := time.Now().Unix()
+	if _, err = db.Exec("UPDATE identity_credentials SET not_before=?,not_after=? WHERE identity_id='agent'", now-28*86400, now+2*86400); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.server.browser.overview(context.Background(), &v, caller); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(v.Notice, "Agentenzertifikat") {
+	if !strings.Contains(v.Notice, "Ausweis eines Rechners") {
 		t.Fatal("no expiry warning", v.Notice)
 	}
-	n, err := f.server.state.AgentCredentialsExpiring(context.Background(), time.Now(), time.Minute)
+	n, err := f.server.state.AgentCredentialsExpiring(context.Background(), time.Now().Add(-24*time.Hour))
 	if err != nil || n != 0 {
 		t.Fatal("certificate counted as expiring too early", n, err)
 	}
-	if n, err := f.server.state.AgentCredentialsExpiring(context.Background(), time.Now().Add(3*time.Hour), 0); err != nil || n != 1 {
+	if n, err := f.server.state.AgentCredentialsExpiring(context.Background(), time.Now().Add(72*time.Hour)); err != nil || n != 1 {
 		t.Fatal("expired agent certificate not counted", n, err)
 	}
 }

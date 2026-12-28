@@ -93,7 +93,7 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 		return http.StatusUnprocessableEntity, "Die Quellen-ID ist für einen Agenten zu lang."
 	}
 	now := time.Now()
-	cert, err := access.VerifyClientPEM([]byte(view.Certificate), b.roots, now)
+	cert, err := access.VerifyAgentPEM([]byte(view.Certificate), b.roots, now)
 	if err != nil {
 		return http.StatusUnprocessableEntity, "Das Zertifikat wurde nicht akzeptiert. Es muss ein gültiges, von der Client-CA ausgestelltes Agentenzertifikat sein."
 	}

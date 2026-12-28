@@ -116,6 +116,11 @@ func insertInvitation(ctx context.Context, tx *sql.Tx, id string, cert access.Ce
 	if err := identityCapacity(ctx, tx, "identity_invitations", maxIdentityInvitations); err != nil {
 		return "", err
 	}
+	// Only computers may hold a certificate for longer than a day.
+	var role access.Role
+	if err := tx.QueryRowContext(ctx, "SELECT role FROM identities WHERE id=?", id).Scan(&role); err != nil || !cert.Fits(role) {
+		return "", errIdentity
+	}
 	var pending, known int
 	if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM identity_invitations WHERE consumed=0 AND expires>? AND (identity_id=? OR fingerprint=?)", now.Unix(), id, cert.Fingerprint()).Scan(&pending); err != nil || pending != 0 {
 		return "", errIdentity
@@ -354,7 +359,9 @@ func (s *Store) RevokeIdentity(ctx context.Context, id string, now time.Time) er
 	if !validID(id) || !validTime(now) {
 		return errIdentity
 	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error { return revokeIdentityTx(ctx, tx, id, "local-admin", now) })
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		return s.revokeIdentityTx(ctx, tx, id, "local-admin", now)
+	})
 }
 
 // RevokeIdentityAuthorized takes a principal already verified by the server.
@@ -376,11 +383,11 @@ func (s *Store) RevokeIdentityAuthorized(ctx context.Context, id string, actor a
 				return errIdentity
 			}
 		}
-		return revokeIdentityTx(ctx, tx, id, actor.ID, now)
+		return s.revokeIdentityTx(ctx, tx, id, actor.ID, now)
 	})
 }
 
-func revokeIdentityTx(ctx context.Context, tx *sql.Tx, id, actor string, now time.Time) error {
+func (s *Store) revokeIdentityTx(ctx context.Context, tx *sql.Tx, id, actor string, now time.Time) error {
 	_, status, err := identityPrincipal(ctx, tx, id)
 	if err != nil {
 		return err
@@ -394,6 +401,7 @@ func revokeIdentityTx(ctx context.Context, tx *sql.Tx, id, actor string, now tim
 	if _, err = tx.ExecContext(ctx, "UPDATE identity_credentials SET revoked_at=? WHERE identity_id=? AND revoked_at=0", now.Unix(), id); err != nil {
 		return err
 	}
+	s.revoking = append(s.revoking, id)
 	return addIdentityEvent(ctx, tx, actor, id, "identity.revoked", now, true)
 }
 
@@ -496,15 +504,16 @@ func (s *Store) CheckBootstrapBindings(ctx context.Context, bindings map[string]
 	})
 }
 
-// AgentCredentialsExpiring counts active agent identities whose newest
-// unrevoked credential ends before now+within, including already expired
-// ones (#105, stage 4: expiry warning). It reveals no fingerprints.
-func (s *Store) AgentCredentialsExpiring(ctx context.Context, now time.Time, within time.Duration) (int, error) {
-	if !validTime(now) || within < 0 {
+// AgentCredentialsExpiring counts active agent identities whose credential has
+// less than a twelfth of its lifetime left, including expired ones: two hours
+// of a day, two and a half days of 30 (#105, stage 4: expiry warning). It
+// reveals no fingerprints.
+func (s *Store) AgentCredentialsExpiring(ctx context.Context, now time.Time) (int, error) {
+	if !validTime(now) {
 		return 0, errIdentity
 	}
 	var n int
-	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM identities i WHERE i.state='active' AND i.role='agent' AND coalesce((SELECT max(not_after) FROM identity_credentials c WHERE c.identity_id=i.id AND c.revoked_at=0),0) < ?", now.Add(within).Unix()).Scan(&n)
+	err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM identities i WHERE i.state='active' AND i.role='agent' AND coalesce((SELECT max(not_after-(not_after-not_before)/12) FROM identity_credentials c WHERE c.identity_id=i.id AND c.revoked_at=0),0) < ?", now.Unix()).Scan(&n)
 	if err != nil {
 		return 0, errIdentity
 	}

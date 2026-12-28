@@ -68,16 +68,21 @@ func validateIdentities(ctx context.Context, db schemaReader) error {
 			}
 		}
 	}
-	rows, err = db.QueryContext(ctx, "SELECT not_before,not_after FROM identity_credentials UNION ALL SELECT not_before,not_after FROM identity_invitations")
+	rows, err = db.QueryContext(ctx, "SELECT c.not_before,c.not_after,i.role FROM identity_credentials c JOIN identities i ON i.id=c.identity_id UNION ALL SELECT c.not_before,c.not_after,i.role FROM identity_invitations c JOIN identities i ON i.id=c.identity_id")
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var before, after int64
-		if err = rows.Scan(&before, &after); err != nil {
+		var role access.Role
+		if err = rows.Scan(&before, &after, &role); err != nil {
 			break
 		}
-		if !validTime(time.Unix(before, 0)) || !validTime(time.Unix(after, 0)) || after-before > 24*60*60 {
+		longest := access.MaxLifetime
+		if role == access.Agent {
+			longest = access.MaxAgentLifetime
+		}
+		if !validTime(time.Unix(before, 0)) || !validTime(time.Unix(after, 0)) || after-before > int64(longest/time.Second) {
 			err = errors.New("invalid credential validity")
 			break
 		}

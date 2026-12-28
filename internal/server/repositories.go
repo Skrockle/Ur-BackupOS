@@ -3,9 +3,12 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"ur-backupos/internal/access"
 	"ur-backupos/internal/auditnet"
 	"ur-backupos/internal/objectrepo"
 	"ur-backupos/internal/restgateway"
@@ -99,6 +102,21 @@ func openAgentRepositories(cfg Config, store *state.Store, receiver *restreceive
 	}
 	gateway, err = restgateway.NewBackends(backends)
 	return objects, gateway, err
+}
+
+// serveRepository runs one object transfer. A revocation ends the transfer that
+// is running, not only the next one.
+func serveRepository(w http.ResponseWriter, r *http.Request, store *state.Store, repositories *restgateway.Gateway, principal access.Principal, fp string, bootstrap bool) {
+	ctx, unwatch := store.UntilRevoked(r.Context(), principal.ID)
+	defer unwatch()
+	// Asked again now that a revocation can no longer be missed.
+	if !bootstrap {
+		if _, err := store.AuthenticateIdentity(ctx, fp, time.Now()); err != nil {
+			http.Error(w, "client authentication required", http.StatusUnauthorized)
+			return
+		}
+	}
+	repositories.ServeAgent(w, r.WithContext(ctx), principal)
 }
 
 func closeAgentRepositories(objects []*objectrepo.Repository, gateway *restgateway.Gateway) {
