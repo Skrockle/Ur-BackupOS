@@ -3,8 +3,11 @@
 package nativelab
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -289,6 +292,10 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 	if err := f.store.Close(); err != nil {
 		t.Fatal(err)
 	}
+	cut := mode == "completion-machine-restart" || mode == "completion-server-lost" || mode == "completion-never-started"
+	if cut {
+		cutRestoreJournal(t, f, journal, claim.ExecutionID, mode)
+	}
 	controller, err := state.Open(ctx, filepath.Join(f.lab.root, "controller"))
 	if err != nil {
 		t.Fatal(err)
@@ -309,6 +316,23 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 		t.Fatal("receipt read bypassed global recovery barrier")
 	}
 	recoveryErr := owner.Recover(ctx, inventory)
+	if cut {
+		want := jobs.ErrPlanFenced
+		if mode == "completion-server-lost" {
+			want = native.ErrUncertain
+		}
+		if !errors.Is(recoveryErr, want) {
+			t.Fatal("interrupted restore classified wrongly", mode, recoveryErr)
+		}
+		power, err := controller.PowerObservation(ctx, time.Now().UTC())
+		if err != nil || power.Locks < 3 || power.Reconciling != 1 {
+			t.Fatal("interrupted restore released protection", err)
+		}
+		if _, err := owner.RestoreResult(ctx, state.LocalVaultCaller(), claim.ID); err == nil {
+			t.Fatal("fenced plan answered")
+		}
+		return
+	}
 	if mode == "completion-orphan-target" || mode == "completion-corrupt-receipt" {
 		if !errors.Is(recoveryErr, native.ErrUncertain) {
 			t.Fatal("foreign/corrupt completion bypassed global barrier", recoveryErr)
@@ -471,4 +495,72 @@ func nativeRestoreReceiptCaller(t *testing.T, store *state.Store, id string, rol
 		t.Fatal(err)
 	}
 	return state.VaultCaller{Principal: principal, Fingerprint: credential.Fingerprint()}
+}
+
+// cutRestoreJournal leaves what a restore has written when everything stops at
+// once: without a receipt of the ended process, or before it started. Unless
+// only the server was lost, the reservation names another start of the machine.
+func cutRestoreJournal(t *testing.T, f adapterFixture, journal, execution, mode string) {
+	t.Helper()
+	aside := filepath.Join(f.lab.root, "cut-"+mode)
+	if err := os.Rename(journal, aside); err != nil {
+		t.Fatal(err)
+	}
+	read := func(dir, kind, member string) []byte {
+		files, err := privatefs.ReadBundle(filepath.Join(aside, dir), kind, []string{member})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files[member]
+	}
+	write := func(dir, kind, member string, raw []byte) {
+		if err := privatefs.CreateBundle(filepath.Join(journal, dir), kind, map[string][]byte{member: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	digest := func(raw []byte) []byte {
+		sum := sha256.Sum256(raw)
+		return []byte(hex.EncodeToString(sum[:]))
+	}
+	reservation := read("", "restore-target-reservation-v1", "reservation.json")
+	ready := read("ready", "restore-target-ready-v1", "ready.json")
+	if mode != "completion-server-lost" {
+		boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+		if err != nil || bytes.Count(reservation, bytes.TrimSpace(boot)) != 1 {
+			t.Fatal("reservation does not name this start of the machine", err)
+		}
+		changed := bytes.Replace(reservation, bytes.TrimSpace(boot), []byte("11111111-2222-4333-8444-555555555555"), 1)
+		if bytes.Count(ready, digest(reservation)) != 1 {
+			t.Fatal("box confirmation is not bound to its reservation")
+		}
+		ready = bytes.Replace(ready, digest(reservation), digest(changed), 1)
+		reservation = changed
+	}
+	write("", "restore-target-reservation-v1", "reservation.json", reservation)
+	write("ready", "restore-target-ready-v1", "ready.json", ready)
+	if mode != "completion-never-started" {
+		write("start", "restic-restore-start-v1", "start.json", read("start", "restic-restore-start-v1", "start.json"))
+		return
+	}
+	// The box was reserved, but no process ever got it.
+	for _, d := range f.config.RestoreDestinations {
+		parent, err := d.OpenParent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		box := filepath.Join(parent.Name(), "restore-"+execution)
+		parent.Close()
+		entries, err := os.ReadDir(box)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, entry := range entries {
+			if err := os.RemoveAll(filepath.Join(box, entry.Name())); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 }

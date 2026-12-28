@@ -14,7 +14,7 @@
 
 Regeln:
 
-- Sieben Ereignisse: Backup fehlgeschlagen, Speicherlimit erreicht (statt „Backup fehlgeschlagen“, einmal je Sicherung), Backup überfällig, Platte fehlt, [Platte auffällig](2026-12-27-disk-health.md), Speicher zu 80 % belegt (noch einmal bei 95 %), Zertifikat läuft in 30 Tagen ab (noch einmal bei 7 Tagen).
+- Acht Ereignisse: Backup fehlgeschlagen, Speicherlimit erreicht (statt „Backup fehlgeschlagen“, einmal je Sicherung), Backup überfällig, Platte fehlt, [Platte auffällig](2026-12-27-disk-health.md), Speicher zu 80 % belegt (noch einmal bei 95 %), Verzeichnis zu 80 % belegt (noch einmal bei 95 %, [Grenzen](2026-12-27-ledger-limits.md)), Zertifikat läuft in 30 Tagen ab (noch einmal bei 7 Tagen).
 - Jeder Zustand wird je Weg einmal gemeldet. Neu ist er erst wieder, wenn er sich ändert, zum Beispiel beim nächsten fehlgeschlagenen Auftrag oder bei einer weiteren Platte. Mehrere Meldungen einer Minute kommen in einer Nachricht.
 - Als gemeldet gilt nur, was die Gegenseite angenommen hat. Sonst folgen weitere Versuche, erst nach einer Minute, später höchstens stündlich. Solange nichts ankommt, zeigt die Übersicht einen offenen Punkt.
 - Lässt sich ein Zustand gerade nicht feststellen, bleibt der bisherige stehen. Unbekannt ist weder Alarm noch Entwarnung.

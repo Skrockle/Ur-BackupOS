@@ -156,6 +156,7 @@ mkdir -p "$root/etc/chrony.d"
 echo 'pool 2.rocky.pool.ntp.org iburst' > "$root/etc/chrony.d/ubos.sources"
 
 # Skripte, die wir mit --noscripts uebersprungen haben, nur soweit noetig nachziehen.
+# Diese Kennung gilt nur fuer den Bau; am Ende ist die Datei wieder leer.
 chroot "$root" systemd-machine-id-setup
 chroot "$root" systemd-sysusers
 # Beim Entpacken fehlten die Benutzer noch; Besitzer, Rechte und Capabilities nachziehen.
@@ -368,6 +369,16 @@ echo '/srv/ubos/journal(/.*)? system_u:object_r:var_log_t:s0' \
   >> "$root/etc/selinux/targeted/contexts/files/file_contexts.local"
 chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
+
+# Jedes Geraet braucht seine eigene Kennung. Leer erzeugt systemd sie beim ersten
+# Start und schreibt sie fest; Updates nehmen sie in den anderen Slot mit. Nicht
+# "uninitialized": Das wendete beim ersten Start alle Presets neu an.
+build_id=$(cat "$root/etc/machine-id")
+[ "${#build_id}" = 32 ] || { echo "Baukennung fehlt" >&2; exit 1; }
+: > "$root/etc/machine-id"
+if grep -rlF --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev -e "$build_id" "$root"; then
+  echo "Baukennung steht noch in diesen Dateien" >&2; exit 1
+fi
 
 sync
 # Slot-Archiv fuer das Updatepaket: derselbe Slot, nur lesend und ohne die uebrigen

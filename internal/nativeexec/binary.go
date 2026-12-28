@@ -12,12 +12,15 @@ import (
 	"ur-backupos/internal/privatefs"
 )
 
+// MaxProgramBytes bounds a native program that is read or copied.
+const MaxProgramBytes = 128 << 20
+
 var ErrUnavailable = errors.New("qualified native process unavailable")
 
 // OpenBinary retains the checked read-only executable, preventing path swaps.
 // The expected digest must come from the trusted versioned backend profile.
 func OpenBinary(path, expected string) (*os.File, error) {
-	f, e := privatefs.OpenPrivate(path, 64<<20)
+	f, e := privatefs.OpenPrivate(path, MaxProgramBytes)
 	if e != nil {
 		return nil, ErrUnavailable
 	}
@@ -39,12 +42,12 @@ func VerifyBinary(f *os.File, expected string) error {
 		return ErrUnavailable
 	}
 	info, e := f.Stat()
-	if e != nil || !info.Mode().IsRegular() || !privatefs.PrivateOwned(info) || info.Size() > 64<<20 || info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
+	if e != nil || !info.Mode().IsRegular() || !privatefs.PrivateOwned(info) || info.Size() > MaxProgramBytes || info.Mode()&(os.ModeSetuid|os.ModeSetgid) != 0 {
 		return ErrUnavailable
 	}
 	digest := sha256.New()
-	n, e := io.Copy(digest, io.NewSectionReader(f, 0, 64<<20+1))
-	if e != nil || n > 64<<20 || hex.EncodeToString(digest.Sum(nil)) != expected {
+	n, e := io.Copy(digest, io.NewSectionReader(f, 0, MaxProgramBytes+1))
+	if e != nil || n > MaxProgramBytes || hex.EncodeToString(digest.Sum(nil)) != expected {
 		return ErrUnavailable
 	}
 	return nil
@@ -71,7 +74,7 @@ func InstallCopy(source, path, digest string) error {
 		return errors.New("private program copy unavailable")
 	}
 	sum := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(out, sum), io.LimitReader(in, 64<<20+1))
+	_, copyErr := io.Copy(io.MultiWriter(out, sum), io.LimitReader(in, MaxProgramBytes+1))
 	syncErr := out.Sync()
 	if closeErr := out.Close(); copyErr != nil || syncErr != nil || closeErr != nil || hex.EncodeToString(sum.Sum(nil)) != digest {
 		_ = os.Remove(temporary)

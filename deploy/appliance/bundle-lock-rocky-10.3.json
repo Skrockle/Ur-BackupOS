@@ -149,10 +149,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 6913,
+      "bytes": 6981,
       "name": "dbus",
-      "sha256": "ad5302d89a936a1b722eec4a1635e390ea6441574b63c6e0c85a67784f8f29d6",
-      "version": "1.14.10-6.el10"
+      "sha256": "06a098c121bbd48a9e708f0938f67b8aae6e8d5375db2ced2a9f9703f76aed61",
+      "version": "1.14.10-6.el10_3.1"
     },
     {
       "arch": "x86_64",
@@ -163,10 +163,10 @@
     },
     {
       "arch": "noarch",
-      "bytes": 13883,
+      "bytes": 13957,
       "name": "dbus-common",
-      "sha256": "60b502622ea8f28e83b343d7a5fb5d433ca713e5a8eeaa8af9c04a30f5c712a7",
-      "version": "1.14.10-6.el10"
+      "sha256": "d7902b096b8e8b18b613dba642a400aa664d83b15faecfeead75d2f0d17a93ad",
+      "version": "1.14.10-6.el10_3.1"
     },
     {
       "arch": "x86_64",
@@ -219,10 +219,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 127738,
+      "bytes": 128220,
       "name": "expat",
-      "sha256": "a86d5c6f249fdc248c57c40bb677f81edcc61402fb67375e4d4ec5a186177461",
-      "version": "2.7.3-2.el10_3.8"
+      "sha256": "dbfb9cc6b0cfb7ebb9c0510c5fe1ad5f67494a2c351fb874153fb9ee6edc19d9",
+      "version": "2.7.3-2.el10_3.11"
     },
     {
       "arch": "x86_64",
@@ -310,31 +310,31 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 3157977,
+      "bytes": 3157302,
       "name": "glib2",
-      "sha256": "6e1fd19bff41175ff0db3d0b226a74202ffb9b54ac57014774ddfbc6c30b2c32",
-      "version": "2.80.4-22.el10_3.23"
+      "sha256": "c38830c56386b7b524c9b739b1fc15e46fa37923d74a4039f18d4c65edb03a01",
+      "version": "2.80.4-22.el10_3.24"
     },
     {
       "arch": "x86_64",
-      "bytes": 2180730,
+      "bytes": 2177853,
       "name": "glibc",
-      "sha256": "3d9f36ee6915e12d8c6e01414b56d153049a1e344238f85b1dda571ccdd10df2",
-      "version": "2.39-147.el10_3"
+      "sha256": "ddd4d725302b0221b1e2604425301402ea6dcd0575a4ec2cbd17eed9faf818db",
+      "version": "2.39-147.el10_3.3"
     },
     {
       "arch": "x86_64",
-      "bytes": 19136342,
+      "bytes": 19133472,
       "name": "glibc-all-langpacks",
-      "sha256": "bab6b388a268c84c6dc824db926e51cbcb2a40243fe79aee7eefa7fede94ff36",
-      "version": "2.39-147.el10_3"
+      "sha256": "e1cd0fd6cc6641c787786cc14bd22dd99229cda316f8addff750d7558ccd944b",
+      "version": "2.39-147.el10_3.3"
     },
     {
       "arch": "x86_64",
-      "bytes": 319210,
+      "bytes": 316534,
       "name": "glibc-common",
-      "sha256": "73773737f655a14327fe157e731d8e21f06f5affcfe18b97452192aefb9b96b2",
-      "version": "2.39-147.el10_3"
+      "sha256": "0a6cf8c2903d0bb6b9c4ea7438c38db7b90e0616e31720697c917451cbf210be",
+      "version": "2.39-147.el10_3.3"
     },
     {
       "arch": "x86_64",
@@ -471,31 +471,31 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 1591585,
+      "bytes": 1684029,
       "name": "kernel",
-      "sha256": "99d6169d8030e3d6aaf0f728131419f15a6b86ef318d82a1bc29e102773dfbb1",
-      "version": "6.12.0-264.22.1.el10_3"
+      "sha256": "ee899be78d1782302bc922fdc2767d6fe5eb95d07b4845e0e5998fc2700ff4d9",
+      "version": "6.12.0-264.29.1.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 20153833,
+      "bytes": 20253669,
       "name": "kernel-core",
-      "sha256": "453f25981fa1ea77110ece628b40660b75c570ffaabec86d225ae956a385a1f3",
-      "version": "6.12.0-264.22.1.el10_3"
+      "sha256": "fda7c5635ffa3a2f514da0f81ecd420fe408ac98807d15e93e7b786c0d96cb02",
+      "version": "6.12.0-264.29.1.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 44483665,
+      "bytes": 44613517,
       "name": "kernel-modules",
-      "sha256": "f71f1781531cd499b387e782a800fadcbc5d90297bb95cc356ef0f0656a2bbbd",
-      "version": "6.12.0-264.22.1.el10_3"
+      "sha256": "76a5db06c9189dbc79a6881a33af3f9f09d24bfebffc50efa36ad10d4c43a92b",
+      "version": "6.12.0-264.29.1.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 31808189,
+      "bytes": 31905101,
       "name": "kernel-modules-core",
-      "sha256": "a15b5623b3b11ebb963c80521e0db02a62e13b2b2cca15f842ff5648fed3bb4f",
-      "version": "6.12.0-264.22.1.el10_3"
+      "sha256": "733d204a4b59cad3889334a42f114c9adb5e50bec5e6a8758026ad828635fac1",
+      "version": "6.12.0-264.29.1.el10_3"
     },
     {
       "arch": "x86_64",
@@ -905,10 +905,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 707811,
+      "bytes": 708182,
       "name": "libxml2",
-      "sha256": "c92bdcaf8976308f4cff56e4a901bc5789fc81a157ffa7f5af9a0f25284ed8a0",
-      "version": "2.12.5-15.el10_3.2"
+      "sha256": "ef5f4f4f224de5bd81b1bdacefdcf780ed5744dd7d1556b55bf0ed16540775f6",
+      "version": "2.12.5-15.el10_3.3"
     },
     {
       "arch": "x86_64",
@@ -919,10 +919,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 297745,
+      "bytes": 298869,
       "name": "libzstd",
-      "sha256": "74c6db2baf7c9f95b345830a9154102efc8ebae05656b33628c4a6f28769e41c",
-      "version": "1.5.5-9.el10"
+      "sha256": "1c5459a3f428918b21b0d396642973153f98e6fb953af3662d0566f7b3c6a8c4",
+      "version": "1.5.5-9.el10_3.1"
     },
     {
       "arch": "x86_64",
@@ -1010,17 +1010,17 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 832833,
+      "bytes": 835218,
       "name": "openssl-fips-provider",
-      "sha256": "20423bfa2fd3cd7968cf09c1731d0730094020689127fa97477a6ebeaee43be6",
-      "version": "3.5.9-1.el10_3"
+      "sha256": "4e066408c1005650c8f118f68ed1b5d485f9a8d35e684958e9b94c3cd1755624",
+      "version": "3.5.10-1.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 2369416,
+      "bytes": 2374758,
       "name": "openssl-libs",
-      "sha256": "2f7eb58e8db30c892927421d5f6f660222cad34d3c080a3a6a9e385f9fd98d86",
-      "version": "3.5.9-1.el10_3"
+      "sha256": "0a5b59d99a88186f0d608dc4bc2f0f95c7da9a10c3656dfd1753c3cdec4ca4a1",
+      "version": "3.5.10-1.el10_3"
     },
     {
       "arch": "x86_64",
@@ -1136,52 +1136,52 @@
     },
     {
       "arch": "noarch",
-      "bytes": 25488,
+      "bytes": 25421,
       "name": "rocky-gpg-keys",
-      "sha256": "ac04583b2e8ef61168aca47068f6bf2f3f259c1212f64cce732466e2335ebfc9",
-      "version": "10.3-1.0.el10"
+      "sha256": "4e6111fa5098e050e1468ecdb95ecbdbe3d04b0a817ea63e0d08f9c2424f07c0",
+      "version": "10.3-1.1.el10"
     },
     {
       "arch": "noarch",
-      "bytes": 27000,
+      "bytes": 26892,
       "name": "rocky-release",
-      "sha256": "cd1370a6466a7b09258b7efdeff56da8cb94d2565c6d98705c25b151e4285f36",
-      "version": "10.3-1.0.el10"
+      "sha256": "e3292890f2e62847edaa08a037c7d3efdbc1cb66750c00147e84b1b1dd352faa",
+      "version": "10.3-1.1.el10"
     },
     {
       "arch": "noarch",
-      "bytes": 13913,
+      "bytes": 13807,
       "name": "rocky-repos",
-      "sha256": "8c124c3d559f6e95dbe35b72a85d7b0ef13b05cd75e83051054ddaf5a2bb581f",
-      "version": "10.3-1.0.el10"
+      "sha256": "f8dcdfb2168fa33d646af7b56ac52984602f01ba9beec1eae712afb47a99cb27",
+      "version": "10.3-1.1.el10"
     },
     {
       "arch": "x86_64",
-      "bytes": 516492,
+      "bytes": 516965,
       "name": "rpm",
-      "sha256": "668fc5d8c2eebe05eed7219ecca8cde60204ded5659cc66171db2cbff84cdbd2",
-      "version": "4.19.1.1-29.el10_3"
+      "sha256": "68d71072fbd229390fddb064f928ab0f9d2ca29edd24f4985c033c0488382982",
+      "version": "4.19.1.1-31.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 317489,
+      "bytes": 317936,
       "name": "rpm-libs",
-      "sha256": "176fe67ab1d835c99ed72cff9eaaa0f4c91fa9fd36a2748133d06c27a044f131",
-      "version": "4.19.1.1-29.el10_3"
+      "sha256": "7c451c654764d6789bc52cf2baf076e6a838f3ef33839403df44d5613bee1be4",
+      "version": "4.19.1.1-31.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 17309,
+      "bytes": 17728,
       "name": "rpm-plugin-selinux",
-      "sha256": "af1e152c7a5cd0457bd39f0b43ebb96407aab14f4d5d3a5c9576ffc12a53bc50",
-      "version": "4.19.1.1-29.el10_3"
+      "sha256": "f78d8503dabe9dcf8f70f8e04fbc2c42499a159b5fe2b417b0c4f014809b8819",
+      "version": "4.19.1.1-31.el10_3"
     },
     {
       "arch": "x86_64",
-      "bytes": 18158,
+      "bytes": 18587,
       "name": "rpm-plugin-syslog",
-      "sha256": "a1d3d46faf669c3da5c006c9e05a39b5fd36b3077c14f627c308f55dbd10b499",
-      "version": "4.19.1.1-29.el10_3"
+      "sha256": "8bff679d2ecf115fb752b8118fd0d246d2e15fe2ab22066517199cd1bc1fce8f",
+      "version": "4.19.1.1-31.el10_3"
     },
     {
       "arch": "x86_64",
@@ -1220,10 +1220,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 1313360,
+      "bytes": 1316394,
       "name": "shadow-utils",
-      "sha256": "0f3bd61b2d20c74e7dcd3a3a5a282d1cb7a9910bb894128a153af02c2292e3b5",
-      "version": "4.15.0-13.el10"
+      "sha256": "3a92699e1e0167fa8fe490746aa6ba26625be0523d0dae01b5c31d1989a9c35b",
+      "version": "4.15.0-13.el10_3.1"
     },
     {
       "arch": "x86_64",
@@ -1255,10 +1255,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 762404,
+      "bytes": 762645,
       "name": "sqlite-libs",
-      "sha256": "2b6c636d08df4d8f79e7c843eb308c706f2bb24f8ddf016018af7722e6bdab1c",
-      "version": "3.46.1-7.el10_3"
+      "sha256": "2017327300991b2b324ced512755ad61bcc551a680dfc15fbf9a3e9c60b309d7",
+      "version": "3.46.1-8.el10_3"
     },
     {
       "arch": "x86_64",
@@ -1269,31 +1269,31 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 5869921,
+      "bytes": 5872716,
       "name": "systemd",
-      "sha256": "1e4b7b1b54b5753555d89cb45a18a13b4301ea68e920ecefe8fe6601256730d5",
-      "version": "257-33.el10.rocky.0.1"
+      "sha256": "101bb190e0211d429b2ac5649b9db4297243e3289cd650995cc224090856a1a1",
+      "version": "257-33.el10_3.4.rocky.0.1"
     },
     {
       "arch": "x86_64",
-      "bytes": 872466,
+      "bytes": 873165,
       "name": "systemd-libs",
-      "sha256": "ea8545916040b971cf570fe79e8ffe7cfd3240cf9d1b197e276c687539a37830",
-      "version": "257-33.el10.rocky.0.1"
+      "sha256": "6840656095b278eaf74158fbdbd48c491d9422330497c80544bacd3b7e4e1c0b",
+      "version": "257-33.el10_3.4.rocky.0.1"
     },
     {
       "arch": "x86_64",
-      "bytes": 342990,
+      "bytes": 342853,
       "name": "systemd-pam",
-      "sha256": "4f1d0114f0f860b8056de527c659df372bc370b5e469fb91ceae11d53fbfbf39",
-      "version": "257-33.el10.rocky.0.1"
+      "sha256": "d3ad4b736a7f856a20e4dc6621e8f1821faebaf0b9c975aac0aebe3ded9037d1",
+      "version": "257-33.el10_3.4.rocky.0.1"
     },
     {
       "arch": "x86_64",
-      "bytes": 2330530,
+      "bytes": 2332093,
       "name": "systemd-udev",
-      "sha256": "d85a0b95f1f94362d3c69eab8d536c74ce2020a0a9804e5e17d635f9fcfee0be",
-      "version": "257-33.el10.rocky.0.1"
+      "sha256": "381f7045f9e5a2e528f7a8f0c151563b01f4e4c45c239a1680cce6090bce6f58",
+      "version": "257-33.el10_3.4.rocky.0.1"
     },
     {
       "arch": "x86_64",

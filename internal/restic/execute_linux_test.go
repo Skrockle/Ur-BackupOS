@@ -150,7 +150,7 @@ func TestNativeBinaryPinRejectsUnrecognizedProgram(t *testing.T) {
 	if e := os.WriteFile(path, []byte("unrecognized program"), 0o700); e != nil {
 		t.Fatal(e)
 	}
-	if engine, e := openEngine(path, filepath.Dir(path), nil); e == nil {
+	if engine, e := openEngine(path, engines[0].Digest, filepath.Dir(path), nil); e == nil {
 		engine.binary.Close()
 		t.Fatal("unrecognized executable admitted")
 	}

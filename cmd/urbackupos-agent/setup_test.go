@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ type setupFixture struct {
 	enrolled map[string]bool
 	loseNext bool
 	enrolls  int
+	away     int // requests that get no answer first
 }
 
 func newSetupFixture(t *testing.T) *setupFixture {
@@ -72,6 +74,10 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	front := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sum := sha256.Sum256(r.TLS.PeerCertificates[0].Raw)
 		peer := hex.EncodeToString(sum[:])
+		if f.away > 0 {
+			f.away--
+			panic(http.ErrAbortHandler)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/api/v1/identities/enroll":
@@ -168,6 +174,23 @@ func TestPrepareKeepsKeysAndPrintsNoSecret(t *testing.T) {
 	}
 }
 
+// The server starts again when it takes over the plan of a new computer, which
+// is just when its setup file is used.
+func TestInstallWaitsForTheServerToComeBack(t *testing.T) {
+	f := newSetupFixture(t)
+	f.away = 4
+	if err := f.install(t); err != nil || f.enrolls != 1 || f.away != 0 {
+		t.Fatal(err, f.enrolls, f.away)
+	}
+	defer func(before time.Duration) { connectPatience = before }(connectPatience)
+	connectPatience = 0
+	f = newSetupFixture(t)
+	f.away = 1000
+	if err := f.install(t); err == nil {
+		t.Fatal("connected without a server")
+	}
+}
+
 func TestInstallConnectsAndMayBeRepeated(t *testing.T) {
 	f := newSetupFixture(t)
 	f.loseNext = true // the server accepted, its answer never arrived
@@ -210,6 +233,56 @@ func TestInstallConnectsAndMayBeRepeated(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(cfg.CertificateFile); bytes.Equal(before, after) || f.enrolls != 2 {
 		t.Fatal("new invitation not used")
+	}
+}
+
+// After an update of the server a computer keeps its programs until the same
+// ones are installed on it, and then takes both.
+func TestInstallTakesNewProgramsOnlyTogether(t *testing.T) {
+	f := newSetupFixture(t)
+	if err := f.install(t); err != nil {
+		t.Fatal(err)
+	}
+	before, err := readAgentConfig(f.paths.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := func(s string) string { d := sha256.Sum256([]byte(s)); return hex.EncodeToString(d[:]) }
+	put := func(name string) {
+		if err := os.WriteFile(filepath.Join(f.programs, name), []byte("new "+name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.engine, f.setup.LauncherSHA256 = sum("new restic"), sum("new urbackupos-source-exec")
+	f.setup.ControllerURLs = append(f.setup.ControllerURLs, "https://127.0.0.1:1")
+	for _, program := range []string{"", "restic"} {
+		if program != "" {
+			put(program)
+		}
+		if err := f.install(t); err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err := readAgentConfig(f.paths.config()); err != nil || !reflect.DeepEqual(cfg.Launcher, before.Launcher) || len(cfg.ControllerURLs) != 2 {
+			t.Fatal("half a change of programs", err)
+		}
+	}
+	put("urbackupos-source-exec")
+	if err := f.install(t); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readAgentConfig(f.paths.config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, digest := range map[string]string{cfg.Launcher.EnginePath: f.engine, cfg.Launcher.LauncherPath: f.setup.LauncherSHA256, before.Launcher.EnginePath: sum("engine")} {
+		program, err := nativeexec.OpenBinary(path, digest)
+		if err != nil {
+			t.Fatal(path, err)
+		}
+		program.Close()
+	}
+	if cfg.Launcher.LauncherSHA256 != f.setup.LauncherSHA256 || f.enrolls != 1 {
+		t.Fatal("new programs not used")
 	}
 }
 

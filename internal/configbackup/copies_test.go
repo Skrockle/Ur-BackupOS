@@ -34,11 +34,18 @@ func TestSurplus(t *testing.T) {
 	if kept := left(true); len(kept) != 40 || kept[10] != "20261226T230000Z.age" || kept[38] != "20261128T230000Z.age" {
 		t.Fatal(kept)
 	}
-	for i := range copies {
-		copies[i].Size = 300 << 20
-	}
-	if kept := left(true); len(kept) != 4 || kept[0] != "20261227T230000Z.age" { // with the foreign file
-		t.Fatal(kept)
+	// Every count with the foreign file. 95 MiB: a state database of 240 MiB and room.
+	for _, c := range []struct {
+		mib          int64
+		device, pool int
+	}{{45, 11, 40}, {95, 11, 40}, {300, 4, 14}, {5000, 2, 2}} {
+		for i := range copies {
+			copies[i].Size = c.mib << 20
+		}
+		device, pool := left(false), left(true)
+		if len(device) != c.device || len(pool) != c.pool || device[0] != "20261227T230000Z.age" || pool[0] != device[0] {
+			t.Fatal(c, len(device), len(pool))
+		}
 	}
 	for _, name := range []string{"20261327T140000Z.age", "x", "20261227T140000Z.age.1", ""} {
 		if _, ok := CopyTime(name); ok {

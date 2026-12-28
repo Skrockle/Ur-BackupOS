@@ -387,13 +387,17 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 		t.Fatal("wrong trust anchor for the agent")
 	}
 	s := files[1]
+	launcher, err := f.cfg.AgentPlans.launcherDigest()
+	if err != nil {
+		t.Fatal(err)
+	}
 	plan, _ := readAgentPlan(*f.cfg.AgentPlans, "laptop")
 	// The server confirms only backups that carry its own instance.
 	info, err := f.store.AuditStatus(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Instance != info.Instance || s.Instance != files[0].Instance || s.Token == files[0].Token || s.ControllerURLs[0] != "https://127.0.0.1:9300" || s.LauncherSHA256 != plan.LauncherSHA256 || s.NativeRepositoryID != plan.NativeRepositoryID || s.Binding.PolicyIDs[0] != "laptop" || s.SourcePath != f.setup.SourcePath {
+	if s.Instance != info.Instance || s.Instance != files[0].Instance || s.Token == files[0].Token || s.ControllerURLs[0] != "https://127.0.0.1:9300" || s.LauncherSHA256 != launcher || s.NativeRepositoryID != plan.NativeRepositoryID || s.Binding.PolicyIDs[0] != "laptop" || s.SourcePath != f.setup.SourcePath {
 		t.Fatal("setup file does not match the plan")
 	}
 	client, err := access.VerifyAgentPEM([]byte(s.Certificate), f.roots, now.Add(12*time.Minute))

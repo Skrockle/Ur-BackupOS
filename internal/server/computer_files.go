@@ -120,13 +120,19 @@ func (o *computerSetupOwner) setupFile(ctx context.Context, caller state.VaultCa
 	if err != nil {
 		return nil, errors.New("server instance unavailable")
 	}
+	// The computer runs the programs of this release, not those of the release
+	// that created its plan.
+	launcher, err := o.cfg.AgentPlans.launcherDigest()
+	if err != nil {
+		return nil, err
+	}
 	chain, token, err := o.invite(ctx, caller, name, now)
 	if err != nil {
 		return nil, err
 	}
 	file := agentsetup.Setup{Format: 1, Fingerprint: request.Fingerprint(), ControllerURLs: endpoint.URLs, ServerCA: string(endpoint.ServerCAPEM), ClientCA: string(clientCA), Certificate: string(chain), Token: token, AgentID: c.agent(), Instance: status.Instance,
 		Binding:            agentwire.Binding{SourceID: c.source(), RepositoryID: c.repository(), PolicyIDs: []string{c.policy()}},
-		NativeRepositoryID: plan.NativeRepositoryID, NativeConfigSHA256: plan.NativeConfigSHA256, SourcePath: c.SourcePath, LauncherSHA256: plan.LauncherSHA256}
+		NativeRepositoryID: plan.NativeRepositoryID, NativeConfigSHA256: plan.NativeConfigSHA256, SourcePath: c.SourcePath, LauncherSHA256: launcher}
 	if err = file.Validate(); err != nil {
 		return nil, err
 	}

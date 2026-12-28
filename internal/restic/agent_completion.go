@@ -99,7 +99,7 @@ func OpenAgentCompletion(ctx context.Context, c Config) (*AgentCompletion, error
 	if err != nil {
 		return nil, err
 	}
-	e, err := openEngine(c.Binary, c.RuntimeDirectory, nil)
+	e, err := openEngine(c.Binary, engines[0].Digest, c.RuntimeDirectory, nil)
 	if err != nil {
 		return nil, err
 	}

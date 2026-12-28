@@ -53,7 +53,14 @@ func openAdapter(ctx context.Context, c Config, create bool) (*Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	e, err := openEngine(c.Binary, c.RuntimeDirectory, nil)
+	pin := engines[0]
+	if !create {
+		if pin, err = runtimeEngine(c.RuntimeDirectory); err != nil {
+			return nil, err
+		}
+		manifest.EngineVersion, manifest.EngineDigest = pin.Version, pin.Digest
+	}
+	e, err := openEngine(c.Binary, pin.Digest, c.RuntimeDirectory, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -14,9 +14,9 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// ErrPlanLauncher: the program that starts restores of this plan is neither
-// installed nor kept under the digest the plan pins.
-var ErrPlanLauncher = errors.New("the pinned launcher of the plan is not available")
+// ErrPlanLauncher: this release does not provide the programs that start the
+// restores of a plan.
+var ErrPlanLauncher = errors.New("the programs for restores are not available")
 
 // RestoreLeft is a restore that had not ended when the state was saved.
 type RestoreLeft struct {
@@ -113,7 +113,9 @@ func rebuildPlanRestore(ctx context.Context, cfg Config, policyID string, initia
 			return result, errors.New("plan runtime directory not created")
 		}
 	}
-	if tools(c, r) != nil {
+	// The new runtime gets the engine of this release, and only the launcher of
+	// this release runs that one. The launcher of the old device may not.
+	if r.LauncherSHA256, err = c.launcherDigest(); err != nil || tools(c, r) != nil {
 		return result, ErrPlanLauncher
 	}
 	if native.CheckAgentCompletion(ctx, completionConfig(*c.profile(cfg, r).AgentCompletion, store)) != nil {

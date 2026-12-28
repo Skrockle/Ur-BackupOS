@@ -20,7 +20,7 @@
 - **Anfrage:** Aktion, Benutzer, Systemstart, Zeit. Keine Pfade, Geräte oder Adressen. Eine Anfrage gilt eine Minute und nur im laufenden Systemstart. Sie liegt unter `/var/lib/urbackupos-sysupdate`, weil SELinux systemd dort das Beobachten erlaubt, im Dienstebereich nicht. Paket und Stand liegen unter `/srv/ubos/update` und überleben den Wechsel.
 - **Slot finden:** Vom Gerät des laufenden Systems aus über `/sys` zur Nachbarpartition `slotA` oder `slotB` auf **derselben** Platte. Ein gleicher Name auf einer anderen Platte zählt nicht. Das Gerät wird exklusiv geöffnet; das scheitert, solange es irgendwo eingehängt ist.
 - **Schreiben:** Erst das ganze Paket prüfen, dann formatieren. Ein beschädigtes Paket kostet die alte Version im anderen Slot nicht. Das neue Dateisystem behält die UUID aus grub.cfg. Beim Schreiben wird das Paket erneut geprüft, danach der Slot frisch und nur lesend eingehängt und vollständig verglichen. Vor dem Wechsel noch einmal.
-- **Eigene Dateien:** `fstab` kommt aus dem laufenden Slot mit der anderen UUID, `machine-id` unverändert.
+- **Eigene Dateien:** `fstab` kommt aus dem laufenden Slot mit der anderen UUID, `machine-id` unverändert. Im Image ist sie leer; systemd erzeugt sie beim ersten Start, damit jedes Gerät seine eigene hat. In qemu: zwei Kopien bekamen verschiedene Kennungen, sie blieb über einen Neustart gleich, und nach einem Update tragen beide Slots dieselbe.
 - **Zustand:** Alles, was die Zustandsdatenbank öffnet, läuft als Benutzer `urbackupos`, nie als root. Vor dem Wechsel: Server stoppen, prüfen, dass nichts mehr läuft, sichern, Sicherung prüfen.
 - **Gesund:** Der Server läuft zweimal im Abstand von 20 Sekunden ohne Neustart dazwischen, die Oberfläche antwortet über geprüftes TLS, Version und Commit stimmen, und RustFS läuft, wenn es vorher lief. Bis zu 30 Versuche.
 - **Rückfall:** Kranke Version → Neustart in den alten Slot, dort Zustand zurückspielen, Aufträge freigeben. Bricht `settle` ab oder überschreitet 15 Minuten, startet systemd neu; GRUB hat den einen Versuch verbraucht und nimmt den alten Slot.
@@ -53,4 +53,6 @@ Go-Tests mit Attrappen: Ablauf bis zur Bestätigung, kranke Version, nicht gesta
 
 Prüfen dauerte rund 15 Sekunden, Schreiben rund 90 Sekunden.
 
-Offen: anderer Kernel (der Paketsatz enthält nur einen), echte Schemaanhebung, voller Datenpool, Stromausfall beim Schreiben, echte Hardware.
+Ein Update auf einen anderen Kernel samt Rückfall ist beim [Paketsatz](2026-11-30-appliance-bundle-manifest.md) nachgewiesen.
+
+Offen: echte Schemaanhebung, voller Datenpool, Stromausfall beim Schreiben, echte Hardware.
