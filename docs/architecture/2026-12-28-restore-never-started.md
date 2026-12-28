@@ -2,7 +2,7 @@
 
 ## Kontext
 
-- 28. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: umgesetzt, **Entscheidung des Projektinhabers steht aus**. Vorher nicht mergen.
+- 28. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: umgesetzt, vom Projektinhaber am 28. Dezember 2026 entschieden („Ja, nur den betroffenen“).
 - Betroffene Anforderungen: REQ-JOB-001, REQ-JOB-003, SEC-011, SEC-012. Issues #33, #17. Ergänzt die [Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
 
 Endet nur der Server, während eine Wiederherstellung vorbereitet wird, sperrte das bisher alle Rechner bis zum Neustart der Maschine. Im Labor kam das unter Last vor.

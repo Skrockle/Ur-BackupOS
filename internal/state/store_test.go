@@ -160,7 +160,7 @@ func TestCancellationDuringNativeBackupFinishesAndRollsBack(t *testing.T) {
 			return err
 		}
 		probe := &cancelDuringBackup{Backup: actual, cancel: cancel}
-		err = runBackup(ctx, probe)
+		err = runBackup(ctx, probe, nil)
 		if !errors.Is(err, context.Canceled) || !probe.finished {
 			t.Fatalf("active cancellation not handled: %v %v", err, probe.finished)
 		}
