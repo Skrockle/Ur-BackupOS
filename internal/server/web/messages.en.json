@@ -1412,5 +1412,16 @@
   "Update: herunterladen": "Update: download",
   "Im Heimnetz öffnet auch https://NAME.local:9301 diese Oberfläche. Das Zertifikat bekommt einen neuen Namen beim nächsten Start.": "In the home network, https://NAME.local:9301 opens this console as well. The certificate gets a new name at the next start.",
   "Gesendet. In wenigen Sekunden gilt nur noch der neue Name.": "Sent. In a few seconds only the new name works.",
-  "Mit neuem Namen öffnen": "Open under the new name"
+  "Mit neuem Namen öffnen": "Open under the new name",
+  "Startprüfung dauert zu lange, wird wiederholt": "Startup check takes too long, will be repeated",
+  "Startprüfung dauert zu lange. Appliance neu starten.": "Startup check takes too long. Restart the appliance.",
+  "Abbruch bestätigen": "Confirm abort",
+  "Abbruch bestätigt. Zurückgeholte Dateien sind unvollständig.": "Abort confirmed. Restored files are incomplete.",
+  "Wiederherstellung: Abbruch bestätigt": "Restore: abort confirmed",
+  "Einen Abbruch bestätigen nur Administratoren.": "Only administrators can confirm an abort.",
+  "Dieser Auftrag lässt sich nicht schließen.": "This job cannot be closed.",
+  "Zurückgeholte Dateien": "Restored files",
+  "Unvollständig und ungeprüft. Sie bleiben gespeichert, werden aber nicht verwendet.": "Incomplete and not verified. They stay stored but are not used.",
+  "Läuft danach wieder.": "Runs again afterwards.",
+  "Sicherung": "Backup"
 }

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -303,15 +304,25 @@ func (s *localJobService) start(ctx context.Context) error {
 	case <-s.runner.Ready():
 		select {
 		case <-done:
-			return errors.New("local job owner stopped during startup")
+			return fmt.Errorf("local job owner stopped during startup: %w", s.reason())
 		default:
 		}
 		return ctx.Err()
 	case <-done:
-		return errors.New("local job inventory failed; server execution blocked")
+		return fmt.Errorf("local job inventory failed; server execution blocked: %w", s.reason())
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// reason is why the runner ended. Before Ready it always has one.
+func (s *localJobService) reason() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.err == nil {
+		return jobs.ErrShutdown
+	}
+	return s.err
 }
 func (s *localJobService) Done() <-chan struct{} { s.mu.Lock(); defer s.mu.Unlock(); return s.done }
 func (s *localJobService) stopped() bool {

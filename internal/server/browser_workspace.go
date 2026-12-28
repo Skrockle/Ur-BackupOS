@@ -19,6 +19,7 @@ type browserWorkspace struct {
 	Selection                              []string
 	RunPath                                string
 	Quota                                  *browserQuotaForm
+	Abandon                                *browserAbandonView
 }
 type browserOption struct{ Value, Label string }
 type browserField struct {
@@ -90,6 +91,8 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "serial", "digest", "confirm"}
 	case "/admin/sources/new", "/admin/targets/new":
 		return []string{"csrf", "id", "kind"}
+	case abandonPath:
+		return []string{"csrf", "id", "execution", "code"}
 	case "/admin/plans/new":
 		return []string{"csrf", "id", "source", "target", "schedule", "time", "zone"}
 	default:
@@ -410,7 +413,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 						}
 						detail.Facts = append(detail.Facts, v.backupFacts(j)...)
 						if j.Abandoned {
-							detail.Facts = append(detail.Facts, browserFact{Label: "Vom Betrieb geschlossen", Value: "Mit restore-abandon geschlossen; Journal und Zielbox liegen beiseite"})
+							detail.Facts = append(detail.Facts, browserFact{Label: "Vom Betrieb geschlossen", Value: "Abbruch bestätigt. Zurückgeholte Dateien sind unvollständig."})
 						}
 					}
 					if row.Cells[1] == "restore" {
@@ -421,6 +424,9 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 							detail.Facts = append(detail.Facts, browserFact{Label: "Sicherungspunkt", Value: intent.PointJobID, Href: "/admin/jobs/detail?id=" + url.QueryEscape(intent.PointJobID)}, browserFact{Label: "Restoreziel", Value: intent.DestinationID}, browserFact{Label: "Angelegt", Value: v.Date(intent.Created)})
 							detail.Selection = append([]string(nil), intent.Paths...)
 							detail.Facts = append(detail.Facts, b.restoredOwnerFacts(r.Context(), c, v, id)...)
+						}
+						if claim, ok := b.abandonable(r.Context(), *v, id); ok {
+							detail.Abandon = &browserAbandonView{JobID: id, ExecutionID: claim.ExecutionID}
 						}
 					}
 				}

@@ -30,7 +30,7 @@ Der Server liest die Bündel nur beim Start und prüft jedes mit denselben Regel
 
 - **Fehlerhaftes Bündel**: Nur dieser Plan ist gesperrt und erscheint mit Grund. Beanspruchen zwei Bündel denselben Rechner, dasselbe Ziel oder denselben Bucket, sind beide gesperrt, weil nicht feststeht, welches stimmt.
 - **Unfertige Wiederherstellung eines gesperrten Plans**: Sie hält weiterhin alle Aufträge an. Eine unfertige Sicherung des Rechners tut das nicht, denn sie gehört der Vergabe an Rechner und nicht dem Router.
-- **Speicher noch nicht bereit**: Die Aufträge warten, bis `/health/ready` über geprüftes TLS antwortet. Die Inventur läuft nur einmal je Prozess, und jede Schlüsselausgabe zählt gegen die Protokollgrenze des Tresors.
+- **Speicher noch nicht bereit**: Die Aufträge warten, bis `/health/ready` über geprüftes TLS antwortet. Die Inventur läuft nur einmal je Prozess ([Ausnahme: Zeitende](2026-12-27-plan-recovery-limits.md)), und jede Schlüsselausgabe zählt gegen die Protokollgrenze des Tresors.
 - **Inventur abgelehnt**: Kein Auftrag startet, das Gateway antwortet mit 503, die Weboberfläche bleibt erreichbar.
 
 **Abweichung**: Für [lokale Serverjobs](2026-10-31-managed-local-jobs.md) muss die Inventur vor der Annahme von HTTP fertig sein. Mit Planbündeln startet die Konsole vorher, sonst wäre die Appliance bei einem Speicherfehler nicht bedienbar. Die Schutzwirkung bleibt: Vor der vollständigen Inventur läuft kein Auftrag. Für handgeschriebene Abschnitte gilt die alte Regel unverändert.

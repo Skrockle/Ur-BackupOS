@@ -23,7 +23,17 @@ func plansView(v browserView, s PlanStatus) *browserPlansView {
 	for _, id := range s.New {
 		out.Rows = append(out.Rows, browserPlanRow{id, state, phase})
 	}
+	for _, b := range s.Held {
+		state := "queued"
+		if b.Reason == PlanTooSlow {
+			state = "failed"
+		}
+		out.Rows = append(out.Rows, browserPlanRow{b.ID, state, planReasonText(v, b.Reason)})
+	}
 	for _, id := range s.Active {
+		if blockedPlan(s.Held, id) {
+			continue
+		}
 		out.Rows = append(out.Rows, browserPlanRow{id, state, phase})
 	}
 	for _, b := range s.Blocked {
@@ -42,6 +52,15 @@ func plansView(v browserView, s PlanStatus) *browserPlansView {
 	return out
 }
 
+func blockedPlan(list []BlockedPlan, id string) bool {
+	for _, b := range list {
+		if b.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func planReasonText(v browserView, reason PlanReason) string {
 	switch reason {
 	case PlanIncomplete:
@@ -54,6 +73,10 @@ func planReasonText(v browserView, reason PlanReason) string {
 		return v.Text("Mehr als acht Pläne")
 	case PlanDirectory:
 		return v.Text("Wiederherstellungsordner nicht wiedererkannt")
+	case PlanSlow:
+		return v.Text("Startprüfung dauert zu lange, wird wiederholt")
+	case PlanTooSlow:
+		return v.Text("Startprüfung dauert zu lange. Appliance neu starten.")
 	case PlanUnreadable:
 		return v.Text("Planverzeichnis nicht lesbar")
 	}

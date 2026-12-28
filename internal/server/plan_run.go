@@ -117,7 +117,7 @@ func bundleGap(id string, f planRunFacts) (PlanGap, PlanReason) {
 		if contains(s.New, id) {
 			return GapTakingOver, ""
 		}
-		for _, b := range s.Blocked {
+		for _, b := range append(append([]BlockedPlan(nil), s.Blocked...), s.Held...) {
 			if b.ID == id || b.ID == "" {
 				return GapBlocked, b.Reason
 			}
