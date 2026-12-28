@@ -70,7 +70,7 @@ func unpacked(t *testing.T) (string, []byte) {
 	archive, digest := pack(t, source(t))
 	root := testsupport.TempDir(t)
 	t.Cleanup(func() { os.Chmod(filepath.Join(root, "boot"), 0755) })
-	manifest, err := Unpack(t.Context(), bytes.NewReader(archive), root, digest, big)
+	manifest, err := Unpack(t.Context(), bytes.NewReader(archive), root, "", digest, big)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestUnpackRefuses(t *testing.T) {
 	try := func(data []byte, digest string, limit int64) error {
 		root := testsupport.TempDir(t)
 		t.Cleanup(func() { os.Chmod(filepath.Join(root, "boot"), 0755) })
-		_, err := Unpack(t.Context(), bytes.NewReader(data), root, digest, limit)
+		_, err := Unpack(t.Context(), bytes.NewReader(data), root, "", digest, limit)
 		return err
 	}
 	if try(archive, strings.Repeat("0", 64), big) == nil {
@@ -170,12 +170,12 @@ func TestUnpackRefuses(t *testing.T) {
 	}
 	full := testsupport.TempDir(t)
 	write(t, full, "old", "", 0600)
-	if _, err := Unpack(t.Context(), bytes.NewReader(archive), full, digest, big); err == nil {
+	if _, err := Unpack(t.Context(), bytes.NewReader(archive), full, "", digest, big); err == nil {
 		t.Error("filled slot accepted")
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := Unpack(ctx, bytes.NewReader(archive), testsupport.TempDir(t), digest, big); err == nil {
+	if _, err := Unpack(ctx, bytes.NewReader(archive), testsupport.TempDir(t), "", digest, big); err == nil {
 		t.Error("cancelled call went on")
 	}
 }

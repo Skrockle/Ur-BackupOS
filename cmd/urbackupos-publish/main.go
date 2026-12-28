@@ -28,11 +28,14 @@ import (
 	"time"
 
 	"ur-backupos/internal/sysupdate"
+	"ur-backupos/internal/updatesource"
 )
 
 const usage = `usage: urbackupos-publish --api URL --repo OWNER/NAME --commit SHA --name VERSION [--parts DIR]
+       urbackupos-publish --source ADDRESS --latest FILE
 The token comes from UBOS_PUBLISH_TOKEN. Without --parts it only checks that the
-version is not published yet.`
+version is not published yet. --latest fetches the newest published package from
+the release page like an appliance, without a token; without one it writes nothing.`
 
 var (
 	errPublished = errors.New("this version is already published or being prepared")
@@ -46,6 +49,43 @@ func main() {
 		fmt.Fprintln(os.Stderr, "publish:", err)
 		os.Exit(1)
 	}
+}
+
+// fetchLatest gives the newest published package to the build of a small one.
+// Its signature is checked there.
+func fetchLatest(ctx context.Context, address, path string, out io.Writer) error {
+	source, err := updatesource.Parse(address, false)
+	if err != nil {
+		return err
+	}
+	client, err := updatesource.Open(source)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	offer, found, err := client.Latest(ctx, "")
+	if err != nil {
+		return err
+	}
+	if !found {
+		_, err = fmt.Fprintln(out, "Nothing is published yet.")
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	for i := range offer.List.Parts {
+		if err = client.Fetch(ctx, offer, i, f); err != nil {
+			break
+		}
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(path)
+		return err
+	}
+	_, err = fmt.Fprintln(out, "Fetched", offer.Tag)
+	return err
 }
 
 type publisher struct {
@@ -73,8 +113,13 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 	flags := flag.NewFlagSet("publish", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	api, repo := flags.String("api", "", ""), flags.String("repo", "", "")
+	source, latest := flags.String("source", "", ""), flags.String("latest", "", "")
 	commit, name, parts := flags.String("commit", "", ""), flags.String("name", "", ""), flags.String("parts", "", "")
-	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !shaPattern.MatchString(*commit) || !namePattern.MatchString(*name) || token == "" {
+	err := flags.Parse(args)
+	if err == nil && flags.NArg() == 0 && flags.NFlag() == 2 && *source != "" && *latest != "" {
+		return fetchLatest(ctx, *source, *latest, out)
+	}
+	if err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !shaPattern.MatchString(*commit) || !namePattern.MatchString(*name) || token == "" {
 		return errors.New(usage)
 	}
 	base, err := url.Parse(*api)
@@ -96,7 +141,7 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 		_, err = fmt.Fprintln(out, p.tag, "is free.")
 		return err
 	}
-	files, err := partFiles(*parts, *name)
+	files, err := allFiles(*parts, *name)
 	if err != nil {
 		return err
 	}
@@ -149,15 +194,36 @@ func (p *publisher) tagIsOurs(ctx context.Context, missing bool) error {
 	return nil
 }
 
-// partFiles returns the list and every part it names, checked once more.
-func partFiles(dir, name string) (map[string]string, error) {
-	listName := sysupdate.PartListName(name)
+// allFiles returns the complete package and the small ones beside it.
+func allFiles(dir, name string) (map[string]string, error) {
+	files, err := partFiles(dir, name, "")
+	if err != nil {
+		return nil, err
+	}
+	head, tail, _ := strings.Cut(sysupdate.PartListName(name, "?"), "?")
+	small, err := filepath.Glob(filepath.Join(dir, head+"*"+tail))
+	if err != nil {
+		return nil, err
+	}
+	for _, path := range small {
+		more, err := partFiles(dir, name, strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), head), tail))
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(files, more)
+	}
+	return files, nil
+}
+
+// partFiles returns one list and every part it names, checked once more.
+func partFiles(dir, name, base string) (map[string]string, error) {
+	listName := sysupdate.PartListName(name, base)
 	data, err := os.ReadFile(filepath.Join(dir, listName))
 	if err != nil {
 		return nil, err
 	}
 	list, err := sysupdate.ParsePartList(data)
-	if err != nil || list.Name != name {
+	if err != nil || list.Name != name || list.Base != base {
 		return nil, errors.New("the list of parts is invalid")
 	}
 	sum := sha256.Sum256(data)

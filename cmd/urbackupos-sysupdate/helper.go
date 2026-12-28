@@ -15,6 +15,7 @@ import (
 
 	"ur-backupos/internal/hostpower"
 	"ur-backupos/internal/slotdisk"
+	"ur-backupos/internal/slotimage"
 	"ur-backupos/internal/slotswitch"
 	"ur-backupos/internal/slotswitch/grubboot"
 	"ur-backupos/internal/spool"
@@ -33,7 +34,8 @@ const (
 
 type slots interface {
 	Inactive(slotswitch.Slot) (slotdisk.Slot, error)
-	Write(ctx context.Context, s slotdisk.Slot, archive io.Reader, digest string, limit int64) ([]byte, error)
+	Write(ctx context.Context, s slotdisk.Slot, archive io.Reader, digest string, limit int64, small bool) ([]byte, error)
+	CheckBase(ctx context.Context, archive io.Reader, digest string) error
 	Verify(ctx context.Context, s slotdisk.Slot, manifest []byte) error
 }
 
@@ -108,7 +110,7 @@ func (h *helper) handle(ctx context.Context) error {
 		fmt.Fprintf(h.log, "request: %s by %s\n", req.Action, req.Actor)
 		switch req.Action {
 		case sysupdate.ActionCheck:
-			err = h.check(&st)
+			err = h.check(ctx, &st)
 		case sysupdate.ActionPrepare:
 			err = h.prepare(ctx, &st)
 		case sysupdate.ActionStart:
@@ -159,6 +161,9 @@ func (h *helper) open(f *os.File, st *sysupdate.Status) (*sysupdate.Package, err
 // accept asks whether the release fits this system and its plans as they are now.
 func (h *helper) accept(r sysupdate.Release) error {
 	have := h.system.Installed(state.SchemaVersion)
+	if p, err := h.prepared(); err == nil && p.Release.Version == h.system.Version && p.Release.Commit == h.system.Commit {
+		have.Manifest = p.Release.Manifest
+	}
 	var err error
 	if have.Engines, err = sysupdate.EnginesInUse(h.plans); err != nil {
 		return err
@@ -178,7 +183,7 @@ func (h *helper) file() (*os.File, error) {
 	return f, nil
 }
 
-func (h *helper) check(st *sysupdate.Status) error {
+func (h *helper) check(ctx context.Context, st *sysupdate.Status) error {
 	if err := h.report(st, sysupdate.Working); err != nil {
 		return err
 	}
@@ -187,16 +192,21 @@ func (h *helper) check(st *sysupdate.Status) error {
 		return err
 	}
 	defer f.Close()
-	if err = h.verify(f, st); err != nil {
+	if err = h.verify(ctx, f, st); err != nil {
 		return err
 	}
 	return h.report(st, sysupdate.Checked)
 }
 
-func (h *helper) verify(f *os.File, st *sysupdate.Status) error {
+func (h *helper) verify(ctx context.Context, f *os.File, st *sysupdate.Status) error {
 	p, err := h.open(f, st)
 	if err != nil {
 		return err
+	}
+	if p.Release.Base != nil {
+		if err = h.disk.CheckBase(ctx, p.Slot(), p.Release.Manifest); err != nil {
+			return baseReason(err)
+		}
 	}
 	if err = p.Finish(); err != nil {
 		return err
@@ -222,7 +232,7 @@ func (h *helper) prepare(ctx context.Context, st *sysupdate.Status) error {
 	defer f.Close()
 	// The whole package first: a damaged one must not cost the old version in
 	// the other slot.
-	if err = h.verify(f, st); err != nil {
+	if err = h.verify(ctx, f, st); err != nil {
 		return err
 	}
 	running, err := h.loader.Running(ctx)
@@ -248,9 +258,9 @@ func (h *helper) prepare(ctx context.Context, st *sysupdate.Status) error {
 	if err != nil {
 		return err
 	}
-	manifest, err := h.disk.Write(ctx, target, p.Slot(), p.Release.Manifest, p.Release.Unpacked)
+	manifest, err := h.disk.Write(ctx, target, p.Slot(), p.Release.Manifest, p.Release.Unpacked, p.Release.Base != nil)
 	if err != nil {
-		return err
+		return baseReason(err)
 	}
 	if err = p.Finish(); err != nil {
 		return err
@@ -265,6 +275,14 @@ func (h *helper) prepare(ctx context.Context, st *sysupdate.Status) error {
 		return err
 	}
 	return h.report(st, sysupdate.Prepared)
+}
+
+// baseReason tells the console that the complete package would still work.
+func baseReason(err error) error {
+	if errors.Is(err, slotimage.ErrBase) {
+		return errors.Join(sysupdate.ErrBase, err)
+	}
+	return err
 }
 
 func (h *helper) record(p prepared) error {

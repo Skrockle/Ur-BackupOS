@@ -150,11 +150,16 @@ func (d Disk) open(s Slot) (*os.File, error) {
 }
 
 // Write formats the slot, unpacks the archive and adds the slot's own files. It
-// returns the manifest. The slot is unusable after an error.
-func (d Disk) Write(ctx context.Context, s Slot, archive io.Reader, digest string, limit int64) (manifest []byte, err error) {
+// returns the manifest. The slot is unusable after an error. A small archive
+// takes its missing files from the running slot.
+func (d Disk) Write(ctx context.Context, s Slot, archive io.Reader, digest string, limit int64, small bool) (manifest []byte, err error) {
 	f, err := d.open(s)
 	if err != nil {
 		return nil, err
+	}
+	base := ""
+	if small {
+		base = d.Root
 	}
 	// mkfs opens the device exclusively itself.
 	if err = f.Close(); err != nil {
@@ -164,7 +169,7 @@ func (d Disk) Write(ctx context.Context, s Slot, archive io.Reader, digest strin
 		return nil, err
 	}
 	err = d.mounted(s, 0, func() error {
-		if manifest, err = slotimage.Unpack(ctx, archive, d.Mount, digest, limit); err != nil {
+		if manifest, err = slotimage.Unpack(ctx, archive, d.Mount, base, digest, limit); err != nil {
 			return err
 		}
 		if err = d.ownFiles(s); err != nil {
@@ -178,6 +183,12 @@ func (d Disk) Write(ctx context.Context, s Slot, archive io.Reader, digest strin
 		return unix.Syncfs(int(dir.Fd()))
 	})
 	return manifest, err
+}
+
+// CheckBase asks whether the running slot has every file that a small archive
+// leaves out.
+func (d Disk) CheckBase(ctx context.Context, archive io.Reader, digest string) error {
+	return slotimage.CheckBase(ctx, archive, d.Root, digest)
 }
 
 // Verify reads the slot again from a fresh read-only mount.

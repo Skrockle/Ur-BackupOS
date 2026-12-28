@@ -1413,6 +1413,7 @@
   "Im Heimnetz öffnet auch https://NAME.local:9301 diese Oberfläche. Das Zertifikat bekommt einen neuen Namen beim nächsten Start.": "In the home network, https://NAME.local:9301 opens this console as well. The certificate gets a new name at the next start.",
   "Gesendet. In wenigen Sekunden gilt nur noch der neue Name.": "Sent. In a few seconds only the new name works.",
   "Mit neuem Namen öffnen": "Open under the new name",
+  "Dieses kleine Paket passt nicht zum installierten System. Bitte das vollständige Paket verwenden.": "This small package does not fit the installed system. Please use the complete package.",
   "Startprüfung dauert zu lange, wird wiederholt": "Startup check takes too long, will be repeated",
   "Startprüfung dauert zu lange. Appliance neu starten.": "Startup check takes too long. Restart the appliance.",
   "Abbruch bestätigen": "Confirm abort",

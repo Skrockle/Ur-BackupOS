@@ -32,6 +32,21 @@ type Release struct {
 	// Manifest is the digest of the slot manifest, Unpacked its total size.
 	Manifest string `json:"manifest"`
 	Unpacked int64  `json:"unpacked"`
+	// Base is set in a small package. It fits this one version only and leaves
+	// out the files that version already has.
+	Base *Base `json:"base,omitempty"`
+}
+
+// Base names the system that a small package builds on.
+type Base struct {
+	Version  int64  `json:"version"`
+	Name     string `json:"name"`
+	Commit   string `json:"commit"`
+	Manifest string `json:"manifest"`
+}
+
+func (b Base) valid(r Release) bool {
+	return b.Version >= r.MinimumVersion && b.Version < r.Version && namePattern.MatchString(b.Name) && b.Name != r.Name && commitPattern.MatchString(b.Commit) && validDigest(b.Manifest)
 }
 
 const (
@@ -55,6 +70,9 @@ func (r Release) valid() bool {
 			return false
 		}
 	}
+	if r.Base != nil && !r.Base.valid(r) {
+		return false
+	}
 	return len(r.ResticFrom) <= maxEngines && r.Schema == 1 && r.Product == product && r.Version > 0 && r.MinimumVersion > 0 && r.MinimumVersion <= r.Version &&
 		namePattern.MatchString(r.Name) && commitPattern.MatchString(r.Commit) && r.StateSchema > 0 &&
 		validDigest(r.Restic) && validDigest(r.RustFS) && validDigest(r.Manifest) && r.Unpacked > 0 && r.Unpacked <= MaxUnpacked
@@ -68,9 +86,12 @@ func validDigest(s string) bool {
 // Installed is what the running, confirmed system knows about itself.
 type Installed struct {
 	Version     int64
+	Commit      string
 	StateSchema int
-	Restic      string
-	RustFS      string
+	// Manifest is the digest of the running slot, if an update wrote it.
+	Manifest string
+	Restic   string
+	RustFS   string
 	// Engines are the restic programs that existing plans were set up with.
 	Engines []string
 }
@@ -82,6 +103,7 @@ var (
 	ErrSchema     = errors.New("the update has an older state schema")
 	ErrRestic     = errors.New("the update does not know the restic version of this system or its plans")
 	ErrRustFS     = errors.New("the update changes the RustFS version")
+	ErrBase       = errors.New("this small update builds on another version")
 	ErrPackage    = errors.New("the update package is damaged or incomplete")
 	ErrSignature  = errors.New("the update package is not signed by a trusted key")
 	ErrExpired    = errors.New("the update package has expired")
@@ -98,6 +120,8 @@ func (r Release) Accept(have Installed) error {
 		return ErrNotNewer
 	case have.Version < r.MinimumVersion:
 		return ErrTooOld
+	case r.Base != nil && (have.Version != r.Base.Version || have.Commit != r.Base.Commit || have.Manifest != "" && have.Manifest != r.Base.Manifest):
+		return ErrBase
 	case r.StateSchema < have.StateSchema:
 		return ErrSchema
 	case !r.knowsRestic(have.Restic) || slices.ContainsFunc(have.Engines, func(e string) bool { return !r.knowsRestic(e) }):
