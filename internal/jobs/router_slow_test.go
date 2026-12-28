@@ -101,12 +101,18 @@ func TestOnlyTheEndOfTheTimeIsRepeated(t *testing.T) {
 		if r.Recover(ctx, nil) == nil || r.RecoverSlow(context.Background(), time.Second) == nil || bad.checks.Load() != 1 {
 			t.Fatal("damage was repeated or confined")
 		}
+		if plan, err := r.Refused(); plan != "bad" || err != damage {
+			t.Fatal("the log does not name the plan", plan, err)
+		}
 	})
 	t.Run("damage in a later check closes all", func(t *testing.T) {
 		bad := slowPlan("bad", 1, damage)
 		r := slowRouter(t, 100*time.Millisecond, pauses, probe("fast"), bad)
 		if r.RecoverSlow(context.Background(), time.Second) == nil || !r.Halted() || !r.Held("fast") || len(r.ClaimScope().PolicyIDs) != 0 || bad.checks.Load() != 2 {
 			t.Fatal("damage was repeated or confined")
+		}
+		if plan, err := r.Refused(); plan != "bad" || err != damage {
+			t.Fatal("the log does not name the plan", plan, err)
 		}
 	})
 	t.Run("execution without a result closes its plan", func(t *testing.T) {

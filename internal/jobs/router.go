@@ -31,6 +31,9 @@ type Router struct {
 	halted   bool              // a later check found damage: nothing starts
 	batches  [][]state.Claim   // the history of each child at the start
 	retrying atomic.Bool
+
+	refused   error // the finding that closed everything, and its child
+	refusedBy int
 }
 
 // planState says why one child is closed while the others work.
@@ -250,11 +253,11 @@ func (r *Router) Recover(ctx context.Context, inventory []state.Claim) error {
 		batches[index] = append(batches[index], c)
 	}
 	slow := false
-	for i, child := range r.children {
+	for i := range r.children {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		switch result := r.recoverChild(ctx, child, batches[i], r.share(ctx, len(r.children)-i)); result {
+		switch result := r.recoverChild(ctx, i, batches[i], r.share(ctx, len(r.children)-i)); result {
 		case 0:
 		case planFenced:
 			closed[i] = planFenced
@@ -291,13 +294,13 @@ func (r *Router) share(ctx context.Context, left int) time.Duration {
 // recoverChild runs one complete check. Only the end of its own time makes it
 // slow. Damage found in that very moment counts as slow as well: nothing opens
 // without a complete check, and the next one finds it again.
-func (r *Router) recoverChild(ctx context.Context, child Adapter, batch []state.Claim, limit time.Duration) planState {
+func (r *Router) recoverChild(ctx context.Context, i int, batch []state.Claim, limit time.Duration) planState {
 	own, cancel := ctx, context.CancelFunc(func() {})
 	if limit > 0 {
 		own, cancel = context.WithTimeout(ctx, limit)
 	}
 	defer cancel()
-	err := child.Recover(own, batch)
+	err := r.children[i].Recover(own, batch)
 	switch {
 	case err == nil:
 		return 0
@@ -306,7 +309,23 @@ func (r *Router) recoverChild(ctx context.Context, child Adapter, batch []state.
 	case limit > 0 && ctx.Err() == nil && own.Err() == context.DeadlineExceeded:
 		return planSlow
 	}
+	r.mu.Lock()
+	r.refused, r.refusedBy = err, i
+	r.mu.Unlock()
 	return planDamaged
+}
+
+// Refused returns the plan and the finding that keep this router closed, for
+// the log of the server only.
+func (r *Router) Refused() (string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range r.scope.PolicyIDs {
+		if r.refused != nil && r.policies[id] == r.refusedBy {
+			return id, r.refused
+		}
+	}
+	return "", nil
 }
 
 // RecoverSlow checks the slow children again, each with up to limit, and opens
@@ -327,7 +346,7 @@ func (r *Router) RecoverSlow(ctx context.Context, limit time.Duration) error {
 		case <-time.After(pause):
 		}
 		for _, i := range slow {
-			result := r.recoverChild(ctx, r.children[i], r.batches[i], limit)
+			result := r.recoverChild(ctx, i, r.batches[i], limit)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

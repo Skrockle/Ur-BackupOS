@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"sort"
@@ -207,6 +208,7 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 			// Returning cancels the owners that did start: all or none.
 			if ctx.Err() == nil {
 				o.setPhase(PlansStopped)
+				o.logRefusal(err)
 			}
 			return
 		}
@@ -223,7 +225,21 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 	case <-s.dispatch.Done():
 	}
 	if ctx.Err() == nil {
+		o.logRefusal(nil)
 		ended <- errors.New("plan job owner stopped unexpectedly")
+	}
+}
+
+// logRefusal tells the log of the server which plan closed all of them and why.
+func (o *agentPlanOwner) logRefusal(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "server: jobs stay stopped:", err)
+	}
+	if o.services.router == nil {
+		return
+	}
+	if plan, finding := o.services.router.Refused(); finding != nil {
+		fmt.Fprintf(os.Stderr, "server: startup check of plan %s refused: %v\n", plan, finding)
 	}
 }
 
