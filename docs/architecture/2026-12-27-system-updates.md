@@ -5,7 +5,7 @@
 - 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: angenommen. Festgelegt sind Updatequelle, Signieren in der CI und der Ort des Schlüssels. Das Produktimage nimmt keine Testschlüssel an.
 - Betroffen: REQ-OPS-001, REQ-OPS-002, REQ-OPS-004, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
 - Vorhanden: [Zustandsmaschine, GRUB-Adapter und Verdrahtung mit dem Zustand](2026-12-05-ab-update-rollback.md), TUF-Prüfung für den Entwicklungskanal (`internal/updates`), Image mit zwei Slots.
-- Es fehlen: Updatepaket, Helfer, der den anderen Slot schreibt, Gesundheitsprüfung, Abgleich, Seite und der Nachweis in qemu.
+- Dazugekommen: [Updatepaket](2026-12-27-update-package.md), [Helfer, Gesundheitsprüfung und Abgleich](2026-12-27-update-helper.md), [Seite](2026-12-27-update-page.md), Freigabe-Workflow.
 - Nicht Teil davon: Updates der Agenten auf den Rechnern, Updates von shim, GRUB und der EFI-Partition.
 
 ## Updatequelle und Schlüssel
@@ -56,6 +56,7 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 - `urbackupos-publish` legt einen Entwurf an, lädt jede Datei einzeln hoch und wieder herunter und veröffentlicht den Entwurf erst, wenn alle stimmen. Eine vorhandene Version überschreibt es nie. Nach einem Fehler bleibt der Entwurf stehen. Veröffentlichungen löscht niemand automatisch.
 - Die Liste der Teile (`ur-backupos-<Version>.parts.json`) ist nicht signiert. Sie sagt nur, welcher Teil fehlt oder beschädigt ist. Ob ein Paket installiert wird, entscheidet allein die Signatur des zusammengesetzten Pakets.
 - Probe am 28. Dezember 2026: 90.000.000 Byte über die öffentliche Adresse in einen Entwurf geladen (19 s) und unverändert zurückgeholt (20 s). Ohne Anmeldung war der Entwurf nicht abrufbar. Der Entwurf ist wieder gelöscht.
+- Probe am 28. Dezember 2026: Bau in einem Container ohne Netz (Podman auf Rocky 10 statt Docker auf dem Runner). Dateien, Rechte und Besitzer stimmen mit einem direkt gebauten Slot überein. Das Paket daraus, mit Testschlüsseln unterschrieben, lief als Update auf einem Gerät in qemu durch bis „Update erfolgreich“. Auf dem Runner selbst ist der Workflow noch nicht gelaufen.
 
 ### 5. Suchen und Herunterladen
 
@@ -195,7 +196,7 @@ Für die Schritte 1 bis 5 reicht ein lesender Zugang: Welche Engines benutzen di
 
 ## Nachweis und Freigabe
 
-In qemu, nur mit Testschlüsseln:
+Vorgesehen in qemu, nur mit Testschlüsseln:
 
 - Update mit neuem Kernel und angehobenem Schema, danach Sicherung und Wiederherstellung.
 - Rückfall bei: Kernel startet nicht, Server startet nicht, Migration schlägt fehl, Gerät hängt.
@@ -209,6 +210,4 @@ Suche und Download, 28. Dezember 2026 (Laborimages, nachgestellte Veröffentlich
 - Nach hartem Ausschalten mitten in Teil 5 ging es von selbst bei Teil 5 weiter.
 - Helfer prüfte das zusammengesetzte Paket, danach Update per Klick und erfolgreicher Start.
 
-Der Slot aus dem Baucontainer wurde Eintrag für Eintrag mit einem direkt gebauten verglichen: gleiche Dateien, Rechte und Besitzer. Abweichende SELinux-Marken haben nur die Verzeichnisse unter Einhängepunkten; dort fehlten sie bisher.
-
-Die Liste oben ist damit nicht abgearbeitet. Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.
+Was davon ausgeführt ist, steht bei den einzelnen Schritten: [Helfer](2026-12-27-update-helper.md), [Seite](2026-12-27-update-page.md), [restic-Wechsel](2026-12-27-engine-succession.md). Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.
