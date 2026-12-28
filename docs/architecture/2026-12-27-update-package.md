@@ -27,7 +27,7 @@
 1. **Schutzgüter:** Integrität des Systems, private Schlüssel. Gesicherte Daten sind nicht betroffen.
 2. **Vertrauensgrenzen:** Paket und Transport gelten als feindlich. Vertraut wird nur der Wurzel im Image.
 3. **Angreifer und Fehler:** Fremde, veränderte, abgeschnittene, abgelaufene und ältere Pakete werden abgelehnt. Pakete eines ersetzten Freigabeschlüssels ebenfalls, sobald das Gerät die neue Wurzel kennt. Ein Eintrag unter einem Link oder mit `..` macht das ganze Manifest ungültig.
-4. **Rechte und Secrets:** Im Repository und im Image liegen keine privaten Schlüssel. **Es gibt noch keine echten Schlüssel.** `deploy/updates/appliance-root.json` fehlt deshalb; ohne diese Datei vertraut das System niemandem. Testschlüssel kommen nur nachträglich in eine qemu-Kopie, kein Bauschritt kennt sie.
+4. **Rechte und Secrets:** Im Repository und im Image liegen keine privaten Schlüssel. `deploy/updates/appliance-root.json` ist der öffentliche Teil der Freigabekette; ohne diese Datei vertraut das System niemandem. Testschlüssel kommen nur nachträglich in eine qemu-Kopie, kein Bauschritt kennt sie.
 5. **Datenerhalt:** Es wird nur in ein leeres Verzeichnis geschrieben. Nach einem Fehler ist der Slot unbrauchbar und wird vom Besitzer geleert.
 6. **Wiederherstellung:** Unverändert; Rettungsbündel und Restore hängen nicht am Slot.
 7. **Verworfen:** Image blockweise kopieren (gleiche UUID in beiden Slots), eigenes Signaturformat, getrennte Onlineschlüssel (es gibt keinen Dienst, der allein unterschreibt).
