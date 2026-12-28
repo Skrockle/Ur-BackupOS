@@ -6,7 +6,7 @@
 - **Entscheidungen des Projektinhabers vom 27. Dezember 2026:**
   - „Bei zu langer Startprüfung nur den langsamen Rechner sperren?“: „Ja, und erneut prüfen“.
   - „Nach Stromausfall beim Wiederherstellen nur den betroffenen Rechner sperren?“: „Ja, nur den betroffenen“.
-- Status: beide Teile umgesetzt; Labornachweis siehe unten.
+- Status: beide Teile umgesetzt und im Labor geprüft.
 - Betroffen: REQ-JOB-001/003, SEC-011/012; `internal/jobs`, `internal/server`, für Teil 2 `internal/restic` und `internal/restoretarget`.
 
 ## Teil 1: Zeitgrenze je Plan
@@ -49,9 +49,7 @@ Der Auftrag bleibt „Abgleich erforderlich“, sein Rechner bleibt gesperrt. Er
 
 ### Bestätigung
 
-Heute geht sie nur mit `urbackupos-server restore-abandon` bei gestopptem Server. Die Appliance hat dafür keine Oberfläche.
-
-Der Knopf dafür ist ein eigenes Paket: [Abgebrochene Wiederherstellung im Web bestätigen](2026-12-27-restore-abandon-button.md).
+Im Web über den Knopf im Auftrag, bei gestopptem Server mit `urbackupos-server restore-abandon`. Entscheidung: [Abgebrochene Wiederherstellung im Web bestätigen](2026-12-27-restore-abandon-button.md).
 
 ## Verpflichtende Sicherheitsbewertung
 
@@ -70,4 +68,9 @@ Der Knopf dafür ist ein eigenes Paket: [Abgebrochene Wiederherstellung im Web b
 - `internal/server`: Status und Texte, Vergabe, Repositoryzugang und Abschlussprüfung des langsamen Plans.
 - `internal/restoretarget`, `internal/restic`: Startkennung gleich, fehlend, fehlerhaft und verändert, alte Reservierung, halb geschriebene und fremde Einträge, fehlende oder ersetzte Zielbox, anderer Auftrag oder Versuch.
 - `internal/nativelab` mit restic 0.20.0: Neustart der Maschine sperrt nur den Plan, Serverabsturz sperrt alles, Abbruch vor dem Prozessstart sperrt nur den Plan. Die andere Startkennung ist dort in den Beleg geschrieben, die Maschine startet nicht neu.
-- Offen: Labor mit einem langsamen Plan, Teil 2 mit hartem Ausschalten und zweitem Rechner. Keine Betriebsfreigabe.
+- Labor am 28. Dezember 2026 (QEMU-Appliance mit RustFS, zwei Rechner, synthetische Daten):
+  - VM bei 102 von 300 MB hart ausgeschaltet. Danach blieb nur der betroffene Plan gesperrt; ein neuer Auftrag des anderen lief durch. Nach der Bestätigung im Web gelangen dort wieder Sicherung und Wiederherstellung. Zweiter Durchgang mit vertauschten Rechnern: gleiches Ergebnis, der andere sicherte während der Sperre neu.
+  - Serverende ohne Neustart der Maschine: alle Pläne gesperrt. Nach dem Neustart nur noch der betroffene.
+  - Engine eines Plans angehalten: Der andere arbeitete nach zweieinhalb Minuten, der langsame blieb gesperrt. Nach dem Lösen öffnete ihn die erste Wiederholung ohne Neustart des Servers.
+  - Offen: Ein Start sperrte einmal alle Pläne, ohne dass ein offener Auftrag oder Schaden zu finden war. Ein Neustart des Dienstes genügte, vier Nachstellversuche blieben ohne Befund. Seitdem nennt das Serverprotokoll Plan und Grund einer verweigerten Startprüfung.
+- Keine Betriebsfreigabe.
