@@ -7,3 +7,7 @@ Makefile text eol=lf
 # Preserve Git patch context lines verbatim.
 deploy/backends/rustfs-1.0.5-ubos.2.patch -text -whitespace
 deploy/backends/rustfs-1.0.7-ubos.2.patch -text -whitespace
+
+# The digests of the published key chain are recorded; keep every byte.
+deploy/updates/roots.json -text
+deploy/updates/appliance-root.json -text
