@@ -1410,5 +1410,7 @@
   "Die Adresse ist ungültig. Sie beginnt mit https:// und endet mit Besitzer und Repository. http:// geht nur mit einer privaten IP-Adresse.": "The address is invalid. It starts with https:// and ends with owner and repository. http:// only works with a private IP address.",
   "Update: Quelle und Suche geändert": "Update: source and search changed",
   "Update: herunterladen": "Update: download",
-  "Im Heimnetz öffnet auch https://NAME.local:9301 diese Oberfläche. Das Zertifikat bekommt einen neuen Namen beim nächsten Start.": "In the home network, https://NAME.local:9301 opens this console as well. The certificate gets a new name at the next start."
+  "Im Heimnetz öffnet auch https://NAME.local:9301 diese Oberfläche. Das Zertifikat bekommt einen neuen Namen beim nächsten Start.": "In the home network, https://NAME.local:9301 opens this console as well. The certificate gets a new name at the next start.",
+  "Gesendet. In wenigen Sekunden gilt nur noch der neue Name.": "Sent. In a few seconds only the new name works.",
+  "Mit neuem Namen öffnen": "Open under the new name"
 }

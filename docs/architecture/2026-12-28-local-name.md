@@ -46,4 +46,5 @@ Ablauf:
 
 - `internal/mdns`, `cmd/urbackupos-mdns`: Antworten nur auf den eigenen Namen, andere Typen, fremdes Netz, kaputte Pakete, vergebener Name, Wechsel von Name und Adresse; Fuzzing.
 - `internal/server`, `internal/access`, `internal/pki`: fremder Host, fremder Ursprung unter dem eigenen Namen, Wechsel zwischen Name und Adresse, Zertifikat nur für lokale Namen.
-- qemu: @@QEMU@@
+- qemu (28. Dezember 2026, Laborimage, SELinux an, zweiter Rechner im selben Netz): Name in der DHCP-Anfrage und per mDNS, Einrichtung und Anmeldung über `https://ubos-appliance.local:9301`, fremder Host abgelehnt. Nach dem Umbenennen gilt sofort nur der neue Name, nach dem Neustart steht er im Zertifikat. War der Name schon vergeben, blieb die Appliance still und über die Adresse erreichbar; ebenso, wenn der andere Rechner sich erst später meldete.
+- Der Knopf zum neuen Namen auf der Seite „Name und Zeit“ kam danach dazu und ist nur mit Tests geprüft.
