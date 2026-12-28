@@ -471,15 +471,11 @@
   "Plan erstellen": "Create plan",
   "Keine Datenträger erkannt.": "No disks detected.",
   "Plan": "Plan",
-  "Inhalt heute": "Content today",
-  "Leer": "Empty",
-  "Alte LUKS-Daten": "Old LUKS data",
   "Geschützte Nutzkapazität (höchstens)": "Protected usable capacity (at most)",
   "Prüfsumme des Plans": "Plan digest",
   "Keine verwendbare Seriennummer": "No usable serial number",
   "Schreibgeschützt oder Wechseldatenträger": "Read-only or removable",
   "In Benutzung (eingehängt oder geöffnet)": "In use (mounted or open)",
-  "Enthält alte LUKS-Daten (Überschreiben nur mit Bestätigung)": "Holds old LUKS data (overwriting only with confirmation)",
   "Enthält Partitionen oder Dateisystem (wird nie überschrieben)": "Holds partitions or a file system (never overwritten)",
   "Datenträger-Erkennung ist auf diesem System nicht eingerichtet.": "Disk detection is not set up on this system.",
   "Datenträger konnten nicht gelesen werden. Seite erneut öffnen.": "Disks could not be read. Reopen the page.",
@@ -685,7 +681,6 @@
   "Nicht wiederherstellbar": "Unrecoverable",
   "Aufräumen ausstehend": "Cleanup pending",
   "Dieser Plan formatiert nichts. Angelegt wird erst nach ausdrücklicher Bestätigung durch den getrennten Helfer.": "This plan formats nothing. The separate helper creates the pool only after an explicit confirmation.",
-  "Mindestens ein Datenträger enthält alte LUKS-Daten. Beim Anlegen eines Pools werden sie nie überschrieben; solche Datenträger zuerst außerhalb der Appliance leeren.": "At least one disk holds old LUKS data. Creating a pool never overwrites it; wipe such disks outside the appliance first.",
   "Pool anlegen": "Create pool",
   "Verschlüsselt und formatiert die acht leeren Datenträger dieses Plans und startet den Speicherdienst. Danach ein Rettungsbündel erzeugen.": "Encrypts and formats the eight empty disks of this plan and starts the storage service. Create a rescue bundle afterwards.",
   "Datenträger formatieren und Pool anlegen": "Format disks and create pool",
@@ -1455,5 +1450,8 @@
   "Zurückgeholte Dateien": "Restored files",
   "Unvollständig und ungeprüft. Sie bleiben gespeichert, werden aber nicht verwendet.": "Incomplete and not verified. They stay stored but are not used.",
   "Läuft danach wieder.": "Runs again afterwards.",
-  "Sicherung": "Backup"
+  "Sicherung": "Backup",
+  "Enthält verschlüsselte Daten, etwa von einem alten Pool (wird nie überschrieben)": "Holds encrypted data, for example from an old pool (never overwritten)",
+  "Alten Pool öffnen": "Open the old pool",
+  "Die Sicherung der Konfiguration und der Schlüssel vom Papier öffnen den alten Pool mit allen Backups. Ohne beides bleibt er verschlossen. Für einen neuen Pool acht leere Datenträger einsetzen oder diese an einem anderen Rechner löschen.": "The configuration copy and the key on paper open the old pool with all its backups. Without both it stays locked. For a new pool, insert eight empty disks or erase these on another computer."
 }
