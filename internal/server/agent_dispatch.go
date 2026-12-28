@@ -362,7 +362,7 @@ func (s *agentDispatchService) pass(ctx context.Context) error {
 func (s *agentDispatchService) claim(ctx context.Context, scope state.ClaimScope, sample load.Sample) error {
 	for n := 0; n < s.workers; n++ {
 		at := s.now().UTC()
-		claim, err := s.store.ClaimNextObservedScoped(ctx, at, s.workers, s.lease, sample, scope)
+		claim, err := s.claimNext(ctx, at, sample, scope)
 		if errors.Is(err, state.ErrNoJob) {
 			return nil
 		}
@@ -378,6 +378,15 @@ func (s *agentDispatchService) claim(ctx context.Context, scope state.ClaimScope
 		s.dispatch(ctx, claim)
 	}
 	return nil
+}
+
+// claimNext waits longer for a busy state than one ordinary access, because its
+// failure ends the owner. Half the lease stays for the claimed execution.
+func (s *agentDispatchService) claimNext(ctx context.Context, at time.Time, sample load.Sample, scope state.ClaimScope) (state.Claim, error) {
+	wait := max(min(s.lease/2, 30*time.Second), state.TransactionTime(ctx))
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	return s.store.ClaimNextObservedScoped(state.Patient(ctx), at, s.workers, s.lease, sample, scope)
 }
 
 // dispatch binds the freshly claimed execution to the registered agent. The

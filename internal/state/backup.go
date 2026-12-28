@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"net/url"
@@ -32,14 +31,12 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	if err := s.acquire(ctx); err != nil {
 		return err
 	}
-	held := true
-	release := func() {
-		if held {
-			held = false
-			s.release()
-		}
-	}
-	defer release()
+	// The copy reads one moment over its own connection, so that jobs and
+	// computers go on meanwhile. Close waits for it.
+	schema := s.schema
+	s.copies.Add(1)
+	s.release()
+	defer s.copies.Done()
 	if err := os.Mkdir(destination, 0700); err != nil {
 		return errors.New("backup destination must be new")
 	}
@@ -64,12 +61,9 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	q.Add("_pragma", "journal_mode(DELETE)")
 	q.Add("_pragma", pageLimitPragma(maxPages))
 	u.RawQuery = q.Encode()
-	if err = copyOnline(ctx, s.db, u.String()); err != nil {
+	if err = copyOnline(ctx, filepath.Join(s.directory, "state.db"), u.String(), s.copying); err != nil {
 		return errors.New("native online backup not confirmed")
 	}
-	// The copy is complete; checking it needs nothing of the running state.
-	schema := s.schema
-	release()
 	check, err := connect(stage, true)
 	if err != nil {
 		return errors.New("open backup for verification")
@@ -103,12 +97,30 @@ func (s *Store) backup(ctx context.Context, destination string, maxPages int) er
 	return syncDirectory(filepath.Dir(destination))
 }
 
-func copyOnline(ctx context.Context, db *sql.DB, uri string) error {
+func copyOnline(ctx context.Context, path, uri string, before func()) (result error) {
+	db, err := connect(path, true)
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, db.Close()) }()
 	conn, err := db.Conn(ctx)
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { result = errors.Join(result, conn.Close()) }()
+	// The open read keeps the copied moment: without it every write in between
+	// would start the copy over.
+	if _, err = conn.ExecContext(ctx, "BEGIN"); err != nil {
+		return err
+	}
+	defer func() {
+		_, err := conn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
+		result = errors.Join(result, err)
+	}()
+	var tables int
+	if err = conn.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_schema").Scan(&tables); err != nil {
+		return err
+	}
 	return conn.Raw(func(raw any) error {
 		capability, ok := raw.(interface {
 			NewBackup(string) (*sqlite.Backup, error)
@@ -120,7 +132,7 @@ func copyOnline(ctx context.Context, db *sql.DB, uri string) error {
 		if err != nil {
 			return err
 		}
-		return runBackup(ctx, backup)
+		return runBackup(ctx, backup, before)
 	})
 }
 
@@ -130,7 +142,7 @@ type nativeBackup interface {
 	Finish() error
 }
 
-func runBackup(ctx context.Context, backup nativeBackup) (result error) {
+func runBackup(ctx context.Context, backup nativeBackup, before func()) (result error) {
 	active := true
 	defer func() {
 		if active {
@@ -140,6 +152,9 @@ func runBackup(ctx context.Context, backup nativeBackup) (result error) {
 	for steps := 0; steps < maxDatabasePages/16+1; steps++ {
 		if err := ctx.Err(); err != nil {
 			return err
+		}
+		if before != nil {
+			before()
 		}
 		more, err := backup.Step(16)
 		if err != nil {

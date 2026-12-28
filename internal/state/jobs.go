@@ -67,8 +67,29 @@ func validTime(t time.Time) bool {
 	return !t.Before(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) && t.Before(time.Date(2200, 1, 1, 0, 0, 0, 0, time.UTC))
 }
 
+// transactionTime bounds one access to the state so that no request waits long.
+const transactionTime = 5 * time.Second
+
+type patientKey struct{}
+
+// Patient lets state access under ctx wait as long as ctx itself allows, for a
+// caller with its own deadline. The startup check of the plans needs it: there
+// the end of the short time would look like damage and stop all jobs. Without a
+// deadline in ctx the short time stays.
+func Patient(ctx context.Context) context.Context {
+	return context.WithValue(ctx, patientKey{}, true)
+}
+
+// TransactionTime is how long one access to the state may take under ctx.
+func TransactionTime(ctx context.Context) time.Duration {
+	if end, ok := ctx.Deadline(); ok && ctx.Value(patientKey{}) != nil {
+		return max(time.Until(end), 0)
+	}
+	return transactionTime
+}
+
 func (s *Store) transaction(ctx context.Context, fn func(context.Context, *sql.Tx) error) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, TransactionTime(ctx))
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return err
