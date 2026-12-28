@@ -48,8 +48,9 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 ### 4. Freigabe
 
 - Start nur von Hand oder durch einen Versions-Tag, nie bei Pull Requests oder Branch-Pushes. Der Commit muss in `main` liegen.
-- Drei getrennte Jobs: bauen, unterschreiben, veröffentlichen. Nur der zweite bekommt den Schlüssel, nur der dritte darf schreiben.
-- `urbackupos-sysrelease verify` prüft das fertige Paket mit `appliance-root.json`, so wie ein Gerät. Erst danach entstehen Teile von höchstens 90.000.000 Byte, weil der Weg über die öffentliche Adresse größere Dateien ablehnt.
+- Drei getrennte Jobs (`.github/workflows/appliance-release.yml`): bauen, unterschreiben, veröffentlichen. Nur der zweite bekommt den Schlüssel, nur der dritte darf schreiben. Der Schlüssel liegt dort nur im Arbeitsspeicher (`scripts/image/sign-release.sh`).
+- Zwei Bauteile gibt es sonst nirgends dauerhaft: das gebaute RustFS und den festgelegten Rocky-Paketsatz. Der Bau holt sie samt restic aus dem Release, das die Actions-Variable `UBOS_BUILD_INPUTS` nennt. Vor der Verwendung vergleicht er jede Datei mit Größe und SHA-256 aus dem Commit; ein verändertes Release kann den Bau also nur scheitern lassen.
+- `urbackupos-sysrelease verify` prüft das fertige Paket mit `appliance-root.json`, so wie ein Gerät. Erst danach entstehen Teile von höchstens 90.000.000 Byte (kleiner über die Actions-Variable `UBOS_PART_BYTES`), weil der Weg über die öffentliche Adresse größere Dateien ablehnt.
 - `urbackupos-publish` legt einen Entwurf an, lädt jede Datei einzeln hoch und wieder herunter und veröffentlicht den Entwurf erst, wenn alle stimmen. Eine vorhandene Version überschreibt es nie. Nach einem Fehler bleibt der Entwurf stehen. Veröffentlichungen löscht niemand automatisch.
 - Die Liste der Teile (`ur-backupos-<Version>.parts.json`) ist nicht signiert. Sie sagt nur, welcher Teil fehlt oder beschädigt ist. Ob ein Paket installiert wird, entscheidet allein die Signatur des zusammengesetzten Pakets.
 - Probe am 28. Dezember 2026: 90.000.000 Byte über die öffentliche Adresse in einen Entwurf geladen (19 s) und unverändert zurückgeholt (20 s). Ohne Anmeldung war der Entwurf nicht abrufbar. Der Entwurf ist wieder gelöscht.

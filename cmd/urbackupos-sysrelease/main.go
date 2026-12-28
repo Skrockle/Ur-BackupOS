@@ -30,7 +30,7 @@ const usage = `usage:
   urbackupos-sysrelease replace-release-key --keys DIR --out DIR
   urbackupos-sysrelease pack --slot DIR --out DIR
   urbackupos-sysrelease sign --keys DIR --release DIR --out FILE
-  urbackupos-sysrelease verify --root FILE --package FILE [--out DIR]
+  urbackupos-sysrelease verify --root FILE --package FILE [--out DIR [--part-bytes N]]
 Passphrases are asked for; --passphrase-file reads one passphrase for both keys.
 verify checks a package like an appliance that trusts FILE; with --out it then
 writes the parts of a release and their list.`
@@ -52,6 +52,7 @@ func main() {
 
 type options struct {
 	out, keys, slot, release, passphrase, root, pkg string
+	part                                            int64
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -68,7 +69,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&o.passphrase, "passphrase-file", "", "")
 	flags.StringVar(&o.root, "root", "", "")
 	flags.StringVar(&o.pkg, "package", "", "")
-	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (o.out == "" && args[0] != "verify") {
+	flags.Int64Var(&o.part, "part-bytes", sysupdate.PartBytes, "")
+	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (o.out == "" && args[0] != "verify") || o.part < 1 || o.part > sysupdate.PartBytes {
 		return errors.New(usage)
 	}
 	switch args[0] {
@@ -210,7 +212,7 @@ func (o options) verify(out io.Writer) error {
 		if err = os.Mkdir(o.out, 0o755); err != nil {
 			return err
 		}
-		list, err := sysupdate.Split(f, p.Release, sysupdate.PartBytes, func(name string) (io.WriteCloser, error) {
+		list, err := sysupdate.Split(f, p.Release, o.part, func(name string) (io.WriteCloser, error) {
 			return os.OpenFile(filepath.Join(o.out, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		})
 		if err != nil {
