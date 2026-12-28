@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, umgesetzt; der Laborlauf steht aus. Gehört zu [Teil 2 der Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, umgesetzt und im Labor geprüft. Gehört zu [Teil 2 der Sperre je Rechner](2026-12-27-plan-recovery-limits.md).
 - Anlass: Justus hat entschieden, dass nach einem Stromausfall nur der betroffene Rechner gesperrt bleibt, bis jemand den Abbruch bestätigt. Das geht heute nur mit `restore-abandon` bei gestopptem Server ([Befehl](2026-12-06-restore-abandon-and-failure-cause.md)). Die Appliance hat keine Shell.
 - Betroffen: REQ-UI-002, REQ-JOB-003, SEC-010/011/012; `internal/server`, `internal/jobs`, `internal/state`. `internal/restic` bleibt unverändert.
 
@@ -53,13 +53,13 @@ Danach kennt der Zustand den Auftrag als geschlossen, das Journal liegt aber noc
 
 ## Nachweise
 
-`restore_confirm_test.go` und `browser_abandon_test.go` prüfen alles hier Genannte außer dem Labor; Formularschutz und Recoverybetrieb gelten über den gemeinsamen Formularweg. Im Browser angesehen: Auftrag und Bestätigung, Desktop und 390 px, Knöpfe 44 px hoch.
+`restore_confirm_test.go` und `browser_abandon_test.go` prüfen alles hier Genannte; Formularschutz und Recoverybetrieb gelten über den gemeinsamen Formularweg. Im Browser angesehen: Auftrag und Bestätigung, Desktop und 390 px, Knöpfe 44 px hoch.
 
 - Abgelehnt: ohne Administratorrecht, falscher oder gebrauchter Code, fehlender Formularschutz, laufender Auftrag, bekanntes Ergebnis, andere Ausführung, anderer Auftragstyp, nicht gesperrter Plan, Schaden, Recoverybetrieb.
 - Doppelte Bestätigung: ein Eintrag, kein Fehler, kein zweites Beiseitelegen.
 - Absturz nach dem Schließen und mitten im Beiseitelegen: Der nächste Start holt es nach, andere Pläne laufen.
 - Gerät mit einem und mit zwei Rechnern.
-- Offen, Labor: hart ausschalten, der zweite Rechner sichert weiter, bestätigen, der erste sichert wieder, neue Wiederherstellung.
+- Labor am 28. Dezember 2026: hart ausgeschaltet, der zweite Rechner sicherte weiter, bestätigt, danach gelangen am ersten Sicherung und neue Wiederherstellung. Ein falscher Code wurde abgelehnt.
 
 ## Betroffene Vorlagen
 
