@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -30,8 +31,11 @@ import (
 
 var ErrConsoleLogin = errors.New("console login rejected")
 
-// ErrConsolePassword rejects a new password at factor enrollment: too short
-// or too long, blank, or equal to the password it replaces.
+// ErrConsoleCode: the code does not belong to the new second factor.
+var ErrConsoleCode = errors.New("console code rejected")
+
+// ErrConsolePassword rejects a new password: too short or too long, blank, or
+// equal to the password it replaces.
 var ErrConsolePassword = errors.New("console password rejected")
 
 const (
@@ -104,7 +108,7 @@ func newConsoleCredential(id string) string {
 
 // CreateConsoleAccount is a trusted LOCAL operation (CLI with the exclusive
 // state lock, so the server is stopped): it creates an active identity with its role and scopes and a console
-// credential. The second factor is enrolled at the first sign-in.
+// credential. The first sign-in replaces the password.
 func (s *Store) CreateConsoleAccount(ctx context.Context, p access.Principal, password string, now time.Time) error {
 	if s.schema < 21 || !validTime(now) || p.Validate() != nil || p.ID == "local-admin" || !validPassword(password) {
 		return errIdentity
@@ -125,7 +129,8 @@ func (s *Store) CreateConsoleAccount(ctx context.Context, p access.Principal, pa
 	})
 }
 
-// insertConsoleAccount writes a checked principal that does not exist yet.
+// insertConsoleAccount writes a checked principal that does not exist yet. Its
+// password counts as one that somebody else knows.
 func insertConsoleAccount(ctx context.Context, tx *sql.Tx, actor string, p access.Principal, hash string, now time.Time) error {
 	for _, table := range [][2]any{{"identities", maxIdentities}, {"identity_credentials", maxIdentityCredentials}} {
 		if err := identityCapacity(ctx, tx, table[0].(string), table[1].(int)); err != nil {
@@ -152,11 +157,14 @@ func insertConsoleAccount(ctx context.Context, tx *sql.Tx, actor string, p acces
 	if _, err := tx.ExecContext(ctx, "INSERT INTO console_accounts(identity_id,credential,password_hash,created) VALUES(?,?,?,?)", p.ID, credential, hash, now.Unix()); err != nil {
 		return errIdentity
 	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO console_onetime VALUES(?)", p.ID); err != nil {
+		return errIdentity
+	}
 	return addIdentityEvent(ctx, tx, actor, p.ID, "identity.enrolled", now, false)
 }
 
 // ResetConsoleAccount is the trusted LOCAL recovery: new password, second
-// factor cleared (enrolled again at the next sign-in), lockout lifted.
+// factor cleared, lockout lifted. The next sign-in replaces the password.
 func (s *Store) ResetConsoleAccount(ctx context.Context, id, password string, now time.Time) error {
 	if s.schema < 21 || !validTime(now) || !validID(id) || !validPassword(password) {
 		return errIdentity
@@ -173,6 +181,9 @@ func (s *Store) ResetConsoleAccount(ctx context.Context, id, password string, no
 		if n, err := result.RowsAffected(); err != nil || n != 1 {
 			return errIdentity
 		}
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO console_onetime VALUES(?)", id); err != nil {
+			return err
+		}
 		return addIdentityEvent(ctx, tx, "local-admin", id, "credential.rotated", now, false)
 	})
 }
@@ -180,9 +191,9 @@ func (s *Store) ResetConsoleAccount(ctx context.Context, id, password string, no
 // ConsoleSession is the result of a password check: the fresh principal and
 // the console credential that every later request re-authenticates.
 type ConsoleSession struct {
-	Principal   access.Principal
-	Credential  string
-	NeedsFactor bool // second factor not enrolled yet: only enrollment allowed
+	Principal  access.Principal
+	Credential string
+	Onetime    bool // somebody else set the password: only replacing it is allowed
 }
 
 func totpStep(now time.Time) uint64 { return uint64(now.Unix()) / 30 }
@@ -278,7 +289,11 @@ func (s *Store) ConsoleLogin(ctx context.Context, id, password, code string, now
 		if _, err := tx.ExecContext(ctx, "UPDATE console_accounts SET failures=0,locked_until=0,totp_last_step=? WHERE identity_id=?", step, id); err != nil {
 			return err
 		}
-		session = ConsoleSession{Principal: p, Credential: r.credential, NeedsFactor: r.confirmed == 0}
+		onetime, err := onetimePassword(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		session = ConsoleSession{Principal: p, Credential: r.credential, Onetime: onetime}
 		return nil
 	})
 	if err != nil || rejected {
@@ -304,6 +319,9 @@ func (s *Store) BeginConsoleFactor(ctx context.Context, credential string, now t
 		if err := tx.QueryRowContext(ctx, "SELECT totp_confirmed FROM console_accounts WHERE identity_id=? AND credential=?", p.ID, credential).Scan(&confirmed); err != nil || confirmed != 0 {
 			return errIdentity
 		}
+		if onetime, err := onetimePassword(ctx, tx, p.ID); err != nil || onetime {
+			return errIdentity
+		}
 		key, err := totp.Generate(totp.GenerateOpts{Issuer: totpIssuer, AccountName: p.ID, Period: 30, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1, SecretSize: 20})
 		if err != nil {
 			return err
@@ -317,56 +335,57 @@ func (s *Store) BeginConsoleFactor(ctx context.Context, credential string, now t
 	return uri, err
 }
 
-// ConfirmConsoleFactor activates the pending TOTP secret with a valid code
-// and replaces the password in the same step. Enrollment only follows a
-// password that someone else set (first start, local reset) and showed on a
-// console or passed on; it must not stay valid once the account is in use.
-func (s *Store) ConfirmConsoleFactor(ctx context.Context, credential, code, newPassword string, now time.Time) error {
-	if s.schema < 21 || !validFingerprint(credential) || !validTime(now) {
+// PendingConsoleFactor returns the URI of BeginConsoleFactor once more, so a
+// mistyped code does not cost the entry in the app.
+func (s *Store) PendingConsoleFactor(ctx context.Context, credential string) (string, error) {
+	var id, secret string
+	if s.schema < 26 || !validFingerprint(credential) || s.db.QueryRowContext(ctx, "SELECT identity_id,totp_secret FROM console_accounts WHERE credential=? AND totp_confirmed=0", credential).Scan(&id, &secret) != nil {
+		return "", errIdentity
+	}
+	raw, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil || len(raw) == 0 {
+		return "", errIdentity
+	}
+	key, err := totp.Generate(totp.GenerateOpts{Issuer: totpIssuer, AccountName: id, Period: 30, Digits: otp.DigitsSix, Algorithm: otp.AlgorithmSHA1, Secret: raw})
+	if err != nil {
+		return "", errIdentity
+	}
+	return key.URL(), nil
+}
+
+// ConfirmConsoleFactor activates the pending TOTP secret with a valid code. It
+// asks for the password as well: whoever holds only an open session must not
+// lock the owner out. It ends every session, so none that was opened by
+// password alone goes on.
+func (s *Store) ConfirmConsoleFactor(ctx context.Context, credential, code, password string, now time.Time) error {
+	if _, factor, err := s.ConsoleSecurity(ctx, credential); err != nil || factor || !validTime(now) {
 		return errIdentity
 	}
-	if !validPassword(newPassword) {
-		return ErrConsolePassword
-	}
-	hash, err := hashPassword(newPassword)
-	if err != nil {
-		return err
-	}
-	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		p, err := authenticateIdentity(ctx, tx, credential, now)
-		if err != nil {
-			return err
-		}
-		var secret, oldHash string
-		var confirmed int
-		if err := tx.QueryRowContext(ctx, "SELECT totp_secret,totp_confirmed,password_hash FROM console_accounts WHERE identity_id=? AND credential=?", p.ID, credential).Scan(&secret, &confirmed, &oldHash); err != nil || confirmed != 0 || secret == "" {
+	wrongCode := false
+	err := s.withProof(ctx, credential, s.consoleProof(ctx, credential, password), now, func(ctx context.Context, tx *sql.Tx, p access.Principal) error {
+		var secret string
+		if err := tx.QueryRowContext(ctx, "SELECT totp_secret FROM console_accounts WHERE identity_id=? AND totp_confirmed=0", p.ID).Scan(&secret); err != nil || secret == "" {
 			return errIdentity
 		}
 		step, ok := matchTOTP(secret, code, now)
-		if !ok {
-			return ErrConsoleLogin
+		if wrongCode = !ok; wrongCode {
+			return nil
 		}
-		if checkPassword(oldHash, newPassword) {
-			return ErrConsolePassword
+		if err := systemEventsOpen(ctx, tx, 1); err != nil {
+			return errIdentity
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE console_accounts SET totp_confirmed=1,totp_last_step=?,password_hash=? WHERE identity_id=?", int64(step), hash, p.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE console_accounts SET totp_confirmed=1,totp_last_step=? WHERE identity_id=?", int64(step), p.ID); err != nil {
 			return err
 		}
-		return addIdentityEvent(ctx, tx, p.ID, p.ID, "credential.rotated", now, false)
+		if err := endSessions(ctx, tx, p.ID, now); err != nil {
+			return err
+		}
+		return vaultEvent(ctx, tx, p.ID, "user-factor", p.ID, "system.completed", true, now)
 	})
-}
-
-// ConsoleFactorPending reports whether the credential still has to enroll its
-// second factor; the console allows nothing else until then.
-func (s *Store) ConsoleFactorPending(ctx context.Context, credential string) (bool, error) {
-	if s.schema < 21 || !validFingerprint(credential) {
-		return false, errIdentity
+	if err == nil && wrongCode {
+		return ErrConsoleCode
 	}
-	var confirmed int
-	if err := s.db.QueryRowContext(ctx, "SELECT totp_confirmed FROM console_accounts WHERE credential=?", credential).Scan(&confirmed); err != nil {
-		return false, errIdentity
-	}
-	return confirmed == 0, nil
+	return err
 }
 
 func validateConsoleAccounts(ctx context.Context, db schemaReader) error {

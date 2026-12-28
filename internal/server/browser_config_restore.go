@@ -215,9 +215,8 @@ func (b *browserUI) configApply(r *http.Request, c state.VaultCaller, v browserV
 		return http.StatusConflict, configRestoreReason("busy")
 	}
 	// Everything after this belongs to the state in the file.
-	proven := v.Accounts || (r.TLS != nil && len(r.TLS.PeerCertificates) != 0)
-	if !proven || (v.Accounts && b.store.ConfirmConsoleCode(r.Context(), c.Fingerprint, r.PostForm.Get("code"), now) != nil) {
-		return http.StatusUnauthorized, "Der Code stimmt nicht oder wurde schon benutzt. Den nächsten Code aus der App eingeben."
+	if status, problem := b.confirmProof(r, c, v, now); problem != "" {
+		return status, problem
 	}
 	if b.store.RequestSystemChange(r.Context(), c, state.SystemChange{Subject: "config-restore", Detail: st.Content[:32]}) != nil {
 		return http.StatusServiceUnavailable, systemNotRecorded

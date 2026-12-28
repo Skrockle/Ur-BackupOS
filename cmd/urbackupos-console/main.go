@@ -41,13 +41,13 @@ func main() {
 	m := menu{
 		in: bufio.NewReaderSize(os.Stdin, 4096), out: os.Stdout,
 		files: files{
-			recipient: "/srv/ubos/rescue/recipient.txt",
-			config:    "/srv/ubos/server/server.json",
-			serverDir: "/srv/ubos/server",
-			notice:    "/run/issue.d/50-urbackupos.issue",
-			setup:     "/run/urbackupos-console/setup.env",
-			hostname:  "/proc/sys/kernel/hostname",
-			full:      "/srv/ubos/server/state/ledger-full",
+			recipient:   "/srv/ubos/rescue/recipient.txt",
+			config:      "/srv/ubos/server/server.json",
+			serverDir:   "/srv/ubos/server",
+			unconfirmed: "/srv/ubos/server/recovery-unconfirmed",
+			setup:       "/run/urbackupos-console/setup.env",
+			hostname:    "/proc/sys/kernel/hostname",
+			full:        "/srv/ubos/server/state/ledger-full",
 		},
 		systemctl: systemctl, rescue: rescue, addresses: server.SystemAddresses, pause: time.Sleep,
 	}

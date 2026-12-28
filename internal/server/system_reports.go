@@ -185,6 +185,14 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Benutzer: entsperrt")
 	case "user-remove":
 		return v.Text("Benutzer: entfernt")
+	case "user-factor":
+		return v.Text("Benutzer: zweiter Faktor eingerichtet")
+	case "user-factor-removed":
+		return v.Text("Benutzer: zweiter Faktor entfernt")
+	case "appliance-setup":
+		return v.Text("Appliance: eingerichtet")
+	case "recovery-key":
+		return v.Text("Wiederherstellungsschlüssel: Aufbewahrung bestätigt")
 	case "user-password":
 		return v.Text("Benutzer: eigenes Passwort geändert")
 	case "firewall-apply":

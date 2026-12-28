@@ -52,12 +52,19 @@ func (a *accountTest) enroll(id, password string) VaultCaller {
 	if err != nil {
 		a.t.Fatal(id, err)
 	}
+	a.pass[id] = "eigenes passwort " + id
+	if err = a.s.ReplaceOnetimePassword(ctx, c.Fingerprint, a.pass[id], a.now); err != nil {
+		a.t.Fatal(err)
+	}
+	if c, err = a.login(id); err != nil {
+		a.t.Fatal(err)
+	}
 	uri, err := a.s.BeginConsoleFactor(ctx, c.Fingerprint, a.now)
 	if err != nil {
 		a.t.Fatal(err)
 	}
 	u, _ := url.Parse(uri)
-	a.secret[id], a.pass[id] = u.Query().Get("secret"), "eigenes passwort "+id
+	a.secret[id] = u.Query().Get("secret")
 	if err = a.s.ConfirmConsoleFactor(ctx, c.Fingerprint, a.code(id), a.pass[id], a.now); err != nil {
 		a.t.Fatal(err)
 	}

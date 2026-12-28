@@ -61,7 +61,7 @@ func TestConsoleAccountCommandsKeepPasswordOutOfOutput(t *testing.T) {
 	if _, err := s.ConsoleLogin(ctx, "ops", password, "", time.Now()); err == nil {
 		t.Fatal("old password still valid after reset")
 	}
-	if session, err := s.ConsoleLogin(ctx, "ops", "another long password", "", time.Now()); err != nil || !session.NeedsFactor {
+	if session, err := s.ConsoleLogin(ctx, "ops", "another long password", "", time.Now()); err != nil || !session.Onetime {
 		t.Fatal("reset account must log in and enroll a new factor", err)
 	}
 }

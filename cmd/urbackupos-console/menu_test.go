@@ -39,7 +39,7 @@ func newLab(t *testing.T, ready bool) *lab {
 	l := &lab{busy: "inactive", answer: rescued{Password: "aaaaa-bbbbb-ccccc-ddddd", Administrators: []string{"admin"}}, addrs: []netip.Addr{netip.MustParseAddr("192.168.1.5")}}
 	l.key, _ = secrets.ReadIdentity(filepath.Join(identity, "identity.txt"))
 	recipient, _ := os.ReadFile(filepath.Join(identity, "recipient.txt"))
-	f := files{recipient: filepath.Join(dir, "recipient.txt"), config: filepath.Join(dir, "server.json"), serverDir: dir, notice: filepath.Join(dir, "notice"), setup: filepath.Join(dir, "setup.env"), hostname: filepath.Join(dir, "hostname"), full: filepath.Join(dir, "ledger-full")}
+	f := files{recipient: filepath.Join(dir, "recipient.txt"), config: filepath.Join(dir, "server.json"), serverDir: dir, unconfirmed: filepath.Join(dir, "unconfirmed"), setup: filepath.Join(dir, "setup.env"), hostname: filepath.Join(dir, "hostname"), full: filepath.Join(dir, "ledger-full")}
 	write := func(path, text string) {
 		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
@@ -172,16 +172,26 @@ func TestSetupAsksForOneOfSeveralAddresses(t *testing.T) {
 	}
 }
 
-func TestNoticeOfTheFirstStartCanBeCleared(t *testing.T) {
+func TestScreenShowsAnUnfinishedOrLostSetup(t *testing.T) {
 	l := newLab(t, true)
-	if err := os.WriteFile(l.m.files.notice, []byte("GEHEIM\n"), 0o600); err != nil {
+	if strings.Contains(l.types(""), "Setup in the browser") {
+		t.Fatal("shown without reason")
+	}
+	if err := os.WriteFile(l.m.files.unconfirmed, []byte("1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if screen := l.types("5", ""); strings.Count(screen, "GEHEIM") != 2 {
-		t.Fatal("notice gone without confirmation")
+	if screen := l.types(""); !strings.Contains(screen, "Setup in the browser") || strings.Contains(screen, l.key) {
+		t.Fatal(screen)
 	}
-	screen := l.types("5", "1")
-	if _, after, _ := strings.Cut(screen, "Cleared"); strings.Contains(after, "GEHEIM") || strings.Count(screen, "GEHEIM") != 1 {
+	// The root-owned copy remembers that this device was set up before.
+	l = newLab(t, false)
+	if screen := l.types(""); !strings.Contains(screen, "CONFIGURATION MISSING") {
+		t.Fatal(screen)
+	}
+	if err := os.Remove(l.m.files.recipient); err != nil {
+		t.Fatal(err)
+	}
+	if screen := l.types(""); !strings.Contains(screen, "Not set up yet") {
 		t.Fatal(screen)
 	}
 }

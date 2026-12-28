@@ -15,12 +15,12 @@
 
 Regeln:
 
-- Anlegen, Rechte ändern, Zugang zurücksetzen, sperren, entsperren und entfernen verlangen jedes Mal einen neuen Code aus der App. Falsche Codes zählen wie falsche Anmeldungen und sperren nach fünf Versuchen für fünf Minuten.
+- Anlegen, Rechte ändern, Zugang zurücksetzen, sperren, entsperren und entfernen verlangen jedes Mal einen neuen Code aus der App, bei einem Konto [ohne zweiten Faktor](2026-12-06-console-accounts.md) das Passwort. Falsche Angaben zählen wie falsche Anmeldungen und sperren nach fünf Versuchen für fünf Minuten.
 - Das eigene Konto lässt sich dort nicht ändern. Der handelnde Administrator bleibt also immer übrig. Damit gibt es stets einen letzten Administrator, ohne dass jemand zählen muss.
-- Anlegen und Zurücksetzen zeigen ein Einmalpasswort genau einmal. Bei der ersten Anmeldung ersetzt das Konto es und richtet den zweiten Faktor ein.
+- Anlegen und Zurücksetzen zeigen ein Einmalpasswort genau einmal. Bei der ersten Anmeldung ersetzt das Konto es durch ein eigenes; den zweiten Faktor bietet die Seite danach an.
 - Zurücksetzen, sperren und entfernen beenden offene Sitzungen sofort. Dafür bekommt das Konto eine neue Sitzungskennung. Sonst könnte eine gestohlene Sitzung nach dem Zurücksetzen den neuen zweiten Faktor einrichten.
 - Sperren ist umkehrbar, entfernen nicht. Ein entfernter Name bleibt belegt, damit alte Nachweise eindeutig sind.
-- Das eigene Passwort ändert jede Rolle selbst, mit bisherigem Passwort und Code.
+- Das eigene Passwort ändert jede Rolle selbst, mit bisherigem Passwort und, wenn eingerichtet, Code.
 - Zertifikatsidentitäten bleiben unter „Identitäten“. Konten lassen sich dort nicht mehr widerrufen, weil dieser Weg keinen zweiten Faktor verlangt.
 
 Kein neues Schema: „Gesperrt“ nutzt das vorhandene Feld der Anmeldesperre mit einem festen Endwert.

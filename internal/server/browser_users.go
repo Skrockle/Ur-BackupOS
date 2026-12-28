@@ -152,7 +152,7 @@ func (b *browserUI) usersPage(w http.ResponseWriter, r *http.Request, c state.Va
 		switch {
 		case err == nil:
 		case errors.Is(err, state.ErrConsoleLogin):
-			v.Error, status = "Der Code stimmt nicht oder wurde schon benutzt. Den nächsten Code aus der App eingeben.", http.StatusUnauthorized
+			v.Error, status = v.proofRefused(), http.StatusUnauthorized
 		case errors.Is(err, state.ErrAccountSelf):
 			v.Error, status = "Das eigene Konto kann nur ein anderer Administrator ändern.", http.StatusConflict
 		case errors.Is(err, state.ErrAccountName):
@@ -203,7 +203,7 @@ func userRow(v browserView, a state.ConsoleAccount) browserUserRow {
 		row.State = v.Text("Gesperrt")
 	case !a.LockedUntil.IsZero():
 		row.State = v.Text("Nach Fehlversuchen gesperrt")
-	case !a.Factor:
+	case a.Onetime:
 		row.State = v.Text("Wartet auf erste Anmeldung")
 	}
 	return row
@@ -228,7 +228,7 @@ func (u *browserUsersView) scopes(inventory state.Snapshot, sources, targets []s
 
 // ownPassword is open to every account. Afterwards all its sessions are over.
 func (b *browserUI) ownPassword(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
-	v.Title = "Mein Passwort"
+	v.Title = "Mein Konto"
 	v.Users.Own = true
 	if r.URL.RawQuery != "" {
 		fail(http.StatusBadRequest, "Ungültiger Verwaltungsaufruf.")
@@ -251,7 +251,10 @@ func (b *browserUI) ownPassword(w http.ResponseWriter, r *http.Request, c state.
 		b.render(w, http.StatusUnprocessableEntity, v)
 		return
 	case errors.Is(err, state.ErrConsoleLogin):
-		v.Error = "Passwort oder Code stimmt nicht. Jeder Code gilt nur einmal."
+		v.Error = "Das bisherige Passwort stimmt nicht. Nach mehreren Fehlversuchen fünf Minuten warten."
+		if v.HasFactor {
+			v.Error = "Passwort oder Code stimmt nicht. Jeder Code gilt nur einmal."
+		}
 		b.render(w, http.StatusUnauthorized, v)
 		return
 	default:
@@ -259,10 +262,6 @@ func (b *browserUI) ownPassword(w http.ResponseWriter, r *http.Request, c state.
 		b.render(w, http.StatusServiceUnavailable, v)
 		return
 	}
-	if cookie, err := b.sessions.End(r, c.Fingerprint); err == nil {
-		http.SetCookie(w, &cookie)
-		cookie.Name = csrfCookieName
-		http.SetCookie(w, &cookie)
-	}
+	b.endSession(w, r, c)
 	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 }

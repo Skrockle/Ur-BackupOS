@@ -93,6 +93,11 @@ type Config struct {
 	WebACME *acmecert.Config `json:"web_acme,omitempty"`
 	// TestPasswordLogin enables the TEST-ONLY console password login; see its type.
 	TestPasswordLogin *TestPasswordLogin `json:"test_password_login,omitempty"`
+	// RecoveryKeyFile and RecoveryKeyMarker belong to the first start of an
+	// appliance: the key for its owner, only in memory, and the file that stays
+	// until the owner has confirmed to keep it. Nothing else opens before.
+	RecoveryKeyFile   string `json:"recovery_key_file,omitempty"`
+	RecoveryKeyMarker string `json:"recovery_key_marker,omitempty"`
 	// StorageDiskObservation lets the console read the block device tree
 	// (read-only lsblk) to plan a storage pool. It never writes to disks.
 	StorageDiskObservation bool `json:"storage_disk_observation,omitempty"`
@@ -462,6 +467,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if cfg.ConsoleAccounts {
 			browser.sessions.EnableAccounts()
 			browser.accounts = true
+			if browser.recoveryKey, err = newRecoveryKeyOffer(cfg.RecoveryKeyFile, cfg.RecoveryKeyMarker); err != nil {
+				return nil, err
+			}
 		}
 		browser.storageObservationFile = cfg.StorageObservationFile
 		if cfg.DiskHealthFile != "" && !filepath.IsAbs(cfg.DiskHealthFile) {

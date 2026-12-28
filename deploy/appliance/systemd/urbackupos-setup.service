@@ -1,34 +1,37 @@
 [Unit]
-Description=Ur-BackupOS first start (configuration, keys, first console account)
+Description=Ur-BackupOS first start (configuration and keys)
 After=network-online.target local-fs.target systemd-tmpfiles-setup.service
 Wants=network-online.target
 Before=urbackupos-server.service
 RequiresMountsFor=/srv/ubos
-# Nur solange keine Konfiguration existiert. Ein abgebrochener frueherer Versuch
-# wird nicht aufgeraeumt: appliance-init verweigert dann mit einer Meldung.
-ConditionPathExists=!/srv/ubos/server/server.json
+# Nur solange keine Konfiguration existiert oder der Wiederherstellungsschluessel
+# noch nicht bestaetigt ist: Er liegt nur im RAM, nach einem Neustart erzeugt
+# appliance-init einen neuen. Ein abgebrochener frueherer Versuch wird nicht
+# aufgeraeumt: appliance-init verweigert dann mit einer Meldung.
+ConditionPathExists=|!/srv/ubos/server/server.json
+ConditionPathExists=|/srv/ubos/server/recovery-unconfirmed
 
 [Service]
 Type=oneshot
 User=urbackupos
 Group=urbackupos
 UMask=0077
-# Arbeitsbereich fuer den Wurzelschluessel und die Anzeige, nur im RAM; er
-# verschwindet, sobald der Dienst endet.
+# Arbeitsbereich fuer den Wurzelschluessel, nur im RAM; er verschwindet, sobald
+# der Dienst endet.
 RuntimeDirectory=urbackupos-setup
 RuntimeDirectoryMode=0700
 # Bei mehreren privaten Adressen waehlt ein Mensch am Notfallmenue; sonst ist die Variable leer.
 Environment=UBOS_LISTEN=
 EnvironmentFile=-/run/urbackupos-console/setup.env
-ExecStart=/usr/libexec/urbackupos/urbackupos-server appliance-init --dir /srv/ubos/server --scratch /run/urbackupos-setup --notice /run/urbackupos-setup/notice $UBOS_LISTEN
-# Die Anzeige mit Einmalpasswort und Wiederherstellungsschluessel geht nur auf
-# die lokalen Konsolen und vor die Anmeldeaufforderung (/run, bis zum Neustart),
-# nie ins Journal.
-ExecStartPost=+/bin/sh -c 'install -D -m 0600 /run/urbackupos-setup/notice /run/issue.d/50-urbackupos.issue; for t in /dev/tty1 /dev/console; do cat /run/urbackupos-setup/notice > "$t" || true; done'
+# Gab es dieses Geraet schon, darf eine fehlende Konfiguration die Einrichtung
+# nicht wieder oeffnen. Die root-eigene Kopie entsteht mit der ersten.
+ExecStartPre=+/bin/sh -c 'test -e /srv/ubos/server/server.json || ! test -e /srv/ubos/rescue/recipient.txt || { echo "Konfiguration fehlt auf einem eingerichteten Geraet"; exit 1; }'
+ExecStart=/usr/libexec/urbackupos/urbackupos-server appliance-init --dir /srv/ubos/server --scratch /run/urbackupos-setup --recovery /run/urbackupos-recovery $UBOS_LISTEN
 # Oeffentlicher Teil des Wiederherstellungsschluessels als root-eigene Kopie:
 # an ihn verschluesselt der Pool-Helfer das Rettungsbuendel (LUKS-Header und
-# -Schluessel). Der Serverbenutzer kann diese Kopie nicht austauschen.
-ExecStartPost=+/usr/bin/install -D -m 0644 -o root -g root /srv/ubos/server/recovery-recipient.txt /srv/ubos/rescue/recipient.txt
+# -Schluessel). Der Serverbenutzer kann diese Kopie nicht austauschen, und
+# sobald es einen Pool gibt, ersetzt auch dieser Schritt sie nicht mehr.
+ExecStartPost=+/bin/sh -c 'if [ -e /srv/ubos/rescue/recipient.txt ] && [ -n "$$(ls -A /srv/ubos/keys /srv/ubos/pool | grep -v : )" ]; then exit 0; fi; exec /usr/bin/install -D -m 0644 -o root -g root /srv/ubos/server/recovery-recipient.txt /srv/ubos/rescue/recipient.txt'
 # Der Server wartete beim Start nur auf den ersten Versuch; nach einem
 # spaeteren Erfolg hier anstossen.
 ExecStartPost=+/usr/bin/systemctl --no-block start urbackupos-server.service
@@ -38,7 +41,7 @@ RestartSec=20s
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/srv/ubos/server
+ReadWritePaths=/srv/ubos/server /run/urbackupos-recovery
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectKernelModules=true

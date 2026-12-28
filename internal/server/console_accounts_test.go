@@ -96,36 +96,55 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 	if status, _, _ := post("/admin/login", url.Values{"username": {"nobody"}, "password": {"correct horse battery"}, "code": {""}}); status != 401 {
 		t.Fatal("unknown account accepted", status)
 	}
-	// First login: password only, then nothing but enrollment.
-	if status, loc, _ := post("/admin/login", login); status != 303 || loc != "/admin/factor" {
-		t.Fatal("first login must lead to enrollment", status, loc)
+	// First login: nothing but the form for an own password.
+	if status, loc, _ := post("/admin/login", login); status != 303 || loc != "/admin/password" {
+		t.Fatal("first login must lead to an own password", status, loc)
 	}
-	if status, loc, _ := get("/admin/overview"); status != 303 || loc != "/admin/factor" {
-		t.Fatal("console reachable before second factor", status, loc)
+	for _, path := range []string{"/admin/overview", "/admin/factor", "/admin/users/password"} {
+		if status, loc, _ := get(path); status != 303 || loc != "/admin/password" {
+			t.Fatal("console reachable with a start password", path, status, loc)
+		}
+	}
+	own := func(token, password, repeat string) (int, string) {
+		status, loc, _ := post("/admin/password", url.Values{"csrf": {token}, "password": {password}, "password2": {repeat}})
+		return status, loc
+	}
+	if status, _ := own("forged", "a fresh console passphrase", "a fresh console passphrase"); status != 403 {
+		t.Fatal("new password without CSRF token", status)
+	}
+	if status, _ := own(csrf(), "a fresh console passphrase", "a different passphrase"); status != 422 {
+		t.Fatal("mismatched new passwords accepted", status)
+	}
+	if status, _ := own(csrf(), "correct horse battery", "correct horse battery"); status != 422 {
+		t.Fatal("start password kept", status)
+	}
+	if status, loc := own(csrf(), "a fresh console passphrase", "a fresh console passphrase"); status != 303 || loc != "/admin/factor" {
+		t.Fatal("own password", status, loc)
+	}
+	// The factor is an offer: the console is open.
+	if status, _, body := get("/admin/overview"); status != 200 || !strings.Contains(body, "/admin/factor/later") {
+		t.Fatal("console without second factor", status)
 	}
 	status, _, body := get("/admin/factor")
 	m := regexp.MustCompile(`<code>([A-Z2-7]{32})</code>`).FindStringSubmatch(body)
-	if status != 200 || m == nil {
+	if status != 200 || m == nil || !strings.Contains(body, `<svg class="qr"`) {
 		t.Fatal("enrollment page", status)
 	}
 	secret := m[1]
-	if status, _, _ := post("/admin/factor", url.Values{"csrf": {csrf()}, "code": {totpCode(t, secret, time.Now().Add(10*time.Minute))}, "password": {"a fresh console passphrase"}, "password2": {"a fresh console passphrase"}}); status != 401 {
-		t.Fatal("wrong enrollment code accepted", status)
-	}
-	if status, _, _ := post("/admin/factor", url.Values{"csrf": {"forged"}, "code": {totpCode(t, secret, time.Now())}, "password": {"a fresh console passphrase"}, "password2": {"a fresh console passphrase"}}); status != 403 {
-		t.Fatal("enrollment without CSRF token", status)
-	}
-	enroll := func(password, repeat string) (int, string) {
-		status, _, body := post("/admin/factor", url.Values{"csrf": {csrf()}, "code": {totpCode(t, secret, time.Now())}, "password": {password}, "password2": {repeat}})
+	enroll := func(token, code, password string) (int, string) {
+		status, _, body := post("/admin/factor", url.Values{"csrf": {token}, "code": {code}, "password": {password}})
 		return status, body
 	}
-	if status, _ := enroll("a fresh console passphrase", "a different passphrase"); status != 400 {
-		t.Fatal("mismatched new passwords accepted", status)
+	if status, body := enroll(csrf(), totpCode(t, secret, time.Now().Add(10*time.Minute)), "a fresh console passphrase"); status != 401 || !strings.Contains(body, secret) {
+		t.Fatal("wrong enrollment code accepted or the secret replaced", status)
 	}
-	if status, _ := enroll("correct horse battery", "correct horse battery"); status != 400 {
-		t.Fatal("start password kept at enrollment", status)
+	if status, _ := enroll("forged", totpCode(t, secret, time.Now()), "a fresh console passphrase"); status != 403 {
+		t.Fatal("enrollment without CSRF token", status)
 	}
-	if status, body := enroll("a fresh console passphrase", "a fresh console passphrase"); status != 200 || !strings.Contains(body, "neu anmelden") {
+	if status, _ := enroll(csrf(), totpCode(t, secret, time.Now()), "correct horse battery"); status != 401 {
+		t.Fatal("enrollment without the password", status)
+	}
+	if status, body := enroll(csrf(), totpCode(t, secret, time.Now()), "a fresh console passphrase"); status != 200 || !strings.Contains(body, "neu anmelden") {
 		t.Fatal("enrollment", status)
 	}
 	// Enrollment ended the password-only session.
