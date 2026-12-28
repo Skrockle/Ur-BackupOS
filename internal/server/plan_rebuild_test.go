@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,8 +26,11 @@ func (f *planFixture) rebuild(plan string) (RebuiltPlan, error) {
 func newDisk(t *testing.T, f *planFixture, plan string) planPaths {
 	t.Helper()
 	p := f.cfg.AgentPlans.plan(plan)
-	for _, dir := range []string{p.destinations(), p.target(), p.runtime(), p.scratch(), f.cfg.AgentPlans.RuntimeDirectory} {
-		if err := os.RemoveAll(dir); err != nil {
+	// Moved away, not deleted: a new directory could otherwise get the inode
+	// of the old one and would then count as the old disk.
+	old := t.TempDir()
+	for i, dir := range []string{p.destinations(), p.target(), p.runtime(), p.scratch(), f.cfg.AgentPlans.RuntimeDirectory} {
+		if err := os.Rename(dir, filepath.Join(old, strconv.Itoa(i))); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
 	}
