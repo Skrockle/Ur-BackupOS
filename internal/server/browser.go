@@ -514,6 +514,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.targetQuotaPage(w, r, v, fail)
 		return
 	}
+	if r.URL.Path == abandonPath {
+		b.abandonPage(w, r, c, v, fail)
+		return
+	}
 	if r.URL.Path == "/admin/plans/run" {
 		b.runNowPage(w, r, v, fail)
 		return

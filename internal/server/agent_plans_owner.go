@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"sort"
@@ -37,6 +38,7 @@ type PlanStatus struct {
 	Active  []string
 	New     []string
 	Blocked []BlockedPlan
+	Held    []BlockedPlan // active plans whose startup check is not complete
 }
 
 // agentPlanOwner starts the job owners of all plans behind the console and
@@ -65,6 +67,7 @@ type agentPlanOwner struct {
 	mu     sync.Mutex
 	phase  PlanPhase
 	added  []string
+	closed []string // restores confirmed as aborted since the start
 	notify chan struct{}
 }
 
@@ -79,7 +82,19 @@ func (o *agentPlanOwner) status() PlanStatus {
 	for _, r := range o.services.records {
 		s.Active = append(s.Active, r.PolicyID)
 	}
-	if len(o.added) > 0 {
+	if r := o.services.router; r != nil {
+		if r.Halted() {
+			s.Phase = PlansStopped
+		}
+		for _, c := range r.Slow() {
+			reason := PlanSlow
+			if c.Final {
+				reason = PlanTooSlow
+			}
+			s.Held = append(s.Held, BlockedPlan{c.PolicyID, reason})
+		}
+	}
+	if len(o.added)+len(o.closed) > 0 {
 		s.Phase = PlansPending
 	}
 	return s
@@ -112,6 +127,10 @@ func (o *agentPlanOwner) restart(plan string) {
 	o.added = append(o.added, plan)
 	sort.Strings(o.added)
 	o.mu.Unlock()
+	o.requestRestart()
+}
+
+func (o *agentPlanOwner) requestRestart() {
 	o.store.PauseIntake()
 	select {
 	case o.notify <- struct{}{}:
@@ -174,8 +193,9 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 		o.setPhase(PlansActive)
 		return
 	}
-	// The inventory runs once per process and reads finished restores from the
-	// storage. Starting it before RustFS is up would stop all jobs for good.
+	// The inventory reads finished restores from the storage. Starting it
+	// before RustFS is up would stop all jobs for good: only the end of the
+	// time is repeated, a refused inventory is not.
 	for !o.ready(ctx, s.records) {
 		select {
 		case <-ctx.Done():
@@ -188,6 +208,7 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 			// Returning cancels the owners that did start: all or none.
 			if ctx.Err() == nil {
 				o.setPhase(PlansStopped)
+				o.logRefusal(err)
 			}
 			return
 		}
@@ -204,7 +225,21 @@ func (o *agentPlanOwner) startJobs(ctx context.Context, ended chan<- error) {
 	case <-s.dispatch.Done():
 	}
 	if ctx.Err() == nil {
+		o.logRefusal(nil)
 		ended <- errors.New("plan job owner stopped unexpectedly")
+	}
+}
+
+// logRefusal tells the log of the server which plan closed all of them and why.
+func (o *agentPlanOwner) logRefusal(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "server: jobs stay stopped:", err)
+	}
+	if o.services.router == nil {
+		return
+	}
+	if plan, finding := o.services.router.Refused(); finding != nil {
+		fmt.Fprintf(os.Stderr, "server: startup check of plan %s refused: %v\n", plan, finding)
 	}
 }
 

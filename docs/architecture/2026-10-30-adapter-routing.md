@@ -14,7 +14,7 @@ Vor irgendeinem Inspect/Execute muss eine vollständige Router-Recovery erfolgre
 
 1. Schutzgüter sind dauerhafte Claims, Ressourcenlocks und native Abschlussbelege; keine neuen Daten-/Schlüsselzugriffe.
 2. Nur interne vertrauenswürdige Adapter werden konfiguriert. Kein HTTP-Eingang, keine automatische Agentregistrierung oder Secretfreigabe entsteht.
-3. Überlappung, leere/zu große Fähigkeiten, verschiedene Arten und unbekannte aktive Jobs werden abgewiesen. Fehler oder Abbruch während einer Adapterinventur lassen die globale Barriere geschlossen. Recovery ist einmalig; kein stiller zweiter Versuch nach Teilfehler.
+3. Überlappung, leere/zu große Fähigkeiten, verschiedene Arten und unbekannte aktive Jobs werden abgewiesen. Fehler oder Abbruch während einer Adapterinventur lassen die globale Barriere geschlossen. Recovery ist einmalig; kein stiller zweiter Versuch nach Teilfehler. (Seit dem 27. Dezember 2026 mit [einer Ausnahme für das Zeitende](2026-12-27-plan-recovery-limits.md).)
 4. Keine neuen Rechte, Secrets, Prozesse, Mounts oder Löschoperationen. Childadapter behalten ihre bestehenden Rechte und Prüfpflichten.
 5. Der Router verändert keine Outcomes und bestätigt keine Quieszenz. Unbekannte Zuordnung gibt Fehler/kein Execute; Runner und Store bewahren den Abgleichschutz. Einzelne Inventurfehler geben keine vorher erfolgreich geprüften Adapter frei.
 6. Backupformate und isolierter Restore bleiben unverändert; bestehende Schlüssel-/Recoveryanforderungen gelten weiter.
@@ -36,7 +36,7 @@ Neu: `Recover` eines Adapters darf `jobs.ErrPlanFenced` melden. Der Router hält
 Der native Adapter meldet das nur, wenn alles zugleich gilt:
 
 - Startbeleg gehört zu dieser Installation, diesem Auftrag, dieser Policy, diesem Versuch und diesem Ziel; der Auftrag ist noch aktiv und ohne Abschlussreferenz.
-- Der Prozessbeleg bestätigt Start und Ende des Prozesses.
+- Der Prozessbeleg bestätigt Start und Ende des Prozesses. Fehlt er, genügt nur ein belegter Neustart der Maschine ([Stromausfall](2026-12-27-plan-recovery-limits.md)).
 - Die Belege bilden eine lückenlose Kette in der Reihenfolge ihrer Entstehung, sind gültig und aufeinander gebunden; nichts anderes liegt im Journal. Mindestens der letzte Prüfbeleg fehlt.
 - Die Zielbox ist die reservierte.
 - Die übrige Inventur dieses Adapters (Vorgänge, Ablehnungen, Zielordner, Kataloge) ist vollständig und ohne Widerspruch.

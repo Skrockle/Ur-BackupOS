@@ -167,6 +167,8 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Konfiguration: nicht zurückgespielt")
 	case "config-release":
 		return v.Text("Konfiguration: Rechner freigegeben")
+	case "restore-abandon":
+		return v.Text("Wiederherstellung: Abbruch bestätigt")
 	case "notify-mail":
 		return v.Text("Benachrichtigungen: Mail gespeichert")
 	case "notify-mail-removed":

@@ -78,7 +78,9 @@ type agentDispatchService struct {
 	// presence limits offers to agents that asked for work within this time;
 	// zero offers to every registered agent.
 	presence time.Duration
-	seen     map[string]time.Time
+	// held names policies for which nothing may start or go on.
+	held func(policy string) bool
+	seen map[string]time.Time
 	// interrupts enables ending interrupted executions. It requires that the
 	// repository gateway asks admit for every request.
 	interrupts bool
@@ -310,18 +312,30 @@ func (s *agentDispatchService) run(ctx context.Context) error {
 // owner keeps pools, resource locks, admission and the recovery barrier in
 // force. A corrupted state stops the owner instead of guessing.
 func (s *agentDispatchService) pass(ctx context.Context) error {
-	scope := s.scope
+	open := s.scope
+	if s.held != nil {
+		open.PolicyIDs = nil
+		for _, id := range s.scope.PolicyIDs {
+			if !s.held(id) {
+				open.PolicyIDs = append(open.PolicyIDs, id)
+			}
+		}
+		if len(open.PolicyIDs) == 0 {
+			return nil
+		}
+	}
+	scope := open
 	if s.presence > 0 {
 		s.recall(ctx, func(c state.Claim) bool { return !s.isPresent(c.PolicyID) })
 		scope.PolicyIDs = nil
-		for _, id := range s.scope.PolicyIDs {
+		for _, id := range open.PolicyIDs {
 			if s.isPresent(id) {
 				scope.PolicyIDs = append(scope.PolicyIDs, id)
 			}
 		}
 		if s.interrupts {
 			// Also for computers that are gone: their jobs must not stay open.
-			all := s.scope
+			all := open
 			all.ReconcileOnly = true
 			if err := s.claim(ctx, all, load.Sample{}); err != nil {
 				return err
@@ -523,6 +537,9 @@ func (s *agentDispatchService) grant(ctx context.Context, fingerprint string, re
 	}
 	s.mu.Lock()
 	renewal := s.renew[request.ExecutionID]
+	if renewal != nil && s.held != nil && s.held(renewal.claim.PolicyID) {
+		renewal = nil
+	}
 	if s.closed || renewal == nil || renewal.claim.ID != request.JobID || renewal.claim.ExecutionID != request.ExecutionID || renewal.grant != grantOpen {
 		s.mu.Unlock()
 		return nil, errAgentGrant

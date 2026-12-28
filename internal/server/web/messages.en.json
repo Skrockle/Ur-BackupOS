@@ -1444,5 +1444,16 @@
   "Benutzer: Mailadresse bestätigt": "User: email address confirmed",
   "Benutzer: Mailadresse entfernt": "User: email address removed",
   "Benutzer: Code zum Zurücksetzen angefordert": "User: reset code requested",
-  "Benutzer: Passwort per Mail zurückgesetzt": "User: password reset by email"
+  "Benutzer: Passwort per Mail zurückgesetzt": "User: password reset by email",
+  "Startprüfung dauert zu lange, wird wiederholt": "Startup check takes too long, will be repeated",
+  "Startprüfung dauert zu lange. Appliance neu starten.": "Startup check takes too long. Restart the appliance.",
+  "Abbruch bestätigen": "Confirm abort",
+  "Abbruch bestätigt. Zurückgeholte Dateien sind unvollständig.": "Abort confirmed. Restored files are incomplete.",
+  "Wiederherstellung: Abbruch bestätigt": "Restore: abort confirmed",
+  "Einen Abbruch bestätigen nur Administratoren.": "Only administrators can confirm an abort.",
+  "Dieser Auftrag lässt sich nicht schließen.": "This job cannot be closed.",
+  "Zurückgeholte Dateien": "Restored files",
+  "Unvollständig und ungeprüft. Sie bleiben gespeichert, werden aber nicht verwendet.": "Incomplete and not verified. They stay stored but are not used.",
+  "Läuft danach wieder.": "Runs again afterwards.",
+  "Sicherung": "Backup"
 }
