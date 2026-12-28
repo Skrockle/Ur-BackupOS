@@ -39,7 +39,7 @@ Nur der betroffene Plan bleibt zu, wenn alles zugleich gilt:
 - Fiel der Strom schon vor dem Startbeleg aus, gibt es keinen Startbeleg, und die reservierte Box ist leer. Vor dem Startbeleg läuft kein schreibender Prozess.
 - Die übrige Inventur dieses Plans ist vollständig und ohne Widerspruch.
 
-Alles andere sperrt weiter alle Pläne: dieselbe Startkennung ohne Prozessbeleg (nur der Server ist abgestürzt), alte Reservierungen ohne Kennung, ein halb geschriebener Beleg, fremde oder unbekannte Einträge, eine andere Zielbox.
+Alles andere sperrt weiter alle Pläne: dieselbe Startkennung ohne Prozessbeleg (nur der Server ist abgestürzt; Ausnahme: [nie gestartet](2026-12-28-restore-never-started.md)), alte Reservierungen ohne Kennung, ein halb geschriebener Beleg, fremde oder unbekannte Einträge, eine andere Zielbox.
 
 Liefert das System keine Kennung, bleibt es beim alten Verhalten.
 

@@ -292,7 +292,7 @@ func nativeRestoreCompletion(t *testing.T, f adapterFixture, claim state.Claim, 
 	if err := f.store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cut := mode == "completion-machine-restart" || mode == "completion-server-lost" || mode == "completion-never-started"
+	cut := mode == "completion-machine-restart" || mode == "completion-server-lost" || mode == "completion-never-started" || mode == "completion-server-never-started"
 	if cut {
 		cutRestoreJournal(t, f, journal, claim.ExecutionID, mode)
 	}
@@ -524,7 +524,7 @@ func cutRestoreJournal(t *testing.T, f adapterFixture, journal, execution, mode 
 	}
 	reservation := read("", "restore-target-reservation-v1", "reservation.json")
 	ready := read("ready", "restore-target-ready-v1", "ready.json")
-	if mode != "completion-server-lost" {
+	if mode != "completion-server-lost" && mode != "completion-server-never-started" {
 		boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 		if err != nil || bytes.Count(reservation, bytes.TrimSpace(boot)) != 1 {
 			t.Fatal("reservation does not name this start of the machine", err)
@@ -538,7 +538,7 @@ func cutRestoreJournal(t *testing.T, f adapterFixture, journal, execution, mode 
 	}
 	write("", "restore-target-reservation-v1", "reservation.json", reservation)
 	write("ready", "restore-target-ready-v1", "ready.json", ready)
-	if mode != "completion-never-started" {
+	if mode != "completion-never-started" && mode != "completion-server-never-started" {
 		write("start", "restic-restore-start-v1", "start.json", read("start", "restic-restore-start-v1", "start.json"))
 		return
 	}

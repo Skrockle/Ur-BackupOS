@@ -2,6 +2,7 @@ package restic
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -128,8 +129,8 @@ func TestRestoreCutOffByAPowerLossIsNarrow(t *testing.T) {
 	}
 }
 
-// Without a start record nothing ever wrote into the box. Only a restart of the
-// machine confines it to its plan.
+// Without a start record no process ever got the box, whether the machine or
+// only the server stopped. The record is complete before the box is handed out.
 func TestReservedBoxWithoutStartIsNarrow(t *testing.T) {
 	if !privatefs.Supported() {
 		t.Skip("private journals unsupported")
@@ -139,13 +140,37 @@ func TestReservedBoxWithoutStartIsNarrow(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name      string
-		sameBoot  bool
 		edit      func(*testing.T, *interruptedJournal)
 		unstarted bool
 	}{
 		{name: "empty box", unstarted: true},
-		{name: "only the server died", sameBoot: true},
 		{name: "files in the box", edit: func(t *testing.T, j *interruptedJournal) { j.box(t, fillBox) }},
+		{name: "recorded start", edit: func(t *testing.T, j *interruptedJournal) {
+			if err := writeRestoreBundle(filepath.Join(j.path, "start"), "restic-restore-start-v1", "start.json", j.start); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "recorded start, running process", edit: func(t *testing.T, j *interruptedJournal) {
+			if err := writeRestoreBundle(filepath.Join(j.path, "start"), "restic-restore-start-v1", "start.json", j.start); err != nil {
+				t.Fatal(err)
+			}
+			j.box(t, func(parent *os.Root, name string) error {
+				worker := exec.Command("sleep", "60")
+				worker.Dir = filepath.Join(parent.Name(), name)
+				t.Cleanup(func() { _ = worker.Process.Kill(); _ = worker.Wait() })
+				return worker.Start()
+			})
+		}},
+		{name: "receipt without a start", edit: func(t *testing.T, j *interruptedJournal) {
+			if err := os.Mkdir(filepath.Join(j.path, "process"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "damaged reservation", edit: func(t *testing.T, j *interruptedJournal) { j.file(t, "reservation.json") }},
+		{name: "damaged confirmation", edit: func(t *testing.T, j *interruptedJournal) { j.file(t, "ready/ready.json") }},
+		{name: "box missing", edit: func(t *testing.T, j *interruptedJournal) {
+			j.box(t, func(parent *os.Root, name string) error { return parent.Remove(name) })
+		}},
 		{name: "half-written start", edit: func(t *testing.T, j *interruptedJournal) {
 			if err := os.Mkdir(filepath.Join(j.path, "start"), 0o700); err != nil {
 				t.Fatal(err)
@@ -171,12 +196,11 @@ func TestReservedBoxWithoutStartIsNarrow(t *testing.T) {
 			if tc.edit != nil {
 				tc.edit(t, j)
 			}
-			boot := secondBoot
-			if tc.sameBoot {
-				boot = restoretarget.CurrentBoot()
-			}
-			if got := unstartedRestoreJournal(j.path, j.b, j.start.target(), boot); got != tc.unstarted {
+			if got := unstartedRestoreJournal(j.path, j.b, j.start.target()); got != tc.unstarted {
 				t.Fatal("unstarted", got)
+			}
+			if interruptedRestoreJournal(j.path, j.b, j.start, restoretarget.CurrentBoot()) {
+				t.Fatal("accepted without a restart of the machine")
 			}
 		})
 	}
