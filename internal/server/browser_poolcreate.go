@@ -19,6 +19,7 @@ func (b *browserUI) poolCreate(r *http.Request, v *browserView, view *browserPoo
 	}
 	members, err := storageprov.PoolMembers(devices, h.mountRoot)
 	if err != nil || len(members) != 0 {
+		view.OldDisks = false
 		return http.StatusOK
 	}
 	cv := &browserPoolCreateView{Phrase: poolCreatePhrase}
@@ -32,7 +33,7 @@ func (b *browserUI) poolCreate(r *http.Request, v *browserView, view *browserPoo
 			cv.Failed, cv.State, cv.Error = true, v.Text("Fehlgeschlagen"), st.Error
 		}
 	}
-	if view.Digest != "" && !view.HasOldLUKS && view.Error == "" {
+	if view.Digest != "" && view.Error == "" {
 		cv.Digest, cv.Serials = view.Digest, serials
 	}
 	if cv.Digest == "" && cv.State == "" && !posted {

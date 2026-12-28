@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 	"ur-backupos/internal/storageprov"
@@ -44,20 +45,20 @@ type browserPoolDisk struct {
 }
 
 type browserPoolSlot struct {
-	Slot, Serial, Size, Disposition, OldUUID string
+	Slot, Serial, Size string
 }
 
 type browserPoolView struct {
-	Disks      []browserPoolDisk
-	Slots      []browserPoolSlot
-	Digest     string
-	Capacity   string
-	HasOldLUKS bool
-	Error      string
-	Detail     string
-	Required   int
-	Reset      *browserPoolResetView
-	Create     *browserPoolCreateView
+	Disks    []browserPoolDisk
+	Slots    []browserPoolSlot
+	Digest   string
+	Capacity string
+	OldDisks bool // disks of an earlier pool, while none is open
+	Error    string
+	Detail   string
+	Required int
+	Reset    *browserPoolResetView
+	Create   *browserPoolCreateView
 }
 
 // browserPoolCreateView offers building the first pool from a plan of eight
@@ -121,7 +122,8 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 		case len(d.Children) == 0 && d.FSType == "" && d.PTType == "":
 			disk.StatusKey, disk.Status, disk.Selectable = "free", v.Text("Frei"), true
 		case d.FSType == "crypto_LUKS" && len(d.Children) == 0:
-			disk.StatusKey, disk.Status, disk.Selectable = "old", v.Text("Enthält alte LUKS-Daten (Überschreiben nur mit Bestätigung)"), true
+			disk.StatusKey, disk.Status = "old", v.Text("Enthält verschlüsselte Daten, etwa von einem alten Pool (wird nie überschrieben)")
+			view.OldDisks = true
 		default:
 			disk.StatusKey, disk.Status = "signature", v.Text("Enthält Partitionen oder Dateisystem (wird nie überschrieben)")
 		}
@@ -180,16 +182,18 @@ func (b *browserUI) buildPoolPlan(v browserView, devices []storageprov.Device, s
 		view.Detail = strings.TrimSpace(err.Error())
 		return
 	}
+	// Building a pool never overwrites an old volume, so there is nothing to plan.
+	if slices.ContainsFunc(plan.Slots, func(sp storageprov.SlotPlan) bool { return sp.Disposition != storageprov.Blank }) {
+		view.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
+		return
+	}
 	view.Digest = plan.Digest
 	smallest := uint64(0)
 	for _, sp := range plan.Slots {
 		if smallest == 0 || sp.Size < smallest {
 			smallest = sp.Size
 		}
-		if sp.Disposition == storageprov.OldLUKS {
-			view.HasOldLUKS = true
-		}
-		view.Slots = append(view.Slots, browserPoolSlot{Slot: sp.Slot, Serial: sp.Serial, Size: v.size(float64(sp.Size)), Disposition: string(sp.Disposition), OldUUID: sp.OldUUID})
+		view.Slots = append(view.Slots, browserPoolSlot{Slot: sp.Slot, Serial: sp.Serial, Size: v.size(float64(sp.Size))})
 	}
 	// Protected usable capacity is 6 of 8 of the smallest disk, before filesystem overhead.
 	view.Capacity = v.size(float64(smallest * 6))
