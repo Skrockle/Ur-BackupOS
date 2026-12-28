@@ -294,15 +294,18 @@ func (a *Adapter) endedRestorePrefix(ctx context.Context, c state.Claim) (restor
 	return destination, endedRestoreJournal(journal, destination, start) || interruptedRestoreJournal(journal, destination, start, restoretarget.CurrentBoot())
 }
 
-// unstartedRestore reports an active execution that the machine restart cut off
-// before its process began: the start record is written before every start.
+// unstartedRestore reports an active execution that stopped before its process
+// began. The start record is complete before the box is handed to any process,
+// and this owner holds the lock of the server that could still have written it.
+// So its absence and an empty box prove that nothing ran, also when only the
+// server stopped. A started or half-written record is no such case.
 func (a *Adapter) unstartedRestore(ctx context.Context, known map[string]state.Claim, execution, journal string) (restorebinding.Binding, bool) {
 	for _, c := range known {
 		if c.ExecutionID != execution {
 			continue
 		}
 		request, destination, ok := a.openRestore(ctx, c)
-		return destination, ok && unstartedRestoreJournal(journal, destination, restoretarget.Request{JobID: c.ID, PolicyID: c.PolicyID, ExecutionID: c.ExecutionID, Attempt: c.Attempt, IntentDigest: objectDigest(request)}, restoretarget.CurrentBoot())
+		return destination, ok && unstartedRestoreJournal(journal, destination, restoretarget.Request{JobID: c.ID, PolicyID: c.PolicyID, ExecutionID: c.ExecutionID, Attempt: c.Attempt, IntentDigest: objectDigest(request)})
 	}
 	return restorebinding.Binding{}, false
 }
@@ -330,7 +333,7 @@ func interruptedRestoreJournal(journal string, destination restorebinding.Bindin
 	return box.RestartedSince(boot) && restoreBoxStarted(box, start)
 }
 
-func unstartedRestoreJournal(journal string, destination restorebinding.Binding, r restoretarget.Request, boot string) bool {
+func unstartedRestoreJournal(journal string, destination restorebinding.Binding, r restoretarget.Request) bool {
 	if !journalHolds(journal, "ready") {
 		return false
 	}
@@ -340,7 +343,7 @@ func unstartedRestoreJournal(journal string, destination restorebinding.Binding,
 	}
 	defer box.Close()
 	root, err := box.Root()
-	if err != nil || !box.RestartedSince(boot) {
+	if err != nil || !box.RecordsStart() {
 		return false
 	}
 	directory, err := root.Open(".")

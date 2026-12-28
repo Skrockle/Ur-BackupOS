@@ -40,12 +40,15 @@ func TestRestartNeedsTwoKnownStarts(t *testing.T) {
 		if got := box.RestartedSince(tc.current); got != tc.restarted {
 			t.Error(tc.name, got)
 		}
+		if box.RecordsStart() != (tc.reserved != "") {
+			t.Error(tc.name, "recorded start")
+		}
 		if _, err := box.Root(); err != nil {
 			t.Error(tc.name, err)
 		}
 		box.Close()
 	}
-	if (*Box)(nil).RestartedSince(secondBoot) {
+	if (*Box)(nil).RestartedSince(secondBoot) || (*Box)(nil).RecordsStart() {
 		t.Error("missing box counts as restarted")
 	}
 }

@@ -342,6 +342,10 @@ func (b *Box) RestartedSince(boot string) bool {
 	return b != nil && b.reserved.Format == 2 && validBoot(boot) && b.reserved.BootID != boot
 }
 
+// RecordsStart reports that the reservation names the start of the machine it
+// was made in. Older reservations do not.
+func (b *Box) RecordsStart() bool { return b != nil && b.reserved.Format == 2 }
+
 // Root is for trusted inspection; never hand the parent root to a worker.
 func (b *Box) Root() (*os.Root, error) {
 	if b == nil {

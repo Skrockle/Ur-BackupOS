@@ -24,7 +24,7 @@ import (
 )
 
 func TestNativeManagedRestoreProcessUsesClaimVaultAndDurableJournal(t *testing.T) {
-	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim", "completion-current", "completion-timing-corrupt-live", "completion-before-commit", "completion-verification-restart", "completion-changed-content", "completion-incomplete", "completion-lost-claim", "completion-orphan-target", "completion-corrupt-receipt", "completion-changed-restart", "completion-machine-restart", "completion-server-lost", "completion-never-started"} {
+	for _, mode := range []string{"complete-process", "missing-receipt", "unexpected-root-attribute", "incomplete-root-check", "changed-content", "extra-content", "missing-content", "incomplete-content-check", "lost-content-claim", "completion-current", "completion-timing-corrupt-live", "completion-before-commit", "completion-verification-restart", "completion-changed-content", "completion-incomplete", "completion-lost-claim", "completion-orphan-target", "completion-corrupt-receipt", "completion-changed-restart", "completion-machine-restart", "completion-server-lost", "completion-never-started", "completion-server-never-started"} {
 		t.Run(mode, func(t *testing.T) { nativeManagedRestoreProcess(t, mode) })
 	}
 }
@@ -676,6 +676,10 @@ func nativeManagedRestoreLostReceipt(t *testing.T, f adapterFixture, claim state
 	}
 	if supervisor == 0 {
 		t.Fatal("managed restore supervisor not observed")
+	}
+	// A missing start record must mean that no process was ever started.
+	if _, err := os.Stat(filepath.Join(f.config.RuntimeDirectory, "restore-target-"+claim.ExecutionID, "start", ".complete")); err != nil {
+		t.Fatal("process runs before its start is recorded", err)
 	}
 	engine, err := nativeexec.OpenBinary(f.lab.bin, resticDigest)
 	if err != nil {

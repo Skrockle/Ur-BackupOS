@@ -36,7 +36,7 @@ Neu: `Recover` eines Adapters darf `jobs.ErrPlanFenced` melden. Der Router hält
 Der native Adapter meldet das nur, wenn alles zugleich gilt:
 
 - Startbeleg gehört zu dieser Installation, diesem Auftrag, dieser Policy, diesem Versuch und diesem Ziel; der Auftrag ist noch aktiv und ohne Abschlussreferenz.
-- Der Prozessbeleg bestätigt Start und Ende des Prozesses. Fehlt er, genügt nur ein belegter Neustart der Maschine ([Stromausfall](2026-12-27-plan-recovery-limits.md)).
+- Der Prozessbeleg bestätigt Start und Ende des Prozesses. Fehlt er, genügt nur ein belegter Neustart der Maschine ([Stromausfall](2026-12-27-plan-recovery-limits.md)) oder der Beleg, dass [nie ein Prozess gestartet wurde](2026-12-28-restore-never-started.md).
 - Die Belege bilden eine lückenlose Kette in der Reihenfolge ihrer Entstehung, sind gültig und aufeinander gebunden; nichts anderes liegt im Journal. Mindestens der letzte Prüfbeleg fehlt.
 - Die Zielbox ist die reservierte.
 - Die übrige Inventur dieses Adapters (Vorgänge, Ablehnungen, Zielordner, Kataloge) ist vollständig und ohne Widerspruch.
