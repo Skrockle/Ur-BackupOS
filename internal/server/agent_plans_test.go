@@ -413,6 +413,22 @@ func TestRefusedRestoreInventoryStopsAllJobsButNotTheServer(t *testing.T) {
 			t.Fatal("job ran behind the barrier", job.State)
 		}
 	}
+	if plan, finding := o.services.router.Refused(); plan != "a" || finding == nil {
+		t.Fatal("the log does not name the plan", plan, finding)
+	}
+}
+
+// Without a plan to blame, the log needs the reason itself.
+func TestJobsThatCannotReadTheirListSayWhy(t *testing.T) {
+	f := newPlanFixture(t, "a")
+	f.create(t, "a")
+	o := f.owner(t)
+	if err := f.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.services.jobs.start(context.Background()); err == nil || !strings.Contains(err.Error(), "state is closed") {
+		t.Fatal("reason lost:", err)
+	}
 }
 
 func TestRestoreWithoutResultStopsOnlyItsPlan(t *testing.T) {
