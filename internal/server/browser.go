@@ -47,6 +47,7 @@ type browserUI struct {
 	poolHealth             *poolHealthWatch
 	diskHealthFile         string
 	notify                 *notifier
+	codes                  chan struct{}                                               // recovery codes on their way
 	ledgerUse              func(context.Context, time.Time) ([]state.LedgerUse, error) // tests only
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
@@ -117,6 +118,8 @@ type browserView struct {
 	Accounts                                                               bool // signed in with a console account
 	HasFactor, FactorHint                                                  bool // its second factor; the hint that it is missing
 	First                                                                  *browserSetupView
+	Forgot                                                                 *browserForgotView
+	ForgotOffer                                                            bool // the way by mail exists
 	Pool                                                                   *browserPoolView
 	Agents                                                                 *browserAgentsView
 	CanConnect                                                             bool
@@ -132,7 +135,7 @@ func newBrowserUI(origin string, store *state.Store, recovery, managed bool) (*b
 		return nil, err
 	}
 	u, _ := url.Parse(origin)
-	return &browserUI{sessions: sessions, store: store, host: u.Host, recovery: recovery, managed: managed}, nil
+	return &browserUI{sessions: sessions, store: store, host: u.Host, recovery: recovery, managed: managed, codes: make(chan struct{}, recoverySending)}, nil
 }
 func csrfCookie(r *http.Request) string {
 	value := ""

@@ -83,6 +83,9 @@ func address(a string) bool {
 	return err == nil && p.Name == "" && p.Address == a && !strings.ContainsAny(a, `<>"(),;:\`)
 }
 
+// ValidAddress tells whether a mail can go to this address.
+func ValidAddress(a string) bool { return address(a) }
+
 // Check tells whether the settings can be used at all.
 func (m Mail) Check() error {
 	user := len(m.User) <= 254 && !strings.ContainsFunc(m.User, func(r rune) bool { return r < ' ' || r == 0x7f })

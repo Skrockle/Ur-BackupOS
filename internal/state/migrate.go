@@ -176,6 +176,11 @@ func Migrate(ctx context.Context, dir, backup string) (result error) {
 			return errors.New("first run schema migration rejected")
 		}
 	}
+	if s.schema <= 26 {
+		if err = migrateRecoveryMailTx(ctx, tx); err != nil {
+			return errors.New("recovery mail schema migration rejected")
+		}
+	}
 	if err = validateVersion(ctx, tx, schemaVersion); err != nil {
 		return errors.New("migrated state verification failed")
 	}

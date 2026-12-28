@@ -22,6 +22,7 @@ type browserUsersView struct {
 	ID, Role          string
 	Sources, Targets  []browserUserScope
 	Password, ForUser string
+	Mail              *browserOwnMailView
 }
 
 type browserUserRow struct {
@@ -41,6 +42,10 @@ func userFields(path string) ([]string, bool) {
 		return []string{"csrf", "id", "role", "source", "target", "code"}, true
 	case "/admin/users/reset", "/admin/users/disable", "/admin/users/enable", "/admin/users/remove":
 		return []string{"csrf", "id", "code"}, true
+	case ownMailPath, ownMailRemove:
+		return []string{"csrf", "address", "code"}, true
+	case ownMailConfirm:
+		return []string{"csrf", "mail"}, true
 	case "/admin/users/password":
 		return []string{"csrf", "old", "password", "password2", "code"}, true
 	}
@@ -61,6 +66,10 @@ func (b *browserUI) usersPage(w http.ResponseWriter, r *http.Request, c state.Va
 	v.Users = view
 	if r.URL.Path == "/admin/users/password" {
 		b.ownPassword(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == ownMailPath || strings.HasPrefix(r.URL.Path, ownMailPath+"/") {
+		b.ownMail(w, r, c, v, fail)
 		return
 	}
 	if !v.CanManage {
@@ -229,7 +238,7 @@ func (u *browserUsersView) scopes(inventory state.Snapshot, sources, targets []s
 // ownPassword is open to every account. Afterwards all its sessions are over.
 func (b *browserUI) ownPassword(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	v.Title = "Mein Konto"
-	v.Users.Own = true
+	v.Users.Own, v.Users.Mail = true, b.ownMailView(r, c)
 	if r.URL.RawQuery != "" {
 		fail(http.StatusBadRequest, "Ungültiger Verwaltungsaufruf.")
 		return

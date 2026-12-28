@@ -15,7 +15,7 @@ type browserNavArea struct {
 // is shown; every handler checks its own permission again. An area without any
 // permitted page is left out, and its link opens the first permitted page.
 func (v browserView) Nav() []browserNavArea {
-	if v.Login || v.Factor != nil || v.First != nil {
+	if v.Login || v.Factor != nil || v.First != nil || v.Forgot != nil {
 		return nil
 	}
 	type page struct {

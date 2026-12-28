@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaVersion is the canonical current state version for native CLI results.
-const SchemaVersion = 26
+const SchemaVersion = 27
 const schemaVersion = SchemaVersion
 const applicationID = 0x55524231
 const maxObjects = 4096
@@ -301,7 +301,7 @@ var tablesV24 = func() map[string]string {
 	r["job_failures"] = strings.Replace(jobFailureTable, "'canceled','other'", "'canceled','other','quota'", 1)
 	return r
 }()
-var tables = tablesV26
+var tables = tablesV27
 
 // migrateQuotaCauseTx rebuilds the closed list of causes. Existing causes stay
 // as they are; none is reinterpreted.
@@ -482,7 +482,7 @@ func migrateInitial(ctx context.Context, db *sql.DB) error {
 	if _, err = tx.ExecContext(ctx, "INSERT INTO identity_denials VALUES(1,0,0)"); err != nil {
 		return err
 	}
-	for _, q := range []string{consoleAccountTable, applianceSetupTable, consoleOnetimeTable} {
+	for _, q := range []string{consoleAccountTable, applianceSetupTable, consoleOnetimeTable, consoleRecoveryTable} {
 		if _, err = tx.ExecContext(ctx, q); err != nil {
 			return err
 		}
@@ -598,6 +598,8 @@ func validateDefinition(ctx context.Context, db schemaReader, expected int) erro
 		definitions = tablesV24
 	} else if expected == 25 {
 		definitions = tablesV25
+	} else if expected == 26 {
+		definitions = tablesV26
 	}
 	var app, version int
 	var pageSize int
