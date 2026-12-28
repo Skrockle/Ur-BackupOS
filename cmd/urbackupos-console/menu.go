@@ -123,8 +123,10 @@ func (m *menu) round() bool {
 func (m *menu) screen(ready bool, found []netip.Addr) {
 	fmt.Fprint(m.out, clear)
 	m.say("==================== Ur-BackupOS ====================")
-	if name, err := os.ReadFile(m.files.hostname); err == nil {
-		m.say("Name:  %s", printable(strings.TrimSpace(string(name))))
+	name := ""
+	if data, err := os.ReadFile(m.files.hostname); err == nil {
+		name = printable(strings.TrimSpace(string(data)))
+		m.say("Name:  %s", name)
 	}
 	addresses := make([]string, len(found))
 	for i, a := range found {
@@ -137,6 +139,9 @@ func (m *menu) screen(ready bool, found []netip.Addr) {
 	if ready {
 		url, certificate := m.web()
 		m.say("Weboberflaeche / Web console:  %s", url)
+		if at := byName.FindStringSubmatch(url); at != nil && name != "" {
+			m.say("  oder / or:  https://%s.local%s", name, at[1])
+		}
 		m.say("Zertifikat SHA-256 / Certificate SHA-256:\n  %s", certificate)
 		m.say("Server-CA SHA-256:\n  %s", fingerprint(filepath.Join(m.files.serverDir, "server-ca/ca.pem")))
 		if _, err := os.Lstat(m.files.unconfirmed); err == nil {
@@ -160,6 +165,10 @@ func (m *menu) screen(ready bool, found []netip.Addr) {
 }
 
 var origin = regexp.MustCompile(`^https://[A-Za-z0-9.:\[\]-]{1,260}$`)
+
+// byName matches a console that is reached by its address; it then also
+// answers to the name of the appliance.
+var byName = regexp.MustCompile(`^https://[0-9.]+(:[0-9]{1,5})$`)
 
 // web reads what the server is reached by. The file belongs to the server
 // user, so only a plain address and a path inside its directory count.

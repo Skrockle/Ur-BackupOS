@@ -163,7 +163,7 @@ func applianceInit(ctx context.Context, dir, scratch string, ip netip.Addr, now 
 		return report, "", err
 	}
 	serverCAFile := filepath.Join(path(applianceServerCA), "ca.pem")
-	certPEM, keyPEM, err := pki.IssueServer(path(applianceServerCA), ip, now)
+	certPEM, keyPEM, err := pki.IssueServer(path(applianceServerCA), ip, server.OwnNames(), now)
 	if err != nil {
 		return report, "", err
 	}

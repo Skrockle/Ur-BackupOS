@@ -308,7 +308,7 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 	if err := pki.InitializeServerCA(filepath.Join(base, "server-ca"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	cert, key, err := pki.IssueServer(filepath.Join(base, "server-ca"), netip.MustParseAddr("127.0.0.1"), time.Now())
+	cert, key, err := pki.IssueServer(filepath.Join(base, "server-ca"), netip.MustParseAddr("127.0.0.1"), nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
