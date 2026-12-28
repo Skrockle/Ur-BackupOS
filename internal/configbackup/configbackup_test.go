@@ -45,6 +45,7 @@ func appliance(t *testing.T) (root, snapshot string, kept map[string]string) {
 	kept = map[string]string{
 		"server/server.json":                                         "{}",
 		"server/vault-key/identity.txt":                              "vault",
+		"server/update-source/settings.json":                         `{"format":1}`,
 		"server/notify/settings.json":                                `{"format":1}`,
 		"server/web-tls-20261227/server.pem":                         "cert",
 		"server/plans/pc-1/plan/plan.json":                           `{"launcher_sha256":"` + sum(launcher) + `"}`,
@@ -63,6 +64,7 @@ func appliance(t *testing.T) (root, snapshot string, kept map[string]string) {
 	put(t, root, kept)
 	put(t, root, map[string]string{
 		"server/state/state.db":                                                "live database",
+		"server/update-source/found.json":                                      "{}",
 		"server/notify/state.json":                                             "{}",
 		"server/plans/pc-1/restore-target/box/file":                            "restored data",
 		"server/plans/pc-1/restore-runtime/x/y":                                "x",

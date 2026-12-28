@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -23,6 +25,7 @@ const (
 type fileUpload struct {
 	dir, file string // the finished file; an unfinished one ends in .part
 	limit     int64
+	parts     bool // the file may come as the parts of a release
 	free      func(string) (uint64, error)
 }
 
@@ -50,6 +53,7 @@ var (
 	errUploadRoom    = errors.New("Die Datei ist zu groß, oder auf der Appliance fehlt der Platz.")
 	errUploadBroken  = errors.New("Das Hochladen wurde unterbrochen. Bitte erneut versuchen.")
 	errUploadStore   = errors.New("Die Datei konnte nicht gespeichert werden.")
+	errUploadParts   = errors.New("Die Teile sind nicht vollständig oder nicht in der richtigen Reihenfolge. Bitte alle Teile einer Version auswählen.")
 )
 
 // receive stores the upload and returns the small fields named. The form sends
@@ -144,6 +148,10 @@ func (u fileUpload) store(part *multipart.Part, form *multipart.Reader, room int
 	}()
 	buffer := make([]byte, 256<<10)
 	last := time.Now()
+	first, count := part.FileName(), 1
+	if u.parts && partNumber(first) > 1 {
+		return errUploadParts
+	}
 	for size := int64(0); ; {
 		n, readErr := part.Read(buffer)
 		if size += int64(n); size > room {
@@ -156,7 +164,19 @@ func (u fileUpload) store(part *multipart.Part, form *multipart.Reader, room int
 			if size == 0 {
 				return errors.New("Bitte zuerst eine Datei auswählen.")
 			}
-			break
+			next, more := form.NextPart()
+			if more == io.EOF {
+				break
+			}
+			if more != nil || !u.parts || next.FormName() != "package" || next.FileName() == "" {
+				return errUploadForm
+			}
+			// The form sends the parts in their order; they are joined as they come.
+			if count++; partNumber(first) != 1 || partNumber(next.FileName()) != count || partStem(next.FileName()) != partStem(first) {
+				return errUploadParts
+			}
+			part = next
+			continue
 		}
 		if readErr != nil {
 			return errUploadBroken
@@ -168,11 +188,22 @@ func (u fileUpload) store(part *multipart.Part, form *multipart.Reader, room int
 			last = time.Now()
 		}
 	}
-	if _, more := form.NextPart(); more != io.EOF {
-		return errUploadForm
-	}
 	if f.Sync() != nil || f.Close() != nil || os.Rename(tmp, target) != nil {
 		return errUploadStore
 	}
 	return tick()
 }
+
+var partEnding = regexp.MustCompile(`\.ubos\.([0-9]{2})$`)
+
+// partNumber is the number at the end of a published part, or 0.
+func partNumber(name string) int {
+	m := partEnding.FindStringSubmatch(name)
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
+}
+
+func partStem(name string) string { return name[:len(name)-3] }
