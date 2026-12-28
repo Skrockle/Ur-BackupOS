@@ -45,7 +45,8 @@ DeviceAllow=char-rtc r
 # ueberhaupt nachschlagen darf. "m" erlaubt genau das, aber weder Lesen noch
 # Schreiben. Der Name gilt erst, wenn das Kernelmodul geladen ist (modprobe@).
 DeviceAllow=block-device-mapper m
-ProtectHostname=true
+# Kein ProtectHostname: Der Dienst saehe sonst den alten Namen und lehnte
+# Aufrufe unter dem neuen ab. Aendern kann er ihn auch so nicht.
 RestrictSUIDSGID=true
 RestrictRealtime=true
 LockPersonality=true

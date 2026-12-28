@@ -127,6 +127,9 @@ type Config struct {
 	// package with the last answer and for the requests. They need PowerSpoolDir.
 	UpdateDir      string `json:"update_dir,omitempty"`
 	UpdateSpoolDir string `json:"update_spool_dir,omitempty"`
+	// UpdateSourceDir enables the search for new versions: a private directory
+	// of the server, created on demand. It needs UpdateDir.
+	UpdateSourceDir string `json:"update_source_dir,omitempty"`
 	// ConfigDir and ConfigSpoolDir enable the configuration backup: private
 	// 0700 directories shared with the root helper urbackupos-config, for the
 	// file with the last answer and for the requests.
@@ -466,6 +469,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.ConsoleAccounts {
 			browser.sessions.EnableAccounts()
+			if web, err := netip.ParseAddrPort(cfg.WebListen); err == nil && cfg.HostSpoolDir != "" && cfg.BrowserOrigin == "https://"+cfg.WebListen {
+				browser.sessions.EnableAlias(func(host string) bool { return ownName(host, web.Port()) })
+			}
 			browser.accounts = true
 			if browser.recoveryKey, err = newRecoveryKeyOffer(cfg.RecoveryKeyFile, cfg.RecoveryKeyMarker); err != nil {
 				return nil, err
@@ -534,6 +540,16 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 		}
 		browser.restored = restored
+		if cfg.UpdateSourceDir != "" {
+			if updates == nil {
+				return nil, errors.New("the update search needs updates")
+			}
+			if browser.search, err = newUpdateSearch(cfg.UpdateSourceDir, updates); err != nil {
+				return nil, err
+			}
+			browser.search.hand, browser.search.idle = browser.searchHand, browser.searchIdle
+			browser.search.have = func() int64 { return packageHere(updates.look(time.Now().UTC())) }
+		}
 		if cfg.NotifyDir != "" {
 			if cfg.AgentPlans == nil {
 				return nil, errors.New("notifications need the vault key")
@@ -1112,6 +1128,15 @@ func (s *Server) Serve(ctx context.Context, opened net.Listener) (serveErr error
 		go func() {
 			defer close(done)
 			s.browser.notify.watch(notifyCtx, notifyEvery, func(message string) { fmt.Fprintln(os.Stderr, "server:", message) })
+		}()
+		defer func() { cancel(); <-done }()
+	}
+	if s.browser != nil && !s.browser.recovery && s.browser.search != nil && s.browser.updates.system.Version != 0 {
+		searchCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.browser.search.watch(searchCtx, searchLook, func(message string) { fmt.Fprintln(os.Stderr, "server:", message) })
 		}()
 		defer func() { cancel(); <-done }()
 	}

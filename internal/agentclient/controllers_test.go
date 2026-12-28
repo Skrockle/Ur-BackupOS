@@ -53,7 +53,7 @@ type controllerFixture struct {
 
 func startController(t *testing.T, caDirectory, issuedFor string) *controllerFixture {
 	t.Helper()
-	cert, key, e := pki.IssueServer(caDirectory, netip.MustParseAddr(issuedFor), time.Now().UTC())
+	cert, key, e := pki.IssueServer(caDirectory, netip.MustParseAddr(issuedFor), nil, time.Now().UTC())
 	if e != nil {
 		t.Fatal(e)
 	}

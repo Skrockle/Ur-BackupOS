@@ -67,6 +67,7 @@ loop=""
 cleanup() {
   set +e
   for m in dev/pts dev sys proc boot/efi srv/ubos ""; do mountpoint -q "$work/root/$m" 2>/dev/null && umount "$work/root/$m"; done
+  mountpoint -q "$work/bare" && umount "$work/bare"
   [ -n "$loop" ] && losetup -d "$loop"
   # Nie ueber Mountgrenzen loeschen: ein haengengebliebenes /dev bliebe unberuehrt.
   rm -rf --one-file-system "$work"
@@ -82,7 +83,7 @@ parted -s "$image" mklabel gpt \
   mkpart services xfs 8705MiB 100%
 loop=$(losetup --find --show --partscan "$image")
 # Die Partitionsknoten erscheinen nicht immer sofort (einmal beobachtet).
-udevadm settle
+if command -v udevadm >/dev/null; then udevadm settle; fi  # fehlt im Baucontainer
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "${loop}p4" ] && break; sleep 0.5; done
 mkfs.vfat -F32 -n UBOS-EFI "${loop}p1" >/dev/null
 mkfs.xfs -q -L ubos-slot-a "${loop}p2"
@@ -103,7 +104,9 @@ mkdir -p "$root/usr/lib/sysimage/rpm"
 # ein frueher entpacktes Paket /lib64 als Verzeichnis an und der Satz bricht ab.
 mkdir -p "$root"/usr/{bin,sbin,lib,lib64}
 for d in bin sbin lib lib64; do ln -s "usr/$d" "$root/$d"; done
-rpm --root "$root" -i --noscripts --notriggers "$rpms"/*.rpm
+# Alle Sprachen: Das Rocky-Containerimage schraenkt sie sonst auf en_US ein, und
+# das Ergebnis hinge davon ab, wo gebaut wird.
+rpm --root "$root" --define '_install_langs all' -i --noscripts --notriggers "$rpms"/*.rpm
 
 # Produktnutzlast vor systemd-sysusers einbauen, damit der Dienstbenutzer entsteht.
 # Programme nach /usr/libexec/urbackupos (dort erwarten Server und Agentenvorlage
@@ -287,6 +290,7 @@ table inet ubos_filter {
     ip protocol icmp icmp type echo-request limit rate 5/second accept
     icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, echo-request } accept
     udp dport 546 accept
+    ip daddr 224.0.0.251 udp dport 5353 accept
     $ssh_rule
     jump ubos_access
   }
@@ -324,7 +328,7 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-directories.service urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-power.path urbackupos-config.path urbackupos-config-copy.path urbackupos-config-restore.path urbackupos-config-settle.service urbackupos-disks.timer urbackupos-sysupdate.path urbackupos-sysupdate-boot.service urbackupos-sysupdate-settle.service urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-directories.service urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-mdns.service urbackupos-power.path urbackupos-config.path urbackupos-config-copy.path urbackupos-config-restore.path urbackupos-config-settle.service urbackupos-disks.timer urbackupos-sysupdate.path urbackupos-sysupdate-boot.service urbackupos-sysupdate-settle.service urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   # Platten fragt nur der eigene Leser. smartd kaeme sonst beim ersten Start ueber
   # die Voreinstellung von Rocky dazu.
   chroot "$root" systemctl mask smartd.service
@@ -369,6 +373,31 @@ echo '/srv/ubos/journal(/.*)? system_u:object_r:var_log_t:s0' \
   >> "$root/etc/selinux/targeted/contexts/files/file_contexts.local"
 chroot "$root" setfiles -F -e /proc -e /sys -e /dev -e /boot/efi \
   /etc/selinux/targeted/contexts/files/file_contexts / /srv/ubos
+# Die Verzeichnisse unter den Einhaengepunkten sieht setfiles so nicht, und fuer
+# manches kennt die Policy keine Marke. Auf einem Rechner ohne SELinux bliebe
+# beides ohne; dann passt ein installiertes Update nicht zu seinem Manifest.
+mkdir "$work/bare"; mount --bind "$root" "$work/bare"
+chroot "$work/bare" setfiles -F /etc/selinux/targeted/contexts/files/file_contexts /dev /proc /sys /boot/efi /srv/ubos
+python3 -I - "$work/bare" <<'LABEL'
+import os, sys
+name = "security.selinux"
+def label(path):
+    try:
+        have = os.getxattr(path, name, follow_symlinks=False)
+    except OSError:
+        return b""
+    return b"" if b":unlabeled_t:" in have else have
+top = os.lstat(sys.argv[1]).st_dev
+if not label(sys.argv[1]):
+    sys.exit("Die Wurzel hat keine SELinux-Marke")
+for parent, dirs, files in os.walk(sys.argv[1]):
+    want = label(parent)
+    for entry in dirs + files:
+        path = os.path.join(parent, entry)
+        if os.lstat(path).st_dev == top and not label(path):
+            os.setxattr(path, name, want, follow_symlinks=False)
+LABEL
+umount "$work/bare"
 
 # Jedes Geraet braucht seine eigene Kennung. Leer erzeugt systemd sie beim ersten
 # Start und schreibt sie fest; Updates nehmen sie in den anderen Slot mit. Nicht

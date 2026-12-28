@@ -63,7 +63,7 @@ func attachSyntheticCertificates(t *testing.T, f *browserFixture) {
 		if err = errors.Join(os.Mkdir(bundle, 0o700), pki.InitializeServerCA(filepath.Join(dir, "server-ca"), time.Now().UTC())); err != nil {
 			return nil, nil, err
 		}
-		return pki.IssueServer(filepath.Join(dir, "server-ca"), netip.MustParseAddr("192.168.1.20"), time.Now().UTC())
+		return pki.IssueServer(filepath.Join(dir, "server-ca"), netip.MustParseAddr("192.168.1.20"), nil, time.Now().UTC())
 	}()
 	if err != nil {
 		t.Fatal(err)

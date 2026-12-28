@@ -34,6 +34,7 @@ type browserSession struct {
 type Sessions struct {
 	mu           sync.Mutex
 	origin, host string
+	alias        func(host string) bool
 	crossOrigin  *http.CrossOriginProtection
 	sessions     map[[sha256.Size]byte]browserSession
 	// labCredential is the TEST-ONLY certificate-less credential (see
@@ -61,7 +62,7 @@ func (s *Sessions) SessionCredential(r *http.Request) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now()
-	if !s.accounts || r.TLS == nil || len(r.TLS.PeerCertificates) != 0 || r.Host != s.host {
+	if !s.accounts || r.TLS == nil || len(r.TLS.PeerCertificates) != 0 || !s.serves(r.Host) {
 		return "", false
 	}
 	id, ok := requestSession(r)
@@ -110,13 +111,13 @@ func validToken(value string) bool {
 }
 
 func (s *Sessions) binding(r *http.Request, credential string, now time.Time) bool {
-	if s.labCredential != "" && credential == s.labCredential && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && r.Host == s.host && !now.IsZero() {
+	if s.labCredential != "" && credential == s.labCredential && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && s.serves(r.Host) && !now.IsZero() {
 		return true
 	}
-	if s.accounts && credential != "" && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && r.Host == s.host && !now.IsZero() {
+	if s.accounts && credential != "" && r.TLS != nil && len(r.TLS.PeerCertificates) == 0 && s.serves(r.Host) && !now.IsZero() {
 		return true
 	}
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || r.Host != s.host || now.IsZero() {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 || !s.serves(r.Host) || now.IsZero() {
 		return false
 	}
 	leaf := r.TLS.PeerCertificates[0]
@@ -127,12 +128,51 @@ func (s *Sessions) binding(r *http.Request, credential string, now time.Time) bo
 	return credential == hex.EncodeToString(sum[:])
 }
 
+// EnableAlias lets the console also answer to other names of this appliance,
+// such as its name in the local network. alias gets the Host header, which an
+// attacker may choose: it must accept nothing that anyone else can register.
+func (s *Sessions) EnableAlias(alias func(host string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.alias = alias
+}
+
+// Serves reports whether a request for host is meant for this console.
+func (s *Sessions) Serves(host string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.serves(host)
+}
+
+func (s *Sessions) serves(host string) bool {
+	return host == s.host || s.alias != nil && s.alias(host)
+}
+
+// SameOrigin reports whether the request was sent by a page of this console
+// under the very name it goes to.
+func (s *Sessions) SameOrigin(r *http.Request) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sameOrigin(r)
+}
+
+func (s *Sessions) sameOrigin(r *http.Request) bool {
+	want := s.origin
+	if r.Host != s.host {
+		if !s.serves(r.Host) {
+			return false
+		}
+		want = "https://" + r.Host
+	}
+	origins := r.Header.Values("Origin")
+	return len(origins) == 1 && origins[0] == want
+}
+
 func (s *Sessions) safeWrite(r *http.Request) bool {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || r.URL.RawQuery != "" || r.URL.ForceQuery {
 		return false
 	}
-	origins := r.Header.Values("Origin")
-	return len(origins) == 1 && origins[0] == s.origin && len(r.Header.Values("Sec-Fetch-Site")) <= 1 && s.crossOrigin.Check(r) == nil
+	return s.sameOrigin(r) && len(r.Header.Values("Sec-Fetch-Site")) <= 1 && s.crossOrigin.Check(r) == nil
 }
 
 func (v browserSession) expired(now time.Time) bool {

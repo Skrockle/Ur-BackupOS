@@ -1,0 +1,354 @@
+// urbackupos-publish puts a signed update package on the release page of the
+// repository. It runs in the release workflow, after signing and in another
+// job: it never sees a signing key.
+//
+// The parts arrive in a draft first. The draft is published only after every
+// file was read back and is the one that was sent.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"maps"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"ur-backupos/internal/sysupdate"
+)
+
+const usage = `usage: urbackupos-publish --api URL --repo OWNER/NAME --commit SHA --name VERSION [--parts DIR]
+The token comes from UBOS_PUBLISH_TOKEN. Without --parts it only checks that the
+version is not published yet.`
+
+var (
+	errPublished = errors.New("this version is already published or being prepared")
+	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
+	namePattern  = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4}){1,2}$`)
+	shaPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+)
+
+func main() {
+	if err := run(context.Background(), os.Args[1:], os.Getenv("UBOS_PUBLISH_TOKEN"), os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "publish:", err)
+		os.Exit(1)
+	}
+}
+
+type publisher struct {
+	base, token, commit, tag string
+	client                   *http.Client
+	pause                    time.Duration
+}
+
+type release struct {
+	ID    int64  `json:"id"`
+	Tag   string `json:"tag_name"`
+	Draft bool   `json:"draft"`
+}
+
+type asset struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+	URL  string `json:"browser_download_url"`
+}
+
+var retryPause = 5 * time.Second
+
+func run(ctx context.Context, args []string, token string, out io.Writer) error {
+	flags := flag.NewFlagSet("publish", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	api, repo := flags.String("api", "", ""), flags.String("repo", "", "")
+	commit, name, parts := flags.String("commit", "", ""), flags.String("name", "", ""), flags.String("parts", "", "")
+	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !shaPattern.MatchString(*commit) || !namePattern.MatchString(*name) || token == "" {
+		return errors.New(usage)
+	}
+	base, err := url.Parse(*api)
+	if err != nil || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Scheme != "https" && base.Hostname() != "127.0.0.1" {
+		return errors.New("the API address must be https")
+	}
+	p := &publisher{base: strings.TrimSuffix(base.String(), "/") + "/repos/" + *repo, token: token, commit: *commit, tag: "v" + *name, pause: retryPause}
+	// The token must not follow a redirect to another host.
+	p.client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if r.URL.Host != base.Host || r.URL.Scheme != base.Scheme || len(via) > 5 {
+			return errors.New("redirect to another host")
+		}
+		return nil
+	}}
+	if err = p.free(ctx); err != nil {
+		return err
+	}
+	if *parts == "" {
+		_, err = fmt.Fprintln(out, p.tag, "is free.")
+		return err
+	}
+	files, err := partFiles(*parts, *name)
+	if err != nil {
+		return err
+	}
+	if err = p.publish(ctx, *parts, files, out); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, "Published", p.tag)
+	return err
+}
+
+// free refuses a version that exists, also as a draft of an earlier attempt.
+// A tag is fine if it names exactly this commit: it may have started the run.
+func (p *publisher) free(ctx context.Context) error {
+	for page := 1; ; page++ {
+		var list []release
+		if _, err := p.call(ctx, "GET", fmt.Sprintf("/releases?limit=50&page=%d", page), nil, &list); err != nil {
+			return err
+		}
+		for _, r := range list {
+			if r.Tag == p.tag {
+				return errPublished
+			}
+		}
+		if len(list) == 0 {
+			break
+		}
+		if page == 200 {
+			return errors.New("too many releases")
+		}
+	}
+	return p.tagIsOurs(ctx, true)
+}
+
+func (p *publisher) tagIsOurs(ctx context.Context, missing bool) error {
+	var tag struct {
+		Commit struct {
+			SHA string `json:"sha"`
+		} `json:"commit"`
+	}
+	status, err := p.call(ctx, "GET", "/tags/"+p.tag, nil, &tag)
+	if status == http.StatusNotFound && missing {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if tag.Commit.SHA != p.commit {
+		return errors.New("the tag " + p.tag + " names another commit")
+	}
+	return nil
+}
+
+// partFiles returns the list and every part it names, checked once more.
+func partFiles(dir, name string) (map[string]string, error) {
+	listName := sysupdate.PartListName(name)
+	data, err := os.ReadFile(filepath.Join(dir, listName))
+	if err != nil {
+		return nil, err
+	}
+	list, err := sysupdate.ParsePartList(data)
+	if err != nil || list.Name != name {
+		return nil, errors.New("the list of parts is invalid")
+	}
+	sum := sha256.Sum256(data)
+	files := map[string]string{listName: hex.EncodeToString(sum[:])}
+	for _, part := range list.Parts {
+		f, err := os.Open(filepath.Join(dir, part.Name))
+		if err != nil {
+			return nil, err
+		}
+		err = errors.Join(part.Check(io.Discard, f), f.Close())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", part.Name, err)
+		}
+		files[part.Name] = part.SHA256
+	}
+	return files, nil
+}
+
+func (p *publisher) publish(ctx context.Context, dir string, files map[string]string, out io.Writer) error {
+	body, _ := json.Marshal(map[string]any{"tag_name": p.tag, "target_commitish": p.commit, "name": "Ur-BackupOS " + p.tag[1:], "draft": true, "prerelease": false})
+	var r release
+	if _, err := p.call(ctx, "POST", "/releases", body, &r); err != nil {
+		return err
+	}
+	if r.ID < 1 || !r.Draft {
+		return errors.New("the server did not create a draft")
+	}
+	// A failure leaves the draft for a look; nothing is deleted here.
+	for _, name := range sortedNames(files) {
+		if err := p.upload(ctx, r.ID, dir, name, files[name]); err != nil {
+			return fmt.Errorf("draft %d, %s: %w", r.ID, name, err)
+		}
+		fmt.Fprintln(out, "Sent and read back", name)
+	}
+	var assets []asset
+	if _, err := p.call(ctx, "GET", fmt.Sprintf("/releases/%d/assets", r.ID), nil, &assets); err != nil {
+		return err
+	}
+	if len(assets) != len(files) {
+		return fmt.Errorf("draft %d holds %d files instead of %d", r.ID, len(assets), len(files))
+	}
+	for _, a := range assets {
+		if files[a.Name] == "" {
+			return fmt.Errorf("draft %d holds a foreign file", r.ID)
+		}
+	}
+	if _, err := p.call(ctx, "PATCH", fmt.Sprintf("/releases/%d", r.ID), []byte(`{"draft":false}`), &r); err != nil {
+		return err
+	}
+	return p.tagIsOurs(ctx, false)
+}
+
+func sortedNames(files map[string]string) []string {
+	// The list ends in .parts.json and sorts before the parts (.ubos.NN).
+	return slices.Sorted(maps.Keys(files))
+}
+
+// upload sends one file and reads it back, three times at most. Before each
+// new attempt it removes what the last one left in the own draft.
+func (p *publisher) upload(ctx context.Context, id int64, dir, name, digest string) error {
+	var last error
+	for try := 0; try < 3; try++ {
+		if try > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(p.pause):
+			}
+			if err := p.discard(ctx, id, name); err != nil {
+				last = err
+				continue
+			}
+		}
+		a, err := p.send(ctx, id, filepath.Join(dir, name))
+		if err == nil {
+			err = p.readBack(ctx, a, name, digest)
+		}
+		if err == nil {
+			return nil
+		}
+		last = err
+	}
+	return last
+}
+
+func (p *publisher) discard(ctx context.Context, id int64, name string) error {
+	var assets []asset
+	if _, err := p.call(ctx, "GET", fmt.Sprintf("/releases/%d/assets", id), nil, &assets); err != nil {
+		return err
+	}
+	for _, a := range assets {
+		if a.Name == name {
+			if _, err := p.call(ctx, "DELETE", fmt.Sprintf("/releases/%d/assets/%d", id, a.ID), nil, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (p *publisher) send(ctx context.Context, id int64, path string) (asset, error) {
+	var a asset
+	f, err := os.Open(path)
+	if err != nil {
+		return a, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return a, err
+	}
+	// The length is known in advance: some proxies refuse a body without it.
+	var frame bytes.Buffer
+	form := multipart.NewWriter(&frame)
+	if _, err = form.CreateFormFile("attachment", filepath.Base(path)); err != nil {
+		return a, err
+	}
+	head := bytes.Clone(frame.Bytes())
+	if err = form.Close(); err != nil {
+		return a, err
+	}
+	tail := frame.Bytes()[len(head):]
+	body := io.MultiReader(bytes.NewReader(head), f, bytes.NewReader(tail))
+	r, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/releases/%d/assets?name=%s", p.base, id, url.QueryEscape(filepath.Base(path))), body)
+	if err != nil {
+		return a, err
+	}
+	r.ContentLength = int64(len(head)) + info.Size() + int64(len(tail))
+	r.Header.Set("Content-Type", form.FormDataContentType())
+	_, err = p.do(r, &a)
+	return a, err
+}
+
+func (p *publisher) readBack(ctx context.Context, a asset, name, digest string) error {
+	address, err := url.Parse(a.URL)
+	base, _ := url.Parse(p.base)
+	if err != nil || a.Name != name || address.Host != base.Host || address.Scheme != base.Scheme {
+		return errors.New("unexpected answer to an upload")
+	}
+	r, err := http.NewRequestWithContext(ctx, "GET", a.URL, nil)
+	if err != nil {
+		return err
+	}
+	r.Header.Set("Authorization", "token "+p.token)
+	response, err := p.client.Do(r)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	sum := sha256.New()
+	if _, err = io.Copy(sum, io.LimitReader(response.Body, sysupdate.MaxPackage)); err != nil {
+		return err
+	}
+	if response.StatusCode != http.StatusOK || hex.EncodeToString(sum.Sum(nil)) != digest {
+		return fmt.Errorf("the server returns another file (status %d)", response.StatusCode)
+	}
+	return nil
+}
+
+func (p *publisher) call(ctx context.Context, method, path string, body []byte, to any) (int, error) {
+	r, err := http.NewRequestWithContext(ctx, method, p.base+path, bytes.NewReader(body))
+	if err != nil {
+		return 0, err
+	}
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	return p.do(r, to)
+}
+
+func (p *publisher) do(r *http.Request, to any) (int, error) {
+	r.Header.Set("Authorization", "token "+p.token)
+	r.Header.Set("User-Agent", "urbackupos-publish")
+	response, err := p.client.Do(r)
+	if err != nil {
+		return 0, err
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
+	if err != nil {
+		return response.StatusCode, err
+	}
+	if response.StatusCode/100 != 2 {
+		// The answer itself may quote the request; the status is enough.
+		return response.StatusCode, fmt.Errorf("%s %s: status %d", r.Method, r.URL.Path, response.StatusCode)
+	}
+	if to == nil {
+		return response.StatusCode, nil
+	}
+	if err = json.Unmarshal(data, to); err != nil {
+		return response.StatusCode, errors.New("the server gave no valid answer")
+	}
+	return response.StatusCode, nil
+}

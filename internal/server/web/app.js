@@ -201,8 +201,8 @@ document.querySelectorAll('input[type=file][data-max-bytes]').forEach(input => {
   const form = input.form;
   const hint = document.getElementById(input.getAttribute('aria-describedby'));
   const check = () => {
-    const file = input.files[0];
-    return !file ? input.dataset.missing : file.size > Number(input.dataset.maxBytes) ? input.dataset.tooLarge : '';
+    const size = [...input.files].reduce((sum, file) => sum + file.size, 0);
+    return !input.files.length ? input.dataset.missing : size > Number(input.dataset.maxBytes) ? input.dataset.tooLarge : '';
   };
   const show = problem => {
     hint.textContent = problem;
@@ -210,6 +210,11 @@ document.querySelectorAll('input[type=file][data-max-bytes]').forEach(input => {
   };
   input.addEventListener('change', () => show(check()));
   form.addEventListener('submit', event => {
+    if (input.files.length > 1) { // the server joins the parts as they come
+      const sorted = new DataTransfer();
+      [...input.files].sort((a, b) => a.name < b.name ? -1 : 1).forEach(file => sorted.items.add(file));
+      input.files = sorted.files;
+    }
     const problem = check();
     show(problem);
     if (problem) { event.preventDefault(); event.stopImmediatePropagation(); input.focus(); }

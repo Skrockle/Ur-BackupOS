@@ -79,7 +79,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" || cfg.NetworkSpoolDir != "/var/lib/urbackupos-network" || cfg.PowerSpoolDir != "/var/lib/urbackupos-power" || cfg.FirewallSpoolDir != "/var/lib/urbackupos-firewall" || cfg.HostSpoolDir != "/var/lib/urbackupos-host" || cfg.UpdateDir != "/srv/ubos/update" || cfg.UpdateSpoolDir != "/var/lib/urbackupos-sysupdate" || cfg.ConfigDir != "/srv/ubos/config" || cfg.ConfigSpoolDir != "/var/lib/urbackupos-config" || cfg.ConfigKeyDir != "/run/urbackupos-config" || cfg.NotifyDir != "/srv/ubos/server/notify" || cfg.JournalSocket != "/run/urbackupos-journal.sock" || cfg.DiskHealthFile != "/run/urbackupos-disks/status.json" || cfg.RecoveryKeyFile != "/run/urbackupos-recovery/key.txt" || cfg.RecoveryKeyMarker != "/srv/ubos/server/recovery-unconfirmed" {
+	if !cfg.StorageDiskObservation || cfg.PoolSpoolDir != "/var/lib/urbackupos-pool" || cfg.PoolMountRoot != "/mnt/ubos-pool" || cfg.QuotaSpoolDir != "/var/lib/urbackupos-quota" || cfg.NetworkSpoolDir != "/var/lib/urbackupos-network" || cfg.PowerSpoolDir != "/var/lib/urbackupos-power" || cfg.FirewallSpoolDir != "/var/lib/urbackupos-firewall" || cfg.HostSpoolDir != "/var/lib/urbackupos-host" || cfg.UpdateDir != "/srv/ubos/update" || cfg.UpdateSpoolDir != "/var/lib/urbackupos-sysupdate" || cfg.ConfigDir != "/srv/ubos/config" || cfg.ConfigSpoolDir != "/var/lib/urbackupos-config" || cfg.ConfigKeyDir != "/run/urbackupos-config" || cfg.UpdateSourceDir != "/srv/ubos/server/update-source" || cfg.NotifyDir != "/srv/ubos/server/notify" || cfg.JournalSocket != "/run/urbackupos-journal.sock" || cfg.DiskHealthFile != "/run/urbackupos-disks/status.json" || cfg.RecoveryKeyFile != "/run/urbackupos-recovery/key.txt" || cfg.RecoveryKeyMarker != "/srv/ubos/server/recovery-unconfirmed" {
 		t.Fatalf("pool page not configured: %+v", cfg)
 	}
 	if cfg.AgentPlans == nil || cfg.AgentPlans.Directory != filepath.Join(dir, "plans") || cfg.AgentPlans.RuntimeDirectory != filepath.Join(dir, "plan-runtime") || cfg.AgentPlans.VaultIdentity != filepath.Join(dir, "vault-key/identity.txt") {
@@ -102,6 +102,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	cfg.UpdateDir, cfg.UpdateSpoolDir = cfg.PoolSpoolDir, cfg.PoolSpoolDir
 	cfg.ConfigDir, cfg.ConfigSpoolDir, cfg.ConfigKeyDir = cfg.PoolSpoolDir, cfg.PoolSpoolDir, cfg.PoolSpoolDir
 	cfg.NotifyDir = filepath.Join(dir, "notify")
+	cfg.UpdateSourceDir = filepath.Join(dir, "update-source")
 	// The vault has its own key, apart from the key of the intermediate CA.
 	vaultKey, err := secrets.ReadRecipient(filepath.Join(dir, "vault-key/recipient.txt"))
 	if err != nil {

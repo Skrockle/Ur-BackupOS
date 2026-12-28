@@ -36,6 +36,7 @@ COMPONENTS = (
     "urbackupos-firewall",
     "urbackupos-host",
     "urbackupos-journal",
+    "urbackupos-mdns",
     "urbackupos-network",
     "urbackupos-pool",
     "urbackupos-pool-source",
@@ -45,7 +46,6 @@ COMPONENTS = (
     "urbackupos-source-exec",
     "urbackupos-storage",
     "urbackupos-sysupdate",
-    "urbackupos-update",
 )
 ENGINES = ("restic", "rustfs")
 NAME = re.compile(r"[a-z][a-z0-9-]{0,63}")

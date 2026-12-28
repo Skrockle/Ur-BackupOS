@@ -3,6 +3,7 @@ package pki
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestServerCAIssuesServerLeavesThatOnlyItsOwnCAConfirms(t *testing.T) {
 	_, foreign := serverCAFixture(t, now)
 	seen := map[string]bool{}
 	for _, address := range []string{"192.168.1.20", "10.0.0.5"} {
-		cert, key, err := IssueServer(dir, netip.MustParseAddr(address), now)
+		cert, key, err := IssueServer(dir, netip.MustParseAddr(address), nil, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,12 +75,12 @@ func TestServerCARefusesPublicAddressesDamageAndExpiry(t *testing.T) {
 	now := time.Now().UTC()
 	dir, _ := serverCAFixture(t, now)
 	for _, address := range []string{"203.0.113.5", "0.0.0.0", "fd00::1"} {
-		if _, _, err := IssueServer(dir, netip.MustParseAddr(address), now); err == nil {
+		if _, _, err := IssueServer(dir, netip.MustParseAddr(address), nil, now); err == nil {
 			t.Fatal("issued for", address)
 		}
 	}
 	ip := netip.MustParseAddr("192.168.1.20")
-	if _, _, err := IssueServer(dir, ip, now.AddDate(serverCALifetime, 0, 1)); err == nil {
+	if _, _, err := IssueServer(dir, ip, nil, now.AddDate(serverCALifetime, 0, 1)); err == nil {
 		t.Fatal("expired CA still issues")
 	}
 	if err := InitializeServerCA(dir, now); err == nil {
@@ -93,7 +94,40 @@ func TestServerCARefusesPublicAddressesDamageAndExpiry(t *testing.T) {
 	if err = os.WriteFile(filepath.Join(dir, "ca-key.pem"), key, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = IssueServer(dir, ip, now); err == nil {
+	if _, _, err = IssueServer(dir, ip, nil, now); err == nil {
 		t.Fatal("foreign CA key accepted")
+	}
+}
+
+func TestServerCertificateCarriesLocalNames(t *testing.T) {
+	now, dir := time.Now().UTC(), filepath.Join(testsupport.TempDir(t), "ca")
+	if err := InitializeServerCA(dir, now); err != nil {
+		t.Fatal(err)
+	}
+	ip := netip.MustParseAddr("192.168.1.20")
+	data, _, err := IssueServer(dir, ip, []string{"keller-nas", "keller-nas.local"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block, _ := pem.Decode(data)
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _, err := loadServerCA(dir, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	for _, name := range []string{"192.168.1.20", "keller-nas", "keller-nas.local"} {
+		if _, err = leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: name}); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+	for _, name := range []string{"example.org", "a.b.local", "*.local", "Keller", ".local", ""} {
+		if _, _, err = IssueServer(dir, ip, []string{name}, now); err == nil {
+			t.Fatal("signed for", name)
+		}
 	}
 }

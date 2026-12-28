@@ -56,7 +56,7 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		v.Factor, v.First = nil, nil
 		b.render(w, status, v)
 	}
-	if r.Host != b.host || r.URL.RawPath != "" || len(r.URL.RawQuery) > 256 || r.URL.ForceQuery {
+	if !b.sessions.Serves(r.Host) || r.URL.RawPath != "" || len(r.URL.RawQuery) > 256 || r.URL.ForceQuery {
 		fail(400, "Ungültiger Verwaltungsaufruf.")
 		return
 	}
@@ -153,7 +153,7 @@ func (b *browserUI) accountLogin(w http.ResponseWriter, r *http.Request, v brows
 	}
 	// Login has no session token yet: a foreign page must not be able to
 	// spend the account's failure budget, so the origin must be our own.
-	if origins := r.Header.Values("Origin"); len(origins) != 1 || origins[0] != "https://"+b.host {
+	if !b.sessions.SameOrigin(r) {
 		fail(403, "Formularschutz ungültig. Seite neu öffnen.")
 		return
 	}

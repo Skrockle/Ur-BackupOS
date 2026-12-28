@@ -101,7 +101,7 @@ func TestComputerSetupVomFormularBisZumRestore(t *testing.T) {
 	adminCert, e := access.VerifyClientPEM(adminChain, roots, time.Now())
 	must(e)
 	must(pki.InitializeServerCA(at("server-ca"), time.Now()))
-	certPEM, keyPEM, e := pki.IssueServer(at("server-ca"), netip.MustParseAddr("127.0.0.1"), time.Now())
+	certPEM, keyPEM, e := pki.IssueServer(at("server-ca"), netip.MustParseAddr("127.0.0.1"), nil, time.Now())
 	must(e)
 	must(os.WriteFile(at("server.pem"), certPEM, 0o600))
 	must(os.WriteFile(at("server-key.pem"), keyPEM, 0o600))
