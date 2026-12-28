@@ -415,3 +415,20 @@ func TestRestartRefused(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+// A small update reads the running system: its service must see all of /usr.
+func TestServiceSeesTheWholeRunningSystem(t *testing.T) {
+	unit, err := os.ReadFile("../../deploy/appliance/systemd/urbackupos-sysupdate.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(unit), "\n") {
+		name, _, _ := strings.Cut(line, "=")
+		if slices.Contains([]string{"ProtectKernelModules", "InaccessiblePaths", "TemporaryFileSystem", "RootDirectory", "RootImage"}, name) {
+			t.Fatal(line)
+		}
+	}
+	if !strings.Contains(string(unit), "\nCapabilityBoundingSet=~CAP_SYS_MODULE\n") || !strings.Contains(string(unit), "\nSystemCallFilter=~@module\n") {
+		t.Fatal("the service may load kernel modules")
+	}
+}

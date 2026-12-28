@@ -15,7 +15,11 @@ ProtectSystem=strict
 ReadWritePaths=/srv/ubos/update /srv/ubos/system /srv/ubos/server /boot/efi
 PrivateTmp=true
 PrivateNetwork=true
-ProtectKernelModules=true
+# Like ProtectKernelModules, which would also hide /usr/lib/modules: a small
+# update takes unchanged modules from the running system.
+CapabilityBoundingSet=~CAP_SYS_MODULE
+SystemCallFilter=~@module
+SystemCallErrorNumber=EPERM
 ProtectControlGroups=true
 ProtectClock=true
 RestrictRealtime=true
