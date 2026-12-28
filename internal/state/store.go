@@ -70,8 +70,10 @@ type Store struct {
 	paused    atomic.Bool
 	held      atomic.Bool
 	blocked   atomic.Bool
-	full      bool     // guarded by gate, see fullMarker
-	revoking  []string // guarded by gate, see UntilRevoked
+	full      bool           // guarded by gate, see fullMarker
+	revoking  []string       // guarded by gate, see UntilRevoked
+	copies    sync.WaitGroup // added under gate while open, see Backup
+	copying   func()         // tests only: called before every copied step
 	watchMu   sync.Mutex
 	watching  map[string]map[*context.CancelCauseFunc]bool
 }
@@ -277,6 +279,7 @@ func (s *Store) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.copies.Wait()
 	err := s.db.Close()
 	lockErr := s.lock.Close()
 	if err != nil {
