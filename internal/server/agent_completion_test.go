@@ -385,3 +385,21 @@ func TestAgentCompletionServiceRefusesCommitAfterLateFailedReport(t *testing.T) 
 		t.Fatal(err)
 	}
 }
+
+// The completion of a held plan waits: its startup check may be reading.
+func TestAgentCompletionWaitsForTheStartupCheck(t *testing.T) {
+	store, claim, fingerprint := agentCompletionFixture(t)
+	recordTerminalEnded(t, store, fingerprint, claim, 1)
+	verifier := &fakeCompletionVerifier{verified: map[string]native.VerifiedAgentSnapshot{claim.ExecutionID: {SnapshotID: strings.Repeat("d", 64), SnapshotDigest: strings.Repeat("e", 64)}}}
+	held := true
+	service := &agentCompletionService{verifier: verifier, store: store, poll: time.Hour, operation: 2 * time.Second, lease: time.Second, held: func(policy string) bool { return held && policy == claim.PolicyID }}
+	for _, want := range []string{"running", "succeeded"} {
+		if err := service.pass(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if job := agentCompletionJobState(t, store, claim.ID); job.State != want {
+			t.Fatal(job.State, "want", want)
+		}
+		held = false
+	}
+}

@@ -211,6 +211,8 @@ func issue(authorityDirectory, identityFile, requestFile, destination string, no
 
 // LoadClient decrypts only in memory and verifies both trust/profile and key
 // correspondence before returning a TLS client identity. No plaintext fallback.
+// Only the agent uses it, so the longer lifetime of a computer is accepted; the
+// server compares every certificate with the stored role.
 func LoadClient(requestDirectory, identityFile, certificateFile string, roots *x509.CertPool) (tls.Certificate, error) {
 	reject := errors.New("encrypted client identity rejected")
 	files, err := privatefs.ReadBundle(requestDirectory, "client-request-v1", []string{"request.pem", "client-key.age"})
@@ -221,7 +223,7 @@ func LoadClient(requestDirectory, identityFile, certificateFile string, roots *x
 	if err != nil {
 		return tls.Certificate{}, err
 	}
-	if _, err = access.VerifyClientPEM(public, roots, time.Now()); err != nil {
+	if _, err = access.VerifyAgentPEM(public, roots, time.Now()); err != nil {
 		return tls.Certificate{}, reject
 	}
 	key, err := parseKey(files["client-key.age"], identityFile)

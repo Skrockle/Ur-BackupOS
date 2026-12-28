@@ -34,7 +34,7 @@ Fehlerursache (#104): Schema 20 ergänzt `job_failures` (Execution, Schritt, Kla
 4. Rechte: dieselben wie `local-jobs-init`; keine Secrets, keine Engine, kein Netz.
 5. Datenerhalt: Nichts wird gelöscht. Box und Journal bleiben vollständig erhalten; Löschen ist eine eigene spätere Entscheidung. Der Repositoryinhalt wird nicht berührt.
 6. Wiederherstellung: Der geschlossene Restore kann als neuer Auftrag in eine neue Box wiederholt werden. Die beiseitegelegte Box ist kein geprüfter Restore.
-7. Alternativen: automatische Bereinigung verworfen (siehe oben). Browserknopf verworfen, solange der Server dafür gestoppt sein muss.
+7. Alternativen: automatische Bereinigung verworfen (siehe oben). Browserknopf verworfen, solange der Server dafür gestoppt sein muss. (Seit dem 27. Dezember 2026 gibt es ihn für [gesperrte Pläne der Appliance](2026-12-27-restore-abandon-button.md).)
 8. Restrisiken: Beiseitegelegte Boxen zählen weiter zur Eintragsgrenze des Zielordners; der Operator muss sie irgendwann entfernen. Netzwerk-Repositorys haben keine lokale Sperrprüfung; dort schützt nur die abgelaufene Lease und der gestoppte Server. Die Ursache ist eine Diagnose, kein Beleg.
 
 ## Nachweis und Freigabe
