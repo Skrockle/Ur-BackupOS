@@ -88,7 +88,7 @@ Höchstens alle 15 Minuten nach einer Änderung oder einem fertigen Auftrag, son
 Regeln:
 
 - Kopien sind immer an den Papierschlüssel verschlüsselt. Zum Zurückspielen wird er wieder verlangt; danach gilt derselbe Weg wie für eine hochgeladene Datei.
-- Alle Kopien an einem Ort belegen höchstens 1 GiB. Sind weniger als 5 % des Pools frei, kommt keine neue hinein; der Platz gehört den Backups. Gelöscht werden nur Kopien mit dem eigenen Namensmuster in diesem Bucket, nie Backups.
+- Alle Kopien belegen auf dem Gerät höchstens 1 GiB, im Pool höchstens 4 GiB. Das reicht für die volle Zahl: Eine Kopie braucht rund ein Drittel der Zustandsdatei und 6 MiB je verschiedenem Launcher. Bei acht Rechnern sind das etwa 27 MiB nach fünf und 45 MiB nach zehn Jahren (angenommen 62 und 124 MB Zustandsdatei), bei der geplanten Obergrenze von 240 MiB etwa 80 MiB. Gemessen an einer künstlichen Zustandsdatei mit 3000 Aufträgen (1,9 MB, verpackt 0,58 MB). Launcher bleiben in jeder Kopie: Sie getrennt abzulegen spart nach zehn Jahren rund ein Siebtel, macht aber jede Kopie von einer zweiten Datei abhängig. Sind weniger als 5 % des Pools frei, kommt keine neue hinein; der Platz gehört den Backups. Gelöscht werden nur Kopien mit dem eigenen Namensmuster in diesem Bucket, nie Backups.
 - Solange Rechner nach einem Zurückspielen auf die Freigabe warten, wird nur gelistet. Sonst könnten neue Kopien die des verlorenen Geräts verdrängen.
 - Der Bucket entsteht nur mit allen Platten. Vorher bleibt die Kopie auf dem Gerät und wird nachgereicht.
 - Liegt die letzte Kopie mehr als 48 Stunden zurück, zeigt die Übersicht einen offenen Punkt.

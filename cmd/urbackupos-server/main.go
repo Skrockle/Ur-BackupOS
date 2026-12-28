@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"ur-backupos/internal/buildinfo"
+	"ur-backupos/internal/heldsocket"
 	"ur-backupos/internal/server"
 	"ur-backupos/internal/state"
 )
@@ -99,6 +100,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if flags.Parse(args[1:]) != nil || flags.NArg() != 0 || !filepath.IsAbs(*path) {
 		return errors.New("invalid server arguments")
 	}
+	sockets := heldsocket.Receive()
 	read := readServerConfig
 	if *appliance {
 		read = readApplianceConfig
@@ -111,6 +113,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	s.UseSockets(sockets)
 	return s.Run(ctx)
 }
 

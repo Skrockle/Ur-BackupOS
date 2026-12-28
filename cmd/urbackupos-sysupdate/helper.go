@@ -46,6 +46,7 @@ type helper struct {
 	requests string // server-owned
 	own      string // root-owned: trust, prepared slot, journal
 	share    string // what this slot is
+	plans    string // server-owned: one directory per plan
 	bootID   string
 	now      func() time.Time
 	log      io.Writer
@@ -152,7 +153,17 @@ func (h *helper) open(f *os.File, st *sysupdate.Status) (*sysupdate.Package, err
 		return nil, err
 	}
 	st.Release = &p.Release
-	return p, p.Release.Accept(h.system.Installed(state.SchemaVersion))
+	return p, h.accept(p.Release)
+}
+
+// accept asks whether the release fits this system and its plans as they are now.
+func (h *helper) accept(r sysupdate.Release) error {
+	have := h.system.Installed(state.SchemaVersion)
+	var err error
+	if have.Engines, err = sysupdate.EnginesInUse(h.plans); err != nil {
+		return err
+	}
+	return r.Accept(have)
 }
 
 func (h *helper) file() (*os.File, error) {
@@ -279,7 +290,7 @@ func (h *helper) start(ctx context.Context, st *sysupdate.Status) error {
 		return err
 	}
 	st.Release = &p.Release
-	if err = p.Release.Accept(h.system.Installed(state.SchemaVersion)); err != nil {
+	if err = h.accept(p.Release); err != nil {
 		return err
 	}
 	running, err := h.loader.Running(ctx)

@@ -117,7 +117,7 @@ Für A gilt:
 5. „Punkt lesbar“ ist eine eigene Liste, getrennt von „Programm ausführbar“. `parseSnapshots` in `internal/restic/protocol.go` verlangt heute je Sicherungspunkt genau die aktuelle Version. Alte Punkte müssen nach dem Anheben lesbar bleiben, auch aus weiter zurückliegenden Versionen.
 6. Jeder Rechner bringt sein eigenes restic mit. Appliance und Agent müssen eine Zeit lang mit verschiedenen Versionen am selben Repository arbeiten können.
 
-Bis dieser Umbau steht, lehnt der Helfer ein Paket mit anderer restic-Version **vor** dem Schreiben ab und nennt den Grund.
+Stand und Nachweise: [Übergang auf eine neue restic-Version](2026-12-27-engine-succession.md). Bis der ganze Umbau steht, kennt das Programm nur eine Engine; ein Paket mit einer anderen wird **vor** dem Schreiben abgelehnt.
 
 Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und braucht dieselbe Behandlung.
 
