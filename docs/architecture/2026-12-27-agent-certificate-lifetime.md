@@ -40,5 +40,6 @@ Verworfen: 24 Stunden behalten und abgelaufene Ausweise zum Erneuern annehmen (e
 - Rolle und Laufzeit: `TestOnlyComputersHoldLongCertificates`, `TestAgentCertificateLifetime` (auch Ende und Wechsel der Zwischen-CA).
 - Sperre: `TestRevocationStopsTheRunningUpload` (HTTP/1.1 und HTTP/2, bestehende Verbindung, laufende Übertragung, wenige Millisekunden), `TestRevocationEndsRunningWorkAndRenewal`.
 - Dauer: `TestDailyRenewalAfterTenYears` erneuert mit simulierter Zeit ein weiteres Jahr täglich, nachdem zehn Jahre von acht Rechnern im Protokoll stehen ([Grenzen](2026-12-27-ledger-limits.md)).
+- Anbinden und Neustart mit einem 30-Tage-Ausweis: `TestInstallConnectsAndMayBeRepeated`, `TestRenewRotatesCertificateAndRecoversLostEnrollment`. Bis zum 28. Dezember 2026 lehnte der Agent solche Ausweise beim Laden ab, neue Rechner ließen sich nicht anbinden. Aufgefallen ist das erst im Durchlauf mit dem Image, weil die Tests 24-Stunden-Ausweise benutzten.
 - Übergang: `TestRenewRotatesCertificateAndRecoversLostEnrollment`, `TestAgentRenewalRotatesThroughIntermediate`, `TestOverviewWarnsAboutExpiringAgentCertificates`.
 - Offen: ein echter Rechner, der wirklich Wochen aus war. Keine Betriebsfreigabe.

@@ -67,7 +67,7 @@ func newSetupFixture(t *testing.T) *setupFixture {
 	f.issue = func(r agentsetup.Request) string {
 		key, e := r.PublicKey()
 		must(e)
-		chain, e := issuer.IssueClient(key, pki.MaxLeafLifetime, time.Now())
+		chain, e := issuer.IssueAgent(key, time.Now())
 		must(e)
 		return string(chain)
 	}
