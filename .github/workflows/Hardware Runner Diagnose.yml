@@ -24,6 +24,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Appliance image build prerequisites
+        # Read only: says whether this runner could build the appliance image
+        # (scripts/image/build-image.sh). Never fails the run.
+        run: |
+          printf 'user: %s\n' "$(id)"
+          if sudo -n true 2>/dev/null; then echo 'sudo without password: yes'; else echo 'sudo without password: no'; fi
+          systemd-detect-virt || true
+          ls -l /dev/loop-control /dev/kvm 2>&1 || true
+          for tool in rpm gpg parted losetup mkfs.xfs mkfs.vfat udevadm chroot unshare python3 curl; do
+            printf '%-10s %s\n' "$tool" "$(command -v "$tool" || echo missing)"
+          done
+          df -h / /var/tmp /tmp "$RUNNER_TEMP" || true
+          nproc
+          du -xsh ~/.cache ~/go ~/.cache/act 2>/dev/null || true
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: .go-version
