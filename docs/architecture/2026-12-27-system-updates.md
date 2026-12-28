@@ -20,7 +20,7 @@ Die Herkunft ist nicht der Schutz. Installiert wird nur, was die Signaturprüfun
 | B. Abruf über HTTPS von einer festen Adresse | „Neue Version vorhanden“ auf der Übersicht, ein Klick | Der Ort muss öffentlich lesbar und dauerhaft erreichbar sein |
 | C. GitHub-Releases wie im Entwicklungskanal | Code vorhanden | Privates Repository verlangt ein Token auf jedem Gerät; bindet das Produkt an GitHub |
 
-**Festgelegt: A zuerst, B später.** Beide nutzen dasselbe Paket und dieselbe Prüfung. B kommt hinzu, wenn die Adresse feststeht. C entfällt für die Appliance.
+**Festgelegt: A und B.** Beide nutzen dasselbe Paket und dieselbe Prüfung. Die Adresse für B sind die Veröffentlichungen von `https://git.gozdzik.online/Justus/Ur-BackupOS`, siehe Abschnitt 5. C entfällt für die Appliance.
 
 ### 2. Wer hält den Signaturschlüssel? (festgelegt)
 
@@ -57,6 +57,18 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 - Die Liste der Teile (`ur-backupos-<Version>.parts.json`) ist nicht signiert. Sie sagt nur, welcher Teil fehlt oder beschädigt ist. Ob ein Paket installiert wird, entscheidet allein die Signatur des zusammengesetzten Pakets.
 - Probe am 28. Dezember 2026: 90.000.000 Byte über die öffentliche Adresse in einen Entwurf geladen (19 s) und unverändert zurückgeholt (20 s). Ohne Anmeldung war der Entwurf nicht abrufbar. Der Entwurf ist wieder gelöscht.
 - Probe am 28. Dezember 2026: Bau in einem Container ohne Netz (Podman auf Rocky 10 statt Docker auf dem Runner). Dateien, Rechte und Besitzer stimmen mit einem direkt gebauten Slot überein. Das Paket daraus, mit Testschlüsseln unterschrieben, lief als Update auf einem Gerät in qemu durch bis „Update erfolgreich“. Auf dem Runner selbst ist der Workflow noch nicht gelaufen.
+
+### 5. Suchen und Herunterladen
+
+- Der Server sucht einmal am Tag zu einem zufälligen Zeitpunkt und auf Knopfdruck. Er lädt eine neuere Version von selbst herunter. Beides lässt sich abschalten. Eingespielt wird nie von selbst: Die Übersicht zeigt „Neue Version“, den Start bestätigt ein Administrator wie bisher.
+- Der Helfer bleibt ohne Netz. Er bekommt das zusammengesetzte Paket an derselben Stelle wie eine hochgeladene Datei und prüft es genauso.
+- `internal/updatesource` behandelt jede Antwort als fremd: Größen- und Zeitgrenzen, Weiterleitungen nur zum selben Host, Entwürfe, Vorabversionen und fremde Tags zählen nicht. Die Downloadadresse entsteht aus der eingestellten Quelle, nicht aus der Antwort. Die Seite zeigt nur eigene Fehlertexte.
+- Die Teile werden einzeln geladen und geprüft. Ein beschädigter Teil wird bis zu dreimal neu geladen, nach einem Abbruch geht es beim nächsten fehlenden Teil weiter. Nach einem Fehler wartet der nächste Versuch 15 Minuten, dann jedes Mal doppelt so lange, höchstens einen Tag. 512 MiB bleiben immer frei.
+- Die Quelle stellen Administratoren ein, die Änderung steht im Audit. `http://` geht nur mit einer privaten IP-Adresse. „Zertifikat nicht prüfen“ gilt nur für diese Quelle. Signatur, Version und Schutz vor älteren Versionen gelten immer.
+- Von Hand lassen sich auch alle Teile einer Version auf einmal hochladen.
+- Einstellungen und Fortschritt liegen unter `/srv/ubos/server/update-source`. In die Sicherung der Konfiguration kommen nur die Einstellungen.
+
+**Angenommenes Restrisiko:** Wer im Heimnetz mitliest oder die Antwort verändert, kann Updates verschweigen, aber keine fremden einspielen.
 
 ## Entwurf
 
@@ -142,6 +154,8 @@ Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und brau
 | Archiv mit `..`, Links nach außen, Gerätedateien | Entpacken innerhalb des gehaltenen Slotverzeichnisses, nur Dateien, Verzeichnisse und Links aus dem Manifest |
 | Stromausfall | Journal je Schritt; der bestätigte Slot wird nie beschrieben |
 | Zu wenig Platz | Prüfung vor dem Schreiben |
+| Quelle antwortet falsch, endlos oder gar nicht | Größen- und Zeitgrenzen, Prüfsumme je Teil, wachsender Abstand; entscheidend bleibt die Signatur |
+| Quelle lenkt den Server auf andere Rechner im Netz | Weiterleitung nur zum selben Host, `http` nur zu privaten Adressen; Quelle ändern nur Administratoren |
 | Falsche Uhr | Geht sie nach, wird ein abgelaufenes Paket angenommen, aber nie eine ältere Version |
 
 4. **Rechte und Secrets:** Der Helfer braucht root für Einhängen, `mkfs` und GRUB. Er hat kein Netz. Auf dem Gerät liegen nur öffentliche Schlüssel.
@@ -177,5 +191,11 @@ Vorgesehen in qemu, nur mit Testschlüsseln:
 - Strom weg in jedem Schritt des Journals.
 - Ablehnung von: falscher Signatur, älterer Version, abgelaufenem Paket, verändertem Archiv, zu großem Archiv, geänderter restic- oder RustFS-Version.
 - Neue restic-Version: bestehende Laufzeit startet weiter, Anheben, Rückfall vor dem Anheben.
+
+Suche und Download, 28. Dezember 2026 (Laborimages, nachgestellte Veröffentlichungsseite mit sieben Teilen, SELinux an):
+
+- Ein Gerät fand die neue Version, lud sie von selbst und meldete sie auf der Übersicht. Teil 3 kam zuerst verfälscht, Teil 5 brach ab; beide wurden neu geladen.
+- Nach hartem Ausschalten mitten in Teil 5 ging es von selbst bei Teil 5 weiter.
+- Helfer prüfte das zusammengesetzte Paket, danach Update per Klick und erfolgreicher Start.
 
 Was davon ausgeführt ist, steht bei den einzelnen Schritten: [Helfer](2026-12-27-update-helper.md), [Seite](2026-12-27-update-page.md), [restic-Wechsel](2026-12-27-engine-succession.md). Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.

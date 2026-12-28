@@ -135,6 +135,8 @@ func Allowed(name string) bool {
 		case "notify":
 			// What was reported already is of no use on another device.
 			return name == "server/notify/settings.json"
+		case "update-source":
+			return name == "server/update-source/settings.json"
 		case "plans":
 			return len(p) >= 5 && identifiers.Valid(p[2]) && (p[3] == "plan" || p[3] == "registry")
 		case "plan-runtime":

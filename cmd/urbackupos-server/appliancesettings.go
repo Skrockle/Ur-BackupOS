@@ -38,6 +38,8 @@ func applianceSettings() server.Config {
 		// Updates through the root helper urbackupos-sysupdate.
 		UpdateDir:      sysupdate.Directory,
 		UpdateSpoolDir: sysupdate.Spool,
+		// Search for new versions, without any right on the system.
+		UpdateSourceDir: "/srv/ubos/server/update-source",
 		// Configuration backup through the root helper urbackupos-config.
 		ConfigDir:      configbackup.Directory,
 		ConfigSpoolDir: configbackup.Spool,

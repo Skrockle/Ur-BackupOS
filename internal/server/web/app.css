@@ -464,8 +464,8 @@ main{padding-top:22px}
 .factor-hint .button{padding:0 16px}
 @media print{:root{color-scheme:light!important}body:has(.print-only) :is(header,footer,form,.actions,.first-steps,.info){display:none}}
 .check-option{min-height:44px}
-.login .check-option{display:flex;align-items:center;gap:12px}
-.login .check-option input{flex:none;margin:0}
+.login .check-option,.configuration .check-option{display:flex;align-items:center;gap:12px}
+.login .check-option input,.configuration .check-option input{flex:none;margin:0}
 .login .field-hint+label{margin-top:16px}
 .login .actions button[type=submit]{margin-top:0}
 .account a{display:inline-flex;align-items:center;min-height:44px}

@@ -58,6 +58,7 @@ type browserUI struct {
 	diagnostics            diagnosticsOffer
 	hostSetup              *hostHandoff
 	updates                *updateHandoff
+	search                 *updateSearch
 	restored               *restoredGate
 	config                 *configHandoff
 	journal                journalReader

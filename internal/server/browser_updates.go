@@ -50,6 +50,7 @@ type browserUpdateView struct {
 	MaxBytes                      int64
 	Steps                         []browserUpdateStep
 	Code                          bool // the second factor is asked again
+	Search                        *searchView
 }
 
 type browserUpdateStep struct{ Text, State string }
@@ -75,7 +76,7 @@ func newUpdateHandoff(dir, requests string) (*updateHandoff, error) {
 
 // updateFields are the form fields of the page; the upload reads its own.
 func updateFields(path string) ([]string, bool) {
-	return []string{"csrf", "code"}, strings.HasPrefix(path, "/admin/system/updates/")
+	return []string{"csrf", "code", "source", "insecure", "search", "download"}, strings.HasPrefix(path, "/admin/system/updates/")
 }
 
 func (h *updateHandoff) readStatus() (sysupdate.Status, bool) {
@@ -157,7 +158,7 @@ func updateDetail(r *sysupdate.Release) string {
 
 // file is where an uploaded package goes.
 func (h *updateHandoff) file() fileUpload {
-	return fileUpload{dir: h.dir, file: sysupdate.PackageFile, limit: sysupdate.MaxPackage, free: h.free}
+	return fileUpload{dir: h.dir, file: sysupdate.PackageFile, parts: true, limit: sysupdate.MaxPackage, free: h.free}
 }
 
 // updateReason explains a refusal of the helper.
@@ -244,6 +245,16 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 		} else if status, v.Error = b.confirmProof(r, c, v, time.Now()); v.Error == "" {
 			status, v.Error = b.power.start(r.Context(), c, v.Principal.ID, powerUpdate)
 		}
+	case page + "/search", page + "/download", page + "/source":
+		if b.search == nil {
+			fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
+			return
+		}
+		if status, v.Error = b.searchStep(r.Context(), c, v.Principal.ID, step, r.PostForm.Get); v.Error == "" {
+			// The page shows what is going on now, also after a reload.
+			http.Redirect(w, r, page, http.StatusSeeOther)
+			return
+		}
 	case page + "/cancel":
 		if status, v.Error = b.power.cancel(r.Context(), c); v.Error == "" {
 			v.Notice = "Abgebrochen. Neue Aufträge starten wieder."
@@ -282,6 +293,7 @@ func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, statu
 	}
 	view.Success = st.State == sysupdate.Done
 	view.MaxBytes = h.file().room()
+	view.Search = b.searchView(v, st)
 	view.Steps = updateSteps(st, power)
 	b.render(w, status, v)
 }
