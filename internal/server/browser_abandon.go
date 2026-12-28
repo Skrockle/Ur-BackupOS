@@ -80,9 +80,8 @@ func (b *browserUI) abandonPage(w http.ResponseWriter, r *http.Request, c state.
 
 func (b *browserUI) confirmAbandon(r *http.Request, c state.VaultCaller, v browserView, claim state.Claim) (int, string) {
 	now := time.Now().UTC()
-	proven := v.Accounts || (r.TLS != nil && len(r.TLS.PeerCertificates) != 0)
-	if !proven || (v.Accounts && b.store.ConfirmConsoleCode(r.Context(), c.Fingerprint, r.PostForm.Get("code"), now) != nil) {
-		return http.StatusUnauthorized, "Der Code stimmt nicht oder wurde schon benutzt. Den nächsten Code aus der App eingeben."
+	if status, problem := b.confirmProof(r, c, v, now); problem != "" {
+		return status, problem
 	}
 	change := state.SystemChange{Subject: "restore-abandon", Detail: claim.ID}
 	if b.store.RequestSystemChange(r.Context(), c, change) != nil {

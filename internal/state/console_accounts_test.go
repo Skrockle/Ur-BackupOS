@@ -32,13 +32,38 @@ func TestConsoleAccountPasswordFactorLockoutAndRevocation(t *testing.T) {
 	if _, err := s.ConsoleLogin(ctx, "nobody", "correct horse battery", "", now); !errors.Is(err, ErrConsoleLogin) {
 		t.Fatal("unknown account", err)
 	}
-	// First sign-in: password only, factor enrollment pending.
+	// First sign-in: the start password opens nothing but the form for an own one.
 	first, err := s.ConsoleLogin(ctx, "justus", "correct horse battery", "", now)
-	if err != nil || !first.NeedsFactor || first.Principal.Role != access.Administrator {
+	if err != nil || !first.Onetime || first.Principal.Role != access.Administrator {
 		t.Fatal("first login", first, err)
 	}
 	if p, err := s.AuthenticateIdentity(ctx, first.Credential, now); err != nil || p.ID != "justus" {
 		t.Fatal("console credential must authenticate like a certificate", err)
+	}
+	if _, err := s.BeginConsoleFactor(ctx, first.Credential, now); err == nil {
+		t.Fatal("factor before an own password")
+	}
+	if err := s.ConfirmConsoleProof(ctx, first.Credential, "correct horse battery", now); err == nil {
+		t.Fatal("start password proves something")
+	}
+	if err := s.ReplaceOnetimePassword(ctx, first.Credential, "short", now); !errors.Is(err, ErrConsolePassword) {
+		t.Fatal("weak new password accepted", err)
+	}
+	if err := s.ReplaceOnetimePassword(ctx, first.Credential, "correct horse battery", now); !errors.Is(err, ErrConsolePassword) {
+		t.Fatal("start password kept", err)
+	}
+	if err := s.ReplaceOnetimePassword(ctx, first.Credential, "a new long passphrase", now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AuthenticateIdentity(ctx, first.Credential, now); err == nil {
+		t.Fatal("session with the start password survived")
+	}
+	first, err = s.ConsoleLogin(ctx, "justus", "a new long passphrase", "", now)
+	if err != nil || first.Onetime {
+		t.Fatal("login without factor", err)
+	}
+	if err := s.ReplaceOnetimePassword(ctx, first.Credential, "yet another passphrase", now); err == nil {
+		t.Fatal("own password replaced without a proof")
 	}
 	uri, err := s.BeginConsoleFactor(ctx, first.Credential, now)
 	if err != nil {
@@ -53,15 +78,12 @@ func TestConsoleAccountPasswordFactorLockoutAndRevocation(t *testing.T) {
 	if s.ConfirmConsoleFactor(ctx, first.Credential, "000000", "a new long passphrase", now) == nil && code != "000000" {
 		t.Fatal("wrong code confirmed")
 	}
-	// Enrollment replaces the start password: a weak one or the same one is refused.
-	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "short", now); !errors.Is(err, ErrConsolePassword) {
-		t.Fatal("weak new password accepted", err)
+	// An open session alone must not enroll a factor.
+	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "correct horse battery", now); !errors.Is(err, ErrConsoleLogin) {
+		t.Fatal("factor without the password", err)
 	}
-	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "correct horse battery", now); !errors.Is(err, ErrConsolePassword) {
-		t.Fatal("start password kept", err)
-	}
-	if pending, err := s.ConsoleFactorPending(ctx, first.Credential); err != nil || !pending {
-		t.Fatal("rejected enrollment changed the account", pending, err)
+	if _, factor, err := s.ConsoleSecurity(ctx, first.Credential); err != nil || factor {
+		t.Fatal("rejected enrollment changed the account", factor, err)
 	}
 	if err := s.ConfirmConsoleFactor(ctx, first.Credential, code, "a new long passphrase", now); err != nil {
 		t.Fatal(err)
@@ -82,7 +104,7 @@ func TestConsoleAccountPasswordFactorLockoutAndRevocation(t *testing.T) {
 		t.Fatal("start password still opens the account")
 	}
 	ok, err := s.ConsoleLogin(ctx, "justus", "a new long passphrase", next, later)
-	if err != nil || ok.NeedsFactor {
+	if err != nil || ok.Onetime {
 		t.Fatal("full login", err)
 	}
 	// Five failures lock the account, even for the right password.
@@ -94,12 +116,12 @@ func TestConsoleAccountPasswordFactorLockoutAndRevocation(t *testing.T) {
 	if _, err := s.ConsoleLogin(ctx, "justus", "correct horse battery", code3, again); err == nil {
 		t.Fatal("locked account signed in")
 	}
-	// Local reset lifts the lock and requires a new factor.
+	// Local reset lifts the lock and removes the factor.
 	if err := s.ResetConsoleAccount(ctx, "justus", "another long password", again); err != nil {
 		t.Fatal(err)
 	}
 	reset, err := s.ConsoleLogin(ctx, "justus", "another long password", "", again)
-	if err != nil || !reset.NeedsFactor {
+	if err != nil || !reset.Onetime {
 		t.Fatal("reset login", err)
 	}
 	// Revocation of the identity ends console access at once.

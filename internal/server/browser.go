@@ -62,6 +62,8 @@ type browserUI struct {
 	config                 *configHandoff
 	journal                journalReader
 	accounts               bool // console accounts are enabled
+	setupOver              atomic.Bool
+	recoveryKey            *recoveryKeyOffer
 	targetBuckets          map[string][]string
 	roots                  *x509.CertPool
 	bindings               map[string]access.Principal
@@ -112,6 +114,8 @@ type browserView struct {
 	Zone                                                                   *time.Location // of every date; nil is UTC
 	Users                                                                  *browserUsersView
 	Accounts                                                               bool // signed in with a console account
+	HasFactor, FactorHint                                                  bool // its second factor; the hint that it is missing
+	First                                                                  *browserSetupView
 	Pool                                                                   *browserPoolView
 	Agents                                                                 *browserAgentsView
 	CanConnect                                                             bool
@@ -295,6 +299,14 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	v.CanStorage = c.Principal.Allows(access.ManageStorage, access.Scope{})
 	v.CanConnect = b.agentConnectable(v)
 	v.Accounts = b.accounts && !b.recovery && gate == nil && r.TLS != nil && len(r.TLS.PeerCertificates) == 0
+	if v.Accounts {
+		var err error
+		if _, v.HasFactor, err = b.store.ConsoleSecurity(r.Context(), c.Fingerprint); err != nil {
+			http.Redirect(w, r, "/admin/login", 303)
+			return
+		}
+	}
+	v.FactorHint = b.factorHint(r, v)
 	v.CanRestore = !b.recovery && b.jobs != nil && b.jobs.restoreAutomatic && (c.Principal.Role == access.Administrator || c.Principal.Role == access.BackupOperator)
 	fail := func(status int, message string) {
 		if status == 403 && !b.recovery {

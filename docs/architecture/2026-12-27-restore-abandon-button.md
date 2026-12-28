@@ -17,7 +17,7 @@
 | Schritt | Was |
 | --- | --- |
 | Auftrag | Knopf „Abbruch bestätigen“, ohne Erklärsatz. Er führt auf eine eigene Seite |
-| Bestätigen | Administrator, neuer Code aus der App, genau diese Ausführung. Die Anfrage steht im Nachweis für Systemänderungen, bevor etwas geschieht |
+| Bestätigen | Administrator, neuer Code aus der App oder ohne zweiten Faktor das Passwort, genau diese Ausführung. Die Anfrage steht im Nachweis für Systemänderungen, bevor etwas geschieht |
 | Schließen | `Store.AbandonRestore`: Auftrag fehlgeschlagen, Sperren frei, Eintrag mit Konto. Eine Transaktion |
 | Beiseitelegen | `AbandonRestoreFiles`: Journal und Box umbenennen, Beleg schreiben. Nichts wird gelöscht |
 | Übernehmen | Neustart, sobald kein Auftrag läuft, wie bei neuen Plänen. Die Startprüfung öffnet den Plan |
@@ -43,8 +43,8 @@ Danach kennt der Zustand den Auftrag als geschlossen, das Journal liegt aber noc
 ## Verpflichtende Sicherheitsbewertung
 
 1. **Schutzgüter:** zurückgeholte Dateien, Journal als Beleg, Sperren, Sicherungspunkte.
-2. **Vertrauensgrenzen:** Neu ist ein Weg aus dem Browser. Er nimmt nur Auftragskennung, Ausführungskennung und Code an, keinen Pfad und keinen freien Grund.
-3. **Angreifer/Fehler:** Eine übernommene Sitzung reicht ohne neuen Code nicht. Ein laufender Auftrag, eine andere Ausführung oder ein bekanntes Ergebnis wird im Zustand abgelehnt, nicht nur auf der Seite.
+2. **Vertrauensgrenzen:** Neu ist ein Weg aus dem Browser. Er nimmt nur Auftragskennung, Ausführungskennung und Code oder Passwort an, keinen Pfad und keinen freien Grund.
+3. **Angreifer/Fehler:** Eine übernommene Sitzung reicht ohne neuen Code oder Passwort nicht. Ein laufender Auftrag, eine andere Ausführung oder ein bekanntes Ergebnis wird im Zustand abgelehnt, nicht nur auf der Seite.
 4. **Rechte und Secrets:** keine neuen. Kein Schlüssel wird gelesen.
 5. **Datenerhalt:** Nichts wird gelöscht. Unvollständige Dateien belegen weiter Platz auf der Systemplatte. Sie in der Oberfläche zu entfernen, ist eine eigene Entscheidung.
 6. **Wiederherstellung:** Der Sicherungspunkt bleibt unberührt. Eine neue Wiederherstellung nimmt eine neue Box.
@@ -64,5 +64,5 @@ Danach kennt der Zustand den Auftrag als geschlossen, das Journal liegt aber noc
 ## Betroffene Vorlagen
 
 - `page.html`: eine Einbindung im Auftragsdetail, mit dem Verantwortlichen der Oberfläche abgestimmt.
-- `abandon.html`: neu, enthält Text, Codefeld und Knopf.
+- `abandon.html`: neu, enthält Text, das gemeinsame Feld für Code oder Passwort und den Knopf.
 - `messages.en.json`: nur anhängen.

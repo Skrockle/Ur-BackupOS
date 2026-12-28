@@ -39,6 +39,9 @@ func (s *Store) CheckSaved(ctx context.Context, identityFile string) (SavedConfi
 		if err := verifyVaultIdentity(ctx, tx, identity, false); err != nil {
 			return err
 		}
+		if open, err := setupOpen(ctx, tx); err != nil || open {
+			return errVault // would offer the first setup again
+		}
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM identities WHERE role='agent' AND state='active'").Scan(&out.Computers); err != nil {
 			return err
 		}

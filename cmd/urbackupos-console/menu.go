@@ -23,7 +23,7 @@ import (
 	"ur-backupos/internal/spool"
 )
 
-type files struct{ recipient, config, serverDir, notice, setup, hostname, full string }
+type files struct{ recipient, config, serverDir, unconfirmed, setup, hostname, full string }
 
 type menu struct {
 	in        *bufio.Reader
@@ -94,9 +94,6 @@ func (m *menu) round() bool {
 			open = append(open, choice{"Adresse fuer die Einrichtung waehlen / Choose the address for the setup", func() string { return m.setupAddress(found) }})
 		}
 	}
-	if _, err := os.Lstat(m.files.notice); err == nil {
-		open = append(open, choice{"Notiert: Anzeige oben loeschen / Noted: clear the notice above", m.forget})
-	}
 	m.screen(ready, found)
 	for i, c := range open {
 		m.say(" %d  %s", i+1, c.label)
@@ -125,14 +122,7 @@ func (m *menu) round() bool {
 
 func (m *menu) screen(ready bool, found []netip.Addr) {
 	fmt.Fprint(m.out, clear)
-	// The notice of the first start stays until somebody clears it here or the
-	// next restart. It already names address and fingerprints.
-	notice, noticeErr := spool.Read(m.files.notice, 8<<10)
-	if noticeErr == nil {
-		fmt.Fprint(m.out, string(notice))
-	} else {
-		m.say("==================== Ur-BackupOS ====================")
-	}
+	m.say("==================== Ur-BackupOS ====================")
 	if name, err := os.ReadFile(m.files.hostname); err == nil {
 		m.say("Name:  %s", printable(strings.TrimSpace(string(name))))
 	}
@@ -144,12 +134,17 @@ func (m *menu) screen(ready bool, found []netip.Addr) {
 		addresses = []string{"keine / none"}
 	}
 	m.say("Adresse / Address:  %s", strings.Join(addresses, ", "))
-	if ready && noticeErr != nil {
+	if ready {
 		url, certificate := m.web()
 		m.say("Weboberflaeche / Web console:  %s", url)
 		m.say("Zertifikat SHA-256 / Certificate SHA-256:\n  %s", certificate)
 		m.say("Server-CA SHA-256:\n  %s", fingerprint(filepath.Join(m.files.serverDir, "server-ca/ca.pem")))
-	} else if !ready {
+		if _, err := os.Lstat(m.files.unconfirmed); err == nil {
+			m.say("Einrichtung im Browser offen / Setup in the browser is open")
+		}
+	} else if _, err := os.Lstat(m.files.recipient); err == nil {
+		m.say("KONFIGURATION FEHLT. Neu installieren und eine Sicherung zurueckspielen.\nCONFIGURATION MISSING. Reinstall and restore a backup of it.")
+	} else {
 		m.say("Noch nicht eingerichtet / Not set up yet")
 	}
 	state, _ := m.systemctl("is-active", "urbackupos-server.service")
@@ -201,18 +196,6 @@ func printable(s string) string {
 		}
 		return r
 	}, s)
-}
-
-// forget clears the notice with the recovery key. Whoever reads it later could
-// use the key here.
-func (m *menu) forget() string {
-	if !m.confirm("Einmalpasswort und Wiederherstellungsschluessel sind notiert? Sie werden nie wieder angezeigt.\nOne-time password and recovery key are written down? They are never shown again.") {
-		return ""
-	}
-	if os.Remove(m.files.notice) != nil {
-		return "Fehlgeschlagen. / Failed."
-	}
-	return "Geloescht. / Cleared."
 }
 
 func (m *menu) network() string {
@@ -322,7 +305,7 @@ func (m *menu) administrator() string {
 		return "Kein Administrator mit diesem Namen. Vorhanden: / No administrator of that name. Known: " + printable(strings.Join(result.Administrators, ", "))
 	}
 	m.say("\nKonto / Account:  %s\nEinmalpasswort / One-time password:  %s", id, printable(result.Password))
-	m.say("Bei der Anmeldung den zweiten Faktor neu einrichten.\nSet up the second factor again at the login.")
+	m.say("Bei der Anmeldung ein eigenes Passwort festlegen. Der zweite Faktor ist entfernt.\nSet your own password at the login. The second factor is removed.")
 	if startErr != nil {
 		m.say("Der Dienst startet nicht. Bitte neu starten. / The service does not start. Please restart.")
 	}

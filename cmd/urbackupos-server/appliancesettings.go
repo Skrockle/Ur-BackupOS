@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"path/filepath"
 
 	"ur-backupos/internal/configbackup"
 	"ur-backupos/internal/diskhealth"
@@ -47,6 +48,9 @@ func applianceSettings() server.Config {
 		NotifyDir: "/srv/ubos/server/notify",
 		// Name, time zone and time servers through urbackupos-host.
 		HostSpoolDir: "/var/lib/urbackupos-host",
+		// First start: the recovery key until its owner keeps it.
+		RecoveryKeyFile:   "/run/urbackupos-recovery/" + applianceRecoveryKey,
+		RecoveryKeyMarker: filepath.Join(applianceDirectory, applianceRecoveryMarker),
 		// System journal through the reader urbackupos-journal.
 		JournalSocket: "/run/urbackupos-journal.sock",
 	}

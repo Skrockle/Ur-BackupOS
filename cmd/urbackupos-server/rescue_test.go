@@ -50,7 +50,7 @@ func TestRescueNeedsAStoppedServerAndReturnsThePassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	if session, err := s.ConsoleLogin(ctx, "admin", answer.Password, "", time.Now()); err != nil || !session.NeedsFactor {
+	if session, err := s.ConsoleLogin(ctx, "admin", answer.Password, "", time.Now()); err != nil || !session.Onetime {
 		t.Fatal("one-time password", err)
 	}
 }

@@ -13,7 +13,15 @@
 2. Nur Passkeys/WebAuthn: sicherer, braucht aber eine eigene CBOR-/COSE-Prüfung oder neue Abhängigkeiten und eine Wiederherstellung bei Geräteverlust. Für später vorgesehen.
 3. **Gewählt:** Konten mit argon2id-Passwort und TOTP (RFC 6238) als Pflichtfaktor, gebunden an die vorhandenen verwalteten Identitäten.
 
-Ablauf:
+Ergänzung 28. Dezember 2026 (entschieden von Justus, Schema 26): **Der zweite Faktor ist freiwillig.**
+
+- Ein Passwort, das jemand anderes gesetzt hat, steht in `console_onetime`. Es öffnet nur das Formular für ein eigenes Passwort. Der Faktor wird danach angeboten und lässt sich überspringen.
+- Wer einen Faktor hat, braucht ihn bei jeder Anmeldung. Entfernen geht nur mit einem Code oder über das [Notfallmenü](2026-12-27-emergency-console.md).
+- Kritische Schritte prüfen alle über `Store.ConfirmConsoleProof`: mit Faktor ein neuer App-Code, ohne Faktor das Passwort. Fehlversuche zählen wie bei der Anmeldung.
+- Faktor einrichten verlangt das Passwort und beendet die Sitzungen des Kontos. Eine gestohlene Sitzung kann also keinen fremden Faktor setzen.
+- Migration aus 25: Konten ohne bestätigten Faktor hatten noch ihr Startpasswort und gelten als Einmalpasswort. Konten mit Faktor bleiben unverändert.
+
+Ablauf bis zum 27. Dezember:
 
 - `urbackupos-server console-account-create --config C --id I --role R [--sources …] [--repos …]` liest das Passwort von der Standardeingabe (nie aus Argumenten, nie in der Ausgabe). Es legt eine aktive Identität mit Rolle Administrator, Backupoperator oder Auditor an und ein Konsolen-Credential, das wie ein Zertifikatsfingerabdruck in `identity_credentials` steht. Agentenrollen sind ausgeschlossen. Ereignis `identity.enrolled`.
 - `console-account-reset` setzt ein neues Passwort, entfernt den Faktor und hebt eine Sperre auf (`credential.rotated`).
@@ -32,6 +40,7 @@ Ablauf:
 6. Wiederherstellung: Bei Faktorverlust setzt ein Operator mit Shellzugang `console-account-reset`. Der mTLS-Weg mit Zertifikat bleibt als zweiter Zugang.
 7. Gegenmaßnahmen und Alternativen: siehe 3. WebAuthn ist sicherer gegen Phishing und folgt später auf denselben Konten.
 8. Restrisiken:
+   - Ein Konto ohne Faktor hängt allein am Passwort (seit 28. Dezember). Die Drosselung bremst Raten, ein mitgelesenes Passwort nicht.
    - Erstanmeldung vertraut dem Passwortinhaber (wer das Startpasswort kennt, richtet den Faktor ein). Startpasswort deshalb über einen sicheren Kanal übergeben und sofort anmelden. Nach der Einrichtung ist es wertlos, weil die Einrichtung ein neues Passwort verlangt.
    - TOTP ist nicht phishingresistent.
    - Ein Angreifer mit Lesezugriff auf die Zustandsdatenbank kann TOTP-Codes erzeugen; er bräuchte zusätzlich das Passwort.

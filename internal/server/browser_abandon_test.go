@@ -13,9 +13,9 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// abandonConsole serves the console of a server with an aborted restore. The
-// account chef has a second factor.
-func abandonConsole(t *testing.T) (o *agentPlanOwner, call func(role access.Role, method, path string, form url.Values) (int, string), secret, job, execution string) {
+// abandonConsole serves the console of a server with an aborted restore to the
+// account chef, with or without a second factor.
+func abandonConsole(t *testing.T, factor bool) (o *agentPlanOwner, call func(role access.Role, method, path string, form url.Values) (int, string), secret, job, execution string) {
 	t.Helper()
 	ctx := context.Background()
 	o, f, job, execution, _ := abortedPlan(t, "a", "b")
@@ -29,13 +29,18 @@ func abandonConsole(t *testing.T) (o *agentPlanOwner, call func(role access.Role
 	must(f.store.CreateConsoleAccount(ctx, access.Principal{ID: "chef", Role: access.Administrator}, "ein startpasswort", past))
 	s, err := f.store.ConsoleLogin(ctx, "chef", "ein startpasswort", "", past)
 	must(err)
-	uri, err := f.store.BeginConsoleFactor(ctx, s.Credential, past)
+	must(f.store.ReplaceOnetimePassword(ctx, s.Credential, "ein eigenes passwort", past))
+	s, err = f.store.ConsoleLogin(ctx, "chef", "ein eigenes passwort", "", past)
 	must(err)
-	u, _ := url.Parse(uri)
-	secret = u.Query().Get("secret")
-	must(f.store.ConfirmConsoleFactor(ctx, s.Credential, totpCode(t, secret, past), "ein eigenes passwort", past))
-	s, err = f.store.ConsoleLogin(ctx, "chef", "ein eigenes passwort", totpCode(t, secret, time.Now().Add(-time.Minute)), time.Now().Add(-time.Minute))
-	must(err)
+	if factor {
+		uri, err := f.store.BeginConsoleFactor(ctx, s.Credential, past)
+		must(err)
+		u, _ := url.Parse(uri)
+		secret = u.Query().Get("secret")
+		must(f.store.ConfirmConsoleFactor(ctx, s.Credential, totpCode(t, secret, past), "ein eigenes passwort", past))
+		s, err = f.store.ConsoleLogin(ctx, "chef", "ein eigenes passwort", totpCode(t, secret, time.Now().Add(-time.Minute)), time.Now().Add(-time.Minute))
+		must(err)
+	}
 	b := &browserUI{store: f.store, plans: o, managed: true}
 	call = func(role access.Role, method, path string, form url.Values) (int, string) {
 		t.Helper()
@@ -46,7 +51,7 @@ func abandonConsole(t *testing.T) (o *agentPlanOwner, call func(role access.Role
 		}
 		p := access.Principal{ID: "chef", Role: role}
 		c := state.VaultCaller{Principal: p, Fingerprint: s.Credential}
-		v := browserView{Language: "de", CSRF: "token", Accounts: true, Principal: p, CanManage: role == access.Administrator}
+		v := browserView{Language: "de", CSRF: "token", Accounts: true, HasFactor: factor, Principal: p, CanManage: role == access.Administrator}
 		w := httptest.NewRecorder()
 		fail := func(code int, text string) { http.Error(w, text, code) }
 		if strings.HasPrefix(path, abandonPath) {
@@ -60,7 +65,7 @@ func abandonConsole(t *testing.T) (o *agentPlanOwner, call func(role access.Role
 }
 
 func TestAbortIsConfirmedWithAFreshCode(t *testing.T) {
-	o, call, secret, job, execution := abandonConsole(t)
+	o, call, secret, job, execution := abandonConsole(t, true)
 	detail, button := "/admin/jobs/detail?id="+job, `href="/admin/jobs/abandon?id=`+job+`"`
 	if code, body := call(access.Administrator, "GET", detail, nil); code != 200 || strings.Contains(body, button) {
 		t.Fatal("button before the startup check", code)
@@ -122,5 +127,23 @@ func TestAbortIsConfirmedWithAFreshCode(t *testing.T) {
 	}
 	if len(seen) != 2 || !contains(seen, "chef system.requested "+job) || !contains(seen, "chef system.completed "+job) {
 		t.Fatal(seen)
+	}
+}
+
+func TestAbortIsConfirmedWithThePasswordWithoutAFactor(t *testing.T) {
+	o, call, _, job, execution := abandonConsole(t, false)
+	startPlans(t, o)
+	waitPhase(t, o, PlansActive)
+	code, body := call(access.Administrator, "GET", abandonPath+"?id="+job, nil)
+	if code != 200 || !strings.Contains(body, `type="password"`) || strings.Contains(body, "one-time-code") {
+		t.Fatal(code, body)
+	}
+	for given, want := range map[string]int{"": 401, "000000": 401, "ein falsches passwort": 401} {
+		if code, _ := call(access.Administrator, "POST", abandonPath, url.Values{"id": {job}, "execution": {execution}, "code": {given}}); code != want || o.confirmed(job) {
+			t.Fatal(given, code)
+		}
+	}
+	if code, body := call(access.Administrator, "POST", abandonPath, url.Values{"id": {job}, "execution": {execution}, "code": {"ein eigenes passwort"}}); code != 303 || !o.confirmed(job) {
+		t.Fatal(code, body)
 	}
 }
