@@ -58,15 +58,14 @@ jobs:
         # Every file is checked against the pins in this commit before it is used:
         # the packages by build-image.sh, the engines by appliance_payload.py.
         run: bash scripts/image/fetch-inputs.sh "$SOURCE" "$RUNNER_TEMP/inputs"
-      - name: Build the image and the slot archive
+      - name: Build the slot archive in a container without network
         run: |
           set -euo pipefail
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/sysrelease" ./cmd/urbackupos-sysrelease
           python3 -I scripts/appliance_payload.py build --repo "$PWD" --out "$RUNNER_TEMP/payload" \
             --restic "$RUNNER_TEMP/inputs/restic" --rustfs "$RUNNER_TEMP/inputs/rustfs"
-          sudo -n UBOS_IMAGE_PAYLOAD="$RUNNER_TEMP/payload" UBOS_IMAGE_SLOT_OUT="$RUNNER_TEMP/slot" \
-            UBOS_IMAGE_SLOT_TOOL="$RUNNER_TEMP/sysrelease" \
-            bash scripts/image/build-image.sh "$RUNNER_TEMP/inputs/rpms" "$RUNNER_TEMP/appliance.raw"
+          bash scripts/image/container-build.sh "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/payload" \
+            "$RUNNER_TEMP/sysrelease" "$RUNNER_TEMP/slot"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appliance-slot
@@ -76,7 +75,7 @@ jobs:
           compression-level: 0
       - name: Remove the build files
         if: always()
-        run: sudo -n rm -rf --one-file-system "$RUNNER_TEMP/appliance.raw" "$RUNNER_TEMP/payload" "$RUNNER_TEMP/slot" "$RUNNER_TEMP/inputs"
+        run: rm -rf --one-file-system "$RUNNER_TEMP/payload" "$RUNNER_TEMP/slot" "$RUNNER_TEMP/inputs"
 
   # The only job that sees the key. It runs nothing but the signing tool.
   sign:

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Holt die festgelegten Bauteile, die es sonst nirgends dauerhaft gibt.
 #   fetch-inputs.sh <https-adresse des release> <neues verzeichnis>
-# Ergebnis: rpms/, restic, rustfs. Hier wird nichts geprueft ausser der
+# Ergebnis: rpms/, tools/, restic, rustfs. Hier wird nichts geprueft ausser der
 # Vollstaendigkeit; Groesse und SHA-256 pruefen appliance_payload.py und
-# build-image.sh gegen die Angaben im Checkout, bevor sie etwas verwenden.
+# build-image.sh gegen die Angaben im Checkout, bevor sie etwas verwenden. Fuer
+# tools/ (nur Werkzeug des Baus) verlangt container-build.sh die Rocky-Signatur.
 set -euo pipefail
 source=${1:?adresse}; out=${2:?verzeichnis}
 case "$source" in https://*/releases/download/?*) ;; *) echo "Die Variable UBOS_BUILD_INPUTS nennt kein Release" >&2; exit 1;; esac
@@ -13,5 +14,5 @@ fetch inputs.txt > "$out/inputs.txt"
 while read -r name; do
   case "$name" in inputs.tar.[0-9][0-9]) ;; *) echo "unbekannter Teil: $name" >&2; exit 1;; esac
   fetch "$name"
-done < "$out/inputs.txt" | tar -x --no-same-owner --no-same-permissions -C "$out" rpms restic rustfs
+done < "$out/inputs.txt" | tar -x --no-same-owner --no-same-permissions -C "$out" rpms tools restic rustfs
 chmod 0755 "$out/restic" "$out/rustfs"
