@@ -128,7 +128,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	if r.Load == nil {
 		r.Load = load.NewHostSource()
 	}
-	inventory, err := r.Store.Inventory(ctx)
+	listing, listed := context.WithTimeout(ctx, r.recoveryDuration())
+	inventory, err := r.Store.Inventory(state.Patient(listing))
+	listed()
 	if err != nil {
 		return err
 	}

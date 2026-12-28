@@ -300,7 +300,8 @@ func (r *Router) recoverChild(ctx context.Context, i int, batch []state.Claim, l
 		own, cancel = context.WithTimeout(ctx, limit)
 	}
 	defer cancel()
-	err := r.children[i].Recover(own, batch)
+	// The state must not end the check on its own: that would look like damage.
+	err := r.children[i].Recover(state.Patient(own), batch)
 	switch {
 	case err == nil:
 		return 0
