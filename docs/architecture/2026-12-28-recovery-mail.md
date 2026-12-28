@@ -43,4 +43,5 @@ Ablauf:
 - `internal/state/account_recovery_test.go`: Nachweis für die Adresse, unbestätigte Adresse, vertauschte Codes, zweiter Faktor, Ablauf, Zahl der Versuche und Codes, Sperren, Zurücksetzen durch einen Administrator, Ende der Sitzungen.
 - `internal/server/browser_recovery_mail_test.go`: kein Angebot ohne Mailserver, gleiche Antwort für bekannte und unbekannte Namen, kein Link in der Mail, ganzer Ablauf mit örtlichem Mailempfänger.
 - Migration von Schema 26 und allen älteren Ständen, ältere Rettungsbündel.
-- Offen: Browserprüfung aller Größen und Farben, Lauf im Image.
+- Browser gegen den echten Server mit örtlichem Mailempfänger: Adresse eintragen, Code anfordern, Passwort setzen, neu anmelden. 360, 768 und 1440 px, vier Farben, hell und dunkel, keine Meldung der Barrierefreiheitsprüfung.
+- Offen: Lauf im Image.

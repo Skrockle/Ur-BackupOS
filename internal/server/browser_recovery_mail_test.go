@@ -75,6 +75,9 @@ func TestForgottenPasswordByMail(t *testing.T) {
 	expect(gast, "GET", "/admin/login", nil, 200, `href="/admin/forgot"`)
 	known := expect(gast, "POST", forgotPath, url.Values{"username": {"chef"}}, 200, "Code aus der Mail")
 	unknown := expect(gast, "POST", forgotPath, url.Values{"username": {"niemand"}}, 200, "Code aus der Mail")
+	if strings.Contains(known, `class="areas"`) {
+		t.Fatal("navigation without a session")
+	}
 	if strings.ReplaceAll(known, `"chef"`, `"niemand"`) != unknown {
 		t.Fatal("the answer tells which accounts exist")
 	}
