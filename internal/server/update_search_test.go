@@ -343,9 +343,11 @@ func TestSearchThroughTheConsole(t *testing.T) {
 		t.Fatal("next to the check", code)
 	}
 	l.answer(sysupdate.ActionCheck, sysupdate.Failed, "signature", l.boot)
-	if _, body := call("GET", at); !strings.Contains(body, "updates/download") || !strings.Contains(body, "signature is invalid") || !strings.Contains(body, "1.0.2") {
-		t.Fatal(body)
-	}
+	// The worker still notes what it handed over.
+	waitFor(t, "the refusal", func() bool {
+		_, body := call("GET", at)
+		return strings.Contains(body, "updates/download") && strings.Contains(body, "signature is invalid") && strings.Contains(body, "1.0.2")
+	})
 	l.answer(sysupdate.ActionCheck, sysupdate.Checked, "", l.boot)
 	if _, body := call("GET", at); strings.Contains(body, "updates/download") || !strings.Contains(body, "updates/prepare") {
 		t.Fatal(body)
