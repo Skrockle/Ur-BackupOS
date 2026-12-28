@@ -33,4 +33,8 @@
 - `internal/server/agent_package_test.go`: Inhalt, Rechte, Besitz, Prüfsumme gleich Download, getauschtes, fehlendes und verlinktes Programm, älterer Agent. `internal/agentwire/version_test.go`: fremde und beschädigte Angaben.
 - Mit den Programmen des Images 9baf49f gebaut und ausgepackt: Dateien bytegleich, `prepare` liefert eine Anfrage.
 - In qemu mit dem Image 9baf49f: Ein mit df093e3 eingerichteter Rechner sichert nach dem Tausch nur des Agenten ohne neue Einladung weiter.
-- Offen: Herunterladen, Einrichten und Aktualisieren mit einem Image dieses Stands in qemu. Nur Linux auf x86-64. Keine Betriebsfreigabe.
+- In qemu am 28. Dezember 2026, SELinux an, Testschlüssel in eigenen Testimages. Ausgangspunkt war je ein Gerät mit dem Stand 9baf49f, Pool aus acht Platten und einem Rechner (Rocky 10 in eigener VM, Dienstdatei als Systemdienst):
+  - Kleines (172 MB) und volles Update (632 MB) auf 0.9.1 liefen durch. Danach war der Rechner als „Älterer Agent“ markiert und sicherte weiter.
+  - Archiv heruntergeladen: SHA-256 gleich der Seite. Mit den angezeigten Befehlen getauscht: Markierung weg, nächste Sicherung abgeschlossen, keine neue Einladung.
+  - Neuer Rechner nur mit Archiv, Befehlen und Einrichtungsdatei von der Seite: angebunden, gesichert, wiederhergestellt. Der Dienst startet nach einem Neustart des Rechners von selbst.
+- Offen: echte Hardware, andere Distributionen als Rocky 10. Nur Linux auf x86-64. Keine Betriebsfreigabe.
