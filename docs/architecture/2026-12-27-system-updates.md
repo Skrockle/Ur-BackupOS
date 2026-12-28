@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorgeschlagen**. Festgelegt sind die Updatequelle (zuerst Hochladen) und das Signieren in der CI. Noch zu bestätigen ist der Ort des Schlüssels. Bis dahin entsteht kein echter Schlüssel, und das Produktimage nimmt keine Testschlüssel an.
+- 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: angenommen. Festgelegt sind Updatequelle, Signieren in der CI und der Ort des Schlüssels. Das Produktimage nimmt keine Testschlüssel an.
 - Betroffen: REQ-OPS-001, REQ-OPS-002, REQ-OPS-004, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
 - Vorhanden: [Zustandsmaschine, GRUB-Adapter und Verdrahtung mit dem Zustand](2026-12-05-ab-update-rollback.md), TUF-Prüfung für den Entwicklungskanal (`internal/updates`), Image mit zwei Slots.
 - Es fehlen: Updatepaket, Helfer, der den anderen Slot schreibt, Gesundheitsprüfung, Abgleich, Seite und der Nachweis in qemu.
@@ -27,40 +27,32 @@ Die Herkunft ist nicht der Schutz. Installiert wird nur, was die Signaturprüfun
 Justus hat am 27. Dezember 2026 entschieden: **automatisch in der CI**.
 
 - Der Freigabeschlüssel liegt als Secret in der CI und signiert nur dort.
-- Der Hauptschlüssel bleibt offline bei Justus, verschlüsselt auf zwei Datenträgern an zwei Orten. Er ersetzt den Freigabeschlüssel, wenn dieser gestohlen wurde. Der Schlüssel des Entwicklungskanals ist schon einmal verloren gegangen ([Ersatz des Trust-Roots](2026-11-15-development-tuf-root-replacement.md)); bei ausgelieferten Geräten hieße das Neuinstallation.
+- Der Hauptschlüssel bleibt offline bei Justus, verschlüsselt in seinem Bitwarden. Er ersetzt den Freigabeschlüssel, wenn dieser gestohlen wurde. Der Schlüssel des Entwicklungskanals ist schon einmal verloren gegangen ([Ersatz des Trust-Roots](2026-11-15-development-tuf-root-replacement.md)); bei ausgelieferten Geräten hieße das Neuinstallation.
 - Verworfen: Justus unterschreibt jede Version von Hand (sicherer, aber ein Handgriff je Version); beide Schlüssel auf dem Bauserver (ein Diebstahl wäre nicht heilbar).
 
 Paketformat und Prüfung hängen nicht davon ab, wo unterschrieben wird.
 
-### 3. Wo in der CI? (von Justus noch zu bestätigen und einzurichten)
+### 3. Wo in der CI? (festgelegt)
 
-Geprüft am 27. Dezember 2026 anhand der Gitea-Dokumentation und des eigenen Servers:
+Justus hat am 27. Dezember 2026 entschieden: **im normalen Repository** `Ur-BackupOS`. Er hat beide Schlüssel selbst erzeugt; sie liegen in seinem Bitwarden. In Gitea stehen nur der Freigabeschlüssel und dessen Passwort als Secrets `UBOS_RELEASE_KEY` und `UBOS_RELEASE_KEY_PASSWORD`. Die öffentliche Kette steht in [`roots.json`](../../deploy/updates/roots.json), die Vertrauenswurzel für das Image in [`appliance-root.json`](../../deploy/updates/appliance-root.json).
 
-- Geschützte Tags gibt es: Eine Liste legt fest, wer passende Tags anlegen, ändern oder löschen darf ([Protected tags](https://docs.gitea.com/usage/access-control/protected-tags/)). Der Schutz gilt dem Tag, nicht den Dateien einer Veröffentlichung.
-- Secrets lassen sich nicht auf Tags oder Branches beschränken. Die Doku nennt keine solche Einstellung, und Gitea ignoriert `environment` ([Vergleich mit GitHub Actions](https://docs.gitea.com/usage/actions/comparison)).
-- Folge: Als Secret in `Ur-BackupOS` wäre der Schlüssel für jeden erreichbar, der dort einen Branch pushen darf. Ein geänderter Workflow im eigenen Branch genügt. Ein eigener Workflow nur für Freigaben verhindert das nicht.
+Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 
-**Vorschlag:** ein eigenes privates Repository, zum Beispiel `Ur-BackupOS-Release`.
+- Secrets lassen sich nicht auf Tags oder Branches beschränken. Gitea ignoriert `environment` ([Vergleich mit GitHub Actions](https://docs.gitea.com/usage/actions/comparison)).
+- Der Runner führt Jobs direkt auf seinem System aus, nicht in frischen Containern.
 
-- Nur Justus darf dort schreiben. Es enthält nur den Freigabe-Workflow und die öffentliche Schlüsselkette.
-- Der Workflow wird dort von Hand mit einem Versions-Tag gestartet. Er holt genau diesen geschützten Tag aus `Ur-BackupOS`, baut Image und Slot-Archiv, unterschreibt und legt das Paket ab. Er läuft nie bei Pull Requests.
-- Bauen und Unterschreiben sind getrennte Jobs. Nur der zweite bekommt den Schlüssel; er führt keinen Code aus dem gebauten Stand aus, sondern eine festgelegte, vorher geprüfte Version von `urbackupos-sysrelease`.
-- Ein Runner nur für dieses Repository, jeder Lauf in einer frischen Umgebung ([Registrierung](https://docs.gitea.com/runner/registration/)). Der Imagebau braucht root und Loop-Geräte; deshalb eine eigene VM statt eines privilegierten Containers neben anderen Jobs.
-- Der Schlüssel steht nie in Log, Artefakt oder Befehlszeile. Der Workflow lehnt eine Versionsnummer ab, die nicht höher ist als die letzte.
+**Angenommenes Restrisiko:** Wer in diesem Repository einen Branch pushen oder auf dem Runner Code ausführen darf, kommt an den Freigabeschlüssel und kann Updates unterschreiben. Ein eigenes Repository mit eigenem Runner hätte das verhindert; Justus hat sich dagegen entschieden. Der Hauptschlüssel liegt nicht in Gitea und ersetzt einen gestohlenen Freigabeschlüssel.
 
-Restrisiko: Wer den Gitea-Server oder diese VM übernimmt, kann Updates unterschreiben, bis der Freigabeschlüssel ersetzt ist. Geräte erfahren vom Ersatz erst mit dem nächsten Paket, das sie prüfen.
+**Schlüssel gestohlen:** `urbackupos-sysrelease replace-release-key --keys … --out …` auf einem eigenen Rechner, neue Kette einchecken, neues Secret ablegen, sofort eine neue Version veröffentlichen.
 
-#### Anleitung zum Einrichten (für Justus, erst nach Bestätigung)
+### 4. Freigabe
 
-1. Auf einem eigenen Rechner ohne CI: `urbackupos-sysrelease init --out schluessel`. Für beide Schlüssel ein eigenes, langes Passwort wählen.
-2. `root-key.age` auf zwei Datenträger kopieren, an zwei Orten aufbewahren und vom Rechner löschen. Das Passwort getrennt davon notieren.
-3. `appliance-root.json` als `deploy/updates/appliance-root.json` in `Ur-BackupOS` einchecken lassen. Erst Images ab diesem Stand nehmen Updates an.
-4. In Gitea das private Repository anlegen, ohne weitere Mitarbeiter und ohne Zugriff für vorhandene Tokens. `roots.json` dort einchecken.
-5. Unter „Einstellungen → Actions → Secrets“ den Inhalt von `release-key.age` und das Passwort als zwei Secrets ablegen.
-6. Unter „Einstellungen → Actions → Runner“ einen Registrierungstoken nur für dieses Repository erzeugen und damit die eigene VM anmelden.
-7. In `Ur-BackupOS` unter „Einstellungen → Tags“ das Muster für Versionen schützen und nur Justus erlauben.
-
-**Schlüssel gestohlen:** Datenträger anschließen, `urbackupos-sysrelease replace-release-key --keys … --out …`, neue Kette und neues Secret ablegen, sofort eine neue Version veröffentlichen.
+- Start nur von Hand oder durch einen Versions-Tag, nie bei Pull Requests oder Branch-Pushes. Der Commit muss in `main` liegen.
+- Drei getrennte Jobs: bauen, unterschreiben, veröffentlichen. Nur der zweite bekommt den Schlüssel, nur der dritte darf schreiben.
+- `urbackupos-sysrelease verify` prüft das fertige Paket mit `appliance-root.json`, so wie ein Gerät. Erst danach entstehen Teile von höchstens 90.000.000 Byte, weil der Weg über die öffentliche Adresse größere Dateien ablehnt.
+- `urbackupos-publish` legt einen Entwurf an, lädt jede Datei einzeln hoch und wieder herunter und veröffentlicht den Entwurf erst, wenn alle stimmen. Eine vorhandene Version überschreibt es nie. Nach einem Fehler bleibt der Entwurf stehen. Veröffentlichungen löscht niemand automatisch.
+- Die Liste der Teile (`ur-backupos-<Version>.parts.json`) ist nicht signiert. Sie sagt nur, welcher Teil fehlt oder beschädigt ist. Ob ein Paket installiert wird, entscheidet allein die Signatur des zusammengesetzten Pakets.
+- Probe am 28. Dezember 2026: 90.000.000 Byte über die öffentliche Adresse in einen Entwurf geladen (19 s) und unverändert zurückgeholt (20 s). Ohne Anmeldung war der Entwurf nicht abrufbar. Der Entwurf ist wieder gelöscht.
 
 ## Entwurf
 

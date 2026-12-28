@@ -56,4 +56,32 @@ func TestKeysAndSigning(t *testing.T) {
 	if err != nil || pkg.Release.Version != 2 || pkg.Finish() != nil {
 		t.Fatal(err)
 	}
+	if err = call("verify", "--root", p("keys/appliance-root.json"), "--package", p("update.ubos"), "--out", p("parts")); err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(p("parts/ur-backupos-1.0.2.parts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := sysupdate.ParsePartList(data)
+	if err != nil || len(list.Parts) != 1 || list.Version != 2 {
+		t.Fatal(list, err)
+	}
+	// A foreign root and a damaged package leave no parts behind.
+	if err = call("init", "--out", p("foreign"), "--passphrase-file", p("pass")); err != nil {
+		t.Fatal(err)
+	}
+	whole, err := os.ReadFile(p("update.ubos"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	put("damaged.ubos", strings.Replace(string(whole), "archive", "archivE", 1))
+	for _, args := range [][2]string{{"foreign/appliance-root.json", "update.ubos"}, {"keys/appliance-root.json", "damaged.ubos"}} {
+		if call("verify", "--root", p(args[0]), "--package", p(args[1]), "--out", p("none")) == nil {
+			t.Fatal("accepted", args)
+		}
+	}
+	if _, err = os.Stat(p("none")); !os.IsNotExist(err) {
+		t.Fatal("parts of a refused package", err)
+	}
 }
