@@ -6,8 +6,8 @@
 - **Entscheidungen des Projektinhabers vom 27. Dezember 2026:**
   - „Bei zu langer Startprüfung nur den langsamen Rechner sperren?“: „Ja, und erneut prüfen“.
   - „Nach Stromausfall beim Wiederherstellen nur den betroffenen Rechner sperren?“: „Ja, nur den betroffenen“.
-- Status: Teil 1 umgesetzt. Teil 2 ist entworfen, noch nicht umgesetzt.
-- Betroffen: REQ-JOB-001/003, SEC-011/012; `internal/jobs`, `internal/server`, für Teil 2 `internal/restic`.
+- Status: beide Teile umgesetzt; Labornachweis siehe unten.
+- Betroffen: REQ-JOB-001/003, SEC-011/012; `internal/jobs`, `internal/server`, für Teil 2 `internal/restic` und `internal/restoretarget`.
 
 ## Teil 1: Zeitgrenze je Plan
 
@@ -29,17 +29,21 @@ Das gilt nur für Planbündel der Appliance. Handgeschriebene `local_jobs` behal
 
 Fällt der Strom aus, fehlt der Beleg, dass der Prozess geendet hat. Bisher sperrt das alle Pläne, bis jemand `restore-abandon` ausführt.
 
-**Beweis statt Beleg:** Der Startbeleg erhält die Kennung des laufenden Systemstarts (`/proc/sys/kernel/random/boot_id`). Weicht sie beim nächsten Start ab, hat die Maschine neu gestartet, und kein Prozess von damals lebt noch. Eine Uhrzeit wird dafür nicht verwendet.
+**Beweis statt Beleg:** Die Reservierung der Zielbox erhält die Kennung des laufenden Systemstarts (`/proc/sys/kernel/random/boot_id`). Sie entsteht vor dem Prozess, im selben Serverlauf wie der Startbeleg, und deckt deshalb beide ab. Weicht sie beim nächsten Start ab, hat die Maschine neu gestartet, und kein Prozess von damals lebt noch. Eine Uhrzeit wird dafür nicht verwendet.
 
 Nur der betroffene Plan bleibt zu, wenn alles zugleich gilt:
 
-- Der Startbeleg gehört zu dieser Installation, diesem Auftrag, Plan, Versuch und Ziel; der Auftrag ist noch offen und ohne Abschluss.
+- Reservierung und Startbeleg gehören zu dieser Installation, diesem Auftrag, Plan, Versuch und Ziel; der Auftrag ist noch offen und ohne Abschluss.
 - Die gespeicherte Startkennung ist gültig und eine andere als die jetzige.
 - Im Journal liegt nur die lückenlose Kette bis zum Startbeleg, und die Zielbox ist die reservierte.
-- Zwischen Reservierung und Startbeleg: Es gibt keinen Startbeleg, und die reservierte Box ist leer. Vor dem Startbeleg läuft kein schreibender Prozess.
+- Fiel der Strom schon vor dem Startbeleg aus, gibt es keinen Startbeleg, und die reservierte Box ist leer. Vor dem Startbeleg läuft kein schreibender Prozess.
 - Die übrige Inventur dieses Plans ist vollständig und ohne Widerspruch.
 
-Alles andere sperrt weiter alle Pläne: dieselbe Startkennung ohne Prozessbeleg (nur der Server ist abgestürzt), alte Startbelege ohne Kennung, ein halb geschriebener Beleg, fremde oder unbekannte Einträge, eine andere Zielbox.
+Alles andere sperrt weiter alle Pläne: dieselbe Startkennung ohne Prozessbeleg (nur der Server ist abgestürzt), alte Reservierungen ohne Kennung, ein halb geschriebener Beleg, fremde oder unbekannte Einträge, eine andere Zielbox.
+
+Liefert das System keine Kennung, bleibt es beim alten Verhalten.
+
+**Format:** Reservierungen mit Kennung haben Format 2. Alte lesen sich unverändert. Eine Version ohne diese Änderung lehnt Format 2 ab und sperrt dann alle Aufträge, wenn nach dem Update schon eine Wiederherstellung lief. Vor einer Rückkehr zur alten Version also keine Wiederherstellung starten.
 
 Der Auftrag bleibt „Abgleich erforderlich“, sein Rechner bleibt gesperrt. Er wird weder wiederholt noch als Erfolg gewertet.
 
@@ -56,7 +60,7 @@ Der Knopf dafür ist ein eigenes Paket: [Abgebrochene Wiederherstellung im Web b
 3. **Angreifer/Fehler:** Ein Rechner mit sehr vielen Punkten kann seine eigene Prüfung verlangsamen, aber nicht mehr die der anderen. Damit Schaden nicht als langsam gilt, zählt nur das Ende der eigenen Zeit.
 4. **Rechte und Secrets:** keine neuen. Jede Wiederholung liest die Schlüssel des Plans erneut und schreibt wie bisher Protokolleinträge, höchstens fünfmal je Start.
 5. **Datenerhalt:** Die Prüfung liest nur. Ein gesperrter Rechner wird nicht gesichert; das steht in der Oberfläche.
-6. **Wiederherstellung:** Formate und Schema bleiben in Teil 1 gleich.
+6. **Wiederherstellung:** Das Schema bleibt gleich. Teil 1 ändert kein Format, Teil 2 die Reservierung (Format 2, siehe oben).
 7. **Alternativen:** Alle Pläne gleichzeitig prüfen verworfen, weil die Prüfungen auf kleiner Hardware einander verlangsamen. Unbegrenzt wiederholen verworfen, weil ein Dauerfehler dann nie auffällt.
 8. **Restrisiken:** Bis ein später Schaden gefunden wird, haben die anderen Pläne schon gearbeitet. Jeder hat ein eigenes Repository, eine eigene Laufzeit und ein eigenes Ziel. Laufende Sicherungen brechen bei einem solchen Fund ab.
 
@@ -64,4 +68,6 @@ Der Knopf dafür ist ein eigenes Paket: [Abgebrochene Wiederherstellung im Web b
 
 - `internal/jobs`: langsamer neben schnellem Plan, Öffnen nach bestandener Wiederholung, Ende nach der letzten, Schaden beim Start und in einer Wiederholung, Ausführung ohne Ergebnis, Serverende, altes Verhalten ohne die Option, laufender Auftrag endet trotz späteren Fundes.
 - `internal/server`: Status und Texte, Vergabe, Repositoryzugang und Abschlussprüfung des langsamen Plans.
+- `internal/restoretarget`, `internal/restic`: Startkennung gleich, fehlend, fehlerhaft und verändert, alte Reservierung, halb geschriebene und fremde Einträge, fehlende oder ersetzte Zielbox, anderer Auftrag oder Versuch.
+- `internal/nativelab` mit restic 0.20.0: Neustart der Maschine sperrt nur den Plan, Serverabsturz sperrt alles, Abbruch vor dem Prozessstart sperrt nur den Plan. Die andere Startkennung ist dort in den Beleg geschrieben, die Maschine startet nicht neu.
 - Offen: Labor mit einem langsamen Plan, Teil 2 mit hartem Ausschalten und zweitem Rechner. Keine Betriebsfreigabe.

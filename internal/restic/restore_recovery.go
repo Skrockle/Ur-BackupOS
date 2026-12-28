@@ -73,7 +73,7 @@ func (a *Adapter) restoreEvidence(ctx context.Context, c state.Claim, startup *s
 	b := a.bindings[c.PolicyID]
 	journal := filepath.Join(a.config.RuntimeDirectory, "restore-target-"+c.ExecutionID)
 	start, err := loadRestoreStart(filepath.Join(journal, "start"))
-	if err != nil || start.Instance != a.manifest.Instance || start.JobID != c.ID || start.PolicyID != c.PolicyID || start.ExecutionID != c.ExecutionID || start.Attempt != c.Attempt || start.IntentDigest != objectDigest(request) || start.DestinationDigest != destination.Fingerprint() {
+	if err != nil || !start.belongs(a.manifest.Instance, c, request, destination) {
 		return proof, nil, ErrUncertain
 	}
 	if c.State != "running" && c.State != "reconciling" && c.State != "succeeded" {
@@ -186,7 +186,17 @@ func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]st
 		if ctx.Err() != nil || !entry.IsDir() || !randomID(execution) {
 			return nil, ErrUncertain
 		}
-		start, err := loadRestoreStart(filepath.Join(a.config.RuntimeDirectory, entry.Name(), "start"))
+		journal := filepath.Join(a.config.RuntimeDirectory, entry.Name())
+		if _, err := os.Lstat(filepath.Join(journal, "start")); os.IsNotExist(err) {
+			destination, unstarted := a.unstartedRestore(ctx, known, execution, journal)
+			if !unstarted {
+				return nil, ErrUncertain
+			}
+			observed[execution] = destination.ID()
+			fenced = true
+			continue
+		}
+		start, err := loadRestoreStart(filepath.Join(journal, "start"))
 		if err != nil {
 			return nil, err
 		}
@@ -255,27 +265,110 @@ func (a *Adapter) recoverRestoreTargets(ctx context.Context, known map[string]st
 	return accepted, nil
 }
 
-// endedRestorePrefix reports an active execution of this runtime whose process
-// has verifiably ended and whose check then stopped. Every record written so
-// far must be valid and bound to it, the box must be the reserved one, and
-// nothing else may lie in the journal. It is no result and permits no retry.
-// Without a receipt of the ended process, or with all records present and yet
-// no accepted evidence, the case is a contradiction, not a prefix.
-func (a *Adapter) endedRestorePrefix(ctx context.Context, c state.Claim) (restorebinding.Binding, bool) {
-	var none restorebinding.Binding
-	if c.State != "running" && c.State != "reconciling" {
-		return none, false
+// openRestore returns the request and destination of an active execution of
+// this runtime that has no result and no published native lock.
+func (a *Adapter) openRestore(ctx context.Context, c state.Claim) (state.RestoreRequest, restorebinding.Binding, bool) {
+	if c.State != "running" && c.State != "reconciling" || c.Reference != "" {
+		return state.RestoreRequest{}, restorebinding.Binding{}, false
 	}
 	request, destination, err := a.restoreDestination(ctx, c)
-	if err != nil || c.Reference != "" || !nativeLocksAbsent(a.bindings[c.PolicyID]) {
-		return none, false
+	return request, destination, err == nil && nativeLocksAbsent(a.bindings[c.PolicyID])
+}
+
+// endedRestorePrefix reports an active execution of this runtime whose process
+// has verifiably ended and that then stopped. Every record written so far must
+// be valid and bound to it, the box must be the reserved one, and nothing else
+// may lie in the journal. It is no result and permits no retry. The process
+// ended by its receipt or, without one, because the machine started again
+// since. All records present and yet no accepted evidence is a contradiction.
+func (a *Adapter) endedRestorePrefix(ctx context.Context, c state.Claim) (restorebinding.Binding, bool) {
+	request, destination, ok := a.openRestore(ctx, c)
+	if !ok {
+		return destination, false
 	}
 	journal := filepath.Join(a.config.RuntimeDirectory, "restore-target-"+c.ExecutionID)
 	start, err := loadRestoreStart(filepath.Join(journal, "start"))
-	if err != nil || start.Instance != a.manifest.Instance || start.JobID != c.ID || start.PolicyID != c.PolicyID || start.ExecutionID != c.ExecutionID || start.Attempt != c.Attempt || start.IntentDigest != objectDigest(request) || start.DestinationDigest != destination.Fingerprint() {
-		return none, false
+	if err != nil || !start.belongs(a.manifest.Instance, c, request, destination) {
+		return destination, false
 	}
-	return destination, endedRestoreJournal(journal, destination, start)
+	return destination, endedRestoreJournal(journal, destination, start) || interruptedRestoreJournal(journal, destination, start, restoretarget.CurrentBoot())
+}
+
+// unstartedRestore reports an active execution that the machine restart cut off
+// before its process began: the start record is written before every start.
+func (a *Adapter) unstartedRestore(ctx context.Context, known map[string]state.Claim, execution, journal string) (restorebinding.Binding, bool) {
+	for _, c := range known {
+		if c.ExecutionID != execution {
+			continue
+		}
+		request, destination, ok := a.openRestore(ctx, c)
+		return destination, ok && unstartedRestoreJournal(journal, destination, restoretarget.Request{JobID: c.ID, PolicyID: c.PolicyID, ExecutionID: c.ExecutionID, Attempt: c.Attempt, IntentDigest: objectDigest(request)}, restoretarget.CurrentBoot())
+	}
+	return restorebinding.Binding{}, false
+}
+
+func (r restoreStartRecord) belongs(instance string, c state.Claim, request state.RestoreRequest, destination restorebinding.Binding) bool {
+	return r.Instance == instance && r.JobID == c.ID && r.PolicyID == c.PolicyID && r.ExecutionID == c.ExecutionID && r.Attempt == c.Attempt && r.IntentDigest == objectDigest(request) && r.DestinationDigest == destination.Fingerprint()
+}
+
+func (r restoreStartRecord) target() restoretarget.Request {
+	return restoretarget.Request{JobID: r.JobID, PolicyID: r.PolicyID, ExecutionID: r.ExecutionID, Attempt: r.Attempt, IntentDigest: r.IntentDigest}
+}
+
+// interruptedRestoreJournal accepts a start without a process receipt only when
+// the machine has started again since. A server that died alone proves nothing
+// about its worker, and an older reservation does not say when it was made.
+func interruptedRestoreJournal(journal string, destination restorebinding.Binding, start restoreStartRecord, boot string) bool {
+	if !validRestoreStart(start) || !journalHolds(journal, "ready", "start") {
+		return false
+	}
+	box, err := restoretarget.Open(journal, destination, start.target())
+	if err != nil {
+		return false
+	}
+	defer box.Close()
+	return box.RestartedSince(boot) && restoreBoxStarted(box, start)
+}
+
+func unstartedRestoreJournal(journal string, destination restorebinding.Binding, r restoretarget.Request, boot string) bool {
+	if !journalHolds(journal, "ready") {
+		return false
+	}
+	box, err := restoretarget.Open(journal, destination, r)
+	if err != nil {
+		return false
+	}
+	defer box.Close()
+	root, err := box.Root()
+	if err != nil || !box.RestartedSince(boot) {
+		return false
+	}
+	directory, err := root.Open(".")
+	if err != nil {
+		return false
+	}
+	defer directory.Close()
+	entries, err := directory.ReadDir(1)
+	return len(entries) == 0 && errors.Is(err, io.EOF)
+}
+
+// journalHolds reports whether exactly the reservation and these bundles lie
+// in the journal.
+func journalHolds(journal string, bundles ...string) bool {
+	expected := map[string]bool{".complete": false, "reservation.json": false}
+	for _, name := range bundles {
+		expected[name] = true
+	}
+	entries, err := boundedEntries(journal, len(expected))
+	if err != nil || len(entries) != len(expected) {
+		return false
+	}
+	for _, entry := range entries {
+		if directory, ok := expected[entry.Name()]; !ok || directory != entry.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 func endedRestoreJournal(journal string, destination restorebinding.Binding, start restoreStartRecord) bool {
@@ -321,7 +414,7 @@ func endedRestoreJournal(journal string, destination restorebinding.Binding, sta
 			return false
 		}
 	}
-	box, err := restoretarget.Open(journal, destination, restoretarget.Request{JobID: start.JobID, PolicyID: start.PolicyID, ExecutionID: start.ExecutionID, Attempt: start.Attempt, IntentDigest: start.IntentDigest})
+	box, err := restoretarget.Open(journal, destination, start.target())
 	if err != nil {
 		return false
 	}

@@ -30,7 +30,21 @@ type reservation struct {
 	Format            int     `json:"format"`
 	Request           Request `json:"request"`
 	DestinationDigest string  `json:"destination_digest"`
+	// BootID names the start of the machine the box was reserved in (format 2).
+	BootID string `json:"boot_id,omitempty"`
 }
+
+func reserve(r Request, b restorebinding.Binding, boot string) reservation {
+	if boot == "" {
+		return reservation{1, r, b.Fingerprint(), ""}
+	}
+	return reservation{2, r, b.Fingerprint(), boot}
+}
+
+func (r reservation) valid(q Request, b restorebinding.Binding) bool {
+	return r.Request == q && r.DestinationDigest == b.Fingerprint() && (r.Format == 1 && r.BootID == "" || r.Format == 2 && validBoot(r.BootID))
+}
+
 type ready struct {
 	Format            int    `json:"format"`
 	ReservationDigest string `json:"reservation_digest"`
@@ -121,9 +135,9 @@ func syncRoot(root *os.Root) error {
 // Prepare durably reserves before mkdir-exclusively creating a new empty box.
 // On every failure existing bytes are retained. No retry/resume is implied.
 func Prepare(journal string, b restorebinding.Binding, r Request) (*Box, error) {
-	return prepare(journal, b, r, syncRoot)
+	return prepare(journal, b, r, CurrentBoot(), syncRoot)
 }
-func prepare(journal string, b restorebinding.Binding, r Request, flush func(*os.Root) error) (box *Box, err error) {
+func prepare(journal string, b restorebinding.Binding, r Request, boot string, flush func(*os.Root) error) (box *Box, err error) {
 	if !valid(r, b) {
 		return nil, ErrTarget
 	}
@@ -139,7 +153,7 @@ func prepare(journal string, b restorebinding.Binding, r Request, flush func(*os
 	if checkJournal(journal, parent) != nil {
 		return nil, ErrTarget
 	}
-	reservation := reservation{1, r, b.Fingerprint()}
+	reservation := reserve(r, b, boot)
 	if encodeBundle(journal, "restore-target-reservation-v1", "reservation.json", reservation) != nil {
 		return nil, ErrTarget
 	}
@@ -198,7 +212,7 @@ func Open(journal string, b restorebinding.Binding, r Request) (box *Box, err er
 		return nil, ErrTarget
 	}
 	var record reservation
-	if strictjson.Decode(files["reservation.json"], &record) != nil || record != (reservation{1, r, b.Fingerprint()}) {
+	if strictjson.Decode(files["reservation.json"], &record) != nil || !record.valid(r, b) {
 		return nil, ErrTarget
 	}
 	files, err = privatefs.ReadBoundedBundle(filepath.Join(journal, "ready"), "restore-target-ready-v1", []string{"ready.json"}, 4096)
@@ -319,6 +333,13 @@ func (b *Box) Identity() string {
 		return ""
 	}
 	return b.ready.RootIdentity
+}
+
+// RestartedSince reports that the machine has started again after the box was
+// reserved, so that no process which ever got the box is alive. boot is the
+// current start. A box without a recorded start is never reported.
+func (b *Box) RestartedSince(boot string) bool {
+	return b != nil && b.reserved.Format == 2 && validBoot(boot) && b.reserved.BootID != boot
 }
 
 // Root is for trusted inspection; never hand the parent root to a worker.

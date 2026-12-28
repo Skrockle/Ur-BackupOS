@@ -172,7 +172,7 @@ func TestTakeFreshIsSingleUseEvenWithConcurrentCallers(t *testing.T) {
 }
 func TestFlushFailureRetainsReservationAndBox(t *testing.T) {
 	journal, parent, b, r := fixture(t)
-	if box, err := prepare(journal, b, r, func(*os.Root) error { return errors.New("synthetic flush failure") }); err == nil {
+	if box, err := prepare(journal, b, r, CurrentBoot(), func(*os.Root) error { return errors.New("synthetic flush failure") }); err == nil {
 		box.Close()
 		t.Fatal("failed flush published target")
 	}
@@ -249,7 +249,7 @@ func TestTargetCrashHelper(t *testing.T) {
 	if err != nil {
 		os.Exit(93)
 	}
-	_, _ = prepare(journal, binding, r, func(*os.Root) error { os.Exit(0); return nil })
+	_, _ = prepare(journal, binding, r, CurrentBoot(), func(*os.Root) error { os.Exit(0); return nil })
 	os.Exit(94)
 }
 func TestProcessLossAfterMkdirRetainsBlockedReservation(t *testing.T) {
