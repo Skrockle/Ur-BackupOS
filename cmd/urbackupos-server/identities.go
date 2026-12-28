@@ -83,7 +83,11 @@ func runIdentity(ctx context.Context, args []string, out io.Writer) (result erro
 		if err != nil {
 			return errors.New("invalid public certificate file")
 		}
-		cert, err := access.VerifyClientPEM(pem, roots, time.Now())
+		verify := access.VerifyClientPEM
+		if request.Role == access.Agent {
+			verify = access.VerifyAgentPEM
+		}
+		cert, err := verify(pem, roots, time.Now())
 		if err != nil {
 			return err
 		}

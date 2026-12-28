@@ -4,6 +4,7 @@
 
 - 7. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Unabhängige Sicherheitsabnahme bleibt Folgegate.
 - Status: vorläufig entschieden. Stufe 4 des [Zertifikats- und Anmeldeplans](2026-12-06-certificates-and-login.md), baut auf der [Zwischen-CA](2026-12-06-intermediate-ca.md) auf. Betroffen: `internal/server`, `internal/agentclient`, `internal/state`, `urbackupos-agent`.
+- Nachtrag 27. Dezember 2026: Die Laufzeit für Rechner beträgt jetzt 30 Tage, siehe [Entscheidung](2026-12-27-agent-certificate-lifetime.md). Laufzeiten, Erneuerungszeitpunkt und die Punkte 6 bis 8 unten gelten nur noch für ältere Agenten.
 - Problem: Agentenzertifikate gelten höchstens 24 Stunden (Laborlauf: 12 Stunden) und mussten von Hand neu ausgestellt werden; der Agent fiel danach aus.
 - Bisher: zweistufige Rotation über `/api/v1/identities/rotate` (mit einem schon vorhandenen Zertifikat) und `/api/v1/identities/enroll`. Sie bleibt der einzige Weg, einen Fingerabdruck im Zustand zu wechseln.
 

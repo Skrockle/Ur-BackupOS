@@ -546,10 +546,10 @@ func (o *computerSetupOwner) invite(ctx context.Context, caller state.VaultCalle
 	if err != nil {
 		return nil, "", err
 	}
-	if chain, err = o.issuer.IssueClient(key, pki.MaxLeafLifetime, now); err != nil {
+	if chain, err = o.issuer.IssueAgent(key, now); err != nil {
 		return nil, "", err
 	}
-	cert, err := access.VerifyClientPEM(chain, o.roots, now)
+	cert, err := access.VerifyAgentPEM(chain, o.roots, now)
 	if err != nil {
 		return nil, "", errors.New("issued certificate rejected")
 	}

@@ -281,6 +281,19 @@ func (g *Gateway) ServeAgent(w http.ResponseWriter, r *http.Request, principal a
 	defer cancel()
 	stop := context.AfterFunc(g.ctx, cancel)
 	defer stop()
+	// Ending the context does not wake a read from the computer. The deadline
+	// does, so a revoked computer cannot finish the object it is sending.
+	ended := make(chan struct{})
+	unwatch := context.AfterFunc(ctx, func() {
+		defer close(ended)
+		_ = controller.SetReadDeadline(time.Now())
+		_ = controller.SetWriteDeadline(time.Now())
+	})
+	defer func() {
+		if !unwatch() {
+			<-ended
+		}
+	}()
 	r = r.Clone(ctx)
 	r.Body = http.MaxBytesReader(w, r.Body, MaxObjectBytes)
 	if g.backends != nil {

@@ -39,8 +39,12 @@ func (c *Client) NotAfter() time.Time {
 
 func (c *Client) nextFile() string { return c.config.CertificateFile + ".next" }
 
-// Renew renews the client certificate once two thirds of its lifetime have
-// passed (#105, stage 4). The key stays the same: the agent sends the CSR of
+// renewEvery keeps the time a computer may stay switched off close to the whole
+// lifetime of its certificate.
+const renewEvery = 24 * time.Hour
+
+// Renew renews the client certificate every day, a short one once two thirds
+// of its lifetime have passed (#105, stage 4). The key stays the same: the agent sends the CSR of
 // its own request bundle, the server signs a new leaf with the appliance
 // intermediate and prepares the rotation. The new chain is written to
 // "<certificate>.next" before it is enrolled; only after a successful
@@ -71,17 +75,24 @@ func (c *Client) Renew(ctx context.Context, now time.Time) (RenewState, error) {
 		return "", ErrTransport
 	}
 	lifetime := live.Leaf.NotAfter.Sub(live.Leaf.NotBefore)
-	if now.Before(live.Leaf.NotBefore.Add(lifetime * 2 / 3)) {
+	if now.Before(live.Leaf.NotBefore.Add(min(lifetime*2/3, renewEvery))) {
 		return RenewNotDue, nil
 	}
 	files, err := privatefs.ReadBundle(c.config.RequestDirectory, "client-request-v1", []string{"request.pem", "client-key.age"})
 	if err != nil {
 		return "", ErrTransport
 	}
-	body, _ := json.Marshal(struct {
-		CSR string `json:"csr_pem"`
-	}{string(files["request.pem"])})
+	type request struct {
+		CSR  string `json:"csr_pem"`
+		Long bool   `json:"long,omitempty"`
+	}
+	body, _ := json.Marshal(request{string(files["request.pem"]), true})
 	data, err := c.exchange(ctx, "/api/v1/agent/renew", body, http.StatusOK, 16<<10)
+	if err != nil {
+		// A server from before the long certificates refuses the new field.
+		body, _ = json.Marshal(request{CSR: string(files["request.pem"])})
+		data, err = c.exchange(ctx, "/api/v1/agent/renew", body, http.StatusOK, 16<<10)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -113,7 +124,7 @@ func (c *Client) Renew(ctx context.Context, now time.Time) (RenewState, error) {
 // certificateFor verifies a returned chain against the client roots and the
 // live key, and returns it as a TLS identity with the same private key.
 func (c *Client) certificateFor(chain []byte, live *tls.Certificate, now time.Time) (*tls.Certificate, error) {
-	verified, err := access.VerifyClientPEM(chain, c.clientRoots, now)
+	verified, err := access.VerifyAgentPEM(chain, c.clientRoots, now)
 	if err != nil || !verified.Valid(now) {
 		return nil, ErrTransport
 	}

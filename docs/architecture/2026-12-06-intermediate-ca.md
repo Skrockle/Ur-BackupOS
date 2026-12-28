@@ -18,7 +18,7 @@
 - `pki-intermediate-issue --audit-dir A --authority ROOT --identity ID --request CSR --out D` (offline): Zwischen-CA mit pathlen 0, nur `KeyCertSign`, EKU ausschließlich `clientAuth`, höchstens ein Jahr und nie länger als die Wurzel. Namen und Erweiterungen der CSR werden nicht übernommen.
 - Beide Offline-Schritte laufen über den vorhandenen auditierten Ausstellerweg (`pki.ca-*`/`pki.issue-*` mit dem Zertifikatsdigest).
 - Server: `client_issuer` (`request_dir`, `identity_file`, `certificate_file`) verlangt verwaltete Identitäten. Beim Start prüft der Server Profil, Laufzeit, Kette genau bis zu einer Wurzel aus `client_ca_file` (Profil `client-root-v1`) und dass der entschlüsselte Schlüssel zum Zertifikat gehört. Jeder Fehler verhindert den Start.
-- `Intermediate.IssueClient` signiert nur clientAuth-Blätter für einen bereits geprüften öffentlichen Schlüssel, höchstens 24 Stunden (Identitätsvertrag), nie über das Ende der Zwischen-CA hinaus; das Blatt wird mit der Zwischen-CA als Kette ausgegeben. Die Identitätsentscheidung bleibt beim Aufrufer (Stufe 4).
+- `Intermediate.IssueClient` signiert nur clientAuth-Blätter für einen bereits geprüften öffentlichen Schlüssel, höchstens 24 Stunden (Identitätsvertrag; für Rechner stellt `IssueAgent` seit dem [27. Dezember](2026-12-27-agent-certificate-lifetime.md) 30 Tage aus), nie über das Ende der Zwischen-CA hinaus; das Blatt wird mit der Zwischen-CA als Kette ausgegeben. Die Identitätsentscheidung bleibt beim Aufrufer (Stufe 4).
 - Das bisherige einstufige Profil bleibt unverändert gültig; der alte Aussteller lehnt das neue Wurzelbündel ab.
 
 ## Verpflichtende Sicherheitsbewertung
@@ -32,7 +32,7 @@
 7. Gegenmaßnahmen und Alternativen: Namensbeschränkungen sind für Clientblätter ohne Namen wirkungslos und wurden nicht verwendet.
 8. Restrisiken:
    - Es gibt keinen CRL-/OCSP-Widerruf der Zwischen-CA. Bis zum Austausch begrenzt nur die Zustandsbindung den Schaden; ein Austausch verlangt das Entfernen der Wurzel oder eine neue Wurzel.
-   - Die 24-Stunden-Grenze bedeutet: Ein Agent, der länger offline war, braucht eine neue Einladung (Stufe 4 entscheidet über eine längere Laufzeit).
+   - Ein Agent, der länger als 30 Tage aus war, braucht eine neue Einladung.
 
 ## Nachweis und Freigabe
 

@@ -707,7 +707,8 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			// Object transfers run on the gateway's own budget. Holding a common
 			// slot here would let one backup starve the heartbeats of all.
 			release()
-			repositories.ServeAgent(w, r, principal)
+			fp, _ := verifyPeer(r.TLS)
+			serveRepository(w, r, persistent, repositories, principal, fp, principals[fp].ID != "")
 			return
 		}
 		if r.Method != http.MethodGet {
