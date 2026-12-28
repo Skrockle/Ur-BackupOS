@@ -267,6 +267,9 @@ func (s *Store) applyAccountChange(ctx context.Context, tx *sql.Tx, actor string
 		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO console_onetime VALUES(?)", target.ID); err != nil {
 			return err
 		}
+		if err := dropRecovery(ctx, tx, target.ID); err != nil {
+			return err
+		}
 		if err := endSessions(ctx, tx, target.ID, now); err != nil {
 			return err
 		}
@@ -280,6 +283,9 @@ func (s *Store) applyAccountChange(ctx context.Context, tx *sql.Tx, actor string
 		_, err := tx.ExecContext(ctx, "UPDATE console_accounts SET failures=0,locked_until=0 WHERE identity_id=?", target.ID)
 		return err
 	case AccountRemove:
+		if err := dropRecovery(ctx, tx, target.ID); err != nil {
+			return err
+		}
 		return s.revokeIdentityTx(ctx, tx, target.ID, actor, now)
 	}
 	return errIdentity

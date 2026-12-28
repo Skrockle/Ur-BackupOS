@@ -384,6 +384,11 @@ func RestoreVaultRecovery(ctx context.Context, bundle, identityFile, stateOut, k
 			return errVaultRecovery
 		}
 	}
+	if manifest.Schema <= 26 {
+		if err = migrateRecoveryMailTx(ctx, tx); err != nil {
+			return errVaultRecovery
+		}
+	}
 	// A recovered state had its administrators; it never offers the setup.
 	if _, err = tx.ExecContext(ctx, "DELETE FROM appliance_setup"); err != nil {
 		return errVaultRecovery

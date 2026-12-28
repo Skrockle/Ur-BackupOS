@@ -549,6 +549,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			browser.search.hand, browser.search.idle = browser.searchHand, browser.searchIdle
 			browser.search.have = func() int64 { return packageHere(updates.look(time.Now().UTC())) }
+			browser.search.misfit = func() int64 { return packageMisfit(updates.look(time.Now().UTC())) }
 		}
 		if cfg.NotifyDir != "" {
 			if cfg.AgentPlans == nil {
@@ -956,7 +957,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			return &fallback, nil
 		}, ClientAuth: tls.NoClientCert, NextProtos: []string{"http/1.1"}, SessionTicketsDisabled: true}
-		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
+		// A person waits up to 30 seconds for the next app code: a connection that
+		// is closed just then loses the form.
+		web = &http.Server{Addr: cfg.WebListen, Handler: webHandler, TLSConfig: webTLS, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}
 	}
 	return &Server{followAddress: cfg.NetworkSpoolDir != "", acme: acmeManager, issuer: issuer, web: web, browser: browser, jobs: jobService, completion: completion, dispatch: dispatch, plans: plans, receiver: receiver, repositories: repositories, objects: objects, http: &http.Server{Addr: cfg.Listen, Handler: handler, TLSConfig: tlsConfig, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10, ErrorLog: log.New(io.Discard, "", 0)}, state: persistent, witness: witnessClient, recoveryAdmin: recoveryAdmin, jobMetrics: metricState}, nil
 }

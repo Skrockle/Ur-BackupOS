@@ -87,11 +87,11 @@ func (g *gitea) publish(t *testing.T, name string, version int64, data string, d
 		t.Fatal(err)
 	}
 	list, _ := l.Encode()
-	g.files["v"+name+"/"+sysupdate.PartListName(name)] = string(list)
+	g.files["v"+name+"/"+sysupdate.PartListName(name, "")] = string(list)
 	for n, b := range parts {
 		g.files["v"+name+"/"+n] = b.String()
 	}
-	g.releases = append(g.releases, map[string]any{"tag_name": "v" + name, "draft": draft, "prerelease": preview, "unknown": 1, "assets": []map[string]any{{"name": "notes.txt"}, {"name": sysupdate.PartListName(name), "browser_download_url": "https://foreign.example/x"}}})
+	g.releases = append(g.releases, map[string]any{"tag_name": "v" + name, "draft": draft, "prerelease": preview, "unknown": 1, "assets": []map[string]any{{"name": "notes.txt"}, {"name": sysupdate.PartListName(name, ""), "browser_download_url": "https://foreign.example/x"}}})
 }
 
 type nopCloser struct{ io.Writer }
@@ -113,7 +113,7 @@ func TestLatestAndFetch(t *testing.T) {
 	s := httptest.NewServer(g)
 	defer s.Close()
 	c := open(t, s, false)
-	if _, ok, err := c.Latest(t.Context()); ok || err != nil {
+	if _, ok, err := c.Latest(t.Context(), ""); ok || err != nil {
 		t.Fatal("no release", ok, err)
 	}
 	g.publish(t, "0.9.2", 2, "old", false, false)
@@ -121,7 +121,7 @@ func TestLatestAndFetch(t *testing.T) {
 	g.publish(t, "0.11.0", 4, "preview", false, true)
 	g.publish(t, "0.12.0", 5, "draft", true, false)
 	g.releases = append(g.releases, map[string]any{"tag_name": "dev-99-abc"}, map[string]any{"tag_name": "v9.9.9"}, map[string]any{"tag_name": "v../x"})
-	o, ok, err := c.Latest(t.Context())
+	o, ok, err := c.Latest(t.Context(), "")
 	if err != nil || !ok || o.List.Name != "0.10.0" || o.List.Version != 3 || len(o.List.Parts) != 3 {
 		t.Fatal(o, ok, err)
 	}
@@ -134,6 +134,18 @@ func TestLatestAndFetch(t *testing.T) {
 	if all.String() != "abcdefgh" {
 		t.Fatal(all.String())
 	}
+	g.releases[1]["assets"] = append(g.releases[1]["assets"].([]map[string]any), map[string]any{"name": sysupdate.PartListName("0.10.0", "0.9.2")})
+	if _, _, err = c.Latest(t.Context(), "0.9.2"); !errors.Is(err, ErrAnswer) {
+		t.Fatal("small package without its list", err)
+	}
+	complete := g.files["v0.10.0/"+sysupdate.PartListName("0.10.0", "")]
+	g.files["v0.10.0/"+sysupdate.PartListName("0.10.0", "0.9.2")] = complete
+	if _, _, err = c.Latest(t.Context(), "0.9.2"); !errors.Is(err, ErrAnswer) {
+		t.Fatal("complete list under the small name", err)
+	}
+	if o, _, err = c.Latest(t.Context(), "0.9.1"); err != nil || o.List.Base != "" {
+		t.Fatal(o, err)
+	}
 	second := "v0.10.0/" + o.List.Parts[1].Name
 	for _, other := range []string{"deX", "de", "defg", strings.Repeat("d", 1000)} {
 		g.files[second] = other
@@ -145,8 +157,8 @@ func TestLatestAndFetch(t *testing.T) {
 	if err = c.Fetch(t.Context(), o, 1, io.Discard); !errors.Is(err, ErrAnswer) {
 		t.Fatal(err)
 	}
-	g.files["v0.10.0/"+sysupdate.PartListName("0.10.0")] = `{"format":1}`
-	if _, ok, err = c.Latest(t.Context()); ok || !errors.Is(err, ErrAnswer) {
+	g.files["v0.10.0/"+sysupdate.PartListName("0.10.0", "")] = `{"format":1}`
+	if _, ok, err = c.Latest(t.Context(), ""); ok || !errors.Is(err, ErrAnswer) {
 		t.Fatal(ok, err)
 	}
 	full := errors.New("no space")
@@ -164,11 +176,11 @@ func TestRefusals(t *testing.T) {
 	g.publish(t, "0.9.2", 2, "abc", false, false)
 	s := httptest.NewTLSServer(g)
 	defer s.Close()
-	if _, _, err := open(t, s, false).Latest(t.Context()); !errors.Is(err, ErrTLS) {
+	if _, _, err := open(t, s, false).Latest(t.Context(), ""); !errors.Is(err, ErrTLS) {
 		t.Fatal("unknown certificate", err)
 	}
 	c := open(t, s, true)
-	o, ok, err := c.Latest(t.Context())
+	o, ok, err := c.Latest(t.Context(), "")
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
@@ -186,21 +198,21 @@ func TestRefusals(t *testing.T) {
 	defer other.Close()
 	for _, to := range []string{other.URL, strings.Replace(s.URL, "https", "http", 1), "https://foreign.example/"} {
 		g.redirect = to
-		if _, _, err = c.Latest(t.Context()); !errors.Is(err, ErrAnswer) || reached {
+		if _, _, err = c.Latest(t.Context(), ""); !errors.Is(err, ErrAnswer) || reached {
 			t.Fatal("followed", to, err)
 		}
 	}
 	g.redirect = "/loop"
-	if _, _, err = c.Latest(t.Context()); !errors.Is(err, ErrAnswer) {
+	if _, _, err = c.Latest(t.Context(), ""); !errors.Is(err, ErrAnswer) {
 		t.Fatal(err)
 	}
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err = c.Latest(ended); !errors.Is(err, ErrConnect) {
+	if _, _, err = c.Latest(ended, ""); !errors.Is(err, ErrConnect) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if _, _, err = c.Latest(t.Context()); !errors.Is(err, ErrConnect) {
+	if _, _, err = c.Latest(t.Context(), ""); !errors.Is(err, ErrConnect) {
 		t.Fatal(err)
 	}
 }

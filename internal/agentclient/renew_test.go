@@ -155,7 +155,8 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	must(os.WriteFile(serverCA, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: front.Certificate().Raw}), 0o600))
 	clientCA := filepath.Join(base, "client-ca.pem")
 	must(os.WriteFile(clientCA, rootPEM, 0o600))
-	client, e := New(Config{ControllerURL: front.URL, ServerCAFile: serverCA, ClientCAFile: clientCA, RequestDirectory: request, IdentityFile: filepath.Join(agent, "identity.txt"), CertificateFile: certFile, Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}})
+	cfg := Config{ControllerURL: front.URL, ServerCAFile: serverCA, ClientCAFile: clientCA, RequestDirectory: request, IdentityFile: filepath.Join(agent, "identity.txt"), CertificateFile: certFile, Binding: agentwire.Binding{SourceID: "source", RepositoryID: "repo", PolicyIDs: []string{"daily"}}}
+	client, e := New(cfg)
 	must(e)
 	defer client.Close()
 	ctx := context.Background()
@@ -221,6 +222,13 @@ func TestRenewRotatesCertificateAndRecoversLostEnrollment(t *testing.T) {
 	}
 	if state, err := client.Renew(ctx, time.Now().Add(25*time.Hour)); err != nil || state != RenewDone {
 		t.Fatal("daily renewal", state, err)
+	}
+	// The agent restarts with the certificate it renewed.
+	restarted, e := New(cfg)
+	must(e)
+	defer restarted.Close()
+	if _, err := restarted.Poll(ctx); err != nil {
+		t.Fatal("client unusable after a restart", err)
 	}
 	// A stale ".next" the server does not accept is removed.
 	must(os.WriteFile(certFile+".next", oldChain, 0o600))

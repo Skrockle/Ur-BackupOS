@@ -184,6 +184,9 @@ func (s *Store) ResetConsoleAccount(ctx context.Context, id, password string, no
 		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO console_onetime VALUES(?)", id); err != nil {
 			return err
 		}
+		if err := dropRecovery(ctx, tx, id); err != nil {
+			return err
+		}
 		return addIdentityEvent(ctx, tx, "local-admin", id, "credential.rotated", now, false)
 	})
 }

@@ -24,7 +24,7 @@ const (
 	MaxPartList = 64 << 10
 )
 
-var partNamePattern = regexp.MustCompile(`^ur-backupos-[0-9.]{3,14}\.ubos\.[0-9]{2}$`)
+var partNamePattern = regexp.MustCompile(`^ur-backupos-[0-9.]{3,14}(-from-[0-9.]{3,14})?\.ubos\.[0-9]{2}$`)
 
 type Part struct {
 	Name   string `json:"name"`
@@ -36,14 +36,26 @@ type PartList struct {
 	Format  int    `json:"format"`
 	Version int64  `json:"version"`
 	Name    string `json:"name"`
-	Bytes   int64  `json:"bytes"`
-	Parts   []Part `json:"parts"`
+	// Base is the version that a small package builds on.
+	Base  string `json:"base,omitempty"`
+	Bytes int64  `json:"bytes"`
+	Parts []Part `json:"parts"`
 }
 
-// PartListName is the file that names the parts of a release.
-func PartListName(name string) string { return "ur-backupos-" + name + ".parts.json" }
+// PartListName is the file that names the parts of a release; with a base that
+// of its small package for systems with this version.
+func PartListName(name, base string) string { return "ur-backupos-" + stem(name, base) + ".parts.json" }
 
-func partName(name string, i int) string { return fmt.Sprintf("ur-backupos-%s.ubos.%02d", name, i+1) }
+func stem(name, base string) string {
+	if base == "" {
+		return name
+	}
+	return name + "-from-" + base
+}
+
+func (l PartList) partName(i int) string {
+	return fmt.Sprintf("ur-backupos-%s.ubos.%02d", stem(l.Name, l.Base), i+1)
+}
 
 // ParsePartList accepts nothing that a release of this program would not have.
 func ParsePartList(data []byte) (PartList, error) {
@@ -55,12 +67,12 @@ func ParsePartList(data []byte) (PartList, error) {
 }
 
 func (l PartList) valid() bool {
-	if l.Format != 1 || l.Version < 1 || !namePattern.MatchString(l.Name) || l.Bytes < 1 || l.Bytes > MaxPackage || len(l.Parts) < 1 || len(l.Parts) > maxParts {
+	if l.Format != 1 || l.Version < 1 || !namePattern.MatchString(l.Name) || l.Base != "" && (!namePattern.MatchString(l.Base) || l.Base == l.Name) || l.Bytes < 1 || l.Bytes > MaxPackage || len(l.Parts) < 1 || len(l.Parts) > maxParts {
 		return false
 	}
 	var sum int64
 	for i, p := range l.Parts {
-		if p.Name != partName(l.Name, i) || !partNamePattern.MatchString(p.Name) || !validDigest(p.SHA256) || p.Bytes < 1 || p.Bytes > MaxPackage {
+		if p.Name != l.partName(i) || !partNamePattern.MatchString(p.Name) || !validDigest(p.SHA256) || p.Bytes < 1 || p.Bytes > MaxPackage {
 			return false
 		}
 		sum += p.Bytes
@@ -72,6 +84,9 @@ func (l PartList) valid() bool {
 // create opens the file of one part.
 func Split(r io.Reader, release Release, size int64, create func(name string) (io.WriteCloser, error)) (PartList, error) {
 	l := PartList{Format: 1, Version: release.Version, Name: release.Name}
+	if release.Base != nil {
+		l.Base = release.Base.Name
+	}
 	if size < 1 {
 		return l, errParameters
 	}
@@ -81,7 +96,7 @@ func Split(r io.Reader, release Release, size int64, create func(name string) (i
 		if i == maxParts {
 			return l, errors.New("the package needs too many parts")
 		}
-		w, err := create(partName(l.Name, i))
+		w, err := create(l.partName(i))
 		if err != nil {
 			return l, err
 		}
@@ -90,7 +105,7 @@ func Split(r io.Reader, release Release, size int64, create func(name string) (i
 		if err = errors.Join(err, w.Close()); err != nil {
 			return l, err
 		}
-		l.Parts = append(l.Parts, Part{Name: partName(l.Name, i), Bytes: written, SHA256: hex.EncodeToString(sum.Sum(nil))})
+		l.Parts = append(l.Parts, Part{Name: l.partName(i), Bytes: written, SHA256: hex.EncodeToString(sum.Sum(nil))})
 		l.Bytes += written
 		if n, err = io.ReadFull(r, next); err != nil && err != io.EOF {
 			return l, err

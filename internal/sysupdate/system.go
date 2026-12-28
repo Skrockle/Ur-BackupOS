@@ -107,7 +107,7 @@ func EnginesInUse(plans string) ([]string, error) {
 
 // Installed adds the state schema, which only the running program knows.
 func (s System) Installed(stateSchema int) Installed {
-	return Installed{Version: s.Version, StateSchema: stateSchema, Restic: s.Restic, RustFS: s.RustFS}
+	return Installed{Version: s.Version, Commit: s.Commit, StateSchema: stateSchema, Restic: s.Restic, RustFS: s.RustFS}
 }
 
 // Release describes the packed slot of this system.

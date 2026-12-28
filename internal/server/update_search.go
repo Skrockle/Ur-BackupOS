@@ -59,6 +59,8 @@ type searchState struct {
 	Done int                 `json:"done,omitempty"` // complete parts in the download file
 	// Handed is the version that the helper got; it is not fetched twice.
 	Handed int64 `json:"handed,omitempty"`
+	// Whole names the installed version whose files no small package fits.
+	Whole string `json:"whole,omitempty"`
 }
 
 // updateSearch looks for versions and fetches them for the same check that an
@@ -69,7 +71,9 @@ type updateSearch struct {
 	hand func(context.Context) error // asks the helper to check the package
 	idle func() bool                 // no other update step is going on
 	have func() int64                // version of the package that is ready here
-	now  func() time.Time
+	// misfit is the version whose small package does not fit this system.
+	misfit func() int64
+	now    func() time.Time
 
 	wake chan bool // true: somebody asked for the download as well
 
@@ -216,8 +220,17 @@ func (s *updateSearch) round(ctx context.Context, asked, download bool) error {
 			return err
 		}
 	}
+	small := st.List != nil && st.List.Base != "" && s.misfit() == st.List.Version
+	if small {
+		// The complete package takes its place, without waiting a day.
+		st.Whole, st.Tag, st.List, st.Done, st.Handed = s.h.system.Name, "", nil, 0, 0
+		if err := s.save(st); err != nil {
+			s.mu.Unlock()
+			return err
+		}
+	}
 	s.mu.Unlock()
-	due := !set.NoSearch && !s.now().Before(st.Next)
+	due := small || !set.NoSearch && !s.now().Before(st.Next)
 	if !asked && !due && (st.Reason != "" || st.List == nil) {
 		return nil
 	}
@@ -262,6 +275,12 @@ func (s *updateSearch) settle(source updatesource.Source, err error, count func(
 }
 
 func (s *updateSearch) search(ctx context.Context, set searchSettings) error {
+	s.mu.Lock()
+	have := s.h.system.Name
+	if s.state().Whole == have {
+		have = ""
+	}
+	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 	s.begin("search", cancel)
@@ -270,7 +289,7 @@ func (s *updateSearch) search(ctx context.Context, set searchSettings) error {
 	client, err := updatesource.Open(set.Source)
 	if err == nil {
 		defer client.Close()
-		offer, found, err = client.Latest(ctx)
+		offer, found, err = client.Latest(ctx, have)
 	}
 	return s.settle(set.Source, err, func(st *searchState) *int { return &st.Failed }, func(st *searchState) {
 		st.At = s.now()
@@ -450,6 +469,15 @@ func (s *updateSearch) handOver(ctx context.Context) error {
 // packageHere is the version of a checked package, or 0.
 func packageHere(st sysupdate.Status) int64 {
 	if next := updateNext(st); st.Release != nil && (next == sysupdate.ActionPrepare || next == sysupdate.ActionStart) {
+		return st.Release.Version
+	}
+	return 0
+}
+
+// packageMisfit is the version of a small package that was refused because the
+// files of this system differ, or 0.
+func packageMisfit(st sysupdate.Status) int64 {
+	if st.State == sysupdate.Failed && st.Reason == "base" && st.Release != nil {
 		return st.Release.Version
 	}
 	return 0

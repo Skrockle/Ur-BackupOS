@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"ur-backupos/internal/slotdisk"
+	"ur-backupos/internal/slotimage"
 	"ur-backupos/internal/slotswitch"
 	"ur-backupos/internal/state"
 	"ur-backupos/internal/sysupdate"
@@ -35,6 +36,8 @@ type lab struct {
 	boot                      int
 	manifest                  []byte
 	written, sick, rebootFail bool
+	small                     bool  // how the slot was written
+	base                      error // what a small package finds in the running slot
 	calls                     []string
 	trust                     sysupdate.Trust
 }
@@ -60,13 +63,17 @@ func (l *lab) Inactive(s slotswitch.Slot) (slotdisk.Slot, error) {
 	}
 	return slotdisk.Slot{Name: s}, nil
 }
-func (l *lab) Write(_ context.Context, _ slotdisk.Slot, r io.Reader, digest string, _ int64) ([]byte, error) {
-	l.written = true
+func (l *lab) Write(_ context.Context, _ slotdisk.Slot, r io.Reader, digest string, _ int64, small bool) ([]byte, error) {
+	l.written, l.small = true, small
 	data, err := io.ReadAll(r)
 	if err == nil && sum(data) != digest {
 		err = errors.New("wrong slot")
 	}
 	return data, err
+}
+func (l *lab) CheckBase(_ context.Context, r io.Reader, _ string) error {
+	_, err := io.ReadFull(r, make([]byte, 3))
+	return errors.Join(err, l.base)
 }
 func (l *lab) Verify(_ context.Context, _ slotdisk.Slot, manifest []byte) error {
 	if !bytes.Equal(manifest, l.manifest) {
@@ -306,6 +313,51 @@ func TestRefusalsKeepTheOtherSlot(t *testing.T) {
 	}
 }
 
+func TestSmallPackage(t *testing.T) {
+	l := newLab(t)
+	base := sysupdate.Base{Version: 1, Name: "1.0.1", Commit: engine[:40], Manifest: strings.Repeat("12", 32)}
+	small := func(b sysupdate.Base) {
+		r := l.release()
+		r.Base = &b
+		l.pack(r, l.trust)
+	}
+	other := base
+	other.Commit = strings.Repeat("0", 40)
+	small(other)
+	if st, err := l.ask(sysupdate.ActionPrepare); err == nil || st.Reason != "base" || l.written {
+		t.Fatal("for another version:", st, err)
+	}
+	small(base)
+	l.base = slotimage.ErrBase
+	for _, action := range []string{sysupdate.ActionCheck, sysupdate.ActionPrepare} {
+		if st, err := l.ask(action); err == nil || st.Reason != "base" || st.Release == nil || l.written {
+			t.Fatal("changed system:", st, err)
+		}
+	}
+	l.base = nil
+	l.switchOver()
+	if !l.small {
+		t.Fatal("written like a complete package")
+	}
+	// The slot that runs now was written by an update: its manifest counts too.
+	l.restart()
+	if err := errors.Join(l.helper().boot(t.Context()), l.helper().settle(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	r := l.release()
+	r.Version, r.Name = 3, "1.0.3"
+	r.Base = &sysupdate.Base{Version: 2, Name: "1.0.2", Commit: r.Commit, Manifest: base.Manifest}
+	l.pack(r, l.trust)
+	if st, err := l.ask(sysupdate.ActionCheck); err == nil || st.Reason != "base" {
+		t.Fatal("another slot of the same version:", st, err)
+	}
+	r.Base.Manifest = r.Manifest
+	l.pack(r, l.trust)
+	if st, err := l.ask(sysupdate.ActionCheck); err != nil {
+		t.Fatal(st, err)
+	}
+}
+
 func TestLinkInsteadOfPackage(t *testing.T) {
 	l := newLab(t)
 	p := filepath.Join(l.dir, "spool/package.ubos")
@@ -361,5 +413,22 @@ func TestRestartRefused(t *testing.T) {
 	l.rebootFail = false
 	if st, err := l.ask(sysupdate.ActionStart); err != nil || st.State != sysupdate.Trying {
 		t.Fatal(st, err)
+	}
+}
+
+// A small update reads the running system: its service must see all of /usr.
+func TestServiceSeesTheWholeRunningSystem(t *testing.T) {
+	unit, err := os.ReadFile("../../deploy/appliance/systemd/urbackupos-sysupdate.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(unit), "\n") {
+		name, _, _ := strings.Cut(line, "=")
+		if slices.Contains([]string{"ProtectKernelModules", "InaccessiblePaths", "TemporaryFileSystem", "RootDirectory", "RootImage"}, name) {
+			t.Fatal(line)
+		}
+	}
+	if !strings.Contains(string(unit), "\nCapabilityBoundingSet=~CAP_SYS_MODULE\n") || !strings.Contains(string(unit), "\nSystemCallFilter=~@module\n") {
+		t.Fatal("the service may load kernel modules")
 	}
 }

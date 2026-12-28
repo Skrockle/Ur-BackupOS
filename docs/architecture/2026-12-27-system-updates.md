@@ -70,6 +70,18 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 
 **Angenommenes Restrisiko:** Wer im Heimnetz mitliest oder die Antwort verändert, kann Updates verschweigen, aber keine fremden einspielen.
 
+### 6. Kleine Pakete
+
+- Jede Version gibt es vollständig. Dazu kommt ein kleines Paket für genau eine Ausgangsversion: die zuletzt veröffentlichte. Im Labor waren das 163 statt 624 MB.
+- Es enthält das vollständige Manifest der neuen Version, aber nur die Inhalte, die der Ausgangsversion fehlen. Für die übrigen nennt es die Datei unter `/usr` im laufenden Slot. Inhalte unter `/etc` kommen immer mit.
+- Die signierte Beschreibung nennt Version, Commit und Manifest-Prüfsumme der Ausgangsversion. Passt eine davon nicht, lehnt der Helfer ab.
+- Der Helfer baut den anderen Slot vollständig neu und vergleicht wie bisher jeden Eintrag mit dem Manifest. Er vertraut den Dateien des laufenden Slots nicht: Vor dem Überschreiben liest er alle benötigten und vergleicht ihre Prüfsummen, beim Kopieren noch einmal. Weicht etwas ab, bleibt der andere Slot unberührt, und die Seite verweist auf das vollständige Paket.
+- Die Suche nimmt das kleine Paket, wenn es eines für die installierte Version gibt. Lehnt der Helfer es ab, lädt sie innerhalb einer Minute das vollständige.
+- Ein Gerät, das kleine Pakete noch nicht kennt, lädt und versteht nur das vollständige.
+- Der Freigabe-Workflow holt die letzte Version von der Veröffentlichungsseite, prüft ihre Signatur und bildet daraus das kleine Paket. Gelingt das nicht, erscheint nur das vollständige.
+
+**Sicherheitsprüfung:** Die Signatur deckt wie bisher das Manifest und damit jedes Byte des neuen Slots. Eine verfälschte Datei im laufenden System kann deshalb nicht in den neuen Slot gelangen. Pfade außerhalb von `/usr`, Links und unbekannte Prüfsummen lehnt der Helfer ab.
+
 ## Entwurf
 
 ### Updatepaket
@@ -197,5 +209,10 @@ Suche und Download, 28. Dezember 2026 (Laborimages, nachgestellte Veröffentlich
 - Ein Gerät fand die neue Version, lud sie von selbst und meldete sie auf der Übersicht. Teil 3 kam zuerst verfälscht, Teil 5 brach ab; beide wurden neu geladen.
 - Nach hartem Ausschalten mitten in Teil 5 ging es von selbst bei Teil 5 weiter.
 - Helfer prüfte das zusammengesetzte Paket, danach Update per Klick und erfolgreicher Start.
+
+Kleine Pakete, 28. Dezember 2026 (Laborimages, nur Testschlüssel, SELinux an):
+
+- Ein Gerät mit 0.9.11 fand das kleine Paket für 0.9.12, lud 163 statt 624 MB, baute den anderen Slot und startete ihn: „Update erfolgreich“, mit angehobenem Zustandsschema.
+- Zuvor lehnte ein Gerät ein passendes kleines Paket ab: `ProtectKernelModules` verbarg dem Helfer die Kernelmodule des laufenden Systems. Der andere Slot blieb unberührt, das Gerät lud innerhalb einer Minute von selbst das ganze Paket, und das Update lief durch. Der Dienst verbietet das Laden von Modulen seitdem auf anderem Weg.
 
 Was davon ausgeführt ist, steht bei den einzelnen Schritten: [Helfer](2026-12-27-update-helper.md), [Seite](2026-12-27-update-page.md), [restic-Wechsel](2026-12-27-engine-succession.md). Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.
