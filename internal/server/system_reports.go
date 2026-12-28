@@ -193,6 +193,14 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Benutzer: zweiter Faktor eingerichtet")
 	case "user-factor-removed":
 		return v.Text("Benutzer: zweiter Faktor entfernt")
+	case "user-mail":
+		return v.Text("Benutzer: Mailadresse bestätigt")
+	case "user-mail-removed":
+		return v.Text("Benutzer: Mailadresse entfernt")
+	case "user-recovery-code":
+		return v.Text("Benutzer: Code zum Zurücksetzen angefordert")
+	case "user-recovery":
+		return v.Text("Benutzer: Passwort per Mail zurückgesetzt")
 	case "appliance-setup":
 		return v.Text("Appliance: eingerichtet")
 	case "recovery-key":

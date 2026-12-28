@@ -92,6 +92,10 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		b.accountLogin(w, r, v, fail)
 		return
 	}
+	if r.URL.Path == forgotPath || r.URL.Path == forgotNewPath {
+		b.forgot(w, r, v, fail)
+		return
+	}
 	now := time.Now()
 	credential, ok := b.sessions.SessionCredential(r)
 	if !ok {
@@ -139,6 +143,7 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 func (b *browserUI) accountLogin(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
 	v.Title = "Verwaltung öffnen"
 	v.Login, v.PasswordLogin, v.AccountLogin = true, true, true
+	v.ForgotOffer = b.forgotOffered(r)
 	if r.URL.RawQuery != "" {
 		fail(400, "Anmeldeparameter sind nicht erlaubt.")
 		return

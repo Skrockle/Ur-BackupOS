@@ -6,6 +6,7 @@
 - Status: vorläufig entschieden. Stufe 2 des [Zertifikats- und Anmeldeplans](2026-12-06-certificates-and-login.md). Betroffen: `internal/state` (Schema 21), `internal/access` (Sitzungen), `internal/server` (Web-Listener), `urbackupos-server`.
 - Problem: Die Konsole verlangte bisher ein Clientzertifikat im Browser oder die Labor-Passwortanmeldung (`test_password_login`), die nie auf einer echten Appliance laufen darf. Seit Stufe 1 hat die Konsole einen eigenen Listener ohne Clientzertifikat; dort fehlte eine produktfähige Anmeldung.
 - Bisher: Jede Browsersitzung war an einen verifizierten Zertifikatsfingerabdruck gebunden. Das bleibt für den mTLS-Weg unverändert.
+- Seit dem 28. Dezember lässt sich ein vergessenes Passwort auf Wunsch [per Mail](2026-12-28-recovery-mail.md) ersetzen, der zweite Faktor nicht.
 
 ## Optionen und Entscheidung
 
