@@ -469,6 +469,9 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		}
 		if cfg.ConsoleAccounts {
 			browser.sessions.EnableAccounts()
+			if web, err := netip.ParseAddrPort(cfg.WebListen); err == nil && cfg.HostSpoolDir != "" && cfg.BrowserOrigin == "https://"+cfg.WebListen {
+				browser.sessions.EnableAlias(func(host string) bool { return ownName(host, web.Port()) })
+			}
 			browser.accounts = true
 			if browser.recoveryKey, err = newRecoveryKeyOffer(cfg.RecoveryKeyFile, cfg.RecoveryKeyMarker); err != nil {
 				return nil, err

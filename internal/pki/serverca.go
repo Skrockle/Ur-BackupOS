@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"regexp"
 	"time"
 
 	"ur-backupos/internal/access"
@@ -26,6 +27,9 @@ const (
 	ServerLeafLifetime   = 2 * 365 * 24 * time.Hour
 	serverLeafCommonName = "Ur-BackupOS appliance"
 )
+
+// localName is a name that nobody can register: without a dot or under .local.
+var localName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.local)?$`)
 
 // The server CA vouches for private and loopback addresses only, so its key
 // is worthless for any public address.
@@ -108,10 +112,15 @@ func loadServerCA(directory string, now time.Time) (*x509.Certificate, crypto.Si
 }
 
 // IssueServer signs a new server certificate with a new key for exactly one
-// address and returns both as PEM.
-func IssueServer(directory string, ip netip.Addr, now time.Time) (certPEM, keyPEM []byte, err error) {
+// address and the local names of the appliance, and returns both as PEM.
+func IssueServer(directory string, ip netip.Addr, names []string, now time.Time) (certPEM, keyPEM []byte, err error) {
 	if !ip.Is4() || !(ip.IsPrivate() || ip.IsLoopback()) {
 		return nil, nil, errors.New("server certificate requires a private or loopback IPv4 address")
+	}
+	for _, name := range names {
+		if !localName.MatchString(name) {
+			return nil, nil, errors.New("server certificate requires local names")
+		}
 	}
 	ca, caKey, err := loadServerCA(directory, now)
 	if err != nil {
@@ -132,7 +141,7 @@ func IssueServer(directory string, ip netip.Addr, now time.Time) (certPEM, keyPE
 	if ca.NotAfter.Before(expires) {
 		expires = ca.NotAfter
 	}
-	template := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: serverLeafCommonName}, NotBefore: notBefore, NotAfter: expires, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{ip.AsSlice()}}
+	template := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: serverLeafCommonName}, NotBefore: notBefore, NotAfter: expires, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, IPAddresses: []net.IP{ip.AsSlice()}, DNSNames: names}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca, key.Public(), caKey)
 	if err != nil {
 		return nil, nil, errors.New("issue server certificate")

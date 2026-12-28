@@ -170,7 +170,7 @@ func issueServerCertificate(cfg server.Config, dir string, listen netip.AddrPort
 			return cfg, err
 		}
 	}
-	certPEM, keyPEM, err := pki.IssueServer(ca, ip, now)
+	certPEM, keyPEM, err := pki.IssueServer(ca, ip, server.OwnNames(), now)
 	if err != nil {
 		return cfg, err
 	}
@@ -199,7 +199,7 @@ func publishConfiguration(path string, cfg server.Config) error {
 }
 
 // leafUsable says whether the certificate in use still belongs to its CA and
-// this address, with enough time left.
+// this address, carries the names of the appliance and has enough time left.
 func leafUsable(cfg server.Config, ip netip.Addr, now time.Time) bool {
 	pair, err := tls.LoadX509KeyPair(cfg.CertificateFile, cfg.KeyFile)
 	if err != nil {
@@ -218,6 +218,11 @@ func leafUsable(cfg server.Config, ip netip.Addr, now time.Time) bool {
 		return false
 	}
 	_, err = leaf.Verify(x509.VerifyOptions{Roots: roots, DNSName: ip.String(), CurrentTime: now})
+	for _, name := range server.OwnNames() {
+		if leaf.VerifyHostname(name) != nil {
+			return false
+		}
+	}
 	return err == nil && leaf.NotAfter.Sub(now) > serverLeafReserve
 }
 
