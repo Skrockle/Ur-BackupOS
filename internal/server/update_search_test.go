@@ -41,14 +41,19 @@ func (p *releasePage) publish(t *testing.T, name string, version int64, data str
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.name, p.files = name, map[string]string{}
-	list, err := sysupdate.Split(strings.NewReader(data), sysupdate.Release{Name: name, Version: version}, 10, func(part string) (io.WriteCloser, error) {
+	p.add(t, sysupdate.Release{Name: name, Version: version}, data)
+}
+
+func (p *releasePage) add(t *testing.T, r sysupdate.Release, data string) {
+	t.Helper()
+	list, err := sysupdate.Split(strings.NewReader(data), r, 10, func(part string) (io.WriteCloser, error) {
 		return &memoryPart{done: func(s string) { p.files[part] = s }}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	encoded, _ := list.Encode()
-	p.files[sysupdate.PartListName(name)] = string(encoded)
+	p.files[sysupdate.PartListName(list.Name, list.Base)] = string(encoded)
 }
 
 func (p *releasePage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,7 +62,11 @@ func (p *releasePage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		var out []map[string]any
 		if p.name != "" {
-			out = append(out, map[string]any{"tag_name": "v" + p.name, "assets": []map[string]any{{"name": sysupdate.PartListName(p.name)}}})
+			var assets []map[string]any
+			for name := range p.files {
+				assets = append(assets, map[string]any{"name": name})
+			}
+			out = append(out, map[string]any{"tag_name": "v" + p.name, "assets": assets})
 		}
 		_ = json.NewEncoder(w).Encode(out)
 		return
@@ -97,6 +106,7 @@ type searchLab struct {
 	asked int
 	busy  bool
 	here  int64
+	unfit int64
 }
 
 func newSearchLab(t *testing.T) *searchLab {
@@ -113,6 +123,7 @@ func newSearchLab(t *testing.T) *searchLab {
 	s.now = func() time.Time { return l.clock }
 	s.idle = func() bool { return !l.busy }
 	s.have = func() int64 { return l.here }
+	s.misfit = func() int64 { return l.unfit }
 	s.hand = func(context.Context) error { l.asked++; return nil }
 	if err = s.choose(searchSettings{Source: updatesource.Source{Address: srv.URL + "/a/b"}}); err != nil {
 		t.Fatal(err)
@@ -248,6 +259,42 @@ func TestSearchSwitchesAndLimits(t *testing.T) {
 	}
 }
 
+func TestSearchPrefersTheSmallPackage(t *testing.T) {
+	l := newSearchLab(t)
+	l.page.publish(t, "1.0.2", 2, "the complete package")
+	small := sysupdate.Release{Name: "1.0.2", Version: 2, Base: &sysupdate.Base{Name: "1.0.0"}}
+	l.page.add(t, small, "for others")
+	small.Base = &sysupdate.Base{Name: "1.0.1"}
+	l.page.add(t, small, "small one")
+	joined := func() string {
+		data, err := os.ReadFile(filepath.Join(l.h.dir, sysupdate.PackageFile))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if st := l.look(t, true, false, ""); st.List.Base != "1.0.1" || joined() != "small one" || st.Handed != 2 {
+		t.Fatal(st, joined())
+	}
+	// The helper finds other files than expected: the complete one comes at once.
+	l.unfit = 2
+	if st := l.look(t, false, false, ""); st.List.Base != "" || joined() != "the complete package" || st.Handed != 2 || l.asked != 2 {
+		t.Fatal(st, joined())
+	}
+	l.page.loads()
+	if st := l.look(t, true, true, ""); st.List.Base != "" || joined() != "the complete package" {
+		t.Fatal("small again", st)
+	}
+	l.unfit = 0
+	l.h.system.Version, l.h.system.Name = 2, "1.0.2"
+	l.page.publish(t, "1.0.3", 3, "the complete package")
+	small.Name, small.Version, small.Base = "1.0.3", 3, &sysupdate.Base{Name: "1.0.2"}
+	l.page.add(t, small, "small one")
+	if st := l.look(t, true, false, ""); st.List.Base != "1.0.2" || joined() != "small one" {
+		t.Fatal("not small after the next version", st)
+	}
+}
+
 func TestSearchThroughTheConsole(t *testing.T) {
 	page := &releasePage{}
 	srv := httptest.NewServer(page)
@@ -367,7 +414,7 @@ func syntheticSearch(t *testing.T) string {
 	t.Helper()
 	page := &releasePage{}
 	page.publish(t, "1.0.3", 3, "0123456789abc")
-	list, err := sysupdate.ParsePartList([]byte(page.files[sysupdate.PartListName("1.0.3")]))
+	list, err := sysupdate.ParsePartList([]byte(page.files[sysupdate.PartListName("1.0.3", "")]))
 	if err != nil {
 		t.Fatal(err)
 	}

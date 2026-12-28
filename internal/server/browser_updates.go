@@ -168,6 +168,8 @@ func updateReason(reason string) string {
 		return "Diese Version ist nicht neuer als die installierte."
 	case "too-old":
 		return "Die installierte Version ist für dieses Update zu alt. Zuerst eine Zwischenversion einspielen."
+	case "base":
+		return "Dieses kleine Paket passt nicht zum installierten System. Bitte das vollständige Paket verwenden."
 	case "schema":
 		return "Diese Version kann die vorhandenen Verwaltungsdaten nicht lesen."
 	case "restic":

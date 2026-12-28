@@ -115,7 +115,19 @@ func TestPublishesOnlyWhatArrivedUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(filepath.Join(dir, sysupdate.PartListName("0.9.0")), data, 0o600); err != nil {
+	if err = os.WriteFile(filepath.Join(dir, sysupdate.PartListName("0.9.0", "")), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	small, err := sysupdate.Split(strings.NewReader("ab"), sysupdate.Release{Version: 1, Name: "0.9.0", Base: &sysupdate.Base{Name: "0.8.0"}}, 3, func(name string) (io.WriteCloser, error) {
+		return os.Create(filepath.Join(dir, name))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err = small.Encode(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, sysupdate.PartListName("0.9.0", "0.8.0")), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for name, c := range map[string]struct {
@@ -124,9 +136,9 @@ func TestPublishesOnlyWhatArrivedUnchanged(t *testing.T) {
 		published bool
 		files     int
 	}{
-		"all arrive":             {&page{}, "secret", true, 4},
-		"started by the tag":     {&page{tag: commit}, "secret", true, 4},
-		"two damaged on the way": {&page{damage: 2}, "secret", true, 4},
+		"all arrive":             {&page{}, "secret", true, 6},
+		"started by the tag":     {&page{tag: commit}, "secret", true, 6},
+		"two damaged on the way": {&page{damage: 2}, "secret", true, 6},
 		"always damaged":         {&page{damage: 99}, "secret", false, 1},
 		"files vanish":           {&page{lose: true}, "secret", false, 0},
 		"tag of another commit":  {&page{tag: strings.Repeat("cd", 20)}, "secret", false, 0},

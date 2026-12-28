@@ -218,7 +218,10 @@ func contents(m Manifest) (out []Entry) {
 // digest of the manifest; limit bounds the sum of all file sizes. It returns the
 // manifest bytes for a later Verify. After an error the directory is unusable
 // and must be cleared by its owner.
-func Unpack(ctx context.Context, r io.Reader, directory, digest string, limit int64) ([]byte, error) {
+//
+// A small archive takes what it leaves out from the running slot below base;
+// with an empty base only a complete archive is accepted.
+func Unpack(ctx context.Context, r io.Reader, directory, base, digest string, limit int64) ([]byte, error) {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return nil, err
@@ -238,31 +241,41 @@ func Unpack(ctx context.Context, r io.Reader, directory, digest string, limit in
 		return nil, errors.New("slot archive is unreadable")
 	}
 	t := tar.NewReader(z)
-	data, err := readManifest(t)
-	if err != nil {
-		return nil, err
-	}
-	if Digest(data) != digest {
-		return nil, errors.New("slot manifest differs from the release")
-	}
-	m, err := Decode(data)
+	m, data, err := trusted(t, digest)
 	if err != nil {
 		return nil, err
 	}
 	if m.Size() > limit {
 		return nil, errors.New("release does not fit into the slot")
 	}
-	if err = populate(ctx, root, t, m); err != nil {
-		return nil, err
+	var old *os.Root
+	if base != "" {
+		if old, err = os.OpenRoot(base); err != nil {
+			return nil, err
+		}
+		defer old.Close()
 	}
-	// Nothing may follow, neither in the tar nor behind it.
-	if _, err = t.Next(); err != io.EOF {
-		return nil, errors.New("slot archive has extra entries")
+	if err = populate(ctx, root, old, t, m); err != nil {
+		return nil, err
 	}
 	if n, err := io.Copy(io.Discard, io.LimitReader(z, 1<<20)); err != nil || n == 1<<20 {
 		return nil, errors.New("slot archive has trailing data")
 	}
 	return data, nil
+}
+
+// trusted returns the manifest at the start of an archive if it is the one with
+// this digest.
+func trusted(t *tar.Reader, digest string) (Manifest, []byte, error) {
+	data, err := readManifest(t)
+	if err != nil {
+		return Manifest{}, nil, err
+	}
+	if Digest(data) != digest {
+		return Manifest{}, nil, errors.New("slot manifest differs from the release")
+	}
+	m, err := Decode(data)
+	return m, data, err
 }
 
 func readManifest(t *tar.Reader) ([]byte, error) {
@@ -273,7 +286,7 @@ func readManifest(t *tar.Reader) ([]byte, error) {
 	return io.ReadAll(t)
 }
 
-func populate(ctx context.Context, root *os.Root, t *tar.Reader, m Manifest) error {
+func populate(ctx context.Context, root, base *os.Root, t *tar.Reader, m Manifest) error {
 	users := make(map[string][]Entry)
 	for _, e := range m.Entries {
 		switch e.Kind {
@@ -287,15 +300,32 @@ func populate(ctx context.Context, root *os.Root, t *tar.Reader, m Manifest) err
 			users[e.SHA256] = append(users[e.SHA256], e)
 		}
 	}
+	h, err := t.Next()
+	var reuse map[string]string
+	if base != nil {
+		if err != nil || h.Name != reuseName {
+			return errors.New("slot archive names no base files")
+		}
+		if reuse, err = readReuse(t, h, m); err != nil {
+			return err
+		}
+		h, err = t.Next()
+	}
 	for _, first := range contents(m) {
-		h, err := t.Next()
-		if err != nil || h.Typeflag != tar.TypeReg || h.Name != contentPrefix+first.SHA256 || h.Size != first.Size {
+		borrowed, small := reuse[first.SHA256]
+		if !small && (err != nil || h.Typeflag != tar.TypeReg || h.Name != contentPrefix+first.SHA256 || h.Size != first.Size) {
 			return errors.New("slot archive does not match its manifest")
 		}
 		for i, e := range users[first.SHA256] {
 			var source io.Reader = t
 			var copied *os.File
-			if i > 0 {
+			var err error
+			if i == 0 && small {
+				if copied, err = openBase(base, borrowed); err != nil {
+					return err
+				}
+				source = copied
+			} else if i > 0 {
 				if copied, err = root.OpenFile(first.Path, os.O_RDONLY|unix.O_NOFOLLOW, 0); err != nil {
 					return err
 				}
@@ -305,10 +335,20 @@ func populate(ctx context.Context, root *os.Root, t *tar.Reader, m Manifest) err
 			if copied != nil {
 				copied.Close()
 			}
+			if i == 0 && small && errors.Is(err, errContent) {
+				return fmt.Errorf("%w: %q", ErrBase, borrowed)
+			}
 			if err != nil {
 				return err
 			}
 		}
+		if !small {
+			h, err = t.Next()
+		}
+	}
+	// Nothing may follow, neither in the tar nor behind it.
+	if err != io.EOF {
+		return errors.New("slot archive has extra entries")
 	}
 	for _, e := range m.Entries {
 		if e.Kind != kindLink {
@@ -331,6 +371,8 @@ func populate(ctx context.Context, root *os.Root, t *tar.Reader, m Manifest) err
 	return nil
 }
 
+var errContent = errors.New("slot archive is damaged")
+
 func writeFile(ctx context.Context, root *os.Root, r io.Reader, e Entry) error {
 	f, err := root.OpenFile(e.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
@@ -342,7 +384,7 @@ func writeFile(ctx context.Context, root *os.Root, r io.Reader, e Entry) error {
 		return err
 	}
 	if n != e.Size || hex.EncodeToString(sum.Sum(nil)) != e.SHA256 {
-		return errors.New("slot archive is damaged")
+		return errContent
 	}
 	return nil
 }

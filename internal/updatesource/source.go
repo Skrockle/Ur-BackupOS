@@ -142,8 +142,9 @@ func Open(s Source) (*Client, error) {
 func (c *Client) Close() { c.client.CloseIdleConnections() }
 
 // Latest returns the highest published version, or false if there is none.
-// Drafts, previews and everything not named like a version do not count.
-func (c *Client) Latest(ctx context.Context) (Offer, bool, error) {
+// Drafts, previews and everything not named like a version do not count. If it
+// has a small package for systems with the version have, that one is offered.
+func (c *Client) Latest(ctx context.Context, have string) (Offer, bool, error) {
 	data, err := c.small(ctx, "/api/v1/repos"+c.base.Path+"/releases?draft=false&pre-release=false&limit=50", maxAnswer)
 	if err != nil {
 		return Offer{}, false, err
@@ -159,15 +160,20 @@ func (c *Client) Latest(ctx context.Context) (Offer, bool, error) {
 	if json.Unmarshal(data, &releases) != nil {
 		return Offer{}, false, ErrAnswer
 	}
-	name := ""
+	name, base := "", ""
 	for _, r := range releases {
 		m := tagPattern.FindStringSubmatch(r.Tag)
 		if m == nil || r.Draft || r.Prerelease || name != "" && !newer(m[1], name) {
 			continue
 		}
+		files := map[string]bool{}
 		for _, a := range r.Assets {
-			if a.Name == sysupdate.PartListName(m[1]) {
-				name = m[1]
+			files[a.Name] = true
+		}
+		if files[sysupdate.PartListName(m[1], "")] {
+			name, base = m[1], ""
+			if have != "" && files[sysupdate.PartListName(name, have)] {
+				base = have
 			}
 		}
 	}
@@ -175,11 +181,11 @@ func (c *Client) Latest(ctx context.Context) (Offer, bool, error) {
 		return Offer{}, false, nil
 	}
 	tag := "v" + name
-	if data, err = c.small(ctx, c.asset(tag, sysupdate.PartListName(name)), sysupdate.MaxPartList); err != nil {
+	if data, err = c.small(ctx, c.asset(tag, sysupdate.PartListName(name, base)), sysupdate.MaxPartList); err != nil {
 		return Offer{}, false, err
 	}
 	list, err := sysupdate.ParsePartList(data)
-	if err != nil || list.Name != name {
+	if err != nil || list.Name != name || list.Base != base {
 		return Offer{}, false, ErrAnswer
 	}
 	return Offer{Tag: tag, List: list}, true, nil

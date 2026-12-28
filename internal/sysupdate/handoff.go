@@ -71,7 +71,7 @@ func (r Request) Check(bootID string, now time.Time) error {
 // Reason is the stable word for a refusal; the console explains it.
 func Reason(err error) string {
 	for word, known := range map[string]error{
-		"not-newer": ErrNotNewer, "too-old": ErrTooOld, "schema": ErrSchema, "restic": ErrRestic, "rustfs": ErrRustFS,
+		"not-newer": ErrNotNewer, "too-old": ErrTooOld, "schema": ErrSchema, "restic": ErrRestic, "rustfs": ErrRustFS, "base": ErrBase,
 		"package": ErrPackage, "signature": ErrSignature, "expired": ErrExpired, "no-trust": ErrNoTrust, "busy": ErrBusy,
 	} {
 		if errors.Is(err, known) {

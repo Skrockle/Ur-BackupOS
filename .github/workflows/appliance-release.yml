@@ -64,8 +64,22 @@ jobs:
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/sysrelease" ./cmd/urbackupos-sysrelease
           python3 -I scripts/appliance_payload.py build --repo "$PWD" --out "$RUNNER_TEMP/payload" \
             --restic "$RUNNER_TEMP/inputs/restic" --rustfs "$RUNNER_TEMP/inputs/rustfs"
+          mkdir "$RUNNER_TEMP/slot"
           bash scripts/image/container-build.sh "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/payload" \
-            "$RUNNER_TEMP/sysrelease" "$RUNNER_TEMP/slot"
+            "$RUNNER_TEMP/sysrelease" "$RUNNER_TEMP/slot/full"
+      - name: Leave out what the last published version already has
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/publish" --source "$SOURCE" --latest "$RUNNER_TEMP/last.ubos"
+          if [ -f "$RUNNER_TEMP/last.ubos" ]; then
+            "$RUNNER_TEMP/sysrelease" delta --root deploy/updates/appliance-root.json --package "$RUNNER_TEMP/last.ubos" \
+              --release "$RUNNER_TEMP/slot/full" --out "$RUNNER_TEMP/slot/small" || {
+                echo '::warning::no small package for the last version, only the complete one'
+                rm -rf "$RUNNER_TEMP/slot/small"
+              }
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appliance-slot
@@ -75,7 +89,7 @@ jobs:
           compression-level: 0
       - name: Remove the build files
         if: always()
-        run: rm -rf --one-file-system "$RUNNER_TEMP/payload" "$RUNNER_TEMP/slot" "$RUNNER_TEMP/inputs"
+        run: rm -rf --one-file-system "$RUNNER_TEMP/payload" "$RUNNER_TEMP/slot" "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/last.ubos"
 
   # The only job that sees the key. It runs nothing but the signing tool.
   sign:
@@ -100,14 +114,24 @@ jobs:
         env:
           UBOS_RELEASE_KEY: ${{ secrets.UBOS_RELEASE_KEY }}
           UBOS_RELEASE_KEY_PASSWORD: ${{ secrets.UBOS_RELEASE_KEY_PASSWORD }}
-        run: bash scripts/image/sign-release.sh "$RUNNER_TEMP/sysrelease" "$RUNNER_TEMP/slot" "$RUNNER_TEMP/package.ubos"
+        run: |
+          set -euo pipefail
+          for slot in "$RUNNER_TEMP"/slot/*/; do
+            bash scripts/image/sign-release.sh "$RUNNER_TEMP/sysrelease" "$slot" "$RUNNER_TEMP/$(basename "$slot").ubos"
+          done
       - name: Check like an appliance and split
         env:
           PART_BYTES: ${{ vars.UBOS_PART_BYTES || '90000000' }}
         run: |
           set -euo pipefail
-          "$RUNNER_TEMP/sysrelease" verify --root deploy/updates/appliance-root.json \
-            --package "$RUNNER_TEMP/package.ubos" --out "$RUNNER_TEMP/parts" --part-bytes "$PART_BYTES"
+          mkdir "$RUNNER_TEMP/parts"
+          for slot in "$RUNNER_TEMP"/slot/*/; do
+            name=$(basename "$slot")
+            "$RUNNER_TEMP/sysrelease" verify --root deploy/updates/appliance-root.json \
+              --package "$RUNNER_TEMP/$name.ubos" --out "$RUNNER_TEMP/parts-$name" --part-bytes "$PART_BYTES"
+            mv -n "$RUNNER_TEMP/parts-$name"/* "$RUNNER_TEMP/parts/"
+            rmdir "$RUNNER_TEMP/parts-$name"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: appliance-parts
@@ -117,7 +141,7 @@ jobs:
           compression-level: 0
       - name: Remove the package
         if: always()
-        run: rm -rf "$RUNNER_TEMP/slot" "$RUNNER_TEMP/package.ubos" "$RUNNER_TEMP/parts"
+        run: rm -rf "$RUNNER_TEMP/slot" "$RUNNER_TEMP/full.ubos" "$RUNNER_TEMP/small.ubos" "$RUNNER_TEMP/parts" "$RUNNER_TEMP/parts-full" "$RUNNER_TEMP/parts-small"
 
   publish:
     needs: [build, sign]

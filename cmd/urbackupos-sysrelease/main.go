@@ -29,9 +29,11 @@ const usage = `usage:
   urbackupos-sysrelease init --out DIR
   urbackupos-sysrelease replace-release-key --keys DIR --out DIR
   urbackupos-sysrelease pack --slot DIR --out DIR
+  urbackupos-sysrelease delta --root FILE --package FILE --release DIR --out DIR
   urbackupos-sysrelease sign --keys DIR --release DIR --out FILE
   urbackupos-sysrelease verify --root FILE --package FILE [--out DIR [--part-bytes N]]
-Passphrases are asked for; --passphrase-file reads one passphrase for both keys.
+delta turns the packed slot in --release into a small one for systems that run
+the version in --package. Passphrases are asked for; --passphrase-file reads one passphrase for both keys.
 verify checks a package like an appliance that trusts FILE; with --out it then
 writes the parts of a release and their list.`
 
@@ -104,6 +106,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	case "pack":
 		return o.pack(ctx, out)
+	case "delta":
+		return o.delta(ctx, out)
 	case "sign":
 		return o.sign(out)
 	case "verify":
@@ -151,18 +155,82 @@ func (o options) pack(ctx context.Context, out io.Writer) error {
 	return err
 }
 
+// delta leaves out what the published complete package of an earlier version
+// has already brought. That package is checked like on an appliance.
+func (o options) delta(ctx context.Context, out io.Writer) error {
+	root, err := os.ReadFile(o.root)
+	if err != nil {
+		return err
+	}
+	r, err := readRelease(o.release)
+	if err != nil {
+		return err
+	}
+	old, err := os.Open(o.pkg)
+	if err != nil {
+		return err
+	}
+	defer old.Close()
+	p, err := sysupdate.Open(old, root, time.Now())
+	if err != nil {
+		return err
+	}
+	if r.Base != nil || p.Release.Base != nil {
+		return errors.New("a small package needs two complete ones")
+	}
+	if p.Release.Version < r.MinimumVersion || p.Release.Version >= r.Version {
+		return errors.New("this release does not update the version in the package")
+	}
+	full, err := os.Open(filepath.Join(o.release, archiveFile))
+	if err != nil {
+		return err
+	}
+	defer full.Close()
+	if err = os.Mkdir(o.out, 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(o.out, archiveFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	digest, err := deltaSlot(ctx, full, p.Slot(), f)
+	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+		return err
+	}
+	if digest != p.Release.Manifest {
+		return errors.New("the earlier package holds another slot")
+	}
+	if err = p.Finish(); err != nil {
+		return err
+	}
+	r.Base = &sysupdate.Base{Version: p.Release.Version, Name: p.Release.Name, Commit: p.Release.Commit, Manifest: digest}
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err = writeNew(filepath.Join(o.out, releaseFile), append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "Small package of %s for systems with %s.\n", r.Name, r.Base.Name)
+	return err
+}
+
+func readRelease(directory string) (r sysupdate.Release, err error) {
+	data, err := os.ReadFile(filepath.Join(directory, releaseFile))
+	if err == nil && strictjson.Decode(data, &r) != nil {
+		err = errors.New("release description is invalid")
+	}
+	return r, err
+}
+
 func (o options) sign(out io.Writer) error {
 	roots, err := readRoots(o.keys)
 	if err != nil {
 		return err
 	}
-	data, err := os.ReadFile(filepath.Join(o.release, releaseFile))
+	r, err := readRelease(o.release)
 	if err != nil {
 		return err
-	}
-	var r sysupdate.Release
-	if err = strictjson.Decode(data, &r); err != nil {
-		return errors.New("release description is invalid")
 	}
 	slot, err := os.Open(filepath.Join(o.release, archiveFile))
 	if err != nil {
@@ -222,7 +290,7 @@ func (o options) verify(out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err = writeNew(filepath.Join(o.out, sysupdate.PartListName(list.Name)), data, 0o644); err != nil {
+		if err = writeNew(filepath.Join(o.out, sysupdate.PartListName(list.Name, list.Base)), data, 0o644); err != nil {
 			return err
 		}
 	}

@@ -69,6 +69,18 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 
 **Angenommenes Restrisiko:** Wer im Heimnetz mitliest oder die Antwort verändert, kann Updates verschweigen, aber keine fremden einspielen.
 
+### 6. Kleine Pakete
+
+- Jede Version gibt es vollständig. Dazu kommt ein kleines Paket für genau eine Ausgangsversion: die zuletzt veröffentlichte. Im Labor waren das 163 statt 624 MB.
+- Es enthält das vollständige Manifest der neuen Version, aber nur die Inhalte, die der Ausgangsversion fehlen. Für die übrigen nennt es die Datei unter `/usr` im laufenden Slot. Inhalte unter `/etc` kommen immer mit.
+- Die signierte Beschreibung nennt Version, Commit und Manifest-Prüfsumme der Ausgangsversion. Passt eine davon nicht, lehnt der Helfer ab.
+- Der Helfer baut den anderen Slot vollständig neu und vergleicht wie bisher jeden Eintrag mit dem Manifest. Er vertraut den Dateien des laufenden Slots nicht: Vor dem Überschreiben liest er alle benötigten und vergleicht ihre Prüfsummen, beim Kopieren noch einmal. Weicht etwas ab, bleibt der andere Slot unberührt, und die Seite verweist auf das vollständige Paket.
+- Die Suche nimmt das kleine Paket, wenn es eines für die installierte Version gibt. Lehnt der Helfer es ab, lädt sie sofort das vollständige.
+- Ein Gerät, das kleine Pakete noch nicht kennt, lädt und versteht nur das vollständige.
+- Der Freigabe-Workflow holt die letzte Version von der Veröffentlichungsseite, prüft ihre Signatur und bildet daraus das kleine Paket. Gelingt das nicht, erscheint nur das vollständige.
+
+**Sicherheitsprüfung:** Die Signatur deckt wie bisher das Manifest und damit jedes Byte des neuen Slots. Eine verfälschte Datei im laufenden System kann deshalb nicht in den neuen Slot gelangen. Pfade außerhalb von `/usr`, Links und unbekannte Prüfsummen lehnt der Helfer ab.
+
 ## Entwurf
 
 ### Updatepaket
