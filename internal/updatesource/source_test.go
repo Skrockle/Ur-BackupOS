@@ -58,11 +58,11 @@ func (g *gitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		if g.wait || g.cut {
+		if wait := g.wait; wait || g.cut {
 			w.Header().Set("Content-Length", "99")
 			_, _ = io.WriteString(w, data)
 			w.(http.Flusher).Flush()
-			if g.wait {
+			if wait {
 				<-r.Context().Done()
 			}
 			return
