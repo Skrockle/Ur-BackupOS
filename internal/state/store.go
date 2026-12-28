@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"ur-backupos/internal/identifiers"
@@ -69,7 +70,10 @@ type Store struct {
 	paused    atomic.Bool
 	held      atomic.Bool
 	blocked   atomic.Bool
-	full      bool // guarded by gate, see fullMarker
+	full      bool     // guarded by gate, see fullMarker
+	revoking  []string // guarded by gate, see UntilRevoked
+	watchMu   sync.Mutex
+	watching  map[string]map[*context.CancelCauseFunc]bool
 }
 
 // Directory identifies the immutable private state root for trusted path isolation.

@@ -27,7 +27,7 @@
 - Der Server bereitet nur vor: eine Marke oder das neue Zertifikat neben der Konfiguration. Übernommen wird beim nächsten Start durch `appliance-address`. Dieser Schritt bleibt der einzige, der `server.json` schreibt.
 - Der Neustart läuft über die Seite [Dienste](2026-12-27-services-page.md), also erst nach laufenden Aufträgen. Wird er abgebrochen, sagt die Seite, dass das neue Zertifikat noch wartet.
 - Eine abgelaufene, sonst gültige Zwischen-CA hält den Server nicht mehr auf. Sie stellt nichts mehr aus, aber Anmeldung, Wiederherstellung und Erneuern gehen.
-- 30 Tage vor einem Ablauf steht ein offener Punkt auf der Übersicht. Die Benachrichtigungen melden wie bisher 30 und 7 Tage vorher.
+- 30 Tage vor einem Ablauf steht ein offener Punkt auf der Übersicht. Die Benachrichtigungen melden 30 und 7 Tage vorher. Für die Zwischen-CA sind es 60 statt 30 Tage, weil Rechner bis zu 30 Tage aus sein dürfen ([Entscheidung](2026-12-27-agent-certificate-lifetime.md)).
 - Ein eigenes Webzertifikat hochzuladen ist nicht enthalten.
 
 ## Sicherheitsbewertung

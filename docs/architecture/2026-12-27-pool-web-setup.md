@@ -57,7 +57,7 @@ Dafür wird `rustfsiam.Provisioner` in Speicherteil und Tresorteil getrennt; das
 
 Ein Token gilt zehn Minuten. Deshalb laufen erst Bucket, Repository und Übernahme, danach entsteht die Datei. Der Quellpfad ist auf der Appliance nur eine Angabe; ob er existiert, prüft der Rechner.
 
-Zertifikate gelten höchstens 24 Stunden. `certificate_renewal` wird eingeschaltet. Ein Rechner, der länger aus ist, braucht heute eine neue Einladung ([Erneuerung](2026-12-07-agent-certificate-renewal.md)); für Laptops und Büro-PCs ist das im Alltag ein Problem (Frage 3).
+Zertifikate der Rechner gelten 30 Tage und werden täglich erneuert ([Entscheidung](2026-12-27-agent-certificate-lifetime.md)). `certificate_renewal` wird eingeschaltet. Ein Rechner, der länger aus ist, braucht eine neue Einladung.
 
 ### 4. Tresor
 
@@ -108,7 +108,7 @@ Bis Justus anders entscheidet, wird mit den folgenden Annahmen gebaut. Sie sind 
 
 1. **Sperrfrist und Speicherlimit**: Wie lange sollen Sicherungen unlöschbar sein, und wie viel Platz bekommt ein Rechner? **Annahme:** Die Sperrfrist ist ein Formularfeld mit der Vorgabe 14 Tage; das Limit ist ein Pflichtfeld ohne Vorgabe.
 2. **Restoreziel**: Wohin sollen Wiederherstellungen? **Annahme:** zunächst ein Ordner im Dienstbereich mit Platzprüfung vor dem Start, nur für kleinere Mengen. Zurück auf den Rechner oder auf einen USB-Datenträger wäre ein eigener Schritt.
-3. **Rechner, die länger als 24 Stunden aus sind**: neue Einladung von Hand oder eine längere Frist zum Erneuern? **Annahme:** für diesen Schritt neue Einladung, die Frist danach getrennt entscheiden. Eine längere Frist macht gestohlene Zertifikate länger nutzbar.
+3. **Rechner, die länger als 24 Stunden aus sind**: entschieden von Justus am 27. Dezember 2026: 30 Tage ([Entscheidung](2026-12-27-agent-certificate-lifetime.md)).
 4. **Rettungsbündel**: Darf die Einrichtung ohne Download als fertig gelten? **Annahme:** nein, sie ist erst nach dem Download fertig.
 
 Technische Punkte (Neustart nur im Leerlauf, höchstens acht Pläne in v1, eigener Helfer) gelten ohne Einwand wie empfohlen.

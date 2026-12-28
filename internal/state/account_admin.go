@@ -228,7 +228,7 @@ func (s *Store) ChangeConsoleAccount(ctx context.Context, c VaultCaller, given s
 			rejected = true
 			return nil
 		}
-		if err = applyAccountChange(ctx, tx, actor.ID, action, target, hash, now); err != nil {
+		if err = s.applyAccountChange(ctx, tx, actor.ID, action, target, hash, now); err != nil {
 			return err
 		}
 		return vaultEvent(ctx, tx, actor.ID, string(action), target.ID, "system.completed", true, now)
@@ -242,7 +242,7 @@ func (s *Store) ChangeConsoleAccount(ctx context.Context, c VaultCaller, given s
 	return password, nil
 }
 
-func applyAccountChange(ctx context.Context, tx *sql.Tx, actor string, action AccountAction, target access.Principal, hash string, now time.Time) error {
+func (s *Store) applyAccountChange(ctx context.Context, tx *sql.Tx, actor string, action AccountAction, target access.Principal, hash string, now time.Time) error {
 	if action == AccountCreate {
 		var taken int
 		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM identities WHERE id=?", target.ID).Scan(&taken); err != nil {
@@ -280,7 +280,7 @@ func applyAccountChange(ctx context.Context, tx *sql.Tx, actor string, action Ac
 		_, err := tx.ExecContext(ctx, "UPDATE console_accounts SET failures=0,locked_until=0 WHERE identity_id=?", target.ID)
 		return err
 	case AccountRemove:
-		return revokeIdentityTx(ctx, tx, target.ID, actor, now)
+		return s.revokeIdentityTx(ctx, tx, target.ID, actor, now)
 	}
 	return errIdentity
 }
@@ -390,10 +390,10 @@ func (s *Store) RescueAdministrator(ctx context.Context, id string, now time.Tim
 		if !found {
 			return ErrNoAdministrator
 		}
-		if err = applyAccountChange(ctx, tx, "local-admin", AccountEnable, access.Principal{ID: id}, "", now); err != nil {
+		if err = s.applyAccountChange(ctx, tx, "local-admin", AccountEnable, access.Principal{ID: id}, "", now); err != nil {
 			return err
 		}
-		if err = applyAccountChange(ctx, tx, "local-admin", AccountReset, access.Principal{ID: id}, hash, now); err != nil {
+		if err = s.applyAccountChange(ctx, tx, "local-admin", AccountReset, access.Principal{ID: id}, hash, now); err != nil {
 			return err
 		}
 		return vaultEvent(ctx, tx, "local-admin", string(AccountReset), id, "system.completed", true, now)

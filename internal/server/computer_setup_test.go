@@ -280,7 +280,7 @@ func TestComputerInvitationBindsTheKeyOfTheRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal("lost file cannot be created again", err)
 	}
-	cert, err := access.VerifyClientPEM(chain, f.roots, now)
+	cert, err := access.VerifyAgentPEM(chain, f.roots, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 	if s.Instance != info.Instance || s.Instance != files[0].Instance || s.Token == files[0].Token || s.ControllerURLs[0] != "https://127.0.0.1:9300" || s.LauncherSHA256 != launcher || s.NativeRepositoryID != plan.NativeRepositoryID || s.Binding.PolicyIDs[0] != "laptop" || s.SourcePath != f.setup.SourcePath {
 		t.Fatal("setup file does not match the plan")
 	}
-	client, err := access.VerifyClientPEM([]byte(s.Certificate), f.roots, now.Add(12*time.Minute))
+	client, err := access.VerifyAgentPEM([]byte(s.Certificate), f.roots, now.Add(12*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}

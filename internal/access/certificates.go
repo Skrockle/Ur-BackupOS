@@ -14,7 +14,26 @@ import (
 	"time"
 )
 
+const (
+	// MaxLifetime bounds every client certificate: administration, API, witness.
+	MaxLifetime = 24 * time.Hour
+	// MaxAgentLifetime bounds the certificate of a computer, which may be
+	// switched off for weeks. Whether an identity is a computer is decided by
+	// the state, never by its certificate.
+	MaxAgentLifetime = 30 * 24 * time.Hour
+)
+
 func VerifyClientPEM(data []byte, roots *x509.CertPool, now time.Time) (Certificate, error) {
+	return verifyPEM(data, roots, now, MaxLifetime)
+}
+
+// VerifyAgentPEM accepts the longer lifetime of a computer. Use it only where
+// Certificate.Fits is checked against the stored role before it counts.
+func VerifyAgentPEM(data []byte, roots *x509.CertPool, now time.Time) (Certificate, error) {
+	return verifyPEM(data, roots, now, MaxAgentLifetime)
+}
+
+func verifyPEM(data []byte, roots *x509.CertPool, now time.Time, longest time.Duration) (Certificate, error) {
 	reject := errors.New("client certificate file rejected")
 	if len(data) > 16<<10 {
 		return Certificate{}, reject
@@ -42,7 +61,7 @@ func VerifyClientPEM(data []byte, roots *x509.CertPool, now time.Time) (Certific
 			intermediates.AddCert(cert)
 		}
 	}
-	return VerifyClientCertificate(leaf, roots, intermediates, now)
+	return verify(leaf, roots, intermediates, now, longest)
 }
 
 // Certificate is created only after explicit CA/profile verification. It holds
@@ -59,7 +78,25 @@ func (c Certificate) Valid(now time.Time) bool {
 	return c.fingerprint != "" && !now.Before(c.notBefore) && now.Before(c.notAfter)
 }
 
+// Fits reports whether the lifetime is allowed for this role.
+func (c Certificate) Fits(role Role) bool {
+	longest := MaxLifetime
+	if role == Agent {
+		longest = MaxAgentLifetime
+	}
+	return c.notAfter.Sub(c.notBefore) <= longest
+}
+
 func VerifyClientCertificate(leaf *x509.Certificate, roots, intermediates *x509.CertPool, now time.Time) (Certificate, error) {
+	return verify(leaf, roots, intermediates, now, MaxLifetime)
+}
+
+// VerifyAgentCertificate is VerifyAgentPEM for the certificate of a connection.
+func VerifyAgentCertificate(leaf *x509.Certificate, roots, intermediates *x509.CertPool, now time.Time) (Certificate, error) {
+	return verify(leaf, roots, intermediates, now, MaxAgentLifetime)
+}
+
+func verify(leaf *x509.Certificate, roots, intermediates *x509.CertPool, now time.Time, longest time.Duration) (Certificate, error) {
 	reject := errors.New("client certificate profile or trust rejected")
 	if leaf == nil || roots == nil || len(leaf.Raw) == 0 || len(leaf.Raw) > 16<<10 {
 		return Certificate{}, reject
@@ -69,7 +106,7 @@ func VerifyClientCertificate(leaf *x509.Certificate, roots, intermediates *x509.
 	if err != nil {
 		return Certificate{}, reject
 	}
-	if leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(leaf.ExtKeyUsage) != 1 || leaf.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth || len(leaf.UnknownExtKeyUsage) != 0 || leaf.NotAfter.Sub(leaf.NotBefore) > 24*time.Hour {
+	if leaf.IsCA || leaf.KeyUsage&x509.KeyUsageDigitalSignature == 0 || len(leaf.ExtKeyUsage) != 1 || leaf.ExtKeyUsage[0] != x509.ExtKeyUsageClientAuth || len(leaf.UnknownExtKeyUsage) != 0 || leaf.NotAfter.Sub(leaf.NotBefore) > longest {
 		return Certificate{}, reject
 	}
 	if !AllowedPublicKey(leaf.PublicKey) {

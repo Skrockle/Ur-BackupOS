@@ -33,7 +33,7 @@ Ablauf (`urbackupos-setup.service`, als Dienstbenutzer `urbackupos`, solange `/s
 Assistent im Browser, in dieser Reihenfolge:
 
 1. **Administrator:** Name (Vorschlag `admin`) und eigenes Passwort zweimal, 12 bis 256 Zeichen, keine Zeichenklassen. `Store.CompleteSetup` legt das Konto an und schließt den Assistenten im selben Schreibvorgang; von zwei gleichzeitigen Abschlüssen gewinnt genau einer. Der andere sieht „Bereits eingerichtet“ mit Zeitpunkt.
-2. **Schlüssel aufbewahren:** Der neue Administrator sieht den Papierschlüssel, kann ihn speichern oder drucken und bestätigt das. Erst die Bestätigung löscht Datei und Merker. Vorher öffnet sich keine andere Seite.
+2. **Schlüssel aufbewahren:** Der neue Administrator sieht den Papierschlüssel, kann ihn speichern oder drucken und bestätigt das. Erst die Bestätigung löscht Datei und Merker. Vorher öffnet sich keine andere Seite. Gebraucht wird er zum Wiederherstellen und einmal im Jahr zum Erneuern der [Zwischen-CA](2026-12-27-certificates-page.md); die Übersicht erinnert 60 Tage vorher.
 3. **Zweiter Faktor:** App-Code einrichten oder „Später“. Ohne Faktor steht auf der Übersicht ein Hinweis, der sich ausblenden lässt. Einrichten und Entfernen geht jederzeit im eigenen Konto ([Konsolenkonten](2026-12-06-console-accounts.md)).
 
 Neustart vor der Bestätigung: Der alte Papierschlüssel ist weg. `appliance-init` legt Schlüssel, Wurzel-CA, Zwischen-CA und Status-Client neu an und tauscht sie als Letztes in die Konfiguration ein. Das geht nur, solange es weder Quelle noch Ziel gibt. Der Administrator behält sein Konto, meldet sich an und sieht den neuen Schlüssel.

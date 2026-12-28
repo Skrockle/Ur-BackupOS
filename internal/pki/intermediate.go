@@ -27,7 +27,7 @@ const (
 	intermediateLifetime = 365 * 24 * time.Hour
 	// MaxLeafLifetime matches the identity contract: a credential is valid
 	// for at most 24 hours (access.VerifyClientCertificate, identity_credentials).
-	MaxLeafLifetime = 24 * time.Hour
+	MaxLeafLifetime = access.MaxLifetime
 	rootName        = "Ur-BackupOS offline client root CA"
 	intermediateCN  = "Ur-BackupOS appliance client CA"
 )
@@ -213,7 +213,17 @@ func LoadIntermediate(requestDirectory, identityFile, certificateFile string, ro
 // MaxLeafLifetime and the intermediate's own expiry. Callers own the identity
 // decision; this function only signs.
 func (i *Intermediate) IssueClient(public crypto.PublicKey, lifetime time.Duration, now time.Time) ([]byte, error) {
-	if i == nil || !access.AllowedPublicKey(public) || lifetime <= 0 || lifetime > MaxLeafLifetime || !now.Before(i.cert.NotAfter) {
+	return i.issue(public, lifetime, MaxLeafLifetime, now)
+}
+
+// IssueAgent signs the leaf of a computer. The caller has established from the
+// state, not from the request, that the identity is one.
+func (i *Intermediate) IssueAgent(public crypto.PublicKey, now time.Time) ([]byte, error) {
+	return i.issue(public, access.MaxAgentLifetime, access.MaxAgentLifetime, now)
+}
+
+func (i *Intermediate) issue(public crypto.PublicKey, lifetime, longest time.Duration, now time.Time) ([]byte, error) {
+	if i == nil || !access.AllowedPublicKey(public) || lifetime <= 0 || lifetime > longest || !now.Before(i.cert.NotAfter) {
 		return nil, errors.New("client issuance rejected")
 	}
 	number, err := serial()
@@ -228,9 +238,9 @@ func (i *Intermediate) IssueClient(public crypto.PublicKey, lifetime time.Durati
 	if i.cert.NotAfter.Before(expires) {
 		expires = i.cert.NotAfter
 	}
-	// Leaves stay inside the 24 h identity contract including the backdating.
-	if expires.Sub(notBefore) > MaxLeafLifetime {
-		notBefore = expires.Add(-MaxLeafLifetime)
+	// Leaves stay inside the identity contract including the backdating.
+	if expires.Sub(notBefore) > longest {
+		notBefore = expires.Add(-longest)
 	}
 	template := &x509.Certificate{SerialNumber: number, Subject: pkix.Name{CommonName: "Ur-BackupOS client"}, NotBefore: notBefore, NotAfter: expires, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
 	signed, err := x509.CreateCertificate(rand.Reader, template, i.cert, public, i.key)

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"ur-backupos/internal/access"
 	"ur-backupos/internal/acmecert"
 	"ur-backupos/internal/hostpower"
 	"ur-backupos/internal/pki"
@@ -33,6 +34,16 @@ const (
 	issuerKeyFile   = "issuer-key"
 	certificateSoon = 30 * 24 * time.Hour
 )
+
+// certificateNotice is how long before its end a certificate needs attention.
+// The issuer needs the lifetime it gives to computers on top: one that is
+// switched off meanwhile holds a certificate that ends with the old issuer.
+func certificateNotice(key string) time.Duration {
+	if key == "issuer" {
+		return certificateSoon + access.MaxAgentLifetime
+	}
+	return certificateSoon
+}
 
 type certificateEntry struct {
 	key, label string
@@ -225,7 +236,7 @@ func (b *browserUI) certificatesPage(w http.ResponseWriter, r *http.Request, c s
 		switch left := cert.NotAfter.Sub(now); {
 		case left <= 0:
 			row.State, row.Tag = v.Text("Abgelaufen"), "failed"
-		case left <= certificateSoon:
+		case left <= certificateNotice(e.key):
 			row.State, row.Tag = v.Text("Läuft bald ab"), "failed"
 		default:
 			row.State = v.Text("Gültig")
@@ -292,7 +303,7 @@ func (b *browserUI) certificatePoint(v browserView, now time.Time) (browserOpenP
 		if e.key == "issuer" && b.certificates.staged(NextIssuer) {
 			continue
 		}
-		if cert, err := e.read(); err == nil && cert.NotAfter.Sub(now) <= certificateSoon && (first == nil || cert.NotAfter.Before(first.NotAfter)) {
+		if cert, err := e.read(); err == nil && cert.NotAfter.Sub(now) <= certificateNotice(e.key) && (first == nil || cert.NotAfter.Before(first.NotAfter)) {
 			first, label = cert, e.label
 		}
 	}
