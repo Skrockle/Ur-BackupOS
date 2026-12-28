@@ -128,7 +128,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	if r.Load == nil {
 		r.Load = load.NewHostSource()
 	}
-	inventory, err := r.Store.Inventory(ctx)
+	listing, listed := context.WithTimeout(ctx, r.recoveryDuration())
+	inventory, err := r.Store.Inventory(state.Patient(listing))
+	listed()
 	if err != nil {
 		return err
 	}
@@ -160,7 +162,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		scope = scope.Clone()
 		r.scope = &scope
 	}
-	if err = r.Store.PlanDue(ctx, time.Now().UTC()); err != nil {
+	if err = r.planDue(ctx); err != nil {
 		return err
 	}
 	r.Ready()
@@ -180,7 +182,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			case <-workCtx.Done():
 				return
 			case <-ticker.C:
-				if e := r.Store.PlanDue(workCtx, time.Now().UTC()); e != nil {
+				if e := r.planDue(workCtx); e != nil {
 					if workCtx.Err() == nil {
 						failures <- e
 						cancel()
@@ -265,13 +267,7 @@ func (r *Runner) worker(ctx context.Context) error {
 			scope = &current
 		}
 		sample, _ := r.Load.Sample(ctx)
-		var claim state.Claim
-		var err error
-		if scope != nil {
-			claim, err = r.Store.ClaimNextObservedScoped(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample, *scope)
-		} else {
-			claim, err = r.Store.ClaimNextObserved(ctx, time.Now().UTC(), r.Workers, r.claimDuration(), sample)
-		}
+		claim, err := r.claimNext(ctx, sample, scope)
 		if errors.Is(err, state.ErrNoJob) {
 			select {
 			case <-ctx.Done():
@@ -299,6 +295,28 @@ func (r *Runner) claimDuration() time.Duration {
 	}
 	return duration
 }
+
+// planDue waits longer for a busy state than one ordinary access: its failure
+// ends all jobs.
+func (r *Runner) planDue(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, max(r.recoveryDuration(), state.TransactionTime(ctx)))
+	defer cancel()
+	return r.Store.PlanDue(state.Patient(ctx), time.Now().UTC())
+}
+
+// claimNext waits longer for the same reason. Half the lease stays for the
+// claimed job.
+func (r *Runner) claimNext(ctx context.Context, sample load.Sample, scope *state.ClaimScope) (state.Claim, error) {
+	at := time.Now().UTC()
+	ctx, cancel := context.WithTimeout(ctx, max(min(r.claimDuration()/2, 30*time.Second), state.TransactionTime(ctx)))
+	defer cancel()
+	ctx = state.Patient(ctx)
+	if scope != nil {
+		return r.Store.ClaimNextObservedScoped(ctx, at, r.Workers, r.claimDuration(), sample, *scope)
+	}
+	return r.Store.ClaimNextObserved(ctx, at, r.Workers, r.claimDuration(), sample)
+}
+
 func (r *Runner) recoveryDuration() time.Duration {
 	if r.RecoveryTimeout != 0 {
 		return r.RecoveryTimeout

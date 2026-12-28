@@ -46,6 +46,38 @@ func slowRouter(t *testing.T, limit time.Duration, pauses []time.Duration, child
 	return r
 }
 
+// patientProbe records how long the state may take during each check.
+type patientProbe struct {
+	*slowProbe
+	times []time.Duration
+}
+
+func (p *patientProbe) Recover(ctx context.Context, batch []state.Claim) error {
+	p.times = append(p.times, state.TransactionTime(ctx))
+	return p.slowProbe.Recover(ctx, batch)
+}
+
+// A busy state must not look like damage: only the time of the plan counts.
+func TestStartupCheckGivesTheStateItsWholeTime(t *testing.T) {
+	p := &patientProbe{slowProbe: slowPlan("busy", 1, nil)}
+	r, err := NewRouter(probe("fast"), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.RetrySlow(time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	if err := r.Recover(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RecoverSlow(context.Background(), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.times) != 2 || p.times[0] > 200*time.Millisecond || p.times[1] < 50*time.Second {
+		t.Fatal("state access has its own limit", p.times)
+	}
+}
+
 func offers(r *Router, policy string) bool {
 	for _, id := range r.ClaimScope().PolicyIDs {
 		if id == policy {
