@@ -44,4 +44,5 @@
   - Dateien eines anderen Benutzers als des Dienstbenutzers lassen sich noch nicht wiederherstellen; der Auftrag endet ohne Ergebnis.
   - Eine Quelle mit setuid-, setgid- oder sticky-Rechten bleibt nach der Sicherung auf „Läuft“.
   - Startet der Server ungeplant neu, während eine Rechnersicherung läuft oder nachgeprüft wird, bleibt sie auf „Abgleich erforderlich“ und sperrt den Rechner.
-- Offen: Neustart mit fehlender Platte, Dienstdatei als Systemdienst, Paket für den Agenten. Keine Betriebsfreigabe.
+- Das Paket für den Agenten gibt es seit dem 28. Dezember 2026 [auf der Einrichtungsseite](2026-12-28-agent-download.md).
+- Offen: Neustart mit fehlender Platte, Dienstdatei als Systemdienst. Keine Betriebsfreigabe.

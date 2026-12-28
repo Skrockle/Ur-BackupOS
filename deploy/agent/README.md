@@ -1,6 +1,6 @@
 # Agent auf einem Linux-Rechner
 
-Voraussetzung: `urbackupos-agent`, `urbackupos-source-exec` und `restic` aus demselben Build liegen in `/usr/libexec/urbackupos/`, wie üblich im Besitz von root. `install` kopiert die beiden letzten geprüft in das Verzeichnis des Agenten. Ein Paket dafür gibt es noch nicht. `USER` ist der Benutzer, dem die gesicherten Dateien gehören.
+Voraussetzung: `urbackupos-agent`, `urbackupos-source-exec` und `restic` aus demselben Build liegen in `/usr/libexec/urbackupos/`, wie üblich im Besitz von root. „Rechner einrichten“ in der Weboberfläche bietet sie als [ein Archiv](../../docs/architecture/2026-12-28-agent-download.md) mit Prüfsumme an, samt Dienstdatei und den passenden Befehlen. `install` kopiert die beiden letzten geprüft in das Verzeichnis des Agenten. `USER` ist der Benutzer, dem die gesicherten Dateien gehören.
 
 ```bash
 sudo install -d -m 0700 -o USER /var/lib/urbackupos-agent

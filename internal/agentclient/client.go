@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/pki"
 	"ur-backupos/internal/privatefs"
 )
@@ -106,6 +107,10 @@ func (c *Client) Close() {
 	c.transport.CloseIdleConnections()
 	c.repository.CloseIdleConnections()
 }
+
+// userAgent lets the console point out computers with an older agent.
+var userAgent = agentwire.UserAgent(buildinfo.Current("urbackupos-agent").Time)
+
 func (c *Client) exchange(ctx context.Context, path string, body []byte, want, limit int) ([]byte, error) {
 	if c.lifetime.Err() != nil {
 		return nil, ErrTransport
@@ -122,6 +127,7 @@ func (c *Client) exchange(ctx context.Context, path string, body []byte, want, l
 	if e != nil {
 		return nil, ErrTransport
 	}
+	request.Header.Set("User-Agent", userAgent)
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}

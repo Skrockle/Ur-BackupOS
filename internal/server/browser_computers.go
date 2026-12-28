@@ -20,11 +20,29 @@ type browserComputersView struct {
 	Fields []browserField
 	Known  []string // registered computers without an agent
 	NoPool bool
+	// The package with the programs for a computer, empty without one.
+	Package, PackageSum, PackageSize string
+	Connect, Outdated                bool // a computer waits for its setup file or has an older agent
 }
+
+const agentPackagePath = "/admin/agents/setup/program"
+
+// The commands name the files of the package; they are run by the user who
+// owns the files to back up.
+const (
+	agentUnpack  = "sudo tar -xf " + agentPackageName + " -C /usr/libexec/urbackupos --strip-components=1\n"
+	agentPrepare = "sudo mkdir -p /usr/libexec/urbackupos\n" + agentUnpack + "sudo install -d -m 0700 -o \"$USER\" /var/lib/urbackupos-agent\n/usr/libexec/urbackupos/urbackupos-agent prepare"
+	agentConnect = "/usr/libexec/urbackupos/urbackupos-agent install *-setup.json\nsudo cp /usr/libexec/urbackupos/urbackupos-agent@.service /etc/systemd/system/\nsudo systemctl enable --now \"urbackupos-agent@$USER\""
+	agentUpdate  = agentUnpack + "sudo systemctl restart \"urbackupos-agent@$USER\""
+)
+
+func (browserComputersView) Prepare() string { return agentPrepare }
+func (browserComputersView) Install() string { return agentConnect }
+func (browserComputersView) Update() string  { return agentUpdate }
 
 type browserComputerRow struct {
 	Name, Path, State, Text, Reason, Fingerprint string
-	Resume, Rescue, Setup                        bool
+	Resume, Rescue, Setup, Outdated              bool
 	Limit                                        string // target whose reached limit can be raised
 }
 
@@ -54,6 +72,15 @@ var computerFieldErrors = map[string]string{
 func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	if !b.agentConnectable(v) || b.computers == nil {
 		fail(http.StatusForbidden, "Rechner einrichten benötigt Administratorrechte und einen Speicherpool dieser Appliance.")
+		return
+	}
+	if r.URL.Path == agentPackagePath {
+		if r.Method != http.MethodGet || r.URL.RawQuery != "" {
+			w.Header().Set("Allow", "GET")
+			fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
+			return
+		}
+		b.agentPackageDownload(w, fail)
 		return
 	}
 	action := strings.TrimPrefix(r.URL.Path, "/admin/agents/setup")
@@ -109,7 +136,9 @@ func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state
 	}
 	facts := b.planRunFacts(r.Context(), c, snapshot.Jobs, schedules, pools)
 	for _, s := range all {
-		view.Rows = append(view.Rows, computerRow(v, s, facts))
+		row := computerRow(v, s, facts)
+		view.Rows = append(view.Rows, row)
+		view.Connect, view.Outdated = view.Connect || row.Setup, view.Outdated || row.Outdated
 	}
 	for _, s := range snapshot.Sources {
 		taken := s.Kind != "linux" || slices.ContainsFunc(all, func(c ComputerStatus) bool { return c.Setup.Name == s.ID })
@@ -119,6 +148,9 @@ func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state
 		if !taken {
 			view.Known = append(view.Known, s.ID)
 		}
+	}
+	if sum, size, err := b.agentPackage.facts(); err == nil {
+		view.Package, view.PackageSum, view.PackageSize = agentPackagePath, sum, v.FileSize(uint64(size))
 	}
 	b.render(w, status, v)
 }
@@ -212,6 +244,7 @@ func computerRow(v browserView, s ComputerStatus, facts planRunFacts) browserCom
 	case ComputerPrepared:
 		run := planRun(state.Policy{ID: s.Setup.policy(), SourceID: s.Setup.source(), TargetID: s.Setup.repository()}, facts)
 		row.Text, row.State = planRunText(v, run), "queued"
+		row.Outdated = facts.Outdated[s.Setup.policy()]
 		row.Rescue, row.Setup = true, s.Rescued && facts.Known && !facts.Agents[s.Setup.source()]
 		if !s.Rescued {
 			row.Text = v.Text("Rettungsbündel fehlt")

@@ -348,6 +348,7 @@ input[type=checkbox],input[type=radio]{flex:none;width:20px;height:20px;min-heig
 .rules .tick{margin:auto}
 .rules tbody th{font-weight:400}
 textarea[rows="3"]{min-height:88px}
+textarea[rows="4"][readonly]{min-height:108px}
 .point+.facts{margin-top:12px}
 .configuration form+.actions,.configuration .actions>form{margin-top:14px}
 input[type=file]{height:auto;padding:0 12px 0 0}

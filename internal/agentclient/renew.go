@@ -214,6 +214,7 @@ func (c *Client) probeNext(ctx context.Context, now time.Time) (accepted, reject
 	if err != nil {
 		return false, false
 	}
+	request.Header.Set("User-Agent", userAgent)
 	response, err := (&http.Client{Transport: transport, CheckRedirect: c.http.CheckRedirect}).Do(request)
 	if err != nil {
 		return false, false

@@ -26,9 +26,11 @@ import sys
 
 MANIFEST = "payload.json"
 FORMAT = 1
-# Komponenten, die auf der Appliance laufen. Agent, Zeuge und Release-Werkzeug
-# gehoeren auf andere Rechner und bleiben draussen.
+# Komponenten der Appliance. Der Agent laeuft dort nicht; die Weboberflaeche gibt
+# ihn mit restic und Launcher desselben Stands an die Rechner aus. Zeuge und
+# Release-Werkzeug gehoeren auf andere Rechner und bleiben draussen.
 COMPONENTS = (
+    "urbackupos-agent",
     "urbackupos-check",
     "urbackupos-config",
     "urbackupos-console",
