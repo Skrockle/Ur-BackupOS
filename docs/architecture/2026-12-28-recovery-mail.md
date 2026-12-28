@@ -44,4 +44,4 @@ Ablauf:
 - `internal/server/browser_recovery_mail_test.go`: kein Angebot ohne Mailserver, gleiche Antwort für bekannte und unbekannte Namen, kein Link in der Mail, ganzer Ablauf mit örtlichem Mailempfänger.
 - Migration von Schema 26 und allen älteren Ständen, ältere Rettungsbündel.
 - Browser gegen den echten Server mit örtlichem Mailempfänger: Adresse eintragen, Code anfordern, Passwort setzen, neu anmelden. 360, 768 und 1440 px, vier Farben, hell und dunkel, keine Meldung der Barrierefreiheitsprüfung.
-- Offen: Lauf im Image.
+- qemu mit SELinux und Testempfänger, 28. Dezember: Zustand per Update auf Schema 27 angehoben. Ohne Mailserver kein Angebot. Adresse bestätigt, ohne App-Code abgelehnt, mit App-Code geändert, alte Sitzung beendet, Schritte im Audit.
