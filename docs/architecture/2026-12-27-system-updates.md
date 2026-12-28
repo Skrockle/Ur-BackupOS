@@ -191,4 +191,12 @@ In qemu, nur mit Testschlüsseln:
 - Ablehnung von: falscher Signatur, älterer Version, abgelaufenem Paket, verändertem Archiv, zu großem Archiv, geänderter restic- oder RustFS-Version.
 - Neue restic-Version: bestehende Laufzeit startet weiter, Anheben, Rückfall vor dem Anheben.
 
-Noch nichts davon ist ausgeführt. Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.
+Suche und Download, 28. Dezember 2026 (Laborimages, nachgestellte Veröffentlichungsseite mit sieben Teilen, SELinux an):
+
+- Ein Gerät fand die neue Version, lud sie von selbst und meldete sie auf der Übersicht. Teil 3 kam zuerst verfälscht, Teil 5 brach ab; beide wurden neu geladen.
+- Nach hartem Ausschalten mitten in Teil 5 ging es von selbst bei Teil 5 weiter.
+- Helfer prüfte das zusammengesetzte Paket, danach Update per Klick und erfolgreicher Start.
+
+Der Slot aus dem Baucontainer wurde Eintrag für Eintrag mit einem direkt gebauten verglichen: gleiche Dateien, Rechte und Besitzer. Abweichende SELinux-Marken haben nur die Verzeichnisse unter Einhängepunkten; dort fehlten sie bisher.
+
+Die Liste oben ist damit nicht abgearbeitet. Offen bleibt echte Hardware, besonders Watchdog und Secure Boot.
