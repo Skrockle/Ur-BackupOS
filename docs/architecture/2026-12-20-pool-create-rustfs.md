@@ -44,3 +44,5 @@ Das Image aktiviert `urbackupos-pool.path` und `rustfs.service`. `appliance-init
 - Laborlauf (qemu auf der .68 mit acht leeren virtio-Platten): erster Lauf am 20.12. auf 579674f: Poolanlage im Web, Rettungsbündel, acht Slots nach Neustart in Ordnung; AVC beim Lesen von `credentials.env` durch systemd führte zur Startänderung oben. Zweiter Lauf auf a548f5d: 0 AVC, aber nach Neustart nur 3–4 von 8 Slots eingehängt. Alle acht Slots entsperren beim Booten parallel (Argon2) und brauchten auf 2 vCPU 29–44 s; der Mount-Timeout von 30 s lief ab, `rustfs.service` scheiterte an der Abhängigkeit. Korrektur: `x-systemd.device-timeout=5min` für die Slot-Mounts in `fstab` (nur `rustfs.service` wartet, `nofail` hält den Systemstart unabhängig). Wiederholung und Bericht in #33.
 
 Geändert am 27. Dezember 2026: [Start mit fehlenden Platten](2026-12-27-pool-degraded-start.md). Vorher startete RustFS nur mit allen acht eingehängten Slots.
+
+Geändert am 30. Dezember 2026: Größe, Parität und nötige Platten folgen der [gespeicherten Aufteilung](2026-12-30-pool-geometry.md); die Zahlen hier gelten für den Achterpool.

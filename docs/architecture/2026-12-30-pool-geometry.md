@@ -1,0 +1,129 @@
+# Pools ab drei Platten in frei wählbarer Aufteilung (#33, #17)
+
+## Kontext und Status
+
+- 30. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorläufig entschieden**, Speicherlogik umgesetzt. Weboberfläche und Pool-Helfer legen weiterhin nur Achterpools an.
+- Auftrag von Justus vom 30. Dezember 2026: Pools ab drei Platten in allen sinnvollen Größen und Schutzstufen, ohne willkürliche Obergrenze. Einbau nach 0.9.1 und vor v1.
+- Problem: Acht Platten, sechs nötige Platten und `EC:2` stehen fest im Programm und in `rustfs.service`.
+- REQ-STOR-001, REQ-STOR-002, REQ-STOR-003; SEC-020.
+- Betroffen: `internal/storageprov`, `urbackupos-storage`, `rustfs.service`, `urbackupos-pool-open.service`, Schlüsselnamen in `internal/configbackup`.
+
+## Vorgaben der Speicher-Engine
+
+- Eine Gruppe (Erasure Set) hat höchstens 16 Platten. Mehr Platten bilden mehrere gleich breite Gruppen. Geht die Zahl nicht auf, startet RustFS nicht.
+- Jedes Objekt liegt in genau einer Gruppe. **Ausfälle zählen deshalb je Gruppe, nie für den ganzen Pool.**
+- Die Gruppen entstehen in der Reihenfolge der Pfade: `s0` bis `s(B-1)` ist Gruppe 1, die nächsten B Plätze Gruppe 2.
+- Breite und Parität liegen nach dem ersten Start fest.
+- Lesen und Schreiben brauchen je Gruppe Breite minus Parität. Ist die Parität genau die Hälfte, braucht die Engine zum Schreiben und zum Starten eine Platte mehr.
+
+## Optionen und Entscheidung
+
+1. Feste Liste geprüfter Größen (etwa 4, 8, 12, 16). Einfach, aber wieder willkürlich. Verworfen.
+2. Breite und Parität der Engine überlassen. Ihr Standard wäre bei acht Platten `EC:4`, und die Wahl stünde nirgends nachprüfbar. Verworfen.
+3. **Aufteilung mit dem Pool speichern** und alles andere daraus ableiten (gewählt).
+
+### Datenmodell
+
+| Angabe | Bedeutung | Grenzen |
+| --- | --- | --- |
+| `width` | Platten je Gruppe | 3 bis 16 |
+| `parity` | Platten je Gruppe, die ohne Datenverlust ausfallen dürfen | 1 bis zur Hälfte der Breite |
+| `groups` | Anzahl der Gruppen | mindestens 1 |
+| `reserve` | Seriennummern der Reserveplatten | außerhalb der Gruppen |
+
+Eine Reserveplatte wird nur vermerkt. Sie bekommt keinen Platz, wird nicht beschrieben und springt nicht von selbst ein. Sie muss leer und mindestens so groß wie die kleinste Platte des Pools sein, sonst könnte sie keine ersetzen.
+
+### Speicherung
+
+- Der Achterpool mit `EC:2` ohne Reserve behält `urbackupos-pool-v1` **Byte für Byte**. Pools ohne Angabe gelten als acht breit mit `EC:2`. Nach einem Rückfall auf die vorige Version öffnet diese den Pool weiterhin.
+- Jede andere Aufteilung steht in `urbackupos-pool-v2`. Eine ältere Version lehnt dieses Format ab, statt den Pool falsch zu starten.
+- Anzahl und Namen der Plätze müssen zur Aufteilung passen. Unbekanntes Format, fehlende oder widersprüchliche Aufteilung: kein Platz wird geöffnet, die Engine bleibt aus, das Neuaufsetzen wird abgelehnt.
+- Die öffentliche Platzliste folgt derselben Regel (`urbackupos-pool-slots-v1` und `-v2`).
+- Das Rettungsbündel enthält die Aufteilung (Format 2, beim Achterpool unverändert Format 1). `bundle-extract` schreibt aus einem vollständigen Bündel zusätzlich `pool.json`.
+- Die Freigabe zum Anlegen deckt Platten, Aufteilung und Reserveplatten ab. Beim Achterpool bleibt ihr Prüfwert gleich.
+- Neuaufsetzen übernimmt die gespeicherte Aufteilung und lässt Reserveplatten unberührt.
+- Mit `crypttab`/`fstab` (Labor .173) geht nur der Achterpool, weil dort kein Platz für die Aufteilung ist.
+
+### Vorschläge
+
+Bis 16 Platten entsteht eine Gruppe. Darüber wählt das Programm eine Breite von 8 bis 16 so, dass möglichst wenige Platten übrig bleiben, bei Gleichstand die größere.
+
+| Platten | Mehr Platz | Ausgewogen | Mehr Schutz |
+| --- | --- | --- | --- |
+| 3 | – | 1 × 3, EC:1 (empfohlen) | – |
+| 4 | EC:1 | – | EC:2 (empfohlen) |
+| 5, 6 | EC:1 | EC:2 (empfohlen) | – |
+| 7 bis 9 | EC:1 | EC:2 (empfohlen) | EC:3 |
+| 12 | EC:2 | EC:3 (empfohlen) | EC:4 |
+| 16 | EC:2 | EC:4 (empfohlen) | EC:6 |
+| 17 | 1 × 16, EC:2, 1 Reserve | EC:4 (empfohlen) | EC:6 |
+| 24 | 2 × 12, EC:2 | EC:3 (empfohlen) | EC:4 |
+| 60 | 4 × 15, EC:2 | EC:4 (empfohlen) | EC:6 |
+| 120 | 8 × 15, EC:2 | EC:4 (empfohlen) | EC:6 |
+
+- Eine Parität von genau der Hälfte wird nur bei vier Platten vorgeschlagen. Sonst kostet sie Platz, ohne dass der Pool mehr Ausfälle beim Schreiben und Starten übersteht. Erlaubt ist sie.
+- Mehrere Gruppen bekommen nie weniger als zwei Platten Parität.
+- Andere gültige Aufteilungen nimmt die Speicherlogik ebenfalls an.
+
+### Start und Zustand
+
+- Die Engine startet, wenn **jede** Gruppe genug Platten hat und jeder leere Platz einen [geschützten Platzhalter](2026-12-27-pool-degraded-start.md) trägt. Eine einzige zu kleine Gruppe hält den ganzen Pool an, auch wenn insgesamt genug Platten da sind.
+- `rustfs-run` liest Breite, Parität und Pfade aus `pool.json`. Geerbte Werte dieser Einstellungen werden verworfen, Verzeichnisse auf der Befehlszeile abgelehnt.
+- Für die Anzeige zählt die Gruppe mit der kleinsten Reserve: vollständig, eingeschränkt, keine Reserve, gestoppt. Dazu gibt es die Reserve je Gruppe.
+
+### Kapazität
+
+Nutzbar ist: kleinste Platte des Pools × (Breite − Parität) × Gruppen. Die Engine verteilt Objekte gleichmäßig, deshalb bremst die kleinste Platte auch die anderen Gruppen. Dateisystem und Verwaltungsdaten gehen noch ab.
+
+### Grenzen
+
+| Stelle | Vorher | Jetzt |
+| --- | --- | --- |
+| Platznamen | `s0` bis `s99` | `s0` bis `s1023` |
+| Platten je Pool im Programm | 8 (Plan 32, Pooldatei 64) | 1024, nur als Schutz vor übergroßen Eingaben |
+| Pooldatei und Platzliste | 16 KiB | 512 KiB |
+| Rettungsbündel | 256 MiB, rund 15 Platten | 17 MiB je Platte, fortlaufend geschrieben |
+| Wartezeit beim Öffnen | 15 min | 2 h |
+
+Noch **nicht** angepasst; nötig, bevor größere Pools angelegt werden können:
+
+- Pool-Helfer: nimmt nur acht Platten, Auftrag höchstens 4 KiB, höchstens 30 min. `poolSetupLimit` im Server muss dazu passen.
+- Weboberfläche: 32 Seriennummern je Formular (`browser.go`), feste Acht beim Planen, Anlegen, Neuaufsetzen und in der Platzanzeige, `poolDataParts` in der Kapazität, `maxStorageSlots` 25.
+- Konfigurationssicherung: höchstens 256 MiB je Datei und 1 GiB gesamt. Ein Rettungsbündel ab 16 Platten passt nicht hinein, **die Konfigurationssicherung würde scheitern**.
+- Entsperren: Jede Platte kostet etwa sechs Sekunden Argon2, nacheinander. Das sind hochgerechnet 6 Minuten bei 60 und 12 Minuten bei 120 Platten, beim Anlegen deutlich mehr.
+
+Offener Vorschlag für die letzten beiden Punkte, nur für neu angelegte Pools: Die Schlüssel sind 64 zufällige Bytes, Argon2 bringt bei ihnen keinen Schutzgewinn. `luksFormat` mit PBKDF2 und kleinem Schlüsselbereich (`--luks2-keyslots-size`) würde Entsperrzeit und Bündelgröße stark senken. Das ändert das Plattenformat und ist deshalb nicht Teil dieser Änderung.
+
+### Spätere Erweiterung
+
+- Nur um ganze Gruppen gleicher Breite und mit gleicher Parität (REQ-STOR-003). Wer 15 breit anlegt, erweitert in Schritten von 15 Platten.
+- RustFS nimmt neue Gruppen als weiteren Pool auf der Befehlszeile an. Dafür verlangt es in **allen** Angaben die Schreibweise mit Bereichen (`s{0...7}`). Ob ein mit Einzelpfaden angelegter Pool damit unverändert weiterläuft, ist vor dem Bau der Erweiterung zu prüfen.
+- Ein späteres Format der Pooldatei muss die erste Aufteilung und jede Erweiterung getrennt festhalten.
+
+## Geänderte festgeschriebene Regeln
+
+- `AGENTS.md`: Statt „höchstens zwei fehlende Platten“ gilt die Grenze der gespeicherten Aufteilung je Gruppe. Beim Achterpool sind das weiterhin zwei.
+- REQ-STOR-001 verlangt, zwei beliebige Ausfälle zu überstehen. Mit `EC:1` übersteht eine Gruppe nur einen. Drei Platten lassen nichts anderes zu, sonst ist `EC:1` nur die nicht empfohlene Stufe „Mehr Platz“. Die Oberfläche muss das vor dem Anlegen deutlich sagen.
+
+## Verpflichtende Sicherheitsbewertung
+
+1. Schutzgüter: Backupdaten, Schlüssel der Platten, Systemplatte, Verfügbarkeit des Speichers.
+2. Vertrauensgrenzen: unverändert. Nur root schreibt die Pooldatei. Der Serverbenutzer kann eine Aufteilung vorschlagen, der Helfer prüft sie und die Freigabe selbst.
+3. Angreifer und Fehler: Veränderte Pooldatei (nur root) → Widerspruch blockiert. Geändert, aber in sich stimmig: Eine andere Breite lehnt RustFS anhand der Kennungen auf den Platten ab. Eine andere Parität fiele nicht auf und gälte für neue Objekte. Vertauschte Reihenfolge der Plätze ist ausgeschlossen, weil sie aus den Namen folgt.
+4. Rechte und Secrets: keine neuen. Die Platzliste nennt zusätzlich Aufteilung und Seriennummern der Reserveplatten.
+5. Datenerhalt: Der Startpfad formatiert, schließt und löscht nichts. Anlegen überschreibt nie alte Daten. Reserveplatten werden nicht beschrieben.
+6. Wiederherstellung: Das Rettungsbündel nennt die Aufteilung und liefert die Pooldatei zurück. Damit ist ein Teil der offenen Lücke aus der [Pooldatei](2026-12-20-pool-file-ab.md) geschlossen; das Zurückspielen bleibt Handarbeit.
+7. Gegenmaßnahmen und Alternativen: siehe Optionen.
+8. Restrisiken:
+   - Je mehr Gruppen, desto wahrscheinlicher trifft es irgendwann eine zu oft. Fällt eine Gruppe aus, sind die Objekte dieser Gruppe verloren und damit praktisch alle Sicherungen betroffen.
+   - Plätze werden nicht nach Gehäuse oder Controller verteilt. Ein Ausfall eines Controllers kann eine ganze Gruppe treffen.
+   - Der Ersatz einer Platte schreibt die Pooldatei noch nicht neu. Reserveplatten helfen erst, wenn dieser Schritt gebaut ist.
+   - Fehlt die Platzliste, nimmt die Anzeige den Achterpool an. Ein kleinerer Pool erschiene dann fälschlich als gestoppt.
+   - Keine Betriebsfreigabe.
+
+## Nachweis und Freigabe
+
+- `internal/storageprov/layout_test.go`: Vorschläge für 3 bis 1024 Platten; Anlegen, Pooldatei, Rettungsbündel, Neuaufsetzen und Start für 3, 4, 8, 12, 17, 24, 60 und 120 Platten in jeder Stufe; Ausfälle bis zur Grenze in allen Gruppen, in einer Gruppe und eine Platte darüber; unveränderte Pooldatei des Achterpools; widersprüchliche Aufteilungen; Freigabe an Aufteilung und Reserve gebunden.
+- `cmd/urbackupos-storage/main_test.go`: Werte aus der Pooldatei statt geerbter Werte, unbekannte Aufteilung und Verzeichnisse auf der Befehlszeile verweigern den Start.
+- Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: Stufe „Ausgewogen“ mit 3, 8, 17, 24, 60 und 120 Platten sowie „Mehr Schutz“ mit 4. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
+- Offen: echte Platten oder qemu mit anderen Größen, Start als Dienst mit den geänderten Units, Heilung nach Plattentausch bei mehreren Gruppen, gemessene Zeiten bei vielen Platten, RustFS 1.1.0 aus dem eigenen Bau.

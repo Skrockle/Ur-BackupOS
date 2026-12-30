@@ -87,15 +87,15 @@ type Target struct {
 }
 
 var (
-	slotName   = regexp.MustCompile(`^s[0-9]{1,2}$`)
+	slotName   = regexp.MustCompile(`^s(0|[1-9][0-9]{0,3})$`)
 	serialName = regexp.MustCompile(`^[A-Za-z0-9._-]{4,64}$`)
 	uuidName   = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$`)
 )
 
 // BuildPlan classifies every target disk or refuses the whole plan.
 func BuildPlan(devices []Device, targets []Target) (Plan, error) {
-	if len(targets) == 0 || len(targets) > 32 {
-		return Plan{}, errors.New("between 1 and 32 slots are required")
+	if len(targets) == 0 || len(targets) > MaxPoolDisks {
+		return Plan{}, fmt.Errorf("between 1 and %d slots are required", MaxPoolDisks)
 	}
 	slots, serials := map[string]bool{}, map[string]bool{}
 	var plan Plan
@@ -104,38 +104,49 @@ func BuildPlan(devices []Device, targets []Target) (Plan, error) {
 			return Plan{}, errors.New("slot or serial is invalid or duplicated")
 		}
 		slots[t.Slot], serials[t.Serial] = true, true
-		var found []Device
-		for _, d := range devices {
-			if d.Serial == t.Serial {
-				found = append(found, d)
-			}
+		sp, err := classify(devices, t.Serial)
+		if err != nil {
+			return Plan{}, err
 		}
-		if len(found) != 1 {
-			return Plan{}, fmt.Errorf("serial %s does not identify exactly one disk", t.Serial)
-		}
-		d := found[0]
-		if d.Type != "disk" || d.Size == 0 || d.ReadOnly || d.Removable {
-			return Plan{}, fmt.Errorf("serial %s is not a writable fixed whole disk", t.Serial)
-		}
-		if inUse(d) {
-			return Plan{}, fmt.Errorf("serial %s is mounted or in use", t.Serial)
-		}
-		sp := SlotPlan{Slot: t.Slot, Serial: t.Serial, Size: d.Size}
-		switch {
-		case len(d.Children) == 0 && d.FSType == "" && d.PTType == "":
-			sp.Disposition = Blank
-		case d.FSType == "crypto_LUKS" && uuidName.MatchString(d.UUID):
-			sp.Disposition, sp.OldUUID = OldLUKS, d.UUID
-		default:
-			return Plan{}, fmt.Errorf("serial %s carries a signature or partitions that this tool never overwrites", t.Serial)
-		}
+		sp.Slot = t.Slot
 		plan.Slots = append(plan.Slots, sp)
 	}
-	slices.SortFunc(plan.Slots, func(a, b SlotPlan) int { return strings.Compare(a.Slot, b.Slot) })
+	slices.SortFunc(plan.Slots, func(a, b SlotPlan) int { return compareSlots(a.Slot, b.Slot) })
 	raw, _ := json.Marshal(plan.Slots)
 	sum := sha256.Sum256(raw)
 	plan.Digest = hex.EncodeToString(sum[:])
 	return plan, nil
+}
+
+// classify finds the one disk with this serial and says what it holds, or
+// refuses a disk that must not be used.
+func classify(devices []Device, serial string) (SlotPlan, error) {
+	var found []Device
+	for _, d := range devices {
+		if d.Serial == serial {
+			found = append(found, d)
+		}
+	}
+	if len(found) != 1 {
+		return SlotPlan{}, fmt.Errorf("serial %s does not identify exactly one disk", serial)
+	}
+	d := found[0]
+	if d.Type != "disk" || d.Size == 0 || d.ReadOnly || d.Removable {
+		return SlotPlan{}, fmt.Errorf("serial %s is not a writable fixed whole disk", serial)
+	}
+	if inUse(d) {
+		return SlotPlan{}, fmt.Errorf("serial %s is mounted or in use", serial)
+	}
+	sp := SlotPlan{Serial: serial, Size: d.Size}
+	switch {
+	case len(d.Children) == 0 && d.FSType == "" && d.PTType == "":
+		sp.Disposition = Blank
+	case d.FSType == "crypto_LUKS" && uuidName.MatchString(d.UUID):
+		sp.Disposition, sp.OldUUID = OldLUKS, d.UUID
+	default:
+		return SlotPlan{}, fmt.Errorf("serial %s carries a signature or partitions that this tool never overwrites", serial)
+	}
+	return sp, nil
 }
 
 // inUse is true if the disk or any descendant is mounted. Open LUKS mappers

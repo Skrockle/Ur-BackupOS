@@ -28,6 +28,10 @@ func healthPool() ([]Device, []PoolSlot) {
 	return devices, slots
 }
 
+func standardPool(slots []PoolSlot) Pool {
+	return Pool{Shape: Shape{Layout: StandardLayout()}, Slots: slots}
+}
+
 func without(devices []Device, gone ...int) []Device {
 	var out []Device
 	for i, d := range devices {
@@ -51,7 +55,7 @@ func TestPoolHealthCountsTheMountedDisks(t *testing.T) {
 		{nil, PoolComplete}, {[]int{4}, PoolReduced}, {[]int{2, 5}, PoolNoReserve},
 		{[]int{1, 2, 5}, PoolStopped}, {[]int{0, 1, 2, 3, 4, 5, 6, 7}, PoolStopped},
 	} {
-		h := CheckPoolHealth(without(devices, c.gone...), slots, healthRoot)
+		h := CheckPoolHealth(without(devices, c.gone...), standardPool(slots), healthRoot)
 		if h.State != c.want || h.Mounted != PoolSlots-len(c.gone) || len(h.Missing) != len(c.gone) {
 			t.Fatalf("gone %v: %+v, want %s", c.gone, h, c.want)
 		}
@@ -67,25 +71,25 @@ func TestPoolHealthNamesAnAttachedButClosedDisk(t *testing.T) {
 	devices, slots := healthPool()
 	devices[3].Children = nil
 	devices[6].Children[0].Mounts = []string{""}
-	h := CheckPoolHealth(devices, slots, healthRoot)
+	h := CheckPoolHealth(devices, standardPool(slots), healthRoot)
 	if h.State != PoolNoReserve || len(h.Missing) != 2 || !h.Missing[0].Attached || !h.Missing[1].Attached || h.Missing[1].Slot != "s6" {
 		t.Fatalf("health = %+v", h)
 	}
 	// A disk pulled while mounted leaves only its mapper behind.
 	devices, _ = healthPool()
 	devices[7] = devices[7].Children[0]
-	if h := CheckPoolHealth(devices, slots, healthRoot); h.State != PoolReduced || h.Missing[0].Slot != "s7" || h.Missing[0].Attached {
+	if h := CheckPoolHealth(devices, standardPool(slots), healthRoot); h.State != PoolReduced || h.Missing[0].Slot != "s7" || h.Missing[0].Attached {
 		t.Fatalf("health after pulling s7 = %+v", h)
 	}
 }
 
 func TestPoolHealthWithoutRecordedSlots(t *testing.T) {
 	devices, _ := healthPool()
-	h := CheckPoolHealth(without(devices, 4), nil, healthRoot)
+	h := CheckPoolHealth(without(devices, 4), Pool{}, healthRoot)
 	if h.State != PoolReduced || h.Missing[0] != (MissingSlot{Slot: "s4"}) {
 		t.Fatalf("health = %+v", h)
 	}
-	if h := CheckPoolHealth(nil, nil, healthRoot); h.State != PoolUnknown {
+	if h := CheckPoolHealth(nil, Pool{}, healthRoot); h.State != PoolUnknown {
 		t.Fatalf("a system without any pool disk = %+v", h)
 	}
 }
@@ -100,12 +104,12 @@ func TestPoolHealthIsUnknownWhenContradictory(t *testing.T) {
 	otherNames := append([]PoolSlot(nil), slots...)
 	otherNames[7].Slot = "s9"
 	for name, h := range map[string]PoolHealth{
-		"same disk twice":       CheckPoolHealth(twice, slots, healthRoot),
-		"twice without records": CheckPoolHealth(twice, nil, healthRoot),
-		"foreign disk in slot":  CheckPoolHealth(foreign, slots, healthRoot),
-		"slot outside the pool": CheckPoolHealth(ninth, nil, healthRoot),
-		"seven recorded slots":  CheckPoolHealth(devices, slots[:7], healthRoot),
-		"recorded slot s9":      CheckPoolHealth(devices, otherNames, healthRoot),
+		"same disk twice":       CheckPoolHealth(twice, standardPool(slots), healthRoot),
+		"twice without records": CheckPoolHealth(twice, Pool{}, healthRoot),
+		"foreign disk in slot":  CheckPoolHealth(foreign, standardPool(slots), healthRoot),
+		"slot outside the pool": CheckPoolHealth(ninth, Pool{}, healthRoot),
+		"seven recorded slots":  CheckPoolHealth(devices, standardPool(slots[:7]), healthRoot),
+		"recorded slot s9":      CheckPoolHealth(devices, standardPool(otherNames), healthRoot),
 	} {
 		if h.State != PoolUnknown || len(h.Missing) != 0 {
 			t.Errorf("%s: %+v", name, h)
@@ -170,13 +174,13 @@ func TestPublishSlots(t *testing.T) {
 	dir := testsupport.TempDir(t)
 	pool, list := filepath.Join(dir, "pool.json"), filepath.Join(dir, "slots.json")
 	_, slots := healthPool()
-	if err := writePoolFile(pool, slots); err != nil {
+	if err := writePool(pool, standardPool(slots)); err != nil {
 		t.Fatal(err)
 	}
 	if err := PublishSlots(pool, list); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := readSlotList(list); err != nil || len(got) != PoolSlots {
+	if got, err := readSlotList(list); err != nil || len(got.Slots) != PoolSlots {
 		t.Fatal(got, err)
 	}
 	if info, err := os.Stat(list); err != nil || info.Mode().Perm() != 0o644 {

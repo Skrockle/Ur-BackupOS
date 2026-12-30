@@ -65,7 +65,7 @@ func TestStartPoolWithMissingDisks(t *testing.T) {
 			if err == nil || res.Degraded != tc.degraded || len(res.Missing) != len(tc.gone) {
 				t.Fatalf("start %+v %v", res, err)
 			}
-			missing, cerr := CheckSlots(sys, root)
+			missing, cerr := CheckSlots(sys, StandardLayout(), root)
 			if (cerr == nil) != tc.degraded {
 				t.Fatalf("check %v %v", missing, cerr)
 			}
@@ -90,7 +90,7 @@ func TestStartPoolWithMissingDisks(t *testing.T) {
 					t.Fatal("placeholder removed:", call)
 				}
 			}
-			if missing, err := CheckSlots(sys, root); err != nil || len(missing) != 0 {
+			if missing, err := CheckSlots(sys, StandardLayout(), root); err != nil || len(missing) != 0 {
 				t.Fatal("after return", missing, err)
 			}
 		})
@@ -169,7 +169,7 @@ func TestCheckSlotsRefusesAnythingButDisksAndPlaceholders(t *testing.T) {
 		}
 		return l
 	}
-	if missing, err := CheckSlots(full(), "/mnt/p"); err != nil || len(missing) != 0 {
+	if missing, err := CheckSlots(full(), StandardLayout(), "/mnt/p"); err != nil || len(missing) != 0 {
 		t.Fatal(missing, err)
 	}
 	for name, bad := range map[string]SlotFacts{
@@ -182,11 +182,11 @@ func TestCheckSlotsRefusesAnythingButDisksAndPlaceholders(t *testing.T) {
 	} {
 		l := full()
 		l[6] = bad
-		if _, err := CheckSlots(l, "/mnt/p"); err == nil {
+		if _, err := CheckSlots(l, StandardLayout(), "/mnt/p"); err == nil {
 			t.Error("accepted:", name)
 		}
 	}
-	if _, err := CheckSlots(full(), "mnt"); err == nil {
+	if _, err := CheckSlots(full(), StandardLayout(), "mnt"); err == nil {
 		t.Error("relative root accepted")
 	}
 }

@@ -1,13 +1,14 @@
 package storageprov
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"ur-backupos/internal/strictjson"
@@ -20,7 +21,10 @@ import (
 // files between slots. urbackupos-pool-open.service opens the slots from it
 // after /srv/ubos is mounted, one after the other.
 
-const poolFileFormat = "urbackupos-pool-v1"
+const (
+	poolFileFormat  = "urbackupos-pool-v1"
+	poolFileFormat2 = "urbackupos-pool-v2"
+)
 
 // PoolSlot is one data slot: the disk is identified by its LUKS UUID, the
 // serial is recorded for display and diagnosis only.
@@ -30,20 +34,124 @@ type PoolSlot struct {
 	LUKSUUID string `json:"luks_uuid"`
 }
 
-type poolFile struct {
-	Format string     `json:"format"`
-	Slots  []PoolSlot `json:"slots"`
+// Shape is how the disks of a pool are used: the groups of the engine and the
+// serials of the reserve disks. A reserve disk is only recorded; it has no
+// slot, is never written to and never takes over by itself.
+type Shape struct {
+	Layout  Layout   `json:"layout"`
+	Reserve []string `json:"reserve,omitempty"`
 }
 
-// writePoolFile replaces the pool file atomically (0600, root on the
-// appliance). The slots were verified against the live block tree by the caller.
-func writePoolFile(path string, slots []PoolSlot) error {
+// standard is the shape of every pool from before layouts were recorded.
+func (s Shape) standard() bool { return s.Layout == StandardLayout() && len(s.Reserve) == 0 }
+
+func (s Shape) orStandard() Shape {
+	if s.Layout == (Layout{}) {
+		s.Layout = StandardLayout()
+	}
+	return s
+}
+
+func (s Shape) check() error {
+	if err := s.Layout.Check(); err != nil {
+		return err
+	}
+	if s.Layout.Disks()+len(s.Reserve) > MaxPoolDisks {
+		return errors.New("too many disks")
+	}
+	seen := map[string]bool{}
+	for _, serial := range s.Reserve {
+		if !serialName.MatchString(serial) || seen[serial] {
+			return errors.New("reserve disk is invalid or duplicated")
+		}
+		seen[serial] = true
+	}
+	return nil
+}
+
+var errNeedsPoolFile = errors.New("only the standard pool of eight disks works without a pool file")
+
+// Pool is a recorded pool. Slots are s0 to the last one of the layout.
+type Pool struct {
+	Shape
+	Slots []PoolSlot
+}
+
+// check refuses a pool whose slots contradict its layout.
+func (p Pool) check() error {
+	if err := p.Shape.check(); err != nil {
+		return err
+	}
+	if len(p.Slots) != p.Layout.Disks() {
+		return fmt.Errorf("pool has %d slots, its layout needs %d", len(p.Slots), p.Layout.Disks())
+	}
+	names := p.Layout.SlotNames()
+	uuids := map[string]bool{}
+	for i, s := range p.Slots {
+		if s.Slot != names[i] || !serialName.MatchString(s.Serial) || !uuidName.MatchString(s.LUKSUUID) || uuids[s.LUKSUUID] {
+			return errors.New("pool has an invalid or duplicated slot")
+		}
+		if slices.Contains(p.Reserve, s.Serial) {
+			return errors.New("a reserve disk is also a slot")
+		}
+		uuids[s.LUKSUUID] = true
+	}
+	return nil
+}
+
+// poolFile is the stored form. The standard pool keeps the first format byte
+// for byte, so an earlier program version still opens it after a rollback. Any
+// other shape uses the second format, which an earlier version refuses.
+type poolFile struct {
+	Format  string     `json:"format"`
+	Layout  *Layout    `json:"layout,omitempty"`
+	Reserve []string   `json:"reserve,omitempty"`
+	Slots   []PoolSlot `json:"slots"`
+}
+
+// maxPoolFile leaves room for MaxPoolDisks slots with the longest serials.
+const maxPoolFile = 512 << 10
+
+func encodePool(p Pool, v1, v2 string) (poolFile, error) {
+	p.Slots = slices.Clone(p.Slots)
+	slices.SortFunc(p.Slots, func(a, b PoolSlot) int { return compareSlots(a.Slot, b.Slot) })
+	if err := p.check(); err != nil {
+		return poolFile{}, err
+	}
+	if p.standard() {
+		return poolFile{Format: v1, Slots: p.Slots}, nil
+	}
+	return poolFile{Format: v2, Layout: &p.Layout, Reserve: p.Reserve, Slots: p.Slots}, nil
+}
+
+func decodePool(data []byte, v1, v2 string) (Pool, error) {
+	var f poolFile
+	if err := strictjson.Decode(data, &f); err != nil {
+		return Pool{}, errors.New("not valid JSON of the expected form")
+	}
+	p := Pool{Shape: Shape{Layout: StandardLayout()}, Slots: f.Slots}
+	switch {
+	case f.Format == v1 && f.Layout == nil && f.Reserve == nil:
+	case f.Format == v2 && f.Layout != nil:
+		p.Layout, p.Reserve = *f.Layout, f.Reserve
+	default:
+		return Pool{}, errors.New("format and layout do not match")
+	}
+	slices.SortFunc(p.Slots, func(a, b PoolSlot) int { return compareSlots(a.Slot, b.Slot) })
+	return p, p.check()
+}
+
+// writePool replaces the pool file atomically (0600, root on the appliance).
+// The slots were verified against the live block tree by the caller.
+func writePool(path string, pool Pool) error {
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 		return errors.New("pool file path must be clean and absolute")
 	}
-	sorted := append([]PoolSlot(nil), slots...)
-	sort.Slice(sorted, func(i, j int) bool { return slotLess(sorted[i].Slot, sorted[j].Slot) })
-	data, err := json.MarshalIndent(poolFile{Format: poolFileFormat, Slots: sorted}, "", "  ")
+	f, err := encodePool(pool, poolFileFormat, poolFileFormat2)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -64,38 +172,30 @@ func writePoolFile(path string, slots []PoolSlot) error {
 	return syncDir(filepath.Dir(path))
 }
 
-func slotLess(a, b string) bool {
-	if len(a) != len(b) {
-		return len(a) < len(b)
-	}
-	return a < b
+// compareSlots orders s2 before s10.
+func compareSlots(a, b string) int {
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
 }
 
-// ReadPoolFile reads and strictly checks a pool file.
-func ReadPoolFile(path string) ([]PoolSlot, error) {
+// ReadPool reads and strictly checks a pool file. An unknown or contradictory
+// layout is an error, and nothing of the pool is opened or started then.
+func ReadPool(path string) (Pool, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
-		return nil, err
+		return Pool{}, err
 	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > 16<<10 {
-		return nil, errors.New("pool file must be a private regular file")
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || info.Size() > maxPoolFile {
+		return Pool{}, errors.New("pool file must be a private regular file")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, errors.New("pool file unreadable")
+		return Pool{}, errors.New("pool file unreadable")
 	}
-	var f poolFile
-	if err := strictjson.Decode(data, &f); err != nil || f.Format != poolFileFormat || len(f.Slots) == 0 || len(f.Slots) > 64 {
-		return nil, errors.New("pool file is malformed")
+	p, err := decodePool(data, poolFileFormat, poolFileFormat2)
+	if err != nil {
+		return Pool{}, fmt.Errorf("pool file is malformed: %w", err)
 	}
-	slots, uuids := map[string]bool{}, map[string]bool{}
-	for _, s := range f.Slots {
-		if !slotName.MatchString(s.Slot) || !serialName.MatchString(s.Serial) || !uuidName.MatchString(s.LUKSUUID) || slots[s.Slot] || uuids[s.LUKSUUID] {
-			return nil, errors.New("pool file has an invalid or duplicated slot")
-		}
-		slots[s.Slot], uuids[s.LUKSUUID] = true, true
-	}
-	return f.Slots, nil
+	return p, nil
 }
 
 // OpenPoolResult reports per slot what OpenPool did.
@@ -115,15 +215,19 @@ type OpenPoolResult struct {
 // failing step is reported and the other slots still open. It never formats,
 // closes or unmounts anything. The error is non-nil when any slot failed.
 func OpenPool(ctx context.Context, r Runner, file, keyDir, mountRoot string) (OpenPoolResult, error) {
+	pool, err := ReadPool(file)
+	if err != nil {
+		return OpenPoolResult{Failed: map[string]string{}}, err
+	}
+	return openSlots(ctx, r, pool.Slots, keyDir, mountRoot)
+}
+
+func openSlots(ctx context.Context, r Runner, slots []PoolSlot, keyDir, mountRoot string) (OpenPoolResult, error) {
 	res := OpenPoolResult{Failed: map[string]string{}}
 	for _, p := range []string{keyDir, mountRoot} {
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			return res, errors.New("paths must be clean and absolute")
 		}
-	}
-	slots, err := ReadPoolFile(file)
-	if err != nil {
-		return res, err
 	}
 	devices, err := Observe(ctx, r)
 	if err != nil {
@@ -189,7 +293,7 @@ func OpenPool(ctx context.Context, r Runner, file, keyDir, mountRoot string) (Op
 		for slot := range res.Failed {
 			names = append(names, slot)
 		}
-		sort.Slice(names, func(i, j int) bool { return slotLess(names[i], names[j]) })
+		slices.SortFunc(names, compareSlots)
 		return res, fmt.Errorf("slots not opened: %s", strings.Join(names, ", "))
 	}
 	return res, nil

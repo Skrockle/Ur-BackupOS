@@ -38,3 +38,5 @@ Das Labor (.173) bleibt bei `crypttab`/`fstab` (Drop-in ohne Pooldatei-Argument)
 - Laborlauf (qemu, acht leere Platten, Neustarts, Bootmarke `pool_open` und `crypttab_bytes` unverändert): in #33.
 
 Geändert am 27. Dezember 2026: [Start mit fehlenden Platten](2026-12-27-pool-degraded-start.md).
+
+Geändert am 30. Dezember 2026: Größe, Parität und nötige Platten folgen der [gespeicherten Aufteilung](2026-12-30-pool-geometry.md); die Zahlen hier gelten für den Achterpool.

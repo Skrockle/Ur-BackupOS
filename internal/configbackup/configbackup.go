@@ -99,7 +99,7 @@ type File struct {
 
 var (
 	bundleName  = regexp.MustCompile(`^ubos-pool-bundle-[0-9]{8}-[0-9]{6}\.age$`)
-	keyName     = regexp.MustCompile(`^ubos-s[0-9]{1,2}\.key$`)
+	keyName     = regexp.MustCompile(`^ubos-s[0-9]{1,4}\.key$`)
 	digestName  = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	errContent  = errors.New("configuration backup is damaged or foreign")
 	ErrIdentity = errors.New("recovery key does not open this file")

@@ -52,7 +52,8 @@ func TestPoolFileReplacesCrypttabAndOpensSlotsOneByOne(t *testing.T) {
 	if info, err := os.Stat(poolFile); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatal("pool file not private", err)
 	}
-	slots, err := ReadPoolFile(poolFile)
+	pool, err := ReadPool(poolFile)
+	slots := pool.Slots
 	if err != nil || len(slots) != 8 || slots[0].Slot != "s0" || slots[7].LUKSUUID != "11111117-2222-3333-4444-555555555555" {
 		t.Fatalf("pool file %v %v", slots, err)
 	}
@@ -128,7 +129,7 @@ func TestReadPoolFileIsStrict(t *testing.T) {
 		if err := mutate(); err != nil {
 			t.Fatal(name, err)
 		}
-		if _, err := ReadPoolFile(poolFile); err == nil {
+		if _, err := ReadPool(poolFile); err == nil {
 			t.Fatalf("%s accepted", name)
 		}
 		_ = os.Remove(poolFile)

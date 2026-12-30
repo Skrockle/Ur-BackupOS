@@ -16,17 +16,17 @@ import (
 	"strings"
 
 	"filippo.io/age"
-
-	"ur-backupos/internal/secrets"
 )
 
 // BundleManifest describes the content of a data-pool recovery bundle: for
 // each slot the LUKS header backup and the key that opens it. It contains no
 // key material itself.
 type BundleManifest struct {
-	Format     int          `json:"format"`
-	Cryptsetup string       `json:"cryptsetup_version"`
-	Slots      []BundleSlot `json:"slots"`
+	Format     int    `json:"format"`
+	Cryptsetup string `json:"cryptsetup_version"`
+	// Shape is set from format 2 on, which every pool but the standard one uses.
+	Shape *Shape       `json:"shape,omitempty"`
+	Slots []BundleSlot `json:"slots"`
 }
 
 type BundleSlot struct {
@@ -39,18 +39,29 @@ type BundleSlot struct {
 
 var recipientPattern = regexp.MustCompile(`^age1[a-z0-9]{58}$`)
 
-const maxBundleFile = 20 << 20
+const (
+	maxBundleFile = 20 << 20
+	// maxBundlePayload bounds what a reader accepts. Headers of 16 MiB are
+	// streamed one at a time, so this costs disk space and time, not memory.
+	maxBundlePayload = MaxPoolDisks * (17 << 20)
+)
 
 // CreateBundle writes one age-encrypted tar with the LUKS header backups and
 // key files of the named slots. Every slot must be a whole disk carrying LUKS2
 // with a unique UUID. Headers are streamed one at a time (a 16 MiB random
 // header does not compress, so no gzip) so memory stays small. The manifest is
 // the last tar entry. The output file is created exclusively with mode 0600
-// and removed again on any error.
-func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recipient, out string) (BundleManifest, error) {
+// and removed again on any error. shape is the recorded shape of the pool, so
+// that the pool file can be written again on a replacement device.
+func CreateBundle(ctx context.Context, r Runner, targets []Target, shape Shape, keyDir, recipient, out string) (BundleManifest, error) {
 	if !filepath.IsAbs(keyDir) || !filepath.IsAbs(out) || filepath.Clean(keyDir) != keyDir || filepath.Clean(out) != out {
 		return BundleManifest{}, errors.New("key directory and output must be clean absolute paths")
 	}
+	shape = shape.orStandard()
+	if err := shape.check(); err != nil {
+		return BundleManifest{}, err
+	}
+	names := shape.Layout.SlotNames()
 	rcpt, err := age.ParseX25519Recipient(recipient)
 	if err != nil || !recipientPattern.MatchString(recipient) {
 		return BundleManifest{}, errors.New("recipient must be an age X25519 public key")
@@ -71,7 +82,7 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 	var items []item
 	seen, seenSerial := map[string]bool{}, map[string]bool{}
 	for _, t := range targets {
-		if !slotName.MatchString(t.Slot) || !serialName.MatchString(t.Serial) || seen[t.Slot] || seenSerial[t.Serial] {
+		if !slices.Contains(names, t.Slot) || !serialName.MatchString(t.Serial) || seen[t.Slot] || seenSerial[t.Serial] {
 			return BundleManifest{}, errors.New("slot or serial is invalid or duplicated")
 		}
 		seen[t.Slot], seenSerial[t.Serial] = true, true
@@ -89,7 +100,7 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 		}
 		items = append(items, item{t, *disk})
 	}
-	slices.SortFunc(items, func(a, b item) int { return strings.Compare(a.t.Slot, b.t.Slot) })
+	slices.SortFunc(items, func(a, b item) int { return compareSlots(a.t.Slot, b.t.Slot) })
 	work, err := os.MkdirTemp(keyDir, ".bundle-")
 	if err != nil {
 		return BundleManifest{}, errors.New("temporary directory could not be created")
@@ -112,6 +123,9 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 	}
 	tw := tar.NewWriter(enc)
 	manifest := BundleManifest{Format: 1, Cryptsetup: strings.TrimSpace(string(ver))}
+	if !shape.standard() {
+		manifest.Format, manifest.Shape = 2, &shape
+	}
 	var total int64
 	for _, it := range items {
 		slot := it.t.Slot
@@ -132,8 +146,8 @@ func CreateBundle(ctx context.Context, r Runner, targets []Target, keyDir, recip
 		total += ksize
 		// Stay below what the reader accepts, so a bundle that was written can
 		// always be verified again (tar framing needs a little room).
-		if total > int64(secrets.MaxBundlePlaintext)-(1<<20) {
-			return BundleManifest{}, errors.New("bundle would exceed the supported size; create several bundles")
+		if total > maxBundlePayload-(16<<20) {
+			return BundleManifest{}, errors.New("bundle would exceed the supported size")
 		}
 		manifest.Slots = append(manifest.Slots, BundleSlot{Slot: slot, Serial: it.t.Serial, LUKSUUID: it.disk.UUID, HeaderSHA256: headerSum, KeySHA256: keySum})
 	}
@@ -188,7 +202,7 @@ func scanBundle(path, identity string, sink func(slot string, r io.Reader) error
 	if err != nil {
 		return BundleManifest{}, nil, errors.New("bundle cannot be decrypted with this identity")
 	}
-	tr := tar.NewReader(io.LimitReader(dec, int64(secrets.MaxBundlePlaintext)))
+	tr := tar.NewReader(io.LimitReader(dec, maxBundlePayload))
 	digests := map[string]string{}
 	small := map[string][]byte{}
 	for {
@@ -230,7 +244,10 @@ func scanBundle(path, identity string, sink func(slot string, r io.Reader) error
 		digests[h.Name] = hex.EncodeToString(hash.Sum(nil))
 	}
 	var m BundleManifest
-	if json.Unmarshal(small["manifest.json"], &m) != nil || m.Format != 1 || len(m.Slots) == 0 {
+	if json.Unmarshal(small["manifest.json"], &m) != nil || len(m.Slots) == 0 {
+		return BundleManifest{}, nil, errors.New("bundle manifest invalid")
+	}
+	if !(m.Format == 1 && m.Shape == nil) && !(m.Format == 2 && m.Shape != nil && m.Shape.check() == nil) {
 		return BundleManifest{}, nil, errors.New("bundle manifest invalid")
 	}
 	if len(digests) != 1+2*len(m.Slots) {
@@ -252,8 +269,8 @@ func OpenBundle(path, identity string) (BundleManifest, map[string][]byte, error
 }
 
 // ExtractBundle verifies a bundle and writes headers and keys into a new
-// private directory for use on a replacement host. Headers are streamed to
-// disk; on any failure the new directory is removed again.
+// private directory for use on a replacement host, together with the pool file
+// if the bundle holds the whole pool. Headers are streamed to disk; on any failure the new directory is removed again.
 func ExtractBundle(path, identity, dest string) (BundleManifest, error) {
 	if !filepath.IsAbs(dest) || filepath.Clean(dest) != dest {
 		return BundleManifest{}, errors.New("destination must be a clean absolute path")
@@ -288,8 +305,26 @@ func ExtractBundle(path, identity, dest string) (BundleManifest, error) {
 			return BundleManifest{}, errors.New("bundle content could not be written")
 		}
 	}
+	// Headers and keys are what counts: a pool file that cannot be made, for
+	// example from a bundle of single slots, is left out.
+	if pool := m.pool(); pool.check() == nil {
+		if err := writePool(filepath.Join(dest, "pool.json"), pool); err != nil {
+			return BundleManifest{}, errors.New("bundle content could not be written")
+		}
+	}
 	done = true
 	return m, nil
+}
+
+func (m BundleManifest) pool() Pool {
+	p := Pool{Shape: Shape{Layout: StandardLayout()}}
+	if m.Shape != nil {
+		p.Shape = *m.Shape
+	}
+	for _, s := range m.Slots {
+		p.Slots = append(p.Slots, PoolSlot{Slot: s.Slot, Serial: s.Serial, LUKSUUID: s.LUKSUUID})
+	}
+	return p
 }
 
 func readBounded(path string) ([]byte, error) {
