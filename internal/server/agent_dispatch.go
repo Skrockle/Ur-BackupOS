@@ -9,6 +9,7 @@ import (
 
 	"ur-backupos/internal/agentbinding"
 	"ur-backupos/internal/agentwire"
+	"ur-backupos/internal/buildinfo"
 	"ur-backupos/internal/load"
 	"ur-backupos/internal/secrets"
 	"ur-backupos/internal/state"
@@ -81,6 +82,10 @@ type agentDispatchService struct {
 	// held names policies for which nothing may start or go on.
 	held func(policy string) bool
 	seen map[string]time.Time
+	// versions holds the commit time each seen agent names, zero if it names
+	// none. An unknown built time of this server compares nothing.
+	versions map[string]time.Time
+	built    time.Time
 	// interrupts enables ending interrupted executions. It requires that the
 	// repository gateway asks admit for every request.
 	interrupts bool
@@ -191,7 +196,7 @@ func newAgentDispatchService(store *state.Store, registry *agentbinding.Registry
 	if err := scope.Validate(); err != nil {
 		return nil, errors.New("agent dispatch registration not usable as a claim scope")
 	}
-	return &agentDispatchService{store: store, registry: registry, scope: scope, policies: policies, workers: workers, poll: poll, lease: lease, maxRun: maxRun, quiet: quiet, now: time.Now, renew: map[string]*agentDispatchRenewal{}}, nil
+	return &agentDispatchService{store: store, registry: registry, scope: scope, policies: policies, workers: workers, poll: poll, lease: lease, maxRun: maxRun, quiet: quiet, now: time.Now, built: buildinfo.Current("urbackupos-server").Time, renew: map[string]*agentDispatchRenewal{}}, nil
 }
 
 // validateAgentDispatchProfile refuses an unqualified profile before the
@@ -433,6 +438,32 @@ func (s *agentDispatchService) present(agentID string) {
 			return
 		}
 	}
+}
+
+// reported notes the version an authenticated agent names. It is shown only
+// and decides nothing.
+func (s *agentDispatchService) reported(agentID, userAgent string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, known := s.seen[agentID]; !known {
+		return
+	}
+	if s.versions == nil {
+		s.versions = map[string]time.Time{}
+	}
+	s.versions[agentID] = agentwire.AgentBuilt(userAgent)
+}
+
+// outdated reports whether the agent of a plan was seen since the start of the
+// server and is older than the agent this release hands out.
+func (s *agentDispatchService) outdated(policy string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	built, known := s.versions[s.policies[policy].AgentID()]
+	return known && !s.built.IsZero() && built.Before(s.built)
 }
 
 func (s *agentDispatchService) isPresent(policy string) bool {

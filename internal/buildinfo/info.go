@@ -1,12 +1,17 @@
 // Package buildinfo provides one build identity contract for all our programs.
 package buildinfo
 
-import "runtime/debug"
+import (
+	"runtime/debug"
+	"time"
+)
 
 type Info struct {
 	Component string `json:"component"`
 	Commit    string `json:"commit"`
 	Modified  bool   `json:"modified"`
+	// Time is the time of the commit, zero if unknown.
+	Time time.Time `json:"-"`
 }
 
 func Current(component string) Info {
@@ -16,6 +21,8 @@ func Current(component string) Info {
 			switch setting.Key {
 			case "vcs.revision":
 				info.Commit = setting.Value
+			case "vcs.time":
+				info.Time, _ = time.Parse(time.RFC3339, setting.Value)
 			case "vcs.modified":
 				info.Modified = setting.Value != "false"
 			}

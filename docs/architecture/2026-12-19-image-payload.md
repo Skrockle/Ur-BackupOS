@@ -17,7 +17,7 @@ Die Wahl hält die Paketkette für Rocky (Lockdatei, Signaturen) unverändert un
 Im Image:
 
 - Programme unter `/usr/libexec/urbackupos/` (dort erwarten Server und Agentenvorlage Launcher und Engine), Manifest unter `/usr/share/urbackupos/payload.json`.
-- Komponenten: `urbackupos-check`, `-firewall`, `-pool`, `-server`, `-source-exec`, `-storage`, `-update`. Agent, Zeuge und Release-Werkzeug laufen auf anderen Rechnern und bleiben draußen.
+- Komponenten: `urbackupos-check`, `-firewall`, `-pool`, `-server`, `-source-exec`, `-storage`, `-update`. Zeuge und Release-Werkzeug laufen auf anderen Rechnern und bleiben draußen. Seit dem 28. Dezember 2026 liegt auch `urbackupos-agent` bei: Er läuft nicht auf der Appliance, die Weboberfläche [gibt ihn an die Rechner aus](2026-12-28-agent-download.md).
 - Dienstbenutzer `urbackupos` (sysusers.d), private Verzeichnisse per tmpfiles.d: Serverzustand `/srv/ubos/server` (Dienstebereich, überlebt einen Slotwechsel), Spools der Root-Helfer `/var/lib/urbackupos-firewall` und `-pool` (0700, Serverbenutzer, wie `server.go` verlangt).
 - `urbackupos-server.service`: läuft als `urbackupos`, `ProtectSystem=strict` mit genau diesen Schreibpfaden, `NoNewPrivileges`, `UMask=0077`. Aktiviert, startet aber nur mit `/srv/ubos/server/server.json` (`ConditionPathExists`), sonst still übersprungen.
 - Helfer-Units für Firewall und Pool liegen bei, ihre Pfad-Units bleiben aus (bewusste Aktivierung). Ihr Programmpfad ist jetzt `/usr/libexec/urbackupos/` statt `/usr/local/libexec/urbackupos/`; vorhandene Laborkopien auf der .173 sind davon nicht betroffen.

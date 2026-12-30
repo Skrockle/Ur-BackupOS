@@ -100,6 +100,9 @@ func TestEncryptedAgentClientMTLSBindingsRedirectAndClose(t *testing.T) {
 		if r.URL.Path != "/api/v1/agent/offers" {
 			t.Error("unexpected controller path")
 		}
+		if r.UserAgent() != userAgent {
+			t.Error("request without the version of the agent")
+		}
 		switch mode.Load() {
 		case 1:
 			foreign := offer

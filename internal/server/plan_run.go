@@ -57,6 +57,7 @@ type planRunFacts struct {
 	Agents    map[string]bool // sources with a connected agent
 	Known     bool            // Agents is complete: a source not listed has none
 	Present   map[string]bool
+	Outdated  map[string]bool // plans whose computer has an older agent
 	Jobs      []state.Job
 	Schedules []state.Schedule
 	Pools     []state.JobPool
@@ -182,12 +183,14 @@ func nextRun(policy string, f planRunFacts) time.Time {
 // planRunFacts reads the current state once for any number of plans. c limits
 // what the viewer may learn about agents.
 func (b *browserUI) planRunFacts(ctx context.Context, c state.VaultCaller, jobs []state.Job, schedules []state.Schedule, pools []state.JobPool) planRunFacts {
-	f := planRunFacts{Now: time.Now(), Recovery: b.recovery, NoPool: b.noPool(), Local: b.localPlans, Remote: b.remotePlans, Agents: map[string]bool{}, Present: map[string]bool{}, Jobs: jobs, Schedules: schedules, Pools: pools}
+	f := planRunFacts{Now: time.Now(), Recovery: b.recovery, NoPool: b.noPool(), Local: b.localPlans, Remote: b.remotePlans, Agents: map[string]bool{}, Present: map[string]bool{}, Outdated: map[string]bool{}, Jobs: jobs, Schedules: schedules, Pools: pools}
 	if b.plans != nil {
 		s := b.plans.status()
 		f.Plans = &s
 		for _, id := range s.Active {
-			f.Present[id] = b.plans.services.dispatch != nil && b.plans.services.dispatch.isPresent(id)
+			if d := b.plans.services.dispatch; d != nil {
+				f.Present[id], f.Outdated[id] = d.isPresent(id), d.outdated(id)
+			}
 		}
 	}
 	for _, p := range b.bindings {

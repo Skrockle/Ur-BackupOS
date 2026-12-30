@@ -37,6 +37,7 @@ type browserUI struct {
 	recovery, managed      bool
 	jobs                   *localJobService
 	plans                  *agentPlanOwner
+	agentPackage           *agentPackage // programs for a computer
 	computers              *computerSetupOwner
 	localPlans             map[string]bool // plans of a server profile, without agent
 	remotePlans            map[string]bool // plans of the separate agent profile
@@ -522,7 +523,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.runNowPage(w, r, v, fail)
 		return
 	}
-	if contains([]string{"/admin/agents/setup", "/admin/agents/setup/resume", "/admin/agents/setup/rescue", "/admin/agents/setup/file"}, r.URL.Path) {
+	if contains([]string{"/admin/agents/setup", "/admin/agents/setup/resume", "/admin/agents/setup/rescue", "/admin/agents/setup/file", agentPackagePath}, r.URL.Path) {
 		b.computerPage(w, r, c, v, fail)
 		return
 	}

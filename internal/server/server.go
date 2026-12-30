@@ -708,6 +708,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			if r.URL.Path == "/api/v1/agent/offers" {
 				dispatch.present(principal.ID)
+				dispatch.reported(principal.ID, r.UserAgent())
 				serveAgentOffers(w, r, persistent, fp)
 			} else if r.URL.Path == "/api/v1/agent/grant" {
 				serveAgentGrant(w, r, persistent, dispatch, principal.ID, fp)
@@ -914,6 +915,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if plans != nil && cfg.AgentPlans.Setup != nil {
 			browser.poolCA = cfg.AgentPlans.Setup.CACertPath
 			browser.computers = newComputerSetupOwner(cfg, persistent, plans, issuer, roots)
+			browser.agentPackage = &agentPackage{directory: cfg.AgentPlans.ProgramDirectory}
 		}
 		if plans != nil {
 			browser.targetBuckets = map[string][]string{}
