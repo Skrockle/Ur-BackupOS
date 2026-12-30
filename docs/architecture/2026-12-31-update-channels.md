@@ -13,13 +13,13 @@
 
 | | stable | dev |
 | --- | --- | --- |
-| Name | `0.9.3` | `0.9.3-dev.4` (vierter Stand auf dem Weg zu 0.9.3) |
-| Nummer | 30000 | 20004 |
-| Tag | `v0.9.3` | `appliance-0.9.3-dev.4`, immer Vorabversion |
+| Name | `0.9.4` | `0.9.4-dev.4` (vierter Stand auf dem Weg zu 0.9.4) |
+| Nummer | 40000 | 30004 |
+| Tag | `v0.9.4` | `appliance-0.9.4-dev.4`, immer Vorabversion |
 
-- **0.9.2 hat die Nummer 20000**, jede weitere stabile Version 10000 mehr. Dev-Stände liegen in der Lücke darunter. So gilt immer: installierte stabile Version < Dev-Stände < nächste stabile Version. 0.9.1 (Nummer 2) nimmt 20000 an.
+- **0.9.2 hat die Nummer 20000, 0.9.3 die Nummer 30000**, jede weitere stabile Version 10000 mehr. Dev-Stände liegen in der Lücke darunter. So gilt immer: installierte stabile Version < Dev-Stände < nächste stabile Version. 0.9.1 (Nummer 2) nimmt 20000 an.
 - Name und Nummer müssen denselben Kanal und dieselbe laufende Nummer nennen, sonst ist die Beschreibung ungültig. Ein eigenes Feld für den Kanal gibt es nicht: 0.9.1 lehnt unbekannte Felder ab.
-- Ein Tag `v0.9.3-dev.4` hätte den Freigabe-Workflow gestartet (`v[0-9]*`), `dev-…` hätte das Aufräumen der alten Entwicklungsreleases getroffen. `appliance-…` tut beides nicht; ein Test hält das fest.
+- Ein Tag `v0.9.4-dev.4` hätte den Freigabe-Workflow gestartet (`v[0-9]*`), `dev-…` hätte das Aufräumen der alten Entwicklungsreleases getroffen. `appliance-…` tut beides nicht; ein Test hält das fest.
 - `deploy/appliance/release.json` nennt die **nächste** stabile Version. Nach jeder Veröffentlichung wird sie erhöht; vorher verweigert der Dev-Workflow den Bau.
 - Ein Dev-Stand bekommt seine Nummer aus einer eigenen Datei (`urbackupos-sysrelease number`). Der Quellstand bleibt unverändert, der Commit gilt nicht als „modified“.
 
@@ -58,7 +58,7 @@ Den Dev-Hauptschlüssel (`root-key.age`) behält nur Justus.
 ### Rückweg zu stable
 
 1. **Vorwärts:** Kanal stable wählen. Das Gerät behält den Dev-Stand, bis die nächste stabile Version erscheint.
-2. **Zurück:** Im Kanal stable darf ein Gerät mit Dev-Stand auch auf genau die stabile Version zurück, nach der sein Stand kam (0.9.3-dev.4 → 0.9.2). Das ist die einzige Ausnahme von „nie älter“.
+2. **Zurück:** Im Kanal stable darf ein Gerät mit Dev-Stand auch auf genau die stabile Version zurück, nach der sein Stand kam (0.9.4-dev.4 → 0.9.3). Das ist die einzige Ausnahme von „nie älter“.
 3. Hat der Dev-Stand ein neueres Datenbankschema, ist der Rückweg gesperrt. Die Seite sagt: „Diese Version kann die vorhandenen Verwaltungsdaten nicht lesen.“ Es bleibt der Weg vorwärts.
 
 ### Bau und Veröffentlichung
@@ -119,4 +119,4 @@ Ohne Anmeldung zeigt das Gerät seine Version nicht, und das bleibt so. `/api/v1
 - 31. Dezember 2026: Paket 0.9.2 mit Nummer 20000 und Testschlüssel vom unveränderten Werkzeug aus `v0.9.1` geprüft und angenommen; ein Dev-Stand wurde dort abgelehnt.
 - 31. Dezember 2026: Bedienung auf der Seite „Updates“ mit Go-Tests (auch mit falschem Code und ohne Dev-Wurzel) und Browserprobe `tools/browser-update-check.cjs` mit nachgebildetem Helfer: Kanalwechsel ohne Neuladen, axe, 1440/360 Pixel, hell/dunkel, vier Paletten.
 - **Offen:** Lauf auf dem Gitea-Runner samt Zeiten, Durchlauf stable → dev → dev → stable in qemu, voller Testlauf, Schlüssel von Justus.
-- **Migration:** 0.9.1 kennt keine Kanäle. Ein Gerät braucht zuerst die stabile Version 0.9.2.
+- **Migration:** 0.9.1 und 0.9.2 kennen keine Kanäle. 0.9.2 erscheint ohne sie, die Kanäle kommen mit 0.9.3. Ein Gerät braucht also zuerst die stabile Version 0.9.3; der erste Dev-Stand ist `0.9.4-dev.1` (Nummer 30001). Die öffentliche Dev-Wurzel muss vor dem Bau von 0.9.3 im Repository liegen. Nach der Veröffentlichung von 0.9.3 wird `release.json` auf 0.9.4 mit 40000 gesetzt.
