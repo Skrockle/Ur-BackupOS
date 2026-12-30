@@ -122,8 +122,8 @@ type browserView struct {
 	Forgot                                                                 *browserForgotView
 	ForgotOffer                                                            bool // the way by mail exists
 	Pool                                                                   *browserPoolView
-	Live                                                                   bool   // the content without its frame, see browser_live.go
-	LiveView                                                               string // the page keeps itself current under this name
+	Live                                                                   bool   // asked by the open page itself, see browser_live.go
+	LiveView                                                               string // where the page asks for its current state
 	Agents                                                                 *browserAgentsView
 	CanConnect                                                             bool
 	Machines                                                               *browserMachinesView
@@ -164,11 +164,7 @@ func (b *browserUI) render(w http.ResponseWriter, status int, v browserView) {
 		v.Columns[i] = v.Text(v.Columns[i])
 	}
 	var buf bytes.Buffer
-	page := "page.html"
-	if v.Live {
-		page = "live.html"
-	}
-	if browserTemplates.ExecuteTemplate(&buf, page, v) != nil {
+	if browserTemplates.ExecuteTemplate(&buf, "page.html", v) != nil {
 		http.Error(w, v.Text("Ansicht nicht verfügbar"), 503)
 		return
 	}
@@ -412,7 +408,8 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	v.CSRF = csrfCookie(r)
-	if r.URL.Path == livePath && !b.live(w, r, c, &v) {
+	if v.Live = liveQuestion(r); v.Live && (v.CSRF == "" || b.sessions.Peek(r, c.Fingerprint) != nil) {
+		http.Error(w, "session ended", http.StatusUnauthorized)
 		return
 	}
 	// A restart ends the trial; the old version then runs again.
@@ -471,6 +468,9 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			http.Redirect(w, r, "/admin/login", 303)
 			return
 		}
+	}
+	if r.Method == http.MethodGet {
+		v.LiveView = r.URL.RequestURI()
 	}
 	if !v.Live {
 		v.FindMachines = b.findMachines(r.Context(), v)

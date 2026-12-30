@@ -1532,5 +1532,7 @@
   "Empfohlen": "Recommended",
   "Platten je Gruppe": "Disks per group",
   "Platten gewählt": "disks chosen",
-  "nutzbar": "usable"
+  "nutzbar": "usable",
+  "Keine Antwort von der Appliance": "No answer from the appliance",
+  "Es wird weiter versucht.": "Trying again."
 }

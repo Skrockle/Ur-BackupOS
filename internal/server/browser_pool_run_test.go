@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -59,7 +60,7 @@ func TestPoolPageShowsTheWorkThenTheResultThenThePool(t *testing.T) {
 		}
 		return body
 	}
-	for _, path := range []string{"/admin/storage/pool", "/admin/live?view=pool"} {
+	for _, path := range []string{"/admin/storage/pool"} {
 		if err := h.answer(t, "running", storageprov.StepDisks, 3); err != nil {
 			t.Fatal(err)
 		}
@@ -124,23 +125,35 @@ func TestPoolRequestWithoutAnswerAndInterruptedWorkFail(t *testing.T) {
 	}
 }
 
-func TestLiveViewHasTheRightsOfThePageAndNeedsASession(t *testing.T) {
+func TestLiveQuestionHasTheRightsOfThePageAndNeedsASession(t *testing.T) {
 	f, admin, _ := poolRunFixture(t)
 	f.server.browser.diskObserver = fakeLsblk{lsblkJSON(t)}
-	operator := catalogBrowserLogin(t, f, "operator")
-	if code, _ := catalogBrowserCall(t, f, operator, "GET", "/admin/live?view=pool", nil); code != 403 {
-		t.Fatal("operator sees the pool through the live view", code)
-	}
-	for _, q := range []string{"", "?view=", "?view=system", "?view=pool&view=pool", "?view=pool&x=1", "?view=%2Fadmin%2Fusers"} {
-		if code, _ := catalogBrowserCall(t, f, admin, "GET", "/admin/live"+q, nil); code != 404 {
-			t.Fatal(q, code)
+	ask := func(s catalogBrowserSession, path string) (int, string) {
+		t.Helper()
+		r, err := http.NewRequest("GET", f.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
+		r.Header.Set(liveHeader, "1")
+		for _, c := range s.cookies {
+			r.AddCookie(c)
+		}
+		res, err := s.client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(body)
 	}
-	if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/live?view=pool", url.Values{"csrf": {admin.csrf}}); code == 200 || code == 303 {
-		t.Fatal("live view takes a form", code)
+	if code, body := ask(admin, "/admin/storage/pool"); code != 200 || !strings.Contains(body, `data-live-view="/admin/storage/pool"`) || !strings.Contains(body, `data-live="pool"`) {
+		t.Fatal(code, body)
 	}
-	if code, _ := catalogBrowserCall(t, f, catalogBrowserSession{client: admin.client}, "GET", "/admin/live?view=pool", nil); code != http.StatusUnauthorized {
-		t.Fatal("live view without session", code)
+	if code, _ := ask(catalogBrowserLogin(t, f, "operator"), "/admin/storage/pool"); code != 403 {
+		t.Fatal("operator sees the pool through the question", code)
+	}
+	if code, _ := ask(catalogBrowserSession{client: admin.client}, "/admin/storage/pool"); code != http.StatusUnauthorized {
+		t.Fatal("answered without session", code)
 	}
 }
 

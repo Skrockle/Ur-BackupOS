@@ -1,3 +1,6 @@
+// What the server sent, before anything below changes it; see the end.
+document.querySelectorAll('[data-live]').forEach(part => { part.liveSent = part.outerHTML; });
+
 // Interactions only; authorization and validation remain in Go.
 // One listener for the document: a live region brings its own forms.
 document.addEventListener('submit', event => {
@@ -224,43 +227,67 @@ document.querySelectorAll('input[type=file][data-max-bytes]').forEach(input => {
 
 document.querySelectorAll('[data-print]').forEach(button => { button.hidden = false; button.addEventListener('click', () => window.print()); });
 
-// A page with a live view asks for its changing parts and replaces only what
-// differs. The question is read-only and does not keep the session alive. It
-// waits longer the longer nothing happens, and not at all in a hidden tab.
+// Every page with parts that change (data-live) asks for itself and replaces
+// only the parts that differ. The question is read-only and does not keep the
+// session alive. It waits longer the longer nothing happens, and not at all in
+// a hidden tab. What somebody types, selects or has opened stays as it is.
 const liveView = document.body.dataset.liveView;
-if (liveView) {
+if (liveView && document.querySelector('[data-live]:not(h1)')) {
   const first = 2000, slow = 30000;
-  let delay = first, timer = 0, asking = false;
+  const say = document.querySelector('[data-live-say]'), away = document.querySelector('[data-live-away]'), ended = document.querySelector('[data-live-ended]');
+  let delay = first, timer = 0, asking = false, missed = 0;
   const plan = () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(ask, delay); };
+  const fields = 'input:not([type=hidden]),textarea,select';
+  const changed = field => field.type === 'file' ? field.files.length > 0 : field.type === 'checkbox' || field.type === 'radio' ? field.checked !== field.defaultChecked : field.tagName === 'SELECT' ? [...field.options].some(option => option.selected !== option.defaultSelected) : field.value !== field.defaultValue;
+  const inUse = part => {
+    const selection = document.getSelection();
+    return part.contains(document.activeElement) && document.activeElement.matches(fields) || [...part.querySelectorAll(fields)].some(changed) || !!selection && !selection.isCollapsed && selection.containsNode(part, true);
+  };
+  const name = element => element.tagName + '|' + (element.id || element.getAttribute('href') || element.textContent.trim());
+  const swap = (old, next) => {
+    const open = [...old.querySelectorAll('details')].map(details => details.open);
+    const scrolled = [...old.querySelectorAll('.table-wrap')].map(wrap => wrap.scrollLeft);
+    const focus = old.contains(document.activeElement) ? name(document.activeElement) : '';
+    old.replaceWith(document.adoptNode(next));
+    next.querySelectorAll('details').forEach((details, index) => { if (index in open) details.open = open[index]; });
+    next.querySelectorAll('.table-wrap').forEach((wrap, index) => { wrap.scrollLeft = scrolled[index] || 0; });
+    if (focus) [...next.querySelectorAll('a,button,summary,[tabindex]')].find(element => name(element) === focus)?.focus({ preventScroll: true });
+  };
   const show = text => {
     const answer = new DOMParser().parseFromString(text, 'text/html');
-    let changed = false, busy = false;
+    let news = false;
     answer.querySelectorAll('[data-live]').forEach(next => {
       const old = document.querySelector('[data-live="' + next.dataset.live + '"]');
-      busy = busy || next.matches('[data-live-busy]') || !!next.querySelector('[data-live-busy]');
+      const sent = next.outerHTML;
       // A selection of disks somebody is making is never replaced.
-      if (!old || old.outerHTML === next.outerHTML || old.querySelector('[data-layout]') || old.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return;
-      const say = document.querySelector('[data-live-say]');
+      if (!old || old.liveSent === sent || old.querySelector('[data-layout]') || inUse(old)) return;
       if (next.dataset.liveText && next.dataset.liveText !== old.dataset.liveText) say.textContent = next.dataset.liveText;
-      const open = [...old.querySelectorAll('details')].map(details => details.open);
-      old.replaceWith(document.adoptNode(next));
-      next.querySelectorAll('details').forEach((details, index) => { if (open[index]) details.open = true; });
+      next.liveSent = sent;
+      swap(old, next);
       next.dispatchEvent(new CustomEvent('live-shown', { bubbles: true }));
-      changed = true;
+      news = true;
     });
-    delay = changed || busy ? first : Math.min(delay * 1.5, slow);
+    delay = news || answer.querySelector('[data-live-busy]') ? first : Math.min(delay * 1.5, slow);
   };
   const ask = async () => {
     if (asking) return;
     asking = true;
     try {
-      const answer = await fetch('/admin/live?view=' + encodeURIComponent(liveView), { redirect: 'manual', cache: 'no-store' });
-      if (answer.type === 'opaqueredirect' || answer.status >= 400 && answer.status < 500) {
-        document.querySelector('[data-live-ended]').hidden = false;
+      const answer = await fetch(liveView, { headers: { 'X-Ubos-Live': '1' }, redirect: 'manual', cache: 'no-store' });
+      if (answer.type === 'opaqueredirect' || answer.status === 401) {
+        // After an update or a restart nobody has a session any more.
+        if ((missed > 1 || document.querySelector('[data-live-restart]')) && ![...document.querySelectorAll(fields)].some(changed)) location.assign('/admin/login');
+        else { away.hidden = true; ended.hidden = false; }
         return;
       }
-      if (answer.ok) show(await answer.text()); else delay = Math.min(delay * 1.5, slow);
-    } catch { delay = Math.min(delay * 1.5, slow); } finally { asking = false; }
+      if (answer.status >= 500) throw new Error('no answer');
+      missed = 0;
+      away.hidden = true;
+      if (answer.ok) show(await answer.text()); else delay = slow;
+    } catch {
+      if (++missed > 1) away.hidden = false;
+      delay = missed < 12 ? 5000 : slow;
+    } finally { asking = false; }
     plan();
   };
   document.addEventListener('visibilitychange', () => { delay = first; if (document.hidden) clearTimeout(timer); else ask(); });

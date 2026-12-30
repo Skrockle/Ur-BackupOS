@@ -76,7 +76,7 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 		// The disks change hands right now; nothing else is offered.
 		view.Run = poolRunView(v, st, now)
 		v.Title = view.Run.Title
-		v.LiveView = "pool"
+		v.LiveView = "/admin/storage/pool"
 		status := http.StatusOK
 		if posting {
 			v.Error, status = "Ein Auftrag läuft bereits.", http.StatusConflict
