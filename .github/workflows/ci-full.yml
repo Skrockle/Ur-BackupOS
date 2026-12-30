@@ -64,6 +64,9 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Keep the Go build cache small
+        if: runner.os == 'Linux'
+        run: bash tools/go-cache-limit.sh 10
       - name: Unit tests
         run: go test -count=1 ./...
       - name: Namespace availability and fail-closed probe

@@ -36,10 +36,14 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Keep the Go build cache small
+        run: bash tools/go-cache-limit.sh 10
       - name: Formatting check
         run: make fmt-check
       - name: Test CI selection
         run: python3 -m unittest discover -s tools -p test_ci_targeted.py
+      - name: Test cache limit and space check
+        run: python3 -m unittest discover -s tools -p test_ci_space.py
       - name: Test RustFS qualification tooling
         run: python3 -m unittest discover -s scripts -p test_rustfs_qualification.py
       - name: Unit tests
