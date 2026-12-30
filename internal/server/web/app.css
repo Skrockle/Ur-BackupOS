@@ -57,7 +57,12 @@ main:focus-visible{outline:0}
 .pages a:hover{color:inherit}
 .pages a[aria-current]{color:inherit;border-bottom-color:currentColor}
 
-.find svg{width:18px;height:18px}
+.find svg,.bar-tools form svg,.display-settings svg{width:18px;height:18px}
+.bar-tools form svg,.display-settings>summary svg{display:none}
+a.find{gap:8px;text-decoration:none}
+.activity b{min-width:1ch;font-variant-numeric:tabular-nums;text-align:center}
+.activity[data-running]{background:#fff;color:#111418}
+.activity[data-running]:hover{background:rgb(255 255 255/.86)}
 .find kbd{margin-left:12px;font:13px var(--font-sans);color:var(--color-field-muted)}
 .palette{width:min(620px,calc(100vw - 24px));max-height:76vh;margin:12vh auto auto;padding:0;overflow:hidden}
 .palette input{min-height:58px;border:0;border-bottom:1px solid var(--color-border);padding:0 18px;font-size:18px}
@@ -392,21 +397,26 @@ dialog{width:min(30rem,calc(100% - 2rem));padding:24px;border:1px solid var(--co
 dialog::backdrop{background:rgb(8 9 12/.6)}
 dialog p{margin-top:10px}
 
+@media(max-width:1279.98px){
+.find kbd{display:none}
+.bar-tools :is(.wide,.find span){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.find{width:44px;justify-content:center}
+.find.activity{width:auto;min-width:44px;padding:0 10px;gap:6px}
+.bar-tools form svg,.display-settings>summary svg{display:block}
+.bar-tools form button,.display-settings>summary{width:44px;padding:0;justify-content:center}
+}
 @media(max-width:1080px){
 .two-columns,.pick{grid-template-columns:minmax(0,1fr)}
 .pick>section+section{position:static}
 .nights{--nights:21}
 .nights [data-hide=wide]{display:none}
 .brand{margin-right:8px}
-.find span,.find kbd{display:none}
-.find{width:44px;justify-content:center}
 .areas a{padding:0 10px}
 }
 @media(max-width:900px){
 .areas .long{display:none}
 .areas .short{display:block}
 .areas a{padding:0 7px;font-stretch:90%}
-.bar-tools form button,.display-settings>summary{padding:0 9px;font-stretch:90%}
 }
 /* Below 760px the five areas are a fixed bar at the bottom edge. */
 @media(max-width:759.98px){
@@ -458,7 +468,6 @@ main{padding-top:22px}
 .bar{gap:6px}
 .brand{font-size:16px;margin-right:0}
 .bar-tools{gap:6px}
-.bar-tools form button,.display-settings>summary{padding:0 7px;font-size:14px}
 }
 @media(forced-colors:active){*{scrollbar-color:auto}button,.button,.banner,.notice{border-color:CanvasText}}
 .first-steps{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 20px;padding:0;list-style:none;counter-reset:step;color:var(--color-muted)}
@@ -483,3 +492,7 @@ main{padding-top:22px}
 [data-live]:empty{display:none}
 .transfer{margin-top:var(--space-lg)}
 .transfer meter{width:min(100%,46rem);margin-block:8px}
+.activities>li{grid-template-columns:minmax(0,1fr) minmax(0,13rem) minmax(0,11rem)}
+.activities meter{width:min(100%,16rem);margin-right:8px}
+.activity-time>span,.activity-time>small{display:block;white-space:nowrap}
+@media(max-width:759.98px){.activities>li{grid-template-columns:minmax(0,1fr) auto}.activity-time{grid-area:2/1/auto/-1;color:var(--color-muted);font-size:14px}.activity-time>*{display:inline!important;margin-right:10px}}

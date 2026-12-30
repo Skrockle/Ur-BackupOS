@@ -420,6 +420,7 @@ func (s *Store) claimNextObserved(ctx context.Context, now time.Time, workers in
 	if result.ID == "" {
 		return Claim{}, ErrNoJob
 	}
+	s.noteBegin(result, now)
 	return result, nil
 }
 

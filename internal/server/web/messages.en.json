@@ -1505,5 +1505,18 @@
   "Das Herunterladen ist angehalten.": "The download is paused.",
   "Weiter herunterladen": "Continue the download",
   "Erneut versuchen": "Try again",
-  "Update: Suche oder Herunterladen abgebrochen": "Update: search or download stopped"
+  "Update: Suche oder Herunterladen abgebrochen": "Update: search or download stopped",
+  "Vorgänge": "Activity",
+  "laufen": "running",
+  "Nichts läuft.": "Nothing is running.",
+  "Wartet": "Waiting",
+  "Zuletzt beendet": "Recently finished",
+  "Noch nichts beendet.": "Nothing has finished yet.",
+  "Update herunterladen": "Download update",
+  "Wartet auf Bestätigung": "Waiting for confirmation",
+  "Konfiguration sichern": "Back up configuration",
+  "Kopie der Konfiguration": "Copy of the configuration",
+  "Netzwerk ändern": "Change network",
+  "Wartet auf den Neustart des Dienstes": "Waits for the restart of the service",
+  "Update": "Update"
 }

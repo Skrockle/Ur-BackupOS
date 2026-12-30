@@ -58,6 +58,11 @@ async function main() {
     await page.getByLabel('Adresse').fill('https://example.org/halb');
     await expect(page.locator('main .transfer')).toContainText(/[1-9][0-9] %/, { timeout: 20000 });
     await page.screenshot({ path: path.join(output, 'download-1440-light.png'), fullPage: true });
+    const other = await context.newPage();
+    await other.goto(fixture.url + '/admin/activity');
+    await expect(other.locator('main .activities').first()).toContainText(/Update herunterladen 1\.0\.2.*[0-9]+ %/);
+    await other.screenshot({ path: path.join(output, 'activity-download-1440.png'), fullPage: true });
+    await other.close();
     await expect(page.locator('main [aria-current=step]')).toContainText('Paket und Signatur prüfen', { timeout: 30000 });
     await expect(button('Vorbereiten')).toBeVisible({ timeout: 20000 });
     assert(await page.evaluate(() => window.sameDocument), 'the page was reloaded');

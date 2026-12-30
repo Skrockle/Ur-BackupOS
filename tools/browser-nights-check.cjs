@@ -110,6 +110,9 @@ async function main() {
     await page.getByRole('link', { name: 'Nächste Seite' }).click();
     await expect(page.locator('tbody tr')).toHaveCount(3);
     await steady('/admin/sources/detail?id=web-01', 'machine-empty');
+    await steady('/admin/activity', 'activity');
+    await expect(page.locator('.activities').first().locator('li')).toHaveCount(1);
+    await expect(page.locator('header .activity b')).toHaveText('1');
     await steady('/admin/restores/new', 'restore-missing');
     await expect(page.locator('main')).toContainText('Entsteht beim Einrichten eines Rechners');
     await expect(page.locator('main form')).toHaveCount(0);
