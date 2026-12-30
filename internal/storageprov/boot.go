@@ -25,6 +25,9 @@ type BootConfig struct {
 	// this file on the services partition (see poolfile.go) and Crypttab and
 	// Fstab are not touched.
 	PoolFile string
+	// Shape is recorded in the pool file; crypttab and fstab have no place for
+	// it and hold only the standard pool.
+	Shape Shape
 }
 
 // PersistBoot writes one crypttab and one fstab line per slot inside a
@@ -42,6 +45,10 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
 			return errors.New("boot paths must be clean absolute paths")
 		}
+	}
+	shape := c.Shape.orStandard()
+	if c.PoolFile == "" && !shape.standard() {
+		return errNeedsPoolFile
 	}
 	devices, err := Observe(ctx, r)
 	if err != nil {
@@ -82,7 +89,7 @@ func PersistBoot(ctx context.Context, r Runner, targets []Target, c BootConfig) 
 		fstab = append(fstab, fmt.Sprintf("/dev/mapper/%s %s xfs defaults,nofail,x-systemd.device-timeout=5min 0 0", mapper, mount))
 	}
 	if c.PoolFile != "" {
-		return writePoolFile(c.PoolFile, pool)
+		return writePool(c.PoolFile, Pool{Shape: shape, Slots: pool})
 	}
 	if err := replaceBlock(c.Crypttab, crypt); err != nil {
 		return err

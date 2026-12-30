@@ -85,3 +85,5 @@ Für die Warnung schreibt `pool-open` vor dem Öffnen der ersten Platte die öff
 - Erst dieser Lauf zeigte: `DevicePolicy=closed` der Server-Unit verbarg geöffnete Platten, die Seite nannte einen laufenden Speicher „gestoppt“. Behoben mit `DeviceAllow=block-device-mapper m` (#164). Gegenprobe in derselben Sandbox, als Dienstbenutzer und als root: `/dev/dm-0` lesen und zum Schreiben öffnen abgelehnt, auch über einen selbst angelegten Geräteknoten.
 
 Die Pläne der Rechner überstehen eine geänderte Plattenreihenfolge seit [Verzeichnisse wiedererkennen](2026-12-27-directory-identity.md).
+
+Geändert am 30. Dezember 2026: Größe, Parität und nötige Platten folgen der [gespeicherten Aufteilung](2026-12-30-pool-geometry.md); die Zahlen hier gelten für den Achterpool.

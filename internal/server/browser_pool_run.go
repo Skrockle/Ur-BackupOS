@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
@@ -136,7 +135,7 @@ func poolRunView(v browserView, st poolStatus, now time.Time) *browserPoolRun {
 }
 
 // browserPoolNow is the pool that exists. Groups holds the disks that share
-// their protection; today every pool is one group.
+// their protection, and the reserve disks at the end.
 type browserPoolNow struct {
 	Health             *browserPoolHealth
 	Online, Protection string
@@ -148,8 +147,8 @@ type browserPoolNow struct {
 }
 
 type browserPoolGroup struct {
-	Name  string // empty while there is only one
-	Disks []browserPoolMember
+	Name, Info string // empty while there is only one
+	Disks      []browserPoolMember
 }
 
 type browserPoolMember struct {
@@ -159,8 +158,15 @@ type browserPoolMember struct {
 
 // poolNow describes the pool from its members and, where this server watches
 // them, from the last look at the disks.
-func (b *browserUI) poolNow(ctx context.Context, v browserView, st poolStatus, members []storageprov.Member, devices []storageprov.Device, now time.Time) *browserPoolNow {
-	out := &browserPoolNow{Protection: v.Number(storageprov.PoolSlots-poolDataParts) + " " + v.Text("Platten")}
+func (b *browserUI) poolNow(ctx context.Context, v browserView, st poolStatus, shape storageprov.Shape, members []storageprov.Member, devices []storageprov.Device, now time.Time) *browserPoolNow {
+	layout := shape.Layout
+	out := &browserPoolNow{Protection: v.Number(layout.Parity) + " " + v.Text("Platten")}
+	if layout.Parity == 1 {
+		out.Protection = v.Number(1) + " " + v.Text("Platte")
+	}
+	if layout.Groups > 1 {
+		out.Protection += " " + v.Text("je Gruppe")
+	}
 	missing := map[string]string{}
 	if b.poolHealth != nil {
 		h := b.poolHealth.health(ctx)
@@ -169,9 +175,15 @@ func (b *browserUI) poolNow(ctx context.Context, v browserView, st poolStatus, m
 			missing[m.Slot] = m.Serial
 		}
 	}
+	open := map[string]uint64{}
 	if obs, err := b.storage(ctx); err == nil && now.Sub(obs.ObservedAt) <= storageObservationLifetime {
 		if free, total, ok := obs.capacity(); ok {
 			out.Free, out.Total = v.size(free), v.size(total)
+		}
+		for _, d := range obs.Devices {
+			if d.FreeBytes != nil && d.Name != "" {
+				open[d.Name] = *d.FreeBytes
+			}
 		}
 	}
 	bySlot, sizes := map[string]storageprov.Member{}, map[string]uint64{}
@@ -181,18 +193,36 @@ func (b *browserUI) poolNow(ctx context.Context, v browserView, st poolStatus, m
 	for _, d := range devices {
 		sizes[d.Serial] = d.Size
 	}
-	group := browserPoolGroup{}
-	for i := range storageprov.PoolSlots {
-		slot := fmt.Sprintf("s%d", i)
+	for i, slot := range layout.SlotNames() {
+		if i%layout.Width == 0 {
+			out.Groups = append(out.Groups, browserPoolGroup{})
+		}
+		group := &out.Groups[len(out.Groups)-1]
 		disk := browserPoolMember{Slot: slot, Serial: missing[slot], State: v.Text("Fehlend"), StateKey: "failed"}
 		if m, ok := bySlot[slot]; ok {
 			disk = browserPoolMember{Slot: slot, Serial: m.Serial, Size: v.size(float64(sizes[m.Serial])), State: v.Text("Online"), StateKey: "succeeded"}
 		}
 		group.Disks = append(group.Disks, disk)
 	}
-	out.Groups = []browserPoolGroup{group}
-	out.Online = v.Number(len(bySlot)) + " " + v.Text("von") + " " + v.Number(storageprov.PoolSlots)
-	if st.State != "done" || len(bySlot) < storageprov.PoolSlots {
+	if layout.Groups > 1 {
+		for i := range out.Groups {
+			out.Groups[i].Name = v.Text("Gruppe") + " " + v.Number(i+1)
+			out.Groups[i].Info = groupInfo(v, layout, i, bySlot, open)
+		}
+	}
+	if len(shape.Reserve) > 0 {
+		group := browserPoolGroup{Name: v.Text("Reserve"), Info: v.Text("wird nicht beschrieben")}
+		for _, serial := range shape.Reserve {
+			disk := browserPoolMember{Slot: v.Text("Reserve"), Serial: serial, State: v.Text("Fehlend"), StateKey: "failed"}
+			if size, ok := sizes[serial]; ok {
+				disk.Size, disk.State, disk.StateKey = v.size(float64(size)), v.Text("Bereit"), ""
+			}
+			group.Disks = append(group.Disks, disk)
+		}
+		out.Groups = append(out.Groups, group)
+	}
+	out.Online = v.Number(len(bySlot)) + " " + v.Text("von") + " " + v.Number(layout.Disks())
+	if st.State != "done" || len(bySlot) < layout.Disks() {
 		return out
 	}
 	out.Bundle = st.BundleRequired
@@ -200,4 +230,29 @@ func (b *browserUI) poolNow(ctx context.Context, v browserView, st poolStatus, m
 	first := err == nil && len(sources) == 0
 	out.Ready, out.Connect = first || now.Sub(st.At) < poolReadyFor, first && v.CanConnect
 	return out
+}
+
+// groupInfo says how many disks of a group are there and, when every one of
+// them is measured, how much fits into it.
+func groupInfo(v browserView, layout storageprov.Layout, group int, members map[string]storageprov.Member, open map[string]uint64) string {
+	online, measured, least := 0, 0, uint64(0)
+	for _, slot := range layout.SlotNames()[group*layout.Width : (group+1)*layout.Width] {
+		if _, ok := members[slot]; !ok {
+			continue
+		}
+		online++
+		if free, ok := open[slot]; ok {
+			if measured == 0 || free < least {
+				least = free
+			}
+			measured++
+		}
+	}
+	info := v.Number(online) + " " + v.Text("von") + " " + v.Number(layout.Width)
+	if online >= layout.MinGroupDisks() && measured == online {
+		one := layout
+		one.Groups = 1
+		info += " · " + v.size(float64(one.Usable(least))) + " " + v.Text("frei")
+	}
+	return info
 }

@@ -18,7 +18,7 @@ import (
 // again. The console never runs disk commands itself.
 const poolResetPhrase = "POOL LOESCHEN"
 
-// poolCreatePhrase confirms building the first pool on eight empty disks.
+// poolCreatePhrase confirms building the first pool on empty disks.
 const poolCreatePhrase = "POOL ANLEGEN"
 
 // poolHandoff is the link to the root helper urbackupos-pool: a private spool
@@ -82,13 +82,19 @@ func (h *poolHandoff) writeRequest(digest string) error {
 	return h.publish(data, "reset", digest)
 }
 
-func (h *poolHandoff) writeCreate(digest string, targets []storageprov.Target) error {
+// writeCreate names the layout only where it is not the standard pool.
+func (h *poolHandoff) writeCreate(digest string, targets []storageprov.Target, shape storageprov.Shape) error {
+	if shape.Layout == storageprov.StandardLayout() && len(shape.Reserve) == 0 {
+		shape = storageprov.Shape{}
+	}
 	data, _ := json.Marshal(struct {
 		Action  string               `json:"action"`
 		Digest  string               `json:"digest"`
 		Confirm string               `json:"confirm"`
 		Targets []storageprov.Target `json:"targets"`
-	}{"create", digest, poolCreatePhrase, targets})
+		Layout  storageprov.Layout   `json:"layout,omitzero"`
+		Reserve []string             `json:"reserve,omitempty"`
+	}{"create", digest, poolCreatePhrase, targets, shape.Layout, shape.Reserve})
 	return h.publish(data, "create", digest)
 }
 
@@ -109,12 +115,12 @@ func (h *poolHandoff) publish(data []byte, action, digest string) error {
 
 // poolReset offers the rebuild of a complete pool and handles the POST. asked
 // says that the request was handed over.
-func (b *browserUI) poolReset(r *http.Request, v *browserView, view *browserPoolView, members []storageprov.Member) (status int, asked bool) {
-	if len(members) != storageprov.PoolSlots {
+func (b *browserUI) poolReset(r *http.Request, v *browserView, view *browserPoolView, members []storageprov.Member, shape storageprov.Shape) (status int, asked bool) {
+	if len(members) != shape.Layout.Disks() {
 		return http.StatusOK, false
 	}
 	h := b.poolSpool
-	view.Reset = &browserPoolResetView{Digest: storageprov.ResetDigest(members), Phrase: poolResetPhrase}
+	view.Reset = &browserPoolResetView{Digest: storageprov.PoolResetDigest(members, shape), Phrase: poolResetPhrase}
 	if r.URL.Path != "/admin/storage/pool/reset" {
 		return http.StatusOK, false
 	}

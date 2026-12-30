@@ -18,13 +18,15 @@ type poolFake struct {
 	dirRoot string
 }
 
-func newPoolFake(root string) *poolFake {
+func newPoolFake(root string) *poolFake { return newPoolFakeOf(root, 8) }
+
+func newPoolFakeOf(root string, disks int) *poolFake {
 	f := &poolFake{dirRoot: root}
 	f.disks = append(f.disks, Device{Name: "vda", Type: "disk", Size: 64 << 30, Serial: "SYSTEM01", Children: []Device{{Name: "vda1", Type: "part", Mounts: []string{"/boot"}}}})
-	for i := 0; i < 8; i++ {
+	for i := 0; i < disks; i++ {
 		f.disks = append(f.disks, Device{
-			Name: fmt.Sprintf("vd%c", 'b'+i), Type: "disk", Size: 20 << 30, Serial: fmt.Sprintf("LAB%04d", i), FSType: "crypto_LUKS",
-			UUID:     fmt.Sprintf("1111111%d-2222-3333-4444-555555555555", i),
+			Name: fmt.Sprintf("vd%c%d", 'b'+i%8, i/8), Type: "disk", Size: 20 << 30, Serial: fmt.Sprintf("LAB%04d", i), FSType: "crypto_LUKS",
+			UUID:     fmt.Sprintf("%08d-2222-3333-4444-555555555555", 11111110+i),
 			Children: []Device{{Name: fmt.Sprintf("ubos-s%d", i), Type: "crypt", FSType: "xfs", Mounts: []string{filepath.Join(root, fmt.Sprintf("s%d", i))}}},
 		})
 	}
@@ -50,6 +52,12 @@ func (f *poolFake) Run(_ context.Context, _ []byte, name string, args ...string)
 	if len(args) > 0 {
 		last = args[len(args)-1]
 	}
+	if name == "cryptsetup" && args[0] == "--version" {
+		return []byte("cryptsetup 2.8.1\n"), nil
+	}
+	if name == "cryptsetup" && args[0] == "luksHeaderBackup" {
+		return nil, os.WriteFile(args[3], []byte("header-of-"+args[1]), 0o600)
+	}
 	switch {
 	case name == "lsblk":
 		return json.Marshal(map[string]any{"blockdevices": f.disks})
@@ -68,8 +76,10 @@ func (f *poolFake) Run(_ context.Context, _ []byte, name string, args ...string)
 			}
 		}
 	case name == "cryptsetup" && args[0] == "luksFormat":
-		if d := f.disk(func(d Device) bool { return "/dev/"+d.Name == last }); d != nil {
-			d.FSType, d.UUID = "crypto_LUKS", "99999999-2222-3333-4444-555555555555"
+		for i := range f.disks {
+			if d := &f.disks[i]; "/dev/"+d.Name == last {
+				d.FSType, d.UUID = "crypto_LUKS", fmt.Sprintf("%08d-2222-3333-4444-555555555555", 100000000-i)
+			}
 		}
 	case name == "cryptsetup" && args[0] == "open":
 		if d := f.disk(func(d Device) bool { return "/dev/"+d.Name == args[len(args)-2] }); d != nil {

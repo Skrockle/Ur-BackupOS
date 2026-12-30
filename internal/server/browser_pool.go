@@ -4,18 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os/exec"
-	"slices"
-	"strings"
 	"time"
 	"ur-backupos/internal/storageprov"
 )
-
-// poolSlots is the only qualified pool shape: eight disks, RustFS erasure
-// set 6+2 (any two disks may fail).
-const poolSlots = 8
 
 // lsblkRunner runs exactly one fixed read-only command. The console never
 // writes to disks: planning only observes; execution is a separate, privileged
@@ -38,29 +31,23 @@ func (lsblkRunner) Run(ctx context.Context, stdin []byte, name string, args ...s
 	return out.Bytes(), nil
 }
 
-type browserPoolSlot struct {
-	Slot, Serial, Size string
-}
-
 // browserPoolView is one of three things: work on the pool, the pool that
 // exists, or the way to the first one.
 type browserPoolView struct {
 	Run    *browserPoolRun
 	Now    *browserPoolNow
 	Reset  *browserPoolResetView
-	Choose *browserPoolChoose
-
-	Slots    []browserPoolSlot // of the plan
-	Digest   string
-	Capacity string
-	Create   *browserPoolCreateView
+	Choose *browserPoolLayoutView
+	Create *browserPoolCreateView
 }
 
-// browserPoolCreateView offers building the first pool from a plan of eight
-// empty disks. The serials are posted again in slot order; the server plans
-// anew and compares the digest before anything is handed to the helper.
+// browserPoolCreateView offers building the first pool from a plan of
+// empty disks. The disks and the choice are posted again; the server plans anew
+// and compares the digest before anything is handed to the helper.
 type browserPoolCreateView struct {
 	Serials        []string
+	Width          string // as chosen, empty for the automatic one
+	Parity         int
 	Digest, Phrase string
 }
 
@@ -116,22 +103,25 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 			return
 		}
 	}
-	if st.State != "" && st.State != "done" && (len(members) < storageprov.PoolSlots || now.Sub(st.At) < 24*time.Hour) {
+	shape, known := b.poolShape()
+	if st.State != "" && st.State != "done" && (len(members) < shape.Layout.Disks() || now.Sub(st.At) < 24*time.Hour) {
 		view.Run = poolRunView(v, st, now)
 	}
 	status, asked := http.StatusOK, false
 	if len(members) > 0 {
 		v.Title = "Speicherpool"
-		view.Now = b.poolNow(r.Context(), v, st, members, devices, now)
-		status, asked = b.poolReset(r, &v, view, members)
+		view.Now = b.poolNow(r.Context(), v, st, shape, members, devices, now)
+		if known {
+			status, asked = b.poolReset(r, &v, view, members, shape)
+		}
 	} else {
-		serials := r.PostForm["serial"]
-		view.Choose = poolChoose(v, devices, serials)
-		if posting {
-			b.buildPoolPlan(v, devices, serials, view)
+		var ok bool
+		if view.Choose, ok = poolChoose(v, r, devices, posting); !ok {
+			fail(http.StatusBadRequest, "Ungültiges Verwaltungsformular.")
+			return
 		}
 		if b.poolSpool != nil {
-			status, asked = b.poolCreate(r, &v, view, serials)
+			status, asked = b.poolCreate(r, &v, view)
 		}
 	}
 	if asked {
@@ -165,37 +155,4 @@ func diskInUse(d storageprov.Device) bool {
 		}
 	}
 	return false
-}
-
-// buildPoolPlan shows exactly what would happen. It changes nothing.
-func (b *browserUI) buildPoolPlan(v browserView, devices []storageprov.Device, serials []string, view *browserPoolView) {
-	if len(serials) != poolSlots {
-		view.Choose.Error = "Es müssen genau acht Datenträger gewählt werden (sechs Daten- plus zwei Paritätsanteile, zwei Ausfälle sind verkraftbar)."
-		return
-	}
-	targets := make([]storageprov.Target, 0, poolSlots)
-	for i, s := range serials {
-		targets = append(targets, storageprov.Target{Slot: fmt.Sprintf("s%d", i), Serial: s})
-	}
-	plan, err := storageprov.BuildPlan(devices, targets)
-	if err != nil {
-		view.Choose.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
-		view.Choose.Detail = strings.TrimSpace(err.Error())
-		return
-	}
-	// Building a pool never overwrites an old volume, so there is nothing to plan.
-	if slices.ContainsFunc(plan.Slots, func(sp storageprov.SlotPlan) bool { return sp.Disposition != storageprov.Blank }) {
-		view.Choose.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
-		return
-	}
-	view.Digest = plan.Digest
-	smallest := uint64(0)
-	for _, sp := range plan.Slots {
-		if smallest == 0 || sp.Size < smallest {
-			smallest = sp.Size
-		}
-		view.Slots = append(view.Slots, browserPoolSlot{Slot: sp.Slot, Serial: sp.Serial, Size: v.size(float64(sp.Size))})
-	}
-	// Protected usable capacity is 6 of 8 of the smallest disk, before filesystem overhead.
-	view.Capacity = v.size(float64(smallest * 6))
 }

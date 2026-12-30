@@ -9,11 +9,15 @@ import (
 
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/restic"
+	"ur-backupos/internal/storageprov"
 	"ur-backupos/internal/strictjson"
 )
 
 const storageObservationLifetime = 15 * time.Minute
-const maxStorageSlots = 25
+const maxStorageSlots = storageprov.MaxPoolDisks
+
+// maxStorageFile leaves room for that many devices.
+const maxStorageFile = 512 << 10
 
 type storageObservation struct {
 	Version    int              `json:"version"`
@@ -166,7 +170,7 @@ func readStorageObservation(path string) (storageObservation, error) {
 	if err != nil || !info.IsDir() || !privatefs.PrivateOwned(info) {
 		return obs, reject
 	}
-	data, err := privatefs.ReadPrivate(path, 32<<10)
+	data, err := privatefs.ReadPrivate(path, maxStorageFile)
 	if err != nil || strictjson.Decode(data, &obs) != nil || (obs.Version < 1 || obs.Version > 3) || !validStorageTime(obs.ObservedAt, time.Now()) || len(obs.Devices) > maxStorageSlots {
 		return storageObservation{}, reject
 	}
@@ -225,7 +229,7 @@ func validDiskModel(m string) bool {
 // set member an observed slot used by exactly one set.
 func validStoragePool(obs storageObservation) bool {
 	p := obs.Pool
-	if obs.Version != 3 || !validDiskModel(p.Engine) || !validDiskModel(p.Version) || len(p.Sets) > 4 {
+	if obs.Version != 3 || !validDiskModel(p.Engine) || !validDiskModel(p.Version) || len(p.Sets) > maxStorageSlots/2 {
 		return false
 	}
 	if p.UsableBytes != nil && p.UsedRawBytes != nil && *p.UsedRawBytes > *p.UsableBytes*2 {

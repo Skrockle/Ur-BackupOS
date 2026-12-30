@@ -1,6 +1,7 @@
 package storageprov
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -21,6 +22,7 @@ type fake struct {
 	headerSize       int
 	testFailsFor     string
 	failAdd          bool
+	kdf              string // of key slot 2, argon2id if empty
 	mutate           func(call int)
 }
 
@@ -41,6 +43,9 @@ func (f *fake) Run(_ context.Context, stdin []byte, name string, args ...string)
 			return nil, errors.New("no key available")
 		}
 		return []byte("Key slot 2 unlocked.\nCommand successful.\n"), nil
+	}
+	if name == "cryptsetup" && len(args) > 0 && args[0] == "luksDump" {
+		return []byte(`{"keyslots":{"2":{"kdf":{"type":"` + cmp.Or(f.kdf, "argon2id") + `"}}}}`), nil
 	}
 	if name == "cryptsetup" && len(args) > 0 && args[0] == "luksAddKey" && f.failAdd {
 		return nil, errors.New("add failed")

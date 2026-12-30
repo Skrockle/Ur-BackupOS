@@ -5,18 +5,18 @@ RequiresMountsFor=/srv/ubos
 [Service]
 Type=oneshot
 # Arguments: request, status, storage service, mount root, key directory,
-# recovery recipient (age public key, root-owned copy), bundle directory and
-# pool file (slots on the services partition instead of /etc/crypttab+fstab).
+# recovery recipient (age public key, root-owned copy), bundle directory, pool
+# file (slots on the services partition instead of /etc/crypttab+fstab) and
+# the public list of the slots (names, serials, volume UUIDs; no keys), written
+# for the web interface before the result is reported.
 # Override them in a drop-in where the layout differs.
-ExecStart=/usr/libexec/urbackupos/urbackupos-pool handle /var/lib/urbackupos-pool/request.json /var/lib/urbackupos-pool/status.json rustfs.service /mnt/ubos-pool /srv/ubos/keys /srv/ubos/rescue/recipient.txt /srv/ubos/rescue /srv/ubos/pool/pool.json
-# Public list of the slots (names, serials, volume UUIDs; no keys) for the web
-# interface: written by root, readable for everyone.
+ExecStart=/usr/libexec/urbackupos/urbackupos-pool handle /var/lib/urbackupos-pool/request.json /var/lib/urbackupos-pool/status.json rustfs.service /mnt/ubos-pool /srv/ubos/keys /srv/ubos/rescue/recipient.txt /srv/ubos/rescue /srv/ubos/pool/pool.json /run/urbackupos-pool/slots.json
 RuntimeDirectory=urbackupos-pool
 RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
-# A rebuild gives the disks new volumes; the list must follow.
-ExecStartPost=-/usr/libexec/urbackupos/urbackupos-storage pool-slots /srv/ubos/pool/pool.json /run/urbackupos-pool/slots.json
-TimeoutStartSec=30min
+# For the whole pool. The web interface gives up after 30 minutes without a new
+# message; every disk brings one, and no command may take longer than 20.
+TimeoutStartSec=2h
 NoNewPrivileges=true
 # No mount namespace options (PrivateTmp, ProtectHome, ProtectSystem, ...):
 # the helper mounts and unmounts the data slots for the whole system.

@@ -11,10 +11,10 @@
 //	urbackupos-storage bundle-verify request.json
 //	urbackupos-storage bundle-extract request.json (headers/keys into a new private directory)
 //	urbackupos-storage rustfs-init DIR CA-OUT (loopback credentials + TLS for rustfs.service, once)
-//	urbackupos-storage rustfs-run DIR MOUNT-ROOT ARGS... (exec the pinned engine with the credentials from DIR)
+//	urbackupos-storage rustfs-run DIR POOL-FILE MOUNT-ROOT ARGS... (exec the pinned engine with the credentials from DIR and the layout from POOL-FILE)
 //	urbackupos-storage pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST (boot: open and mount the slots, one at a time)
 //	urbackupos-storage pool-slots POOL-FILE SLOT-LIST (public list of the slots for the display, no keys)
-//	urbackupos-storage pool-ready MOUNT-ROOT (exit 0 when the engine may start on these slots)
+//	urbackupos-storage pool-ready POOL-FILE MOUNT-ROOT (exit 0 when the engine may start on these slots)
 package main
 
 import (
@@ -26,6 +26,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -110,8 +111,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if len(args) == 2 && args[0] == "pool-ready" {
-		missing, err := storageprov.CheckSlots(storageprov.HostSlots{}, args[1])
+	if len(args) == 3 && args[0] == "pool-ready" {
+		pool, err := storageprov.ReadPool(args[1])
+		var missing []string
+		if err == nil {
+			missing, err = storageprov.CheckSlots(storageprov.HostSlots{}, pool.Layout, args[2])
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, "storage engine stays off:", err)
 			return 1
@@ -121,8 +126,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if len(args) >= 3 && args[0] == "rustfs-run" {
-		return rustfsRun(args[1], args[2], args[3:], stderr)
+	if len(args) >= 4 && args[0] == "rustfs-run" {
+		return rustfsRun(args[1], args[2], args[3], args[4:], stderr)
 	}
 	if len(args) == 3 && args[0] == "rustfs-init" {
 		created, err := storageprov.InitRustFS(args[1], args[2], time.Now())
@@ -134,12 +139,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if len(args) != 2 || (args[0] != "plan" && args[0] != "apply" && args[0] != "persist" && args[0] != "release" && args[0] != "rotate" && args[0] != "bundle" && args[0] != "bundle-verify" && args[0] != "bundle-extract") {
-		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR MOUNT-ROOT ARGS... | pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST | pool-slots POOL-FILE SLOT-LIST | pool-ready MOUNT-ROOT")
+		fmt.Fprintln(stderr, "usage: urbackupos-storage {plan|apply|persist|release|rotate|bundle|bundle-verify|bundle-extract} request.json | rustfs-init DIR CA-OUT | rustfs-run DIR POOL-FILE MOUNT-ROOT ARGS... | pool-open POOL-FILE KEY-DIR MOUNT-ROOT SLOT-LIST | pool-slots POOL-FILE SLOT-LIST | pool-ready POOL-FILE MOUNT-ROOT")
 		return 2
 	}
 	info, err := os.Stat(args[1])
-	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<16 {
-		fmt.Fprintln(stderr, "request must be a regular file up to 64 KiB")
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<18 {
+		fmt.Fprintln(stderr, "request must be a regular file up to 256 KiB")
 		return 1
 	}
 	data, err := os.ReadFile(args[1])
@@ -162,7 +167,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		result = map[string]any{"rotated": res, "bundle_required": true}
 	} else if args[0] == "bundle" {
-		m, err := storageprov.CreateBundle(ctx, runner{}, req.Targets, req.KeyDir, req.Recipient, req.Out)
+		// A bundle must carry the shape of the pool. Without a pool file
+		// (crypttab) there is only the standard pool.
+		pool, err := storageprov.ReadPool(appliancePool)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(stderr, "error:", err)
+			return 1
+		}
+		m, err := storageprov.CreateBundle(ctx, runner{}, req.Targets, pool.Shape, req.KeyDir, req.Recipient, req.Out)
 		if err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 			return 1
@@ -224,37 +236,56 @@ func run(args []string, stdout, stderr io.Writer) int {
 // rustfsEngine is the only program rustfs-run starts (from the image payload).
 const rustfsEngine = "/usr/libexec/urbackupos/rustfs"
 
+// appliancePool is the pool file of the appliance.
+const appliancePool = "/srv/ubos/pool/pool.json"
+
 // rustfsRun replaces itself with the engine and hands it the maintenance
-// identity in its environment. It refuses to start without valid credentials,
+// identity in its environment, and the layout and slots of the recorded pool. It refuses to start without valid credentials,
 // so RustFS never falls back to its built-in defaults, and unless every slot
 // is a mounted disk or a protected placeholder, so it never writes to the
 // system disk.
-func rustfsRun(dir, mountRoot string, engineArgs []string, stderr io.Writer) int {
-	env, err := rustfsEnv(dir, os.Environ())
+func rustfsRun(dir, poolFile, mountRoot string, engineArgs []string, stderr io.Writer) int {
+	pool, err := storageprov.ReadPool(poolFile)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	if _, err := storageprov.CheckSlots(storageprov.HostSlots{}, mountRoot); err != nil {
+	// The slots come only from the pool file. A path here would be a second,
+	// possibly contradictory list, or one from an older unit.
+	if slices.ContainsFunc(engineArgs, func(a string) bool { return strings.HasPrefix(a, "/") }) {
+		fmt.Fprintln(stderr, "error: engine arguments must not name directories")
+		return 1
+	}
+	env, err := rustfsEnv(dir, pool.Layout, os.Environ())
+	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
 		return 1
 	}
-	err = execEngine(rustfsEngine, append([]string{"rustfs"}, engineArgs...), env)
+	if _, err := storageprov.CheckSlots(storageprov.HostSlots{}, pool.Layout, mountRoot); err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	argv := append([]string{"rustfs"}, engineArgs...)
+	err = execEngine(rustfsEngine, append(argv, pool.Layout.EnginePaths(mountRoot)...), env)
 	fmt.Fprintln(stderr, "error: cannot start the engine:", err)
 	return 1
 }
 
-func rustfsEnv(dir string, base []string) ([]string, error) {
+// ownedEnv is never taken over from outside.
+var ownedEnv = []string{"RUSTFS_ACCESS_KEY=", "RUSTFS_SECRET_KEY=", "RUSTFS_STORAGE_CLASS_", "RUSTFS_ERASURE_SET_DRIVE_COUNT=", "RUSTFS_VOLUMES="}
+
+func rustfsEnv(dir string, layout storageprov.Layout, base []string) ([]string, error) {
 	access, secret, err := storageprov.RustFSCredentials(dir)
 	if err != nil {
 		return nil, err
 	}
 	env := make([]string, 0, len(base)+2)
 	for _, kv := range base {
-		if strings.HasPrefix(kv, "RUSTFS_ACCESS_KEY=") || strings.HasPrefix(kv, "RUSTFS_SECRET_KEY=") {
+		if slices.ContainsFunc(ownedEnv, func(name string) bool { return strings.HasPrefix(kv, name) }) {
 			continue
 		}
 		env = append(env, kv)
 	}
+	env = append(env, layout.EngineEnv()...)
 	return append(env, "RUSTFS_ACCESS_KEY="+access, "RUSTFS_SECRET_KEY="+secret), nil
 }

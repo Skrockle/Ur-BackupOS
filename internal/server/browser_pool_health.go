@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"time"
@@ -23,7 +24,8 @@ const (
 // most one observation runs, in the background, and no page waits for longer
 // than poolHealthWait. Without a recent answer the state is unknown.
 type poolHealthWatch struct {
-	observe func(context.Context) storageprov.PoolHealth
+	observe  func(context.Context) storageprov.PoolHealth
+	slotList string
 	// use is what is occupied on one mounted slot.
 	use  func(slot string) (slotUse, error)
 	wait time.Duration
@@ -38,7 +40,7 @@ type poolHealthWatch struct {
 }
 
 func newPoolHealthWatch(r storageprov.Runner, slotList, mountRoot string) *poolHealthWatch {
-	return &poolHealthWatch{wait: poolHealthWait, now: time.Now, observe: func(ctx context.Context) storageprov.PoolHealth {
+	return &poolHealthWatch{slotList: slotList, wait: poolHealthWait, now: time.Now, observe: func(ctx context.Context) storageprov.PoolHealth {
 		return storageprov.ObservePoolHealth(ctx, r, slotList, mountRoot)
 	}, use: func(slot string) (slotUse, error) { return mountUse(filepath.Join(mountRoot, slot)) }}
 }
@@ -122,15 +124,21 @@ func poolHealthView(v browserView, h storageprov.PoolHealth) *browserPoolHealth 
 		out.State, out.Text = "done", v.Text("Alle Platten in Benutzung")
 	case storageprov.PoolReduced:
 		out.State, out.Text = "attention", v.Text("Eine Platte fehlt")
+		if n := len(h.Missing); n > 1 {
+			out.Text = fmt.Sprintf(v.Text("%d Platten fehlen"), n)
+		}
 	case storageprov.PoolNoReserve:
 		out.State, out.Text = "failed", v.Text("Keine Reserve mehr, ein weiterer Ausfall stoppt den Speicher")
+		if h.Layout.Groups > 1 {
+			out.Text = v.Text("Eine Gruppe hat keine Reserve mehr, ein weiterer Ausfall dort stoppt den Speicher")
+		}
 	case storageprov.PoolStopped:
 		out.State, out.Text = "failed", v.Text("Speicher gestoppt")
 	default:
 		out.Text = v.Text("Plattenzustand nicht bekannt")
 		return out
 	}
-	out.InUse = v.Number(h.Mounted) + " " + v.Text("von") + " " + v.Number(storageprov.PoolSlots) + " " + v.Text("Platten in Benutzung")
+	out.InUse = v.Number(h.Mounted) + " " + v.Text("von") + " " + v.Number(h.Layout.Disks()) + " " + v.Text("Platten in Benutzung")
 	for _, m := range h.Missing {
 		d := browserMissingDisk{Slot: v.Text("Platz") + " " + m.Slot}
 		// Without a recorded serial nobody knows which disk belongs there, so

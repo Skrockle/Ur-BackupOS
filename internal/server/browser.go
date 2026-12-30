@@ -187,12 +187,15 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
 		limit = 64 << 10
 	}
+	if poolSerialForm(r.URL.Path) {
+		limit = poolFormLimit
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	if r.ParseForm() != nil {
 		return false
 	}
 	for k, v := range r.PostForm {
-		multiple := userScopeField(r.URL.Path, k, len(v)) || (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || ((r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/create") && k == "serial" && len(v) >= 1 && len(v) <= 32) || (r.URL.Path == configReleasePath && k == "locked" && len(v) <= 256)
+		multiple := userScopeField(r.URL.Path, k, len(v)) || (r.URL.Path == "/admin/pools/new" && k == "policy" && len(v) >= 1 && len(v) <= 32) || poolSerials(r.URL.Path, k, len(v)) || (r.URL.Path == configReleasePath && k == "locked" && len(v) <= 256)
 		if (len(v) != 1 && !multiple) || !contains(allowed, k) {
 			return false
 		}
@@ -208,8 +211,10 @@ func contains(v []string, s string) bool {
 	return false
 }
 
+const browserPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
 func browserHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", browserPolicy)
 	// Native POST navigations serialize Origin as null under no-referrer.
 	// strict-origin preserves CSRF origin proof without disclosing paths/query.
 	w.Header().Set("Referrer-Policy", "strict-origin")
@@ -225,14 +230,14 @@ func serveBrowserAsset(w http.ResponseWriter, r *http.Request) bool {
 	if r.Method != "GET" || r.URL.RawQuery != "" || r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
 		return false
 	}
-	name := "app.css"
+	name, part := "app.css", "pool_layout.css"
 	kind := "text/css; charset=utf-8"
 	if r.URL.Path == "/admin/app.js" {
-		name = "app.js"
+		name, part = "app.js", "pool_layout.js"
 		kind = "text/javascript; charset=utf-8"
 	}
 	if r.URL.Path == "/admin/archivo.woff2" {
-		name = "archivo.woff2"
+		name, part = "archivo.woff2", ""
 		kind = "font/woff2"
 		// Public OFL font without user data; all other responses stay no-store.
 		w.Header().Set("Cache-Control", "private, max-age=86400")
@@ -240,6 +245,10 @@ func serveBrowserAsset(w http.ResponseWriter, r *http.Request) bool {
 	data, _ := browserAssets.ReadFile("web/" + name)
 	w.Header().Set("Content-Type", kind)
 	_, _ = w.Write(data)
+	if part != "" {
+		data, _ = browserAssets.ReadFile("web/" + part)
+		_, _ = w.Write(data)
+	}
 	return true
 }
 
@@ -468,6 +477,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, c, v, fail)
+		return
+	}
+	if r.URL.Path == poolLayoutPath {
+		b.poolLayoutPage(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/storage/pool" || r.URL.Path == "/admin/storage/pool/plan" || r.URL.Path == "/admin/storage/pool/reset" || r.URL.Path == "/admin/storage/pool/create" {

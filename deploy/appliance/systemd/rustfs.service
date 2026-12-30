@@ -13,23 +13,24 @@ ConditionPathExists=/srv/ubos/pool/pool.json
 Type=simple
 UMask=0077
 # Skips the unit (not a failure) before the pool exists and unless every slot
-# is a mounted disk or the protected placeholder of a missing one, with at
-# least six disks. A bare slot directory would be written on the system disk.
+# is a mounted disk or the protected placeholder of a missing one, with enough
+# disks in every group. A bare slot directory would be written on the system disk.
 # urbackupos-pool-open.service starts the unit again once the slots are ready.
-ExecCondition=/usr/libexec/urbackupos/urbackupos-storage pool-ready /mnt/ubos-pool
+ExecCondition=/usr/libexec/urbackupos/urbackupos-storage pool-ready /srv/ubos/pool/pool.json /mnt/ubos-pool
 # Credentials and the loopback TLS certificate are created once on the
 # services partition (#33, docs/architecture/2026-12-20-pool-create-rustfs.md).
 ExecStartPre=/usr/libexec/urbackupos/urbackupos-storage rustfs-init /srv/ubos/rustfs /srv/ubos/rustfs-ca.pem
 Environment=RUSTFS_TLS_PATH=/srv/ubos/rustfs/tls
 Environment=RUSTFS_CONSOLE_ENABLE=false
-Environment=RUSTFS_STORAGE_CLASS_STANDARD=EC:2
-Environment=RUSTFS_ERASURE_SET_DRIVE_COUNT=8
+# Group width, parity and the slot directories are not set here: rustfs-run
+# takes them from the pool file, and an unknown or contradictory layout keeps
+# the engine off (docs/architecture/2026-12-30-pool-geometry.md).
 # Credentials go into the engine's environment through urbackupos-storage,
 # not EnvironmentFile: systemd (init_t) may not read var_t files on the
 # services partition, and "-" would silently start RustFS with its defaults.
 # rustfs-run refuses to start without valid credentials and then execs the
 # pinned engine (same PID, so systemd supervises RustFS itself).
-ExecStart=/usr/libexec/urbackupos/urbackupos-storage rustfs-run /srv/ubos/rustfs /mnt/ubos-pool server --address 127.0.0.1:9120 /mnt/ubos-pool/s0 /mnt/ubos-pool/s1 /mnt/ubos-pool/s2 /mnt/ubos-pool/s3 /mnt/ubos-pool/s4 /mnt/ubos-pool/s5 /mnt/ubos-pool/s6 /mnt/ubos-pool/s7
+ExecStart=/usr/libexec/urbackupos/urbackupos-storage rustfs-run /srv/ubos/rustfs /srv/ubos/pool/pool.json /mnt/ubos-pool server --address 127.0.0.1:9120
 Restart=on-failure
 RestartSec=10s
 LimitNOFILE=1048576

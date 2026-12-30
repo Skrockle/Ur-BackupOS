@@ -238,12 +238,14 @@ if (liveView) {
     answer.querySelectorAll('[data-live]').forEach(next => {
       const old = document.querySelector('[data-live="' + next.dataset.live + '"]');
       busy = busy || next.matches('[data-live-busy]') || !!next.querySelector('[data-live-busy]');
-      if (!old || old.outerHTML === next.outerHTML || old.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return;
+      // A selection of disks somebody is making is never replaced.
+      if (!old || old.outerHTML === next.outerHTML || old.querySelector('[data-layout]') || old.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return;
       const say = document.querySelector('[data-live-say]');
       if (next.dataset.liveText && next.dataset.liveText !== old.dataset.liveText) say.textContent = next.dataset.liveText;
       const open = [...old.querySelectorAll('details')].map(details => details.open);
       old.replaceWith(document.adoptNode(next));
       next.querySelectorAll('details').forEach((details, index) => { if (open[index]) details.open = true; });
+      next.dispatchEvent(new CustomEvent('live-shown', { bubbles: true }));
       changed = true;
     });
     delay = changed || busy ? first : Math.min(delay * 1.5, slow);

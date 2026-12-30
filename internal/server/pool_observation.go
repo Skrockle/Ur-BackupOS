@@ -3,18 +3,15 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"ur-backupos/internal/storageprov"
 )
 
 const (
-	// The engine of the appliance keeps every object on all eight disks, six
-	// parts of data and two of parity (rustfs.service, EC:2).
-	poolDataParts = storageprov.PoolSlots - 2
-	// The pool helper is stopped after this time; a status that still says
-	// running then is left over from a crash.
+	// The pool helper reports every step and every disk, and none of its
+	// commands may take longer than 20 minutes. A status that still says running
+	// after this time is left over from a crash.
 	poolSetupLimit = 30 * time.Minute
 )
 
@@ -59,15 +56,15 @@ func poolObservation(h storageprov.PoolHealth, uses map[string]slotUse, at time.
 	}
 	var size, free uint64
 	known := h.State != storageprov.PoolStopped
-	for i := range storageprov.PoolSlots {
-		name := fmt.Sprintf("s%d", i)
+	for i, name := range h.Layout.SlotNames() {
 		d := storageDevice{Slot: i + 1, Name: name, State: "missing", Replacement: new(bool), Serial: missing[name].Serial}
 		if m, ok := members[name]; ok {
 			d.State, d.Serial = "online", m.Serial
 			if u, ok := uses[name]; ok {
 				open := u.size - u.used
 				d.SizeBytes, d.FreeBytes = &u.size, &open
-				// Every object needs room on each disk, so the smallest counts.
+				// Objects spread evenly over all groups and disks, so the disk
+				// with the least room counts for the whole pool.
 				if size == 0 {
 					size, free = u.size, open
 				}
@@ -79,7 +76,7 @@ func poolObservation(h storageprov.PoolHealth, uses map[string]slotUse, at time.
 		obs.Devices = append(obs.Devices, d)
 	}
 	if known && size > 0 {
-		total, open := size*poolDataParts, free*poolDataParts
+		total, open := h.Layout.Usable(size), h.Layout.Usable(free)
 		obs.Capacity = &storageCapacity{Total: &total, Free: &open}
 	}
 	return obs

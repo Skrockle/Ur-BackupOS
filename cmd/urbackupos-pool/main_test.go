@@ -108,3 +108,28 @@ func TestCreateNeedsItsOwnPhraseAndEightTargets(t *testing.T) {
 		}
 	}
 }
+
+// Any other shape comes with its layout, and the disks must fit it.
+func TestCreateTakesTheChosenLayout(t *testing.T) {
+	dir := t.TempDir()
+	three := func(layout string) string {
+		return strings.TrimSuffix(createBody("create", CreatePhrase, 3), "}") + `,"layout":` + layout + `}`
+	}
+	r := &recorder{}
+	for name, body := range map[string]string{
+		"no layout":         createBody("create", CreatePhrase, 3),
+		"other width":       three(`{"width":4,"parity":2,"groups":1}`),
+		"too much parity":   three(`{"width":3,"parity":2,"groups":1}`),
+		"unknown field":     three(`{"width":3,"parity":1,"groups":1,"sets":1}`),
+		"rebuild of layout": `{"action":"reset","digest":"x","confirm":"` + ConfirmPhrase + `","layout":{"width":3,"parity":1,"groups":1}}`,
+		"rebuild, reserve":  `{"action":"reset","digest":"x","confirm":"` + ConfirmPhrase + `","reserve":["LAB0009"]}`,
+	} {
+		if code, st := call(t, dir, body, r); code == 0 || !strings.Contains(st, `"step":"none"`) || len(r.calls) != 0 {
+			t.Fatal(name, st, r.calls)
+		}
+	}
+	// Accepted as a request; without a pool file only the standard pool works.
+	if code, st := call(t, dir, three(`{"width":3,"parity":1,"groups":1}`), r); code == 0 || !strings.Contains(st, "pool file") || len(r.calls) != 0 {
+		t.Fatal(st, r.calls)
+	}
+}

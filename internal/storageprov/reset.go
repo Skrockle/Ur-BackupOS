@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -20,9 +21,6 @@ type Member struct {
 	Serial string `json:"serial"`
 	UUID   string `json:"uuid"`
 }
-
-// PoolSlots is the only qualified pool shape.
-const PoolSlots = 8
 
 var serviceName = regexp.MustCompile(`^[a-zA-Z0-9_.@-]{1,64}\.service$`)
 
@@ -44,7 +42,7 @@ func PoolMembers(devices []Device, mountRoot string) ([]Member, error) {
 		}
 		out = append(out, Member{Slot: slot, Serial: d.Serial, UUID: d.UUID})
 	}
-	slices.SortFunc(out, func(a, b Member) int { return strings.Compare(a.Slot, b.Slot) })
+	slices.SortFunc(out, func(a, b Member) int { return compareSlots(a.Slot, b.Slot) })
 	return out, nil
 }
 
@@ -54,6 +52,29 @@ func ResetDigest(members []Member) string {
 	raw, _ := json.Marshal(members)
 	sum := sha256.Sum256(append([]byte("pool-reset:"), raw...))
 	return hex.EncodeToString(sum[:])
+}
+
+// PoolResetDigest is ResetDigest for a pool of any shape; for the standard
+// pool both are the same.
+func PoolResetDigest(members []Member, shape Shape) string {
+	if shape = shape.orStandard(); shape.standard() {
+		return ResetDigest(members)
+	}
+	return shapeDigest("pool-reset:", members, shape)
+}
+
+// recordedShape reads the shape of the pool to rebuild. Without a pool file
+// (crypttab, or not written yet) it is the standard pool; a pool file that
+// cannot be trusted is an error, because the shape is then unknown.
+func recordedShape(path string) (Shape, error) {
+	if path == "" {
+		return Shape{Layout: StandardLayout()}, nil
+	}
+	pool, err := ReadPool(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return Shape{Layout: StandardLayout()}, nil
+	}
+	return pool.Shape, err
 }
 
 // ResetRequest asks to rebuild the running pool on its current disks.
@@ -82,8 +103,8 @@ type ResetResult struct {
 	BundleRequired bool       `json:"bundle_required"`
 }
 
-// Reset destroys all data of the running pool and provisions the same eight
-// disks again. It stops at the first problem and reports the finished step;
+// Reset destroys all data of the running pool and provisions the same
+// disks again in the recorded shape. Reserve disks stay untouched. It stops at the first problem and reports the finished step;
 // it never starts the storage service after a failure. Order: observe and
 // compare with the approved digest, stop the service, release every slot,
 // plan and apply with the observed old LUKS uuids, persist boot files, start
@@ -105,15 +126,20 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 	if err != nil {
 		return res, err
 	}
-	if len(members) != PoolSlots {
-		return res, fmt.Errorf("expected %d pool members, observed %d", PoolSlots, len(members))
+	shape, err := recordedShape(req.PoolFile)
+	if err != nil {
+		return res, err
+	}
+	names := shape.Layout.SlotNames()
+	if len(members) != len(names) {
+		return res, fmt.Errorf("expected %d pool members, observed %d", len(names), len(members))
 	}
 	for i, m := range members {
-		if m.Slot != fmt.Sprintf("s%d", i) {
-			return res, errors.New("pool slots are not s0 to s7")
+		if m.Slot != names[i] {
+			return res, errors.New("pool slots do not match the recorded layout")
 		}
 	}
-	if ResetDigest(members) != req.Digest {
+	if PoolResetDigest(members, shape) != req.Digest {
 		return res, errors.New("observed pool differs from the approved plan")
 	}
 	targets := make([]Target, len(members))
@@ -153,7 +179,7 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 	}
 	res.Step, res.Slots = "provisioned", plan.Slots
 	req.Progress.tell(StepBoot, 0, 0)
-	if err := PersistBoot(ctx, r, targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir, PoolFile: req.PoolFile}); err != nil {
+	if err := PersistBoot(ctx, r, targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir, PoolFile: req.PoolFile, Shape: shape}); err != nil {
 		return res, err
 	}
 	res.Step = "persisted"
@@ -164,7 +190,7 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 	res.Step, res.BundleRequired = "done", true
 	if req.Recipient != "" {
 		req.Progress.tell(StepBundle, 0, 0)
-		if _, err := CreateBundle(ctx, r, targets, req.KeyDir, req.Recipient, req.BundleOut); err != nil {
+		if _, err := CreateBundle(ctx, r, targets, shape, req.KeyDir, req.Recipient, req.BundleOut); err != nil {
 			// The pool itself is fine; the status keeps bundle_required.
 			res.Step = "done-without-bundle"
 			return res, fmt.Errorf("pool is ready but the rescue bundle failed: %w", err)

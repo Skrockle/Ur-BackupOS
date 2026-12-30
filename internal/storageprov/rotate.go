@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -91,6 +92,10 @@ func rotateOne(ctx context.Context, r Runner, slot, dev, keyDir string) (RotateR
 		return RotateResult{}, errors.New("current keyslot could not be determined")
 	}
 	oldSlot, _ := strconv.Atoi(string(m[1]))
+	derivation, err := slotDerivation(ctx, r, dev, string(m[1]))
+	if err != nil {
+		return RotateResult{}, err
+	}
 	raw := make([]byte, 64)
 	if _, err := rand.Read(raw); err != nil {
 		return RotateResult{}, errors.New("no randomness")
@@ -105,7 +110,7 @@ func rotateOne(ctx context.Context, r Runner, slot, dev, keyDir string) (RotateR
 		_ = os.Remove(newPath)
 		return RotateResult{}, errors.New("new key file could not be written")
 	}
-	if _, err := r.Run(ctx, nil, "cryptsetup", "luksAddKey", "--key-file", keyPath, dev, newPath); err != nil {
+	if _, err := r.Run(ctx, nil, "cryptsetup", append(append([]string{"luksAddKey"}, derivation...), "--key-file", keyPath, dev, newPath)...); err != nil {
 		_ = os.Remove(newPath)
 		return RotateResult{}, errors.New("adding the new key failed")
 	}
@@ -133,6 +138,26 @@ func rotateOne(ctx context.Context, r Runner, slot, dev, keyDir string) (RotateR
 		return RotateResult{}, errors.New("old keyslot could not be removed; the new key is active and the old one still unlocks")
 	}
 	return RotateResult{Slot: slot, OldKeyslot: oldSlot, ArchivedKey: filepath.Base(archived)}, nil
+}
+
+// slotDerivation keeps the kind of key derivation the container already uses:
+// the fast one where the current key slot has it, otherwise the default.
+func slotDerivation(ctx context.Context, r Runner, dev string, slot string) ([]string, error) {
+	out, err := r.Run(ctx, nil, "cryptsetup", "luksDump", "--dump-json-metadata", dev)
+	var header struct {
+		Keyslots map[string]struct {
+			KDF struct {
+				Type string `json:"type"`
+			} `json:"kdf"`
+		} `json:"keyslots"`
+	}
+	if err != nil || json.Unmarshal(out, &header) != nil || header.Keyslots[slot].KDF.Type == "" {
+		return nil, errors.New("key derivation of the current keyslot could not be determined")
+	}
+	if header.Keyslots[slot].KDF.Type == "pbkdf2" {
+		return slotPBKDF, nil
+	}
+	return nil, nil
 }
 
 // syncDir flushes directory entries (new, linked and renamed files) to disk.

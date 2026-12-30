@@ -45,7 +45,7 @@ func TestRotateReplacesKeyAndKillsOldSlotLast(t *testing.T) {
 		t.Fatal("pending file left behind")
 	}
 	calls := cryptCalls(f)
-	if len(calls) != 4 || !strings.Contains(calls[1], "luksAddKey") || !strings.Contains(calls[2], "--test-passphrase") || !strings.Contains(calls[3], "luksKillSlot") || !strings.HasSuffix(calls[3], " 2") {
+	if len(calls) != 5 || !strings.Contains(calls[2], "luksAddKey --key-file") || !strings.Contains(calls[3], "--test-passphrase") || !strings.Contains(calls[4], "luksKillSlot") || !strings.HasSuffix(calls[4], " 2") {
 		t.Fatalf("unexpected order: %v", calls)
 	}
 	for _, c := range f.calls {
@@ -120,4 +120,15 @@ func (k *killFails) Run(ctx context.Context, stdin []byte, name string, args ...
 		return nil, os.ErrPermission
 	}
 	return k.fake.Run(ctx, stdin, name, args...)
+}
+
+func TestRotateKeepsTheKindOfDerivation(t *testing.T) {
+	f, keyDir := rotateFixture(t)
+	f.kdf = "pbkdf2"
+	if _, err := Rotate(context.Background(), f, targets[:1], keyDir, "/mnt/pool"); err != nil {
+		t.Fatal(err)
+	}
+	if calls := cryptCalls(f); !strings.Contains(calls[2], "luksAddKey --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file") {
+		t.Fatal(calls)
+	}
 }

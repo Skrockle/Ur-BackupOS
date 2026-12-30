@@ -235,3 +235,7 @@ Die Seite „Benachrichtigungen“ beginnt mit der Regeltabelle: eine Zeile je E
 ## Speicherseite der Appliance — 27 December 2026
 
 Auf der Appliance heißen die Platten nach ihrem Platz im Pool (s0 bis s7), und statt des Modells steht die Seriennummer. Solange der Pool angelegt wird, steht dort „Pool wird angelegt“ und kein Alarm. Fehlt eine Angabe, fehlt sie auch auf der Seite; es gibt keinen geschätzten Wert.
+
+## Aufteilung des Pools — 30 December 2026
+
+`pool_layout.html` mit eigenem CSS und JavaScript, ausgeliefert zusammen mit `app.css` und `app.js`. Links die freien Platten, nach Größe gruppiert und zuklappbar, rechts die EC-Level als Radiogruppe: je Zeile EC-Level, Daten+Parität, nutzbarer Speicher mit Anteil und Balken, erlaubte Ausfälle. Warnungen stehen sichtbar unter ihrer Zeile in Warnfarbe. „Platten je Gruppe“ erscheint nur, wenn es mehrere Möglichkeiten gibt, die Suche ab 13 Platten. Die Leiste mit Anzahl, EC-Level und nutzbarem Speicher bleibt am unteren Rand stehen, schmal über den Hauptpunkten; `scroll-padding-bottom` hält den Fokus darüber frei. Der Plan steht darunter, je Gruppe eine zuklappbare Tabelle. Ändert sich die Auswahl, verschwindet der alte Plan.

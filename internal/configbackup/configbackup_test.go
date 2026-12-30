@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -240,5 +242,45 @@ func TestCreateRefusesAnIncompleteAppliance(t *testing.T) {
 	}
 	if _, err := Create(&bytes.Buffer{}, id.Recipient().String(), root, snapshot, Info{}); err == nil {
 		t.Error("link followed")
+	}
+}
+
+// A pool of 120 disks has a rescue bundle of about 485 MiB.
+func TestRoundTripWithTheBundleOfALargePool(t *testing.T) {
+	if testing.Short() {
+		t.Skip("moves 970 MiB")
+	}
+	root, snapshot, _ := appliance(t)
+	put(t, root, map[string]string{"keys/ubos-s119.key": "disk key 119"})
+	id := identity(t)
+	bundle := filepath.Join(root, "rescue/ubos-pool-bundle-20261230-100000.age")
+	f, err := os.Create(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const size = 120 * (4<<20 + 40<<10)
+	if _, err = io.CopyN(f, rand.NewChaCha8([32]byte{}), size); err != nil || f.Close() != nil {
+		t.Fatal(err)
+	}
+	pack := filepath.Join(t.TempDir(), "backup.age")
+	if f, err = os.Create(pack); err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err = Create(f, id.Recipient().String(), root, snapshot, Info{}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.Seek(0, io.SeekStart); err != nil || n != 0 {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "out")
+	if _, err = Extract(f, id.String(), dest); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Join(dest, "rescue/ubos-pool-bundle-20261230-100000.age")); err != nil || info.Size() != size {
+		t.Fatal("bundle", err)
+	}
+	if _, err := os.Stat(filepath.Join(dest, "keys/ubos-s119.key")); err != nil {
+		t.Fatal(err)
 	}
 }

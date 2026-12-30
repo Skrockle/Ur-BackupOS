@@ -54,7 +54,7 @@ func TestStorageRecoveryRejectsBadBlocks(t *testing.T) {
 		"long":      `{"definitive":true,"records":[{"state":"running","targets":1,"reason":"` + strings.Repeat("x", 161) + `"}],"blocked":[]}`,
 		"future":    fmt.Sprintf(`{"definitive":true,"records":[],"blocked":[{"reason":"x","since":%q,"reserves_targets":false}]}`, now.Add(time.Hour).Format(time.RFC3339)),
 		"no reason": fmt.Sprintf(`{"definitive":true,"records":[],"blocked":[{"reason":"","since":%q,"reserves_targets":false}]}`, now.Format(time.RFC3339)),
-		"drives":    `{"definitive":true,"records":[],"blocked":[],"unidentified_drives":99}`,
+		"drives":    `{"definitive":true,"records":[],"blocked":[],"unidentified_drives":1025}`,
 	} {
 		path := newStorageObservationFixturePath(t)
 		os.WriteFile(path, []byte(targetObservation(now, recoveryPool(recovery))), 0o600)

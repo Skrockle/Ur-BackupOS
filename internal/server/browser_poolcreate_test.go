@@ -59,12 +59,10 @@ func TestPoolCreateNeedsPhrasePlanAndEmptyDisksAndOnlyHandsOver(t *testing.T) {
 		c, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/storage/pool/create", url.Values{"csrf": {csrf}, "serial": serials, "confirm": {confirm}, "digest": {digest}})
 		return c
 	}
-	swapped := append([]string{free[1], free[0]}, free[2:]...)
 	for name, code := range map[string]int{
 		"no phrase":       post(free, "", plan.Digest, admin.csrf),
 		"reset phrase":    post(free, poolResetPhrase, plan.Digest, admin.csrf),
 		"stale digest":    post(free, poolCreatePhrase, strings.Repeat("a", 64), admin.csrf),
-		"other order":     post(swapped, poolCreatePhrase, plan.Digest, admin.csrf),
 		"seven disks":     post(free[:7], poolCreatePhrase, plan.Digest, admin.csrf),
 		"old LUKS member": post(withOld, poolCreatePhrase, plan.Digest, admin.csrf),
 	} {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -14,10 +15,6 @@ import (
 // directory of a missing disk would receive data on the system disk. A missing
 // slot therefore gets a placeholder that nothing can write to, and the engine
 // starts only when every slot is either a mounted disk or such a placeholder.
-
-// PoolMinSlots is the number of real slots the engine needs to read and to
-// write with EC:2 over eight disks.
-const PoolMinSlots = PoolSlots - 2
 
 // SlotFacts is what the running system says about one slot directory.
 type SlotFacts struct {
@@ -40,17 +37,19 @@ func (f SlotFacts) isPlaceholder() bool {
 	return f.Mounted && f.FS == "tmpfs" && f.Immutable && f.Empty
 }
 
-// CheckSlots decides whether the engine may start on the eight slots below
-// mountRoot. It returns the slots without a disk. Any other state of a slot,
+// CheckSlots decides whether the engine may start on the slots of layout
+// below mountRoot. Every group needs enough disks of its own. It returns the slots without a disk. Any other state of a slot,
 // above all a bare directory on the system disk, is an error.
-func CheckSlots(sys SlotSystem, mountRoot string) ([]string, error) {
+func CheckSlots(sys SlotSystem, layout Layout, mountRoot string) ([]string, error) {
+	if err := layout.Check(); err != nil {
+		return nil, err
+	}
 	if !filepath.IsAbs(mountRoot) || filepath.Clean(mountRoot) != mountRoot {
 		return nil, errors.New("mount root must be a clean absolute path")
 	}
 	var missing []string
-	devs := map[uint64]string{}
-	for i := 0; i < PoolSlots; i++ {
-		slot := fmt.Sprintf("s%d", i)
+	devs, mounted := map[uint64]string{}, map[string]bool{}
+	for _, slot := range layout.SlotNames() {
 		f, err := sys.Facts(filepath.Join(mountRoot, slot))
 		if err != nil {
 			return nil, fmt.Errorf("slot %s cannot be checked", slot)
@@ -60,17 +59,25 @@ func CheckSlots(sys SlotSystem, mountRoot string) ([]string, error) {
 			if other, ok := devs[f.Dev]; ok {
 				return nil, fmt.Errorf("slots %s and %s are the same volume", other, slot)
 			}
-			devs[f.Dev] = slot
+			devs[f.Dev], mounted[slot] = slot, true
 		case f.isPlaceholder():
 			missing = append(missing, slot)
 		default:
 			return nil, fmt.Errorf("slot %s is neither a mounted disk nor a protected placeholder", slot)
 		}
 	}
-	if len(devs) < PoolMinSlots {
-		return missing, fmt.Errorf("only %d of %d disks are mounted, at least %d are needed", len(devs), PoolSlots, PoolMinSlots)
+	return missing, layout.enough(mounted)
+}
+
+// enough names the first group with too few disks to start.
+func (l Layout) enough(mounted map[string]bool) error {
+	for g, spare := range l.spares(func(slot string) bool { return mounted[slot] }) {
+		if spare < 0 {
+			need := l.MinGroupDisks()
+			return fmt.Errorf("group %d (s%d to s%d) has only %d of %d disks, at least %d are needed", g+1, g*l.Width, (g+1)*l.Width-1, need+spare, l.Width, need)
+		}
 	}
-	return missing, nil
+	return nil
 }
 
 // PoolStart holds the waiting times of StartPool.
@@ -81,16 +88,23 @@ type PoolStart struct {
 
 // StartPool opens the pool like OpenPool. When disks are missing it waits for
 // them up to Grace, then protects the empty places and reports Degraded if the
-// remaining disks suffice. Only a disk that is not there at all counts as
+// remaining disks suffice in every group. Only a disk that is not there at all counts as
 // missing: a missing key, a failing unlock or mount, or a disk in use elsewhere
 // keeps the pool closed. The error stays non-nil while any slot is not open, so
 // the caller tries again; a returned disk is mounted over its placeholder.
 func StartPool(ctx context.Context, r Runner, sys SlotSystem, file, keyDir, mountRoot string, w PoolStart) (OpenPoolResult, error) {
+	pool, err := ReadPool(file)
+	if err != nil {
+		return OpenPoolResult{Failed: map[string]string{}}, err
+	}
 	deadline := time.Now().Add(w.Grace)
 	for {
-		res, err := OpenPool(ctx, r, file, keyDir, mountRoot)
-		open := len(res.Opened) + len(res.Present)
-		if err == nil || len(res.Missing) == 0 || len(res.Missing) != len(res.Failed) || open < PoolMinSlots || open+len(res.Missing) != PoolSlots {
+		res, err := openSlots(ctx, r, pool.Slots, keyDir, mountRoot)
+		open := map[string]bool{}
+		for _, slot := range append(slices.Clone(res.Opened), res.Present...) {
+			open[slot] = true
+		}
+		if err == nil || len(res.Missing) == 0 || len(res.Missing) != len(res.Failed) || pool.Layout.enough(open) != nil || len(open)+len(res.Missing) != pool.Layout.Disks() {
 			return res, err
 		}
 		waiting := false
@@ -123,7 +137,7 @@ func StartPool(ctx context.Context, r Runner, sys SlotSystem, file, keyDir, moun
 				return res, fmt.Errorf("%w; placeholder for %s: %w", err, slot, perr)
 			}
 		}
-		if _, cerr := CheckSlots(sys, mountRoot); cerr != nil {
+		if _, cerr := CheckSlots(sys, pool.Layout, mountRoot); cerr != nil {
 			return res, fmt.Errorf("%w; %w", err, cerr)
 		}
 		res.Degraded = true

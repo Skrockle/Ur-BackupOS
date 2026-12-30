@@ -20,12 +20,13 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 ExecStart=/usr/libexec/urbackupos/urbackupos-storage pool-open /srv/ubos/pool/pool.json /srv/ubos/keys /mnt/ubos-pool /run/urbackupos-pool/slots.json
 # A slot that is missing or fails is reported (journal) and retried; the
-# storage engine starts with all slots. When one or two disks are still absent
-# after a minute, pool-open protects their places, starts the engine itself and
+# storage engine starts with all slots. When disks are still absent after a
+# minute and every group has enough left, pool-open protects their places, starts the engine itself and
 # fails, so that systemd keeps looking for the disks
 # (docs/architecture/2026-12-27-pool-degraded-start.md).
 ExecStartPost=/usr/bin/systemctl --no-block start rustfs.service
-TimeoutStartSec=15min
+# About six seconds per disk, one after the other: two hours cover 1024 disks.
+TimeoutStartSec=2h
 Restart=on-failure
 RestartSec=30s
 NoNewPrivileges=true

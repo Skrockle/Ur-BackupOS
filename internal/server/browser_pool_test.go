@@ -55,7 +55,7 @@ func TestPoolWizardPlansReadOnlyAndRefusesUnsafeDisks(t *testing.T) {
 	if code != 200 || strings.Count(body, `name="serial"`) != 8 || strings.Contains(body, `value="OLDLUKS001"`) || strings.Contains(body, `value="SYSTEM0001"`) || strings.Contains(body, `value="PARTED0001"`) {
 		t.Fatal("candidate list wrong", code)
 	}
-	if strings.Contains(body, "Execute") || strings.Contains(body, "Ausführen</button>") {
+	if strings.Contains(body, "pool-create") {
 		t.Fatal("page offers execution")
 	}
 	plan := func(serials ...string) (int, string) {
@@ -68,20 +68,20 @@ func TestPoolWizardPlansReadOnlyAndRefusesUnsafeDisks(t *testing.T) {
 	if code, body = plan(free...); code != 200 || !strings.Contains(body, "s7") || !strings.Contains(body, "128,7 GB") && !strings.Contains(body, "128.7 GB") || !strings.Contains(body, "<code>") {
 		t.Fatal("valid plan not shown", code)
 	}
-	if _, body = plan(free[:7]...); strings.Contains(body, "pool-plan") || !strings.Contains(strings.ToLower(body), "exactly eight") && !strings.Contains(body, "genau acht") {
-		t.Fatal("seven disks must not plan")
+	if _, body = plan(free[:2]...); strings.Contains(body, "layout-plan-title") || !strings.Contains(body, "at least three") {
+		t.Fatal("two disks must not plan")
 	}
-	if _, body = plan(append(append([]string{}, free[:7]...), "SYSTEM0001")...); strings.Contains(body, "pool-plan") {
+	if _, body = plan(append(append([]string{}, free[:7]...), "SYSTEM0001")...); strings.Contains(body, "layout-plan-title") {
 		t.Fatal("system disk planned")
 	}
-	if _, body = plan(append(append([]string{}, free[:7]...), "PARTED0001")...); strings.Contains(body, "pool-plan") {
+	if _, body = plan(append(append([]string{}, free[:7]...), "PARTED0001")...); strings.Contains(body, "layout-plan-title") {
 		t.Fatal("partitioned disk planned")
 	}
-	if _, body = plan(append(append([]string{}, free[:7]...), free[0])...); strings.Contains(body, "pool-plan") {
+	if _, body = plan(append(append([]string{}, free[:7]...), free[0])...); strings.Contains(body, "layout-plan-title") {
 		t.Fatal("duplicate serial planned")
 	}
 	// Nothing is planned on a disk of an old pool; the page leads to its way back.
-	if _, body = plan(append(append([]string{}, free[:7]...), "OLDLUKS001")...); strings.Contains(body, "pool-plan") {
+	if _, body = plan(append(append([]string{}, free[:7]...), "OLDLUKS001")...); strings.Contains(body, "layout-plan-title") {
 		t.Fatal("old encrypted disk planned")
 	}
 	if !strings.Contains(body, `href="/admin/system/config#config-back"`) || strings.Contains(body, "Überschreiben nur mit") {
