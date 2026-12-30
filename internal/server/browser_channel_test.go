@@ -255,3 +255,115 @@ func TestChannelStepAsksForTheProof(t *testing.T) {
 		t.Error("changed")
 	}
 }
+
+func TestChannelOnThePage(t *testing.T) {
+	f, l := buildFixture(t)
+	b := f.server.browser
+	admin := catalogBrowserLogin(t, f, "admin")
+	call := func(method, path string, form url.Values) (int, string) {
+		if form != nil {
+			form.Set("csrf", admin.csrf)
+		}
+		return catalogBrowserCall(t, f, admin, method, "/admin/system/updates"+path, form)
+	}
+	see := func(want []string, not ...string) {
+		t.Helper()
+		_, page := call("GET", "", nil)
+		for _, s := range want {
+			if !strings.Contains(page, s) {
+				t.Errorf("missing %q", s)
+			}
+		}
+		for _, s := range not {
+			if strings.Contains(page, s) {
+				t.Errorf("shown %q", s)
+			}
+		}
+	}
+	const (
+		choice, auto = `action="/admin/system/updates/channel"`, `action="/admin/system/updates/auto"`
+		stable, dev  = "<dt>Current channel</dt><dd>Stable</dd>", "<dt>Current channel</dt><dd>Dev</dd>"
+		waiting      = "<p>The channel is being changed.</p>"
+		devChosen    = `value="dev" checked`
+	)
+	english := func(reason string) string { return browserView{Language: "en"}.Text(updateReason(reason)) }
+	see([]string{stable, choice, "Search every day"}, auto, waiting, devChosen)
+	// An image without the key only knows stable versions.
+	key := filepath.Join(systemShare, "update-root-dev.json")
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	see([]string{stable}, choice, auto, `value="dev"`)
+	if code, _ := call("POST", "/channel", url.Values{"channel": {"dev"}}); code != http.StatusConflict {
+		t.Fatal(code)
+	}
+	putJSON(t, key, 1)
+	if code, _ := call("POST", "/channel", url.Values{"channel": {"dev"}}); code != http.StatusSeeOther || l.request().Action != sysupdate.ActionDev {
+		t.Fatal(code)
+	}
+	see([]string{stable, waiting, devChosen, auto})
+	refused := func(channel, asked, reason string) {
+		putJSON(t, filepath.Join(l.dir, sysupdate.ChannelFile), sysupdate.ChannelStatus{Channel: channel, Asked: asked, Actor: "bootstrap-admin", At: time.Now().UTC(), Reason: reason})
+	}
+	refused(sysupdate.Stable, sysupdate.Dev, "busy")
+	see([]string{stable, english("busy")}, waiting, auto, devChosen)
+	setChannel(t, l.dir, sysupdate.Dev)
+	see([]string{dev, devChosen, auto, "Search every few minutes"}, waiting, `name="auto" value="on" checked`)
+	if code, _ := call("POST", "/auto", url.Values{"auto": {"on"}}); code != http.StatusSeeOther || !b.search.autoState().On {
+		t.Fatal(code)
+	}
+	see([]string{`name="auto" value="on" checked`})
+	if code, _ := call("POST", "/auto", url.Values{}); code != http.StatusSeeOther || b.search.autoState().On {
+		t.Fatal(code)
+	}
+	// The way back stays open without the key.
+	if err := os.Remove(key); err != nil {
+		t.Fatal(err)
+	}
+	see([]string{dev, choice})
+	waitFor(t, "the end of the search", b.searchIdle)
+	if err := b.updates.send(sysupdate.ActionStable, "bootstrap-admin", time.Now().UTC().Add(-2*updateAnswer)); err != nil {
+		t.Fatal(err)
+	}
+	refused(sysupdate.Dev, sysupdate.Dev, "")
+	b.updates.mu.Lock()
+	b.updates.asked.At = time.Now().UTC().Add(time.Hour)
+	b.updates.mu.Unlock()
+	b.updates.chosen(time.Now().UTC().Add(2 * time.Hour))
+	see([]string{dev, english("silent")}, waiting)
+}
+
+// With accounts both forms ask for the code of the app, and each one keeps
+// what was chosen if the code is wrong.
+func TestChannelFormsNeedTheCode(t *testing.T) {
+	l, set := updateDirs(t)
+	putJSON(t, filepath.Join(systemShare, "update-root-dev.json"), 1)
+	setChannel(t, l.dir, sysupdate.Dev)
+	f, origin, secret := accountFixture(t, func(c *Config) { set(c); c.UpdateSourceDir = filepath.Join(t.TempDir(), "source") })
+	l.boot = f.server.browser.updates.bootID
+	chef := newAccountBrowser(t, f, origin)
+	waitFor(t, "the console", func() bool {
+		r, err := chef.client.Get(origin + "/admin/login")
+		if err == nil {
+			r.Body.Close()
+		}
+		return err == nil
+	})
+	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}}); code != 303 {
+		t.Fatal("login", code)
+	}
+	if _, page := chef.do("GET", "/admin/system/updates", nil); strings.Count(page, `id="channel-code"`) != 1 || strings.Count(page, `id="auto-code"`) != 1 {
+		t.Fatal(page)
+	}
+	code, page := chef.do("POST", "/admin/system/updates/channel", url.Values{"channel": {"stable"}, "code": {"000000"}})
+	if code != 401 || l.request().Action != "" || !strings.Contains(page, `value="stable" checked`) {
+		t.Fatal(code, l.request())
+	}
+	code, page = chef.do("POST", "/admin/system/updates/auto", url.Values{"auto": {"on"}, "code": {""}})
+	if code != 401 || f.server.browser.search.autoState().On || !strings.Contains(page, `name="auto" value="on" checked`) {
+		t.Fatal(code)
+	}
+	if code, _ = chef.do("POST", "/admin/system/updates/channel", url.Values{"channel": {"stable"}, "code": {totpCode(t, secret, time.Now())}}); code != 303 || l.request().Action != sysupdate.ActionStable {
+		t.Fatal(code)
+	}
+}

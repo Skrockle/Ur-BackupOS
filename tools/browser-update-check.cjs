@@ -41,6 +41,26 @@ async function main() {
     await page.waitForURL('**/admin/overview');
     const button = name => page.locator('main').getByRole('button', { name, exact: true });
     await page.goto(fixture.url + '/admin/system/updates');
+    // The channel: a change that waits for its answer, and a choice that the
+    // page keeps while its state goes on.
+    await expect(button('Einstellung speichern')).toHaveCount(0);
+    await page.getByLabel('Dev', { exact: true }).check();
+    await button('Kanal speichern').click();
+    await page.waitForLoadState();
+    const channel = page.locator('main [data-live="update-channel"]');
+    await expect(channel).toContainText('Der Kanal wird gewechselt.');
+    await page.evaluate(() => { window.sameDocument = true; });
+    await page.getByLabel('Neue Dev-Stände von selbst einspielen').check();
+    await expect(channel).toContainText(/Aktueller Kanal\s*Dev/, { timeout: 20000 });
+    await expect(channel).not.toContainText('Der Kanal wird gewechselt.');
+    await expect(page.getByLabel('Neue Dev-Stände von selbst einspielen')).toBeChecked();
+    assert(await page.evaluate(() => window.sameDocument), 'the page was reloaded for the channel');
+    await look('channel', [1440, 360]);
+    await page.getByLabel('Stable', { exact: true }).check();
+    await button('Kanal speichern').click();
+    await page.waitForLoadState();
+    await expect(channel).toContainText(/Aktueller Kanal\s*Stable/, { timeout: 20000 });
+    await page.reload();
     await button('Jetzt suchen').click();
     await expect(page.locator('main [aria-current=step]')).toHaveText(/Die Suche läuft/);
     await expect(button('Jetzt suchen')).toHaveCount(0);
@@ -76,7 +96,7 @@ async function main() {
     await page.waitForURL('**/admin/login', { timeout: 20000 });
     problems.length = 0;
     assert.deepEqual(problems, [], 'browser console');
-    console.log('update: search, automatic download, stop, go on, check, prepare, restart, sign in again; eight colour sets');
+    console.log('update: channel, search, automatic download, stop, go on, check, prepare, restart, sign in again; eight colour sets');
   } finally {
     await browser.close();
   }

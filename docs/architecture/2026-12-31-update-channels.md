@@ -44,6 +44,7 @@ Den Dev-Hauptschlüssel (`root-key.age`) behält nur Justus.
 
 - Die Wahl liegt root-eigen unter `/srv/ubos/system/update/channel.json`. Unlesbar oder nicht vorhanden heißt stable. Der Server bekommt eine Kopie zum Anzeigen und Suchen; sie entscheidet nichts.
 - Umschalten verlangt Administratorrechte und den zweiten Faktor und steht mit Ergebnis im Audit. Während eines Wechsels lehnt der Helfer ab.
+- Auf der Seite „Updates“ stehen Kanal und Selbstlauf in eigenen Formularen. Ohne Dev-Wurzel im Image gibt es dort nur die Anzeige „Stable“; wer schon im Dev-Kanal ist, kann trotzdem zurück.
 - Ein vorbereiteter Dev-Stand startet nicht mehr, wenn der Kanal inzwischen verlassen wurde.
 
 ### Suchen und von selbst einspielen
@@ -116,5 +117,6 @@ Ohne Anmeldung zeigt das Gerät seine Version nicht, und das bleibt so. `/api/v1
 
 - Go-Tests: Name gegen Nummer, Reihenfolge, beide Rückwege; fremder, falscher und abgelaufener Schlüssel je Kanal; Dev-Stand auf stabilem Gerät; gefälschte Kopie des Kanals; Wahl während eines Wechsels; Verlassen nach dem Vorbereiten; älteres Schema; stabile Version nie auf Dev-Stand; Suche je Kanal; Selbstlauf mit laufendem Auftrag, Rückfall und zweitem Versuch; Veröffentlichen, Ergänzen, Aufräumen; Trennung der Workflows.
 - 31. Dezember 2026: Paket 0.9.2 mit Nummer 20000 und Testschlüssel vom unveränderten Werkzeug aus `v0.9.1` geprüft und angenommen; ein Dev-Stand wurde dort abgelehnt.
-- **Offen:** Lauf auf dem Gitea-Runner samt Zeiten, Durchlauf stable → dev → dev → stable in qemu, Bedienung auf der Seite „Updates“, Schlüssel von Justus.
+- 31. Dezember 2026: Bedienung auf der Seite „Updates“ mit Go-Tests (auch mit falschem Code und ohne Dev-Wurzel) und Browserprobe `tools/browser-update-check.cjs` mit nachgebildetem Helfer: Kanalwechsel ohne Neuladen, axe, 1440/360 Pixel, hell/dunkel, vier Paletten.
+- **Offen:** Lauf auf dem Gitea-Runner samt Zeiten, Durchlauf stable → dev → dev → stable in qemu, voller Testlauf, Schlüssel von Justus.
 - **Migration:** 0.9.1 kennt keine Kanäle. Ein Gerät braucht zuerst die stabile Version 0.9.2.

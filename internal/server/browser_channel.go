@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -88,11 +89,56 @@ func (h *updateHandoff) chosen(now time.Time) (r systemReport, answered, ok bool
 	}
 	h.mu.Lock()
 	if h.asked == asked {
-		h.asked = sysupdate.Request{}
+		h.asked, h.silent = sysupdate.Request{}, !ok
 	}
 	h.mu.Unlock()
 	return r, true, ok && st.Reason == ""
 }
+
+// channelView is what the page shows about the channel. The forms follow what
+// was asked for last, the facts what is in force.
+type channelView struct {
+	Name         string
+	Choice, Dev  bool
+	Builds, Auto bool
+	Waiting      bool
+	Reason       string
+}
+
+func (b *browserUI) channelView(typed url.Values) *channelView {
+	h := b.updates
+	if h == nil || b.search == nil {
+		return nil
+	}
+	st, known := h.channelStatus()
+	h.mu.Lock()
+	asked, silent := h.asked, h.silent
+	h.mu.Unlock()
+	v := &channelView{Name: "Stable", Dev: h.channel() == sysupdate.Dev, Auto: b.search.autoState().On}
+	if v.Dev {
+		v.Name = "Dev"
+	}
+	v.Choice = v.Dev || h.hasDev()
+	switch about := asked.Action == sysupdate.ActionDev || asked.Action == sysupdate.ActionStable; {
+	case about && (!known || st.At.Before(asked.At)):
+		v.Waiting, v.Dev = true, asked.Action == sysupdate.ActionDev
+	case !about && silent:
+		v.Reason = updateReason("silent")
+	case known && st.Reason != "":
+		v.Reason = updateReason(st.Reason)
+	}
+	v.Builds = v.Dev
+	switch {
+	case typed.Has("channel"):
+		v.Dev = typed.Get("channel") == sysupdate.Dev
+	case typed != nil:
+		v.Auto = typed.Get("auto") == "on"
+	}
+	return v
+}
+
+// OnDev reports whether development builds are searched for.
+func (u *browserUpdateView) OnDev() bool { return u.Channel != nil && u.Channel.Name == "Dev" }
 
 // channelReporter records what the helper answered and looks at once for
 // versions of the new channel.

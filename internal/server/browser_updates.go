@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,7 @@ type updateHandoff struct {
 	upload sync.Mutex // one upload at a time
 	mu     sync.Mutex
 	asked  sysupdate.Request // not answered yet
+	silent bool              // the last one about the channel never was
 }
 
 type browserUpdateView struct {
@@ -53,6 +55,8 @@ type browserUpdateView struct {
 	Restart                       bool   // the console goes away for a while
 	Code                          bool   // the second factor is asked again
 	Search                        *searchView
+	Channel                       *channelView
+	typed                         url.Values // of a form about the channel that was refused
 }
 
 type browserUpdateStep struct{ Text, State string }
@@ -78,7 +82,7 @@ func newUpdateHandoff(dir, requests string) (*updateHandoff, error) {
 
 // updateFields are the form fields of the page; the upload reads its own.
 func updateFields(path string) ([]string, bool) {
-	return []string{"csrf", "code", "source", "insecure", "search", "download"}, strings.HasPrefix(path, "/admin/system/updates/")
+	return []string{"csrf", "code", "source", "insecure", "search", "download", "channel", "auto"}, strings.HasPrefix(path, "/admin/system/updates/")
 }
 
 func (h *updateHandoff) readStatus() (sysupdate.Status, bool) {
@@ -126,7 +130,7 @@ func (h *updateHandoff) send(action, actor string, now time.Time) error {
 	if err := spool.Write(filepath.Join(h.spool, sysupdate.RequestFile), request, 0o600); err != nil {
 		return err
 	}
-	h.asked = request
+	h.asked, h.silent = request, false
 	return nil
 }
 
@@ -172,6 +176,8 @@ func updateReason(reason string) string {
 		return "Die installierte Version ist für dieses Update zu alt. Zuerst eine Zwischenversion einspielen."
 	case "base":
 		return "Dieses kleine Paket passt nicht zum installierten System. Bitte das vollständige Paket verwenden."
+	case "channel":
+		return "Diese Version gehört nicht zum gewählten Kanal."
 	case "schema":
 		return "Diese Version kann die vorhandenen Verwaltungsdaten nicht lesen."
 	case "restic":
@@ -255,6 +261,10 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 			return
 		}
 		status, v.Error = b.searchStep(r.Context(), c, v.Principal.ID, step, r.PostForm.Get)
+	case page + "/channel", page + "/auto":
+		if status, v.Error = b.channelStep(r, c, v, step); v.Error != "" {
+			view.typed = r.PostForm
+		}
 	case page + "/cancel":
 		if status, v.Error = b.power.cancel(r.Context(), c); v.Error == "" {
 			v.Notice = "Abgebrochen. Neue Aufträge starten wieder."
@@ -304,6 +314,7 @@ func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, statu
 	view.Success = st.State == sysupdate.Done
 	view.MaxBytes = h.file().room()
 	view.Search = b.searchView(v, st)
+	view.Channel = b.channelView(view.typed)
 	view.Steps = updateSteps(st, power)
 	b.render(w, status, v)
 }
