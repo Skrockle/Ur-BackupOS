@@ -52,7 +52,7 @@ func TestPoolWizardPlansReadOnlyAndRefusesUnsafeDisks(t *testing.T) {
 		t.Fatal("pool page open to a non-administrator", code)
 	}
 	code, body := catalogBrowserCall(t, f, admin, "GET", "/admin/storage/pool", nil)
-	if code != 200 || strings.Count(body, `name="serial"`) != 9 || strings.Contains(body, `value="SYSTEM0001"`) || strings.Contains(body, `value="PARTED0001"`) {
+	if code != 200 || strings.Count(body, `name="serial"`) != 8 || strings.Contains(body, `value="OLDLUKS001"`) || strings.Contains(body, `value="SYSTEM0001"`) || strings.Contains(body, `value="PARTED0001"`) {
 		t.Fatal("candidate list wrong", code)
 	}
 	if strings.Contains(body, "Execute") || strings.Contains(body, "Ausführen</button>") {
@@ -80,9 +80,12 @@ func TestPoolWizardPlansReadOnlyAndRefusesUnsafeDisks(t *testing.T) {
 	if _, body = plan(append(append([]string{}, free[:7]...), free[0])...); strings.Contains(body, "pool-plan") {
 		t.Fatal("duplicate serial planned")
 	}
-	// An old LUKS disk may be planned, but only with its identifier shown for confirmation.
-	if _, body = plan(append(append([]string{}, free[:7]...), "OLDLUKS001")...); !strings.Contains(body, "0a1b2c3d-0000-4000-8000-0123456789ab") {
-		t.Fatal("old LUKS identifier not shown")
+	// Nothing is planned on a disk of an old pool; the page leads to its way back.
+	if _, body = plan(append(append([]string{}, free[:7]...), "OLDLUKS001")...); strings.Contains(body, "pool-plan") {
+		t.Fatal("old encrypted disk planned")
+	}
+	if !strings.Contains(body, `href="/admin/system/config#config-back"`) || strings.Contains(body, "Überschreiben nur mit") {
+		t.Fatal("way back to the old pool not shown")
 	}
 	if code, _ = catalogBrowserCall(t, f, admin, "POST", "/admin/storage/pool/plan", url.Values{"csrf": {"bad"}, "serial": free}); code != 403 {
 		t.Fatal("CSRF bypass", code)
