@@ -27,6 +27,7 @@ type page struct {
 	published bool
 	damage    int // so many uploads arrive changed
 	lose      bool
+	removed   []string
 }
 
 func (g *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -82,6 +83,10 @@ func (g *page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(a)
 	case r.Method == "GET" && strings.HasSuffix(path, "/assets"):
 		answer(g.assets)
+	case r.Method == "DELETE" && strings.HasPrefix(path, "/tags/"):
+		g.removed = append(g.removed, strings.TrimPrefix(path, "/tags/"))
+	case r.Method == "DELETE" && !strings.Contains(path, "/assets/"):
+		g.removed = append(g.removed, strings.TrimPrefix(path, "/releases/"))
 	case r.Method == "DELETE":
 		for i, a := range g.assets {
 			if strings.HasSuffix(path, fmt.Sprintf("/assets/%d", a.ID)) {
@@ -163,5 +168,46 @@ func TestPublishesOnlyWhatArrivedUnchanged(t *testing.T) {
 	}
 	if run(t.Context(), []string{"--api", "http://192.0.2.1/api", "--repo", "o/r", "--commit", commit, "--name", "0.9.0"}, "secret", io.Discard) == nil {
 		t.Fatal("token over an open connection")
+	}
+}
+
+func TestDevelopmentBuilds(t *testing.T) {
+	retryPause = 0
+	dir, commit := testsupport.TempDir(t), strings.Repeat("ab", 20)
+	const name = "0.9.3-dev.4"
+	list, err := sysupdate.Split(strings.NewReader("abcdefg"), sysupdate.Release{Version: 20004, Name: name}, 3, func(name string) (io.WriteCloser, error) {
+		return os.Create(filepath.Join(dir, name))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := list.Encode()
+	if err = os.WriteFile(filepath.Join(dir, sysupdate.PartListName(name, "")), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	g := &page{files: map[int64][]byte{}}
+	s := httptest.NewServer(g)
+	defer s.Close()
+	g.url = s.URL
+	call := func(args ...string) error {
+		return run(t.Context(), append([]string{"--api", s.URL + "/api", "--repo", "o/r"}, args...), "secret", io.Discard)
+	}
+	if err = call("--commit", commit, "--name", name, "--parts", dir); err != nil {
+		t.Fatal(err)
+	}
+	if r := g.releases[0]; r.Tag != "appliance-0.9.3-dev.4" || !r.Prerelease || !r.Draft {
+		t.Fatal(r)
+	}
+	g.releases = []release{
+		{ID: 1, Tag: "appliance-0.9.3-dev.9", Prerelease: true}, {ID: 2, Tag: "appliance-0.9.3-dev.10", Prerelease: true},
+		{ID: 3, Tag: "appliance-0.9.3-dev.2", Prerelease: true}, {ID: 4, Tag: "appliance-0.9.2-dev.99", Prerelease: true},
+		{ID: 5, Tag: "v0.9.2"}, {ID: 6, Tag: "dev-523-f9facab0cee4", Prerelease: true}, {ID: 7, Tag: "build-inputs-1", Prerelease: true},
+		{ID: 8, Tag: "image-0.9.0", Prerelease: true}, {ID: 9, Tag: "appliance-0.9.1-dev.1"}, {ID: 10, Tag: "v0.9.1-dev.1", Prerelease: true},
+	}
+	if call("--prune-dev", "0") == nil || call("--prune-dev", "-1") == nil || call("--prune-dev", "2", "--name", name) == nil || len(g.removed) != 0 {
+		t.Fatal("accepted", g.removed)
+	}
+	if err = call("--prune-dev", "2"); err != nil || strings.Join(g.removed, " ") != "3 appliance-0.9.3-dev.2 4 appliance-0.9.2-dev.99" {
+		t.Fatal(err, g.removed)
 	}
 }

@@ -40,6 +40,12 @@ type lab struct {
 	base                      error // what a small package finds in the running slot
 	calls                     []string
 	trust                     sysupdate.Trust
+	version                   map[slotswitch.Slot]numbered // instead of 1.0.1 and 1.0.2
+}
+
+type numbered struct {
+	name    string
+	version int64
 }
 
 func (l *lab) Running(context.Context) (slotswitch.Slot, error) { return l.running, nil }
@@ -111,7 +117,11 @@ func (l *lab) put(name string, v any) {
 func (l *lab) helper() *helper {
 	l.t.Helper()
 	version := map[slotswitch.Slot]int64{slotswitch.SlotA: 1, slotswitch.SlotB: 2}[l.running]
-	l.put("share/release.json", map[string]any{"version": version, "name": "1.0." + string(rune('0'+version)), "minimum_version": 1})
+	name := "1.0." + string(rune('0'+version))
+	if v, ok := l.version[l.running]; ok {
+		name, version = v.name, v.version
+	}
+	l.put("share/release.json", map[string]any{"version": version, "name": name, "minimum_version": 1})
 	h := &helper{
 		spool: filepath.Join(l.dir, "spool"), requests: filepath.Join(l.dir, "spool"), own: filepath.Join(l.dir, "own"), share: filepath.Join(l.dir, "share"),
 		bootID: l.id(), now: time.Now, log: io.Discard, disk: l, loader: l, health: l,

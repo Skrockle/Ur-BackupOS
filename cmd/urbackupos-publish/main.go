@@ -32,15 +32,17 @@ import (
 )
 
 const usage = `usage: urbackupos-publish --api URL --repo OWNER/NAME --commit SHA --name VERSION [--parts DIR]
-       urbackupos-publish --source ADDRESS --latest FILE
+       urbackupos-publish --source ADDRESS --latest FILE [--dev]
+       urbackupos-publish --api URL --repo OWNER/NAME --prune-dev KEEP
 The token comes from UBOS_PUBLISH_TOKEN. Without --parts it only checks that the
 version is not published yet. --latest fetches the newest published package from
-the release page like an appliance, without a token; without one it writes nothing.`
+the release page like an appliance, without a token; without one it writes nothing.
+With --dev that may be a development build. --prune-dev removes all development
+builds but the newest KEEP, with their tags, and touches nothing else.`
 
 var (
 	errPublished = errors.New("this version is already published or being prepared")
 	repoPattern  = regexp.MustCompile(`^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
-	namePattern  = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4}){1,2}$`)
 	shaPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
@@ -53,7 +55,7 @@ func main() {
 
 // fetchLatest gives the newest published package to the build of a small one.
 // Its signature is checked there.
-func fetchLatest(ctx context.Context, address, path string, out io.Writer) error {
+func fetchLatest(ctx context.Context, address, path, channel string, out io.Writer) error {
 	source, err := updatesource.Parse(address, false)
 	if err != nil {
 		return err
@@ -63,7 +65,7 @@ func fetchLatest(ctx context.Context, address, path string, out io.Writer) error
 		return err
 	}
 	defer client.Close()
-	offer, found, err := client.Latest(ctx, "")
+	offer, found, err := client.Latest(ctx, "", channel)
 	if err != nil {
 		return err
 	}
@@ -89,15 +91,16 @@ func fetchLatest(ctx context.Context, address, path string, out io.Writer) error
 }
 
 type publisher struct {
-	base, token, commit, tag string
-	client                   *http.Client
-	pause                    time.Duration
+	base, token, commit, tag, name string
+	client                         *http.Client
+	pause                          time.Duration
 }
 
 type release struct {
-	ID    int64  `json:"id"`
-	Tag   string `json:"tag_name"`
-	Draft bool   `json:"draft"`
+	ID         int64  `json:"id"`
+	Tag        string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
 }
 
 type asset struct {
@@ -115,18 +118,24 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 	api, repo := flags.String("api", "", ""), flags.String("repo", "", "")
 	source, latest := flags.String("source", "", ""), flags.String("latest", "", "")
 	commit, name, parts := flags.String("commit", "", ""), flags.String("name", "", ""), flags.String("parts", "", "")
+	dev, keep := flags.Bool("dev", false, ""), flags.Int("prune-dev", 0, "")
 	err := flags.Parse(args)
-	if err == nil && flags.NArg() == 0 && flags.NFlag() == 2 && *source != "" && *latest != "" {
-		return fetchLatest(ctx, *source, *latest, out)
+	if err == nil && flags.NArg() == 0 && *source != "" && *latest != "" && (flags.NFlag() == 2 || flags.NFlag() == 3 && *dev) {
+		channel := sysupdate.Stable
+		if *dev {
+			channel = sysupdate.Dev
+		}
+		return fetchLatest(ctx, *source, *latest, channel, out)
 	}
-	if err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !shaPattern.MatchString(*commit) || !namePattern.MatchString(*name) || token == "" {
+	prune := *keep > 0 && flags.NFlag() == 3
+	if err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !prune && (*keep != 0 || *dev || !shaPattern.MatchString(*commit) || !sysupdate.ValidName(*name)) || token == "" {
 		return errors.New(usage)
 	}
 	base, err := url.Parse(*api)
 	if err != nil || base.Host == "" || base.User != nil || base.RawQuery != "" || base.Scheme != "https" && base.Hostname() != "127.0.0.1" {
 		return errors.New("the API address must be https")
 	}
-	p := &publisher{base: strings.TrimSuffix(base.String(), "/") + "/repos/" + *repo, token: token, commit: *commit, tag: "v" + *name, pause: retryPause}
+	p := &publisher{base: strings.TrimSuffix(base.String(), "/") + "/repos/" + *repo, token: token, commit: *commit, tag: sysupdate.Tag(*name), name: *name, pause: retryPause}
 	// The token must not follow a redirect to another host.
 	p.client = &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if r.URL.Host != base.Host || r.URL.Scheme != base.Scheme || len(via) > 5 {
@@ -134,6 +143,9 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 		}
 		return nil
 	}}
+	if prune {
+		return p.prune(ctx, *keep, out)
+	}
 	if err = p.free(ctx); err != nil {
 		return err
 	}
@@ -155,24 +167,30 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 // free refuses a version that exists, also as a draft of an earlier attempt.
 // A tag is fine if it names exactly this commit: it may have started the run.
 func (p *publisher) free(ctx context.Context) error {
-	for page := 1; ; page++ {
-		var list []release
-		if _, err := p.call(ctx, "GET", fmt.Sprintf("/releases?limit=50&page=%d", page), nil, &list); err != nil {
-			return err
-		}
-		for _, r := range list {
-			if r.Tag == p.tag {
-				return errPublished
-			}
-		}
-		if len(list) == 0 {
-			break
-		}
-		if page == 200 {
-			return errors.New("too many releases")
+	list, err := p.all(ctx)
+	if err != nil {
+		return err
+	}
+	for _, r := range list {
+		if r.Tag == p.tag {
+			return errPublished
 		}
 	}
 	return p.tagIsOurs(ctx, true)
+}
+
+func (p *publisher) all(ctx context.Context) (out []release, err error) {
+	for page := 1; page <= 200; page++ {
+		var list []release
+		if _, err = p.call(ctx, "GET", fmt.Sprintf("/releases?limit=50&page=%d", page), nil, &list); err != nil {
+			return nil, err
+		}
+		if len(list) == 0 {
+			return out, nil
+		}
+		out = append(out, list...)
+	}
+	return nil, errors.New("too many releases")
 }
 
 func (p *publisher) tagIsOurs(ctx context.Context, missing bool) error {
@@ -243,7 +261,7 @@ func partFiles(dir, name, base string) (map[string]string, error) {
 }
 
 func (p *publisher) publish(ctx context.Context, dir string, files map[string]string, out io.Writer) error {
-	body, _ := json.Marshal(map[string]any{"tag_name": p.tag, "target_commitish": p.commit, "name": "Ur-BackupOS " + p.tag[1:], "draft": true, "prerelease": false})
+	body, _ := json.Marshal(map[string]any{"tag_name": p.tag, "target_commitish": p.commit, "name": "Ur-BackupOS " + p.name, "draft": true, "prerelease": sysupdate.ChannelOf(p.name) == sysupdate.Dev})
 	var r release
 	if _, err := p.call(ctx, "POST", "/releases", body, &r); err != nil {
 		return err

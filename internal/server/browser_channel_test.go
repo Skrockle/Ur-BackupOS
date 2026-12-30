@@ -1,0 +1,257 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"ur-backupos/internal/state"
+	"ur-backupos/internal/sysupdate"
+	"ur-backupos/internal/updatesource"
+)
+
+func putJSON(t *testing.T, path string, v any) {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err == nil {
+		err = os.WriteFile(path, data, 0o600)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func setChannel(t *testing.T, dir, channel string) {
+	t.Helper()
+	putJSON(t, filepath.Join(dir, sysupdate.ChannelFile), sysupdate.ChannelStatus{Channel: channel, Asked: channel, Actor: "admin", At: time.Now().UTC()})
+}
+
+func TestSearchByChannel(t *testing.T) {
+	l := newSearchLab(t)
+	l.h.system.Name, l.h.system.Version = "0.9.2", 20000
+	l.page.publish(t, "0.9.3-dev.4", 20004, "a build")
+	if st := l.look(t, true, false, ""); st.List != nil || l.asked != 0 {
+		t.Fatal("build offered to a stable system", st)
+	}
+	setChannel(t, l.h.dir, sysupdate.Dev)
+	st := l.look(t, true, false, "")
+	if st.List == nil || st.Tag != "appliance-0.9.3-dev.4" || l.asked != 1 || st.Next.After(l.clock.Add(devPause+devSpread)) {
+		t.Fatal(st)
+	}
+	// A failure is not repeated later and later there.
+	l.page.publish(t, "0.9.3-dev.5", 20005, "0123456789")
+	good := l.page.change("01", "damaged!!!")
+	for range 4 {
+		if st = l.look(t, true, false, "damaged"); st.Next.After(l.clock.Add(searchRetry)) {
+			t.Fatal(st)
+		}
+	}
+	l.page.change("01", good)
+	// What was found does not outlive the channel.
+	setChannel(t, l.h.dir, sysupdate.Stable)
+	if st = l.state(); st.List != nil {
+		t.Fatal(st)
+	}
+	// The way back: from a build to the stable version before it.
+	l.h.system.Name, l.h.system.Version, l.here, l.asked = "0.9.3-dev.4", 20004, 20005, 0
+	l.page.publish(t, "0.9.2", 20000, "stable")
+	if st = l.look(t, true, false, ""); st.List == nil || st.List.Name != "0.9.2" || l.asked != 1 {
+		t.Fatal("not offered", st)
+	}
+	setChannel(t, l.h.dir, sysupdate.Dev)
+	if st = l.look(t, true, false, ""); st.List != nil {
+		t.Fatal("back without leaving the channel", st)
+	}
+}
+
+func buildFixture(t *testing.T) (*browserFixture, *updateLab) {
+	t.Helper()
+	l, set := updateDirs(t)
+	putJSON(t, filepath.Join(systemShare, "release.json"), map[string]any{"version": 20000, "name": "0.9.2", "minimum_version": 1})
+	putJSON(t, filepath.Join(systemShare, "update-root-dev.json"), 1)
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { set(c); c.UpdateSourceDir = filepath.Join(t.TempDir(), "source") })
+	l.boot = f.server.browser.updates.bootID
+	return f, l
+}
+
+func (l *updateLab) build(action, state, reason, actor string, n int64) {
+	l.t.Helper()
+	name, number, _ := sysupdate.DevBuild("0.9.3", 30000, int(n))
+	putJSON(l.t, filepath.Join(l.dir, "status.json"), sysupdate.Status{Action: action, Actor: actor, State: state, Reason: reason, BootID: l.boot, At: time.Now().UTC(), Release: &sysupdate.Release{Name: name, Version: number}})
+}
+
+func TestBuildsInstallThemselves(t *testing.T) {
+	f, l := buildFixture(t)
+	b, store := f.server.browser, f.server.state
+	step := func(want bool) {
+		t.Helper()
+		if moved, err := b.nextBuild(t.Context()); moved != want || err != nil {
+			t.Fatal(moved, err)
+		}
+	}
+	quiet := func(what string) {
+		t.Helper()
+		step(false)
+		if r := l.request(); r.Action != "" || store.IntakeHeld() {
+			t.Fatal(what, r)
+		}
+	}
+	on := func(on bool) {
+		t.Helper()
+		if err := b.search.saveAuto(func(a *autoState) { a.On = on }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", searchActor, 1)
+	setChannel(t, l.dir, sysupdate.Dev)
+	quiet("off by default")
+	on(true)
+	setChannel(t, l.dir, sysupdate.Stable)
+	quiet("on a stable system")
+	setChannel(t, l.dir, sysupdate.Dev)
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", "bootstrap-admin", 1)
+	quiet("uploaded by a person")
+	l.build(sysupdate.ActionPrepare, sysupdate.Prepared, "", "bootstrap-admin", 1)
+	quiet("prepared by a person")
+
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", searchActor, 1)
+	step(true)
+	if r := l.request(); r.Action != sysupdate.ActionPrepare || r.Actor != autoActor {
+		t.Fatal(r)
+	}
+	quiet("before the answer")
+	l.build(sysupdate.ActionPrepare, sysupdate.Prepared, "", autoActor, 1)
+	claim, err := store.ClaimNext(t.Context(), time.Now().UTC(), 8, 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step(true)
+	if !store.IntakeHeld() {
+		t.Fatal("new jobs may start")
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if r := l.request(); r.Action != "" {
+		t.Fatal("did not wait for the job", r)
+	}
+	if err := store.Resolve(t.Context(), claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: strings.Repeat("a", 64), Quiescent: true}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the start", func() bool {
+		r := l.request()
+		return r.Action == sysupdate.ActionStart && r.Actor == autoActor
+	})
+	l.build(sysupdate.ActionStart, sysupdate.Failed, "busy", autoActor, 1)
+	waitFor(t, "the jobs", func() bool { return !store.IntakeHeld() })
+	quiet("at once after a busy system")
+
+	// It came back: never again by itself, also if the package returns.
+	l.build(sysupdate.ActionStart, sysupdate.Returned, "", autoActor, 1)
+	quiet("returned")
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", searchActor, 1)
+	quiet("a second attempt")
+	// So does one that a person had started.
+	l.build(sysupdate.ActionStart, sysupdate.Returned, "", "bootstrap-admin", 2)
+	quiet("returned")
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", searchActor, 2)
+	quiet("a second attempt")
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", searchActor, 3)
+	step(true)
+
+	admin := catalogBrowserLogin(t, f, "admin")
+	waitFor(t, "the ledger", func() bool {
+		_, audit := catalogBrowserCall(t, f, admin, "GET", "/admin/audit", nil)
+		return strings.Contains(audit, autoActor) && strings.Contains(audit, "Update: start") && strings.Contains(audit, "0.9.3.dev.1")
+	})
+}
+
+func TestChannelChoice(t *testing.T) {
+	f, l := buildFixture(t)
+	b := f.server.browser
+	admin := catalogBrowserLogin(t, f, "admin")
+	page := &releasePage{}
+	srv := httptest.NewServer(page)
+	defer srv.Close()
+	page.publish(t, "0.9.3-dev.1", 20001, "0123456789")
+	if err := b.search.choose(searchSettings{Source: updatesource.Source{Address: srv.URL + "/a/b"}}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the first search", func() bool {
+		b.search.mu.Lock()
+		defer b.search.mu.Unlock()
+		return b.search.at() == "" && !b.search.state().At.IsZero()
+	})
+	now := time.Now().UTC().Add(-time.Second)
+	ask := func(action string) {
+		t.Helper()
+		if err := b.updates.send(action, "bootstrap-admin", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ask(sysupdate.ActionDev)
+	if b.searchIdle() || b.updates.channel() != sysupdate.Stable {
+		t.Fatal("nothing waits for the answer")
+	}
+	if r := l.request(); r.Action != sysupdate.ActionDev {
+		t.Fatal(r)
+	}
+	putJSON(t, filepath.Join(l.dir, sysupdate.ChannelFile), sysupdate.ChannelStatus{Channel: sysupdate.Dev, Asked: sysupdate.Dev, Actor: "bootstrap-admin", At: time.Now().UTC()})
+	// The new channel is searched at once.
+	waitFor(t, "the build", func() bool { r := l.request(); return r.Action == sysupdate.ActionCheck && r.Actor == searchActor })
+	l.build(sysupdate.ActionCheck, sysupdate.Checked, "", searchActor, 1)
+
+	// A refusal is recorded under what was asked for.
+	now = time.Now().UTC().Add(-time.Second)
+	ask(sysupdate.ActionStable)
+	putJSON(t, filepath.Join(l.dir, sysupdate.ChannelFile), sysupdate.ChannelStatus{Channel: sysupdate.Dev, Asked: sysupdate.Stable, Actor: "bootstrap-admin", At: time.Now().UTC(), Reason: "busy"})
+	waitFor(t, "the ledger", func() bool {
+		_, audit := catalogBrowserCall(t, f, admin, "GET", "/admin/audit", nil)
+		return strings.Contains(audit, "development builds allowed") && strings.Contains(audit, "stable versions only") && b.searchIdle()
+	})
+	// No answer at all.
+	now = time.Now().UTC().Add(-2 * updateAnswer)
+	ask(sysupdate.ActionStable)
+	waitFor(t, "the end of the wait", b.searchIdle)
+	if b.updates.channel() != sysupdate.Dev {
+		t.Fatal("changed without an answer")
+	}
+}
+
+func TestChannelStepAsksForTheProof(t *testing.T) {
+	f, l := buildFixture(t)
+	b := f.server.browser
+	call := func(manage bool, step string, form url.Values) int {
+		r := httptest.NewRequestWithContext(context.Background(), "POST", "/", nil)
+		r.TLS, r.PostForm = nil, form
+		v := browserView{CanManage: manage}
+		v.Principal.ID = "bootstrap-admin"
+		status, _ := b.channelStep(r, state.VaultCaller{}, v, step)
+		return status
+	}
+	dev := url.Values{"channel": {sysupdate.Dev}}
+	for name, c := range map[string]struct{ got, want int }{
+		"no right": {call(false, "channel", dev), http.StatusForbidden},
+		"unknown":  {call(true, "channel", url.Values{"channel": {"nightly"}}), http.StatusBadRequest},
+		"no proof": {call(true, "channel", dev), http.StatusUnauthorized},
+		"auto":     {call(true, "auto", url.Values{"auto": {"on"}}), http.StatusUnauthorized},
+	} {
+		if c.got != c.want {
+			t.Error(name, c.got)
+		}
+	}
+	if err := os.Remove(filepath.Join(systemShare, "update-root-dev.json")); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(true, "channel", dev); got != http.StatusConflict {
+		t.Error("image without the key", got)
+	}
+	if l.request().Action != "" || b.search.autoState().On {
+		t.Error("changed")
+	}
+}

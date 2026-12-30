@@ -87,11 +87,12 @@ func (g *gitea) publish(t *testing.T, name string, version int64, data string, d
 		t.Fatal(err)
 	}
 	list, _ := l.Encode()
-	g.files["v"+name+"/"+sysupdate.PartListName(name, "")] = string(list)
+	tag := sysupdate.Tag(name)
+	g.files[tag+"/"+sysupdate.PartListName(name, "")] = string(list)
 	for n, b := range parts {
-		g.files["v"+name+"/"+n] = b.String()
+		g.files[tag+"/"+n] = b.String()
 	}
-	g.releases = append(g.releases, map[string]any{"tag_name": "v" + name, "draft": draft, "prerelease": preview, "unknown": 1, "assets": []map[string]any{{"name": "notes.txt"}, {"name": sysupdate.PartListName(name, ""), "browser_download_url": "https://foreign.example/x"}}})
+	g.releases = append(g.releases, map[string]any{"tag_name": tag, "draft": draft, "prerelease": preview, "unknown": 1, "assets": []map[string]any{{"name": "notes.txt"}, {"name": sysupdate.PartListName(name, ""), "browser_download_url": "https://foreign.example/x"}}})
 }
 
 type nopCloser struct{ io.Writer }
@@ -113,7 +114,7 @@ func TestLatestAndFetch(t *testing.T) {
 	s := httptest.NewServer(g)
 	defer s.Close()
 	c := open(t, s, false)
-	if _, ok, err := c.Latest(t.Context(), ""); ok || err != nil {
+	if _, ok, err := c.Latest(t.Context(), "", sysupdate.Stable); ok || err != nil {
 		t.Fatal("no release", ok, err)
 	}
 	g.publish(t, "0.9.2", 2, "old", false, false)
@@ -121,7 +122,7 @@ func TestLatestAndFetch(t *testing.T) {
 	g.publish(t, "0.11.0", 4, "preview", false, true)
 	g.publish(t, "0.12.0", 5, "draft", true, false)
 	g.releases = append(g.releases, map[string]any{"tag_name": "dev-99-abc"}, map[string]any{"tag_name": "v9.9.9"}, map[string]any{"tag_name": "v../x"})
-	o, ok, err := c.Latest(t.Context(), "")
+	o, ok, err := c.Latest(t.Context(), "", sysupdate.Stable)
 	if err != nil || !ok || o.List.Name != "0.10.0" || o.List.Version != 3 || len(o.List.Parts) != 3 {
 		t.Fatal(o, ok, err)
 	}
@@ -135,15 +136,15 @@ func TestLatestAndFetch(t *testing.T) {
 		t.Fatal(all.String())
 	}
 	g.releases[1]["assets"] = append(g.releases[1]["assets"].([]map[string]any), map[string]any{"name": sysupdate.PartListName("0.10.0", "0.9.2")})
-	if _, _, err = c.Latest(t.Context(), "0.9.2"); !errors.Is(err, ErrAnswer) {
+	if _, _, err = c.Latest(t.Context(), "0.9.2", sysupdate.Stable); !errors.Is(err, ErrAnswer) {
 		t.Fatal("small package without its list", err)
 	}
 	complete := g.files["v0.10.0/"+sysupdate.PartListName("0.10.0", "")]
 	g.files["v0.10.0/"+sysupdate.PartListName("0.10.0", "0.9.2")] = complete
-	if _, _, err = c.Latest(t.Context(), "0.9.2"); !errors.Is(err, ErrAnswer) {
+	if _, _, err = c.Latest(t.Context(), "0.9.2", sysupdate.Stable); !errors.Is(err, ErrAnswer) {
 		t.Fatal("complete list under the small name", err)
 	}
-	if o, _, err = c.Latest(t.Context(), "0.9.1"); err != nil || o.List.Base != "" {
+	if o, _, err = c.Latest(t.Context(), "0.9.1", sysupdate.Stable); err != nil || o.List.Base != "" {
 		t.Fatal(o, err)
 	}
 	second := "v0.10.0/" + o.List.Parts[1].Name
@@ -158,7 +159,7 @@ func TestLatestAndFetch(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.files["v0.10.0/"+sysupdate.PartListName("0.10.0", "")] = `{"format":1}`
-	if _, ok, err = c.Latest(t.Context(), ""); ok || !errors.Is(err, ErrAnswer) {
+	if _, ok, err = c.Latest(t.Context(), "", sysupdate.Stable); ok || !errors.Is(err, ErrAnswer) {
 		t.Fatal(ok, err)
 	}
 	full := errors.New("no space")
@@ -176,11 +177,11 @@ func TestRefusals(t *testing.T) {
 	g.publish(t, "0.9.2", 2, "abc", false, false)
 	s := httptest.NewTLSServer(g)
 	defer s.Close()
-	if _, _, err := open(t, s, false).Latest(t.Context(), ""); !errors.Is(err, ErrTLS) {
+	if _, _, err := open(t, s, false).Latest(t.Context(), "", sysupdate.Stable); !errors.Is(err, ErrTLS) {
 		t.Fatal("unknown certificate", err)
 	}
 	c := open(t, s, true)
-	o, ok, err := c.Latest(t.Context(), "")
+	o, ok, err := c.Latest(t.Context(), "", sysupdate.Stable)
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
@@ -198,21 +199,56 @@ func TestRefusals(t *testing.T) {
 	defer other.Close()
 	for _, to := range []string{other.URL, strings.Replace(s.URL, "https", "http", 1), "https://foreign.example/"} {
 		g.redirect = to
-		if _, _, err = c.Latest(t.Context(), ""); !errors.Is(err, ErrAnswer) || reached {
+		if _, _, err = c.Latest(t.Context(), "", sysupdate.Stable); !errors.Is(err, ErrAnswer) || reached {
 			t.Fatal("followed", to, err)
 		}
 	}
 	g.redirect = "/loop"
-	if _, _, err = c.Latest(t.Context(), ""); !errors.Is(err, ErrAnswer) {
+	if _, _, err = c.Latest(t.Context(), "", sysupdate.Stable); !errors.Is(err, ErrAnswer) {
 		t.Fatal(err)
 	}
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err = c.Latest(ended, ""); !errors.Is(err, ErrConnect) {
+	if _, _, err = c.Latest(ended, "", sysupdate.Stable); !errors.Is(err, ErrConnect) {
 		t.Fatal(err)
 	}
 	s.Close()
-	if _, _, err = c.Latest(t.Context(), ""); !errors.Is(err, ErrConnect) {
+	if _, _, err = c.Latest(t.Context(), "", sysupdate.Stable); !errors.Is(err, ErrConnect) {
 		t.Fatal(err)
+	}
+}
+
+func TestDevelopmentBuilds(t *testing.T) {
+	g := &gitea{}
+	s := httptest.NewServer(g)
+	defer s.Close()
+	c := open(t, s, false)
+	latest := func(channel, want string) {
+		t.Helper()
+		o, ok, err := c.Latest(t.Context(), "", channel)
+		if err != nil || ok != (want != "") || o.List.Name != want || ok && o.Tag != sysupdate.Tag(want) {
+			t.Fatal(channel, want, o, ok, err)
+		}
+	}
+	g.publish(t, "0.9.3-dev.9", 20009, "nine", false, true)
+	latest(sysupdate.Stable, "")
+	latest(sysupdate.Dev, "0.9.3-dev.9")
+	g.publish(t, "0.9.2", 20000, "stable", false, false)
+	g.publish(t, "0.9.3-dev.10", 20010, "ten", false, true)
+	g.publish(t, "0.9.3-dev.11", 20011, "a draft", true, true)
+	latest(sysupdate.Stable, "0.9.2")
+	latest(sysupdate.Dev, "0.9.3-dev.10")
+	// A build that is no preview, or under a stable tag, counts nowhere.
+	g.publish(t, "0.9.3-dev.12", 20012, "x", false, false)
+	g.releases = append(g.releases, map[string]any{"tag_name": "v0.9.3-dev.13", "prerelease": true}, map[string]any{"tag_name": "v0.9.3-dev.13"}, map[string]any{"tag_name": "appliance-0.9.9"}, map[string]any{"tag_name": "dev-99-abc", "prerelease": true})
+	latest(sysupdate.Stable, "0.9.2")
+	latest(sysupdate.Dev, "0.9.3-dev.10")
+	g.publish(t, "0.9.3", 30000, "next", false, false)
+	latest(sysupdate.Stable, "0.9.3")
+	latest(sysupdate.Dev, "0.9.3")
+	var all bytes.Buffer
+	o, _, _ := c.Latest(t.Context(), "", sysupdate.Dev)
+	if err := c.Fetch(t.Context(), o, 0, &all); err != nil || all.String() != "nex" {
+		t.Fatal(all.String(), err)
 	}
 }

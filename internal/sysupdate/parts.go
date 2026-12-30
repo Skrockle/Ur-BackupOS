@@ -24,7 +24,7 @@ const (
 	MaxPartList = 64 << 10
 )
 
-var partNamePattern = regexp.MustCompile(`^ur-backupos-[0-9.]{3,14}(-from-[0-9.]{3,14})?\.ubos\.[0-9]{2}$`)
+var partNamePattern = regexp.MustCompile(`^ur-backupos-[0-9.]{3,14}(-dev\.[0-9]{1,4})?(-from-[0-9.]{3,14}(-dev\.[0-9]{1,4})?)?\.ubos\.[0-9]{2}$`)
 
 type Part struct {
 	Name   string `json:"name"`
@@ -67,7 +67,7 @@ func ParsePartList(data []byte) (PartList, error) {
 }
 
 func (l PartList) valid() bool {
-	if l.Format != 1 || l.Version < 1 || !namePattern.MatchString(l.Name) || l.Base != "" && (!namePattern.MatchString(l.Base) || l.Base == l.Name) || l.Bytes < 1 || l.Bytes > MaxPackage || len(l.Parts) < 1 || len(l.Parts) > maxParts {
+	if l.Format != 1 || !numbered(l.Name, l.Version) || l.Base != "" && (!namePattern.MatchString(l.Base) || l.Base == l.Name) || l.Bytes < 1 || l.Bytes > MaxPackage || len(l.Parts) < 1 || len(l.Parts) > maxParts {
 		return false
 	}
 	var sum int64

@@ -549,6 +549,7 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			}
 			browser.search.hand, browser.search.idle = browser.searchHand, browser.searchIdle
 			browser.search.have = func() int64 { return packageHere(updates.look(time.Now().UTC())) }
+			browser.search.next = browser.nextBuild
 			browser.search.misfit = func() int64 { return packageMisfit(updates.look(time.Now().UTC())) }
 		}
 		if cfg.NotifyDir != "" {

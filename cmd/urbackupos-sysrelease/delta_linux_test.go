@@ -105,4 +105,51 @@ func TestSmallPackageOfAPublishedVersion(t *testing.T) {
 			t.Error("accepted", out)
 		}
 	}
+
+	// Development builds have their own key and may build on anything; a stable
+	// version never builds on them.
+	complete("0.9.2", 20000, 1, "stable")
+	complete("0.9.3-dev.1", 20001, 1, "first build")
+	complete("0.9.3-dev.2", 20002, 1, "second build")
+	complete("0.9.3", 30000, 1, "next")
+	if err := call("init", "--out", p("dev-keys"), "--passphrase-file", p("pass")); err != nil {
+		t.Fatal(err)
+	}
+	devSign := func(release, out string, more ...string) error {
+		return call(append([]string{"sign", "--keys", p("dev-keys"), "--release", p(release), "--out", p(out), "--passphrase-file", p("pass")}, more...)...)
+	}
+	devDelta := func(release, out string) error {
+		return call("delta", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos"), "--release", p(release), "--out", p(out))
+	}
+	if devSign("0.9.3-dev.1", "wrong") == nil || devSign("0.9.3", "wrong", "--dev") == nil {
+		t.Fatal("signed for the other channel")
+	}
+	if err := devSign("0.9.3-dev.1", "dev1.ubos", "--dev"); err != nil {
+		t.Fatal(err)
+	}
+	if call("verify", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos")) == nil {
+		t.Fatal("verified as stable")
+	}
+	if err := call("verify", "--dev", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos")); err != nil {
+		t.Fatal(err)
+	}
+	if err := devDelta("0.9.3-dev.2", "dev-small"); err != nil {
+		t.Fatal(err)
+	}
+	if err := devSign("dev-small", "dev2.ubos", "--dev"); err != nil {
+		t.Fatal(err)
+	}
+	if err := devDelta("0.9.3", "stable-small"); err == nil || !strings.Contains(err.Error(), "never builds on a development build") {
+		t.Fatal("stable on a development build", err)
+	}
+	sign("0.9.2", "stable.ubos")
+	if err := delta("0.9.3-dev.1", "stable.ubos", "dev-on-stable"); err != nil {
+		t.Fatal(err)
+	}
+	if err := call("number", "--release", "../../deploy/appliance/release.json", "--build", "3", "--out", p("numbered.json")); err != nil {
+		t.Fatal(err)
+	}
+	if call("number", "--release", p("numbered.json"), "--build", "3", "--out", p("twice.json")) == nil {
+		t.Fatal("a build of a build")
+	}
 }
