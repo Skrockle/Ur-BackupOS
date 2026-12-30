@@ -219,7 +219,7 @@ func (b *browserUI) signIn(w http.ResponseWriter, r *http.Request, id, password 
 		fail(status, message)
 		return
 	}
-	http.Redirect(w, r, factorPath, http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/overview", http.StatusSeeOther)
 }
 
 // accountForm checks a form of a signed-in account outside serveMode.
@@ -299,7 +299,7 @@ func (b *browserUI) setupKey(w http.ResponseWriter, r *http.Request, c state.Vau
 		fail(503, "Die Änderung wurde nicht gespeichert. Seite erneut öffnen.")
 		return
 	}
-	http.Redirect(w, r, factorPath, http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/overview", http.StatusSeeOther)
 }
 
 // ownStartPassword replaces a password that somebody else set.

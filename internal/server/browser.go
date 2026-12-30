@@ -52,6 +52,8 @@ type browserUI struct {
 	ledgerUse              func(context.Context, time.Time) ([]state.LedgerUse, error) // tests only
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
+	logins                 loginSteps    // right passwords that lack their code
+	limit                  *sessionLimit // when the console signs out by itself
 	quota                  *quotaHandoff
 	network                *networkHandoff
 	power                  *powerHandoff
@@ -121,6 +123,8 @@ type browserView struct {
 	First                                                                  *browserSetupView
 	Forgot                                                                 *browserForgotView
 	ForgotOffer                                                            bool // the way by mail exists
+	LoginCode, LoginEnded                                                  bool // the second step; the session ended by itself
+	LoginNext                                                              string
 	Pool                                                                   *browserPoolView
 	Activities                                                             *browserActivities
 	Activity                                                               int // what runs, for the head of the page

@@ -171,7 +171,7 @@ func (b *browserUI) systemActivities(v browserView, now time.Time, run, wait fun
 // start of their name in the ledger, and where they are made.
 var systemPages = map[string]string{
 	"update-": "/admin/system/updates", "config-": configPath, "network-": "/admin/system/network", "firewall-": "/admin/setup/firewall",
-	"host-": "/admin/system/host", "power-": "/admin/system/power", "service-": servicesPath, "certificate-": certificatesPath,
+	"host-": "/admin/system/host", "power-": "/admin/system/power", "service-": servicesPath, "certificate-": certificatesPath, "session-": "/admin/users",
 }
 
 func systemPage(subject string) string {

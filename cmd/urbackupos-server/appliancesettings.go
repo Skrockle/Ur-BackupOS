@@ -48,6 +48,8 @@ func applianceSettings() server.Config {
 		LocalMetrics: true,
 		// Notifications by mail and webhook, sealed with the key of the vault.
 		NotifyDir: "/srv/ubos/server/notify",
+		// When the console signs out by itself.
+		SessionDir: "/srv/ubos/server/session",
 		// Name, time zone and time servers through urbackupos-host.
 		HostSpoolDir: "/var/lib/urbackupos-host",
 		// First start: the recovery key until its owner keeps it.
