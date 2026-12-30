@@ -44,26 +44,32 @@ Eine Reserveplatte wird nur vermerkt. Sie bekommt keinen Platz, wird nicht besch
 - Neuaufsetzen übernimmt die gespeicherte Aufteilung und lässt Reserveplatten unberührt.
 - Mit `crypttab`/`fstab` (Labor .173) geht nur der Achterpool, weil dort kein Platz für die Aufteilung ist.
 
-### Vorschläge
+### Auswahl: Gruppenbreite und EC-Level
 
-Bis 16 Platten entsteht eine Gruppe. Darüber wählt das Programm eine Breite von 8 bis 16 so, dass möglichst wenige Platten übrig bleiben, bei Gleichstand die größere.
+Vorgabe von Justus (30. Dezember 2026): keine benannten Stufen, sondern das EC-Level selbst wählen und den nutzbaren Speicher sofort sehen. `storageprov.Levels` liefert zu den Größen der gewählten Platten alle Möglichkeiten; es gibt keine zweite Formel, auch nicht im Browser.
 
-| Platten | Mehr Platz | Ausgewogen | Mehr Schutz |
-| --- | --- | --- | --- |
-| 3 | – | 1 × 3, EC:1 (empfohlen) | – |
-| 4 | EC:1 | – | EC:2 (empfohlen) |
-| 5, 6 | EC:1 | EC:2 (empfohlen) | – |
-| 7 bis 9 | EC:1 | EC:2 (empfohlen) | EC:3 |
-| 12 | EC:2 | EC:3 (empfohlen) | EC:4 |
-| 16 | EC:2 | EC:4 (empfohlen) | EC:6 |
-| 17 | 1 × 16, EC:2, 1 Reserve | EC:4 (empfohlen) | EC:6 |
-| 24 | 2 × 12, EC:2 | EC:3 (empfohlen) | EC:4 |
-| 60 | 4 × 15, EC:2 | EC:4 (empfohlen) | EC:6 |
-| 120 | 8 × 15, EC:2 | EC:4 (empfohlen) | EC:6 |
+**Gruppenbreite.** Bis 16 Platten entsteht eine Gruppe. Darüber stehen Breiten von 8 bis 16 zur Wahl, die weniger als acht Platten übrig lassen. Ergeben mehrere Breiten gleich viele Gruppen, bleibt nur die größte. Automatisch gewählt wird die Breite mit den wenigsten übrigen Platten, bei Gleichstand die größere.
 
-- Eine Parität von genau der Hälfte wird nur bei vier Platten vorgeschlagen. Sonst kostet sie Platz, ohne dass der Pool mehr Ausfälle beim Schreiben und Starten übersteht. Erlaubt ist sie.
-- Mehrere Gruppen bekommen nie weniger als zwei Platten Parität.
-- Andere gültige Aufteilungen nimmt die Speicherlogik ebenfalls an.
+**EC-Level.** Angeboten wird jedes von `EC:1` bis zur Hälfte der Breite, mit nutzbarem Speicher, Anteil, Gruppen, Reserveplatten und dem Rest größerer Platten, der ungenutzt bleibt.
+
+| Breite | Vorausgewählt |
+| --- | --- |
+| 3 | `EC:1` (nichts anderes möglich) |
+| 4 bis 9 | `EC:2` |
+| 10 bis 13 | `EC:3` |
+| 14 bis 16 | `EC:4` |
+
+| Platten | Automatische Aufteilung | Weitere Breiten |
+| --- | --- | --- |
+| 8 | 1 × 8 | – |
+| 17 | 1 × 16, 1 Reserve | 8 |
+| 24 | 2 × 12 | 8 |
+| 60 | 4 × 15 | 12, 10, 8 |
+| 120 | 8 × 15 | 13, 12, 10, 9, 8 |
+
+- `EC:1` mit mehreren Gruppen ist wählbar, aber nie vorausgewählt und trägt eine Warnung.
+- Eine Parität von genau der Hälfte trägt ebenfalls eine Warnung: Zum Schreiben und Starten braucht die Gruppe eine Platte mehr als zum Lesen.
+- Übrige Platten werden Reserve. Bei gemischten Größen sind das die größten, damit jede von ihnen jede Platte des Pools ersetzen kann.
 
 ### Start und Zustand
 
@@ -126,7 +132,7 @@ Die Grenze von 256 MiB je Datei wäre mit dem neuen Kopf ab etwa 63 Platten geri
 ## Geänderte festgeschriebene Regeln
 
 - `AGENTS.md`: Statt „höchstens zwei fehlende Platten“ gilt die Grenze der gespeicherten Aufteilung je Gruppe. Beim Achterpool sind das weiterhin zwei.
-- REQ-STOR-001 verlangt, zwei beliebige Ausfälle zu überstehen. Mit `EC:1` übersteht eine Gruppe nur einen. Drei Platten lassen nichts anderes zu, sonst ist `EC:1` nur die nicht empfohlene Stufe „Mehr Platz“. Die Oberfläche muss das vor dem Anlegen deutlich sagen.
+- REQ-STOR-001 verlangt, zwei beliebige Ausfälle zu überstehen. Mit `EC:1` übersteht eine Gruppe nur einen. Drei Platten lassen nichts anderes zu, sonst ist `EC:1` wählbar, aber nie vorausgewählt. Die Oberfläche nennt je EC-Level die erlaubten Ausfälle und warnt bei `EC:1` mit mehreren Gruppen.
 
 ## Verpflichtende Sicherheitsbewertung
 
@@ -146,9 +152,9 @@ Die Grenze von 256 MiB je Datei wäre mit dem neuen Kopf ab etwa 63 Platten geri
 
 ## Nachweis und Freigabe
 
-- `internal/storageprov/layout_test.go`: Vorschläge für 3 bis 1024 Platten; Anlegen, Pooldatei, Rettungsbündel, Neuaufsetzen und Start für 3, 4, 8, 12, 17, 24, 60 und 120 Platten in jeder Stufe; Ausfälle bis zur Grenze in allen Gruppen, in einer Gruppe und eine Platte darüber; unveränderte Pooldatei des Achterpools; widersprüchliche Aufteilungen; Freigabe an Aufteilung und Reserve gebunden.
+- `internal/storageprov/layout_test.go`: Breiten und EC-Level für 3 bis 1024 Platten, gemischte Größen; Anlegen, Pooldatei, Rettungsbündel, Neuaufsetzen und Start für 3, 4, 8, 12, 17, 24, 60 und 120 Platten mit jedem EC-Level; Ausfälle bis zur Grenze in allen Gruppen, in einer Gruppe und eine Platte darüber; unveränderte Pooldatei des Achterpools; widersprüchliche Aufteilungen; Freigabe an Aufteilung und Reserve gebunden.
 - `cmd/urbackupos-storage/main_test.go`: Werte aus der Pooldatei statt geerbter Werte, unbekannte Aufteilung und Verzeichnisse auf der Befehlszeile verweigern den Start.
-- Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: Stufe „Ausgewogen“ mit 3, 8, 17, 24, 60 und 120 Platten sowie „Mehr Schutz“ mit 4. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
+- Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: mit dem vorausgewählten EC-Level für 3, 4, 8, 17, 24, 60 und 120 Platten. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
 - `internal/storageprov/luks_test.go` mit echtem `cryptsetup` an einer Datei: Formatieren, Rotieren, Rettungsbündel, Kopf gelöscht und aus dem Bündel zurückgespielt, danach geöffnet. Ohne `cryptsetup` wird er übersprungen, `UBOS_CRYPTSETUP` nennt sonst das Programm.
 - `internal/configbackup`: Sichern und Zurücklesen mit einem Rettungsbündel von 485 MiB (120 Platten), rund 4 s.
 - Offen: echte Platten oder qemu mit anderen Größen, Start als Dienst mit den geänderten Units, Heilung nach Plattentausch bei mehreren Gruppen, gemessene Zeiten bei vielen Platten, RustFS 1.1.0 aus dem eigenen Bau.

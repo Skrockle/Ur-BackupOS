@@ -1,9 +1,11 @@
 package storageprov
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 )
 
@@ -110,63 +112,121 @@ func (l Layout) EnginePaths(mountRoot string) []string {
 	return paths
 }
 
-// Tier names a suggestion.
-type Tier string
-
-const (
-	TierSpace      Tier = "space"      // "Mehr Platz"
-	TierBalanced   Tier = "balanced"   // "Ausgewogen"
-	TierProtection Tier = "protection" // "Mehr Schutz"
-)
-
-// Suggestion is one sensible way to use a number of disks.
-type Suggestion struct {
-	Tier        Tier   `json:"tier"`
-	Layout      Layout `json:"layout"`
-	Reserve     int    `json:"reserve"` // disks left outside the groups
-	Recommended bool   `json:"recommended"`
+// Offer is everything a number of disks can become: the group widths to choose
+// from and, for one of them, every parity level.
+type Offer struct {
+	Raw    uint64  // all chosen disks together
+	Widths []int   // possible group widths, the widest first
+	Auto   int     // the width used when nothing is chosen
+	Width  int     // the width of Levels
+	Levels []Level // EC:1 up to half of a group
 }
 
-// suggestedParity per width: space, balanced, protection; 0 is not offered.
-// Half of a group is offered only for four disks, where nothing else survives
-// two failures: it needs one disk more to start and to write.
-var suggestedParity = [maxWidth + 1][3]int{
-	3: {0, 1, 0}, 4: {1, 0, 2}, 5: {1, 2, 0}, 6: {1, 2, 0},
-	7: {1, 2, 3}, 8: {1, 2, 3}, 9: {1, 2, 3}, 10: {2, 3, 4},
-	11: {2, 3, 4}, 12: {2, 3, 4}, 13: {2, 3, 5}, 14: {2, 4, 5},
-	15: {2, 4, 6}, 16: {2, 4, 6},
+// Level is one parity level of an Offer.
+type Level struct {
+	Layout  Layout
+	Slots   []int  // indexes of the sizes in slot order
+	Reserve []int  // indexes of the disks left outside the groups
+	Usable  uint64 // before file system overhead
+	Unused  uint64 // of larger disks, because the smallest of the pool counts for all
+
+	Preselected bool
+	// OneFailure: a pool of several groups in which one group loses data as
+	// soon as two of its disks fail.
+	OneFailure bool
+	// Half: the group needs one disk more to start and to write than to read.
+	Half bool
 }
 
-// Suggest returns the named layouts for a number of disks, none below three.
-// Up to 16 disks form one group. More are cut into groups of at least eight so
-// that as few disks as possible are left over, then as wide as possible.
-func Suggest(disks int) []Suggestion {
-	if disks < minWidth || disks > MaxPoolDisks {
-		return nil
+// Share is the usable part of the chosen disks in percent.
+func (o Offer) Share(l Level) float64 {
+	if o.Raw == 0 {
+		return 0
 	}
-	width := disks
-	if disks > maxWidth {
-		width = maxWidth
-		for w := maxWidth - 1; w >= PoolSlots; w-- {
-			if disks%w < disks%width {
-				width = w
+	return float64(l.Usable) / float64(o.Raw) * 100
+}
+
+// Levels says what disks of these sizes can become. Up to 16 disks form one
+// group. More are cut into groups of at least eight; a width is offered when it
+// leaves fewer than eight disks over and no wider one gives as many groups. The
+// automatic width leaves the fewest disks over, then is the widest. A width
+// that is not possible (0, or one of an earlier selection) means the automatic
+// one. Without at least three disks there is no level.
+func Levels(sizes []uint64, width int) Offer {
+	n := len(sizes)
+	var o Offer
+	for _, size := range sizes {
+		o.Raw += size
+	}
+	if n < minWidth || n > MaxPoolDisks {
+		return o
+	}
+	if n <= maxWidth {
+		o.Widths = []int{n}
+	} else {
+		groups := 0
+		for w := maxWidth; w >= PoolSlots; w-- {
+			if n%w < PoolSlots && n/w != groups {
+				o.Widths = append(o.Widths, w)
 			}
+			groups = n / w
 		}
 	}
-	var out []Suggestion
-	for i, tier := range []Tier{TierSpace, TierBalanced, TierProtection} {
-		parity := suggestedParity[width][i]
-		if parity == 0 {
-			continue
+	o.Auto = o.Widths[0]
+	for _, w := range o.Widths {
+		if n%w < n%o.Auto {
+			o.Auto = w
 		}
-		if disks > maxWidth && parity < 2 {
-			parity = 2 // one disk is too little for a pool of many
-			if parity == suggestedParity[width][1] {
-				continue
-			}
+		if w == width {
+			o.Width = w
 		}
-		l := Layout{Width: width, Parity: parity, Groups: disks / width}
-		out = append(out, Suggestion{Tier: tier, Layout: l, Reserve: disks - l.Disks(), Recommended: tier == TierBalanced || width == 4 && tier == TierProtection})
 	}
-	return out
+	if o.Width == 0 {
+		o.Width = o.Auto
+	}
+	slots, reserve := arrange(sizes, n%o.Width)
+	smallest, pool := sizes[slots[0]], uint64(0)
+	for _, i := range slots {
+		smallest, pool = min(smallest, sizes[i]), pool+sizes[i]
+	}
+	for parity := 1; parity <= o.Width/2; parity++ {
+		l := Layout{Width: o.Width, Parity: parity, Groups: n / o.Width}
+		o.Levels = append(o.Levels, Level{
+			Layout: l, Slots: slots, Reserve: reserve,
+			Usable: l.Usable(smallest), Unused: pool - smallest*uint64(len(slots)),
+			Preselected: parity == defaultParity(o.Width),
+			OneFailure:  parity == 1 && l.Groups > 1,
+			Half:        2*parity == o.Width,
+		})
+	}
+	return o
+}
+
+// defaultParity grows with the width: a wide group has more disks that can fail
+// while one is being replaced.
+func defaultParity(width int) int {
+	switch {
+	case width == 3:
+		return 1 // nothing else is possible
+	case width < 10:
+		return 2
+	case width < 14:
+		return 3
+	}
+	return 4
+}
+
+// arrange keeps the given order and leaves out the largest disks as reserve:
+// only they can replace every disk of the pool. Of equal ones the last are taken.
+func arrange(sizes []uint64, reserves int) (slots, reserve []int) {
+	order := make([]int, len(sizes))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(sizes[a], sizes[b]) })
+	cut := len(order) - reserves
+	slots, reserve = order[:cut:cut], order[cut:]
+	slices.Sort(slots)
+	slices.Sort(reserve)
+	return slots, reserve
 }

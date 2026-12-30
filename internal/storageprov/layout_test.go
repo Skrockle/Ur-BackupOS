@@ -23,64 +23,103 @@ func layoutTargets(l Layout) []Target {
 	return targets
 }
 
-func suggested(t *testing.T, disks int, tier Tier) Suggestion {
-	t.Helper()
-	for _, s := range Suggest(disks) {
-		if s.Tier == tier {
-			return s
-		}
+func sizes(n int, size uint64) []uint64 {
+	out := make([]uint64, n)
+	for i := range out {
+		out[i] = size
 	}
-	t.Fatalf("no %s for %d disks", tier, disks)
-	return Suggestion{}
+	return out
 }
 
-func TestSuggest(t *testing.T) {
-	show := func(disks int) string {
-		var out []string
-		for _, s := range Suggest(disks) {
-			text := fmt.Sprintf("%s %dx%d EC:%d", s.Tier, s.Layout.Groups, s.Layout.Width, s.Layout.Parity)
-			if s.Reserve > 0 {
-				text += fmt.Sprintf(" +%d", s.Reserve)
-			}
-			if s.Recommended {
+func TestLevels(t *testing.T) {
+	show := func(disks, width int) string {
+		o := Levels(sizes(disks, 10), width)
+		if len(o.Levels) == 0 {
+			return ""
+		}
+		first := o.Levels[0]
+		text := fmt.Sprintf("%v %dx%d+%d:", o.Widths, first.Layout.Groups, o.Width, len(first.Reserve))
+		for _, l := range o.Levels {
+			text += fmt.Sprintf(" %d", l.Usable)
+			if l.Preselected {
 				text += "*"
 			}
-			out = append(out, text)
+			if l.OneFailure {
+				text += "!"
+			}
+			if l.Half {
+				text += "h"
+			}
 		}
-		return strings.Join(out, ", ")
+		return text
 	}
-	for disks, want := range map[int]string{
-		2:   "",
-		3:   "balanced 1x3 EC:1*",
-		4:   "space 1x4 EC:1, protection 1x4 EC:2*",
-		8:   "space 1x8 EC:1, balanced 1x8 EC:2*, protection 1x8 EC:3",
-		12:  "space 1x12 EC:2, balanced 1x12 EC:3*, protection 1x12 EC:4",
-		17:  "space 1x16 EC:2 +1, balanced 1x16 EC:4 +1*, protection 1x16 EC:6 +1",
-		18:  "balanced 2x9 EC:2*, protection 2x9 EC:3",
-		24:  "space 2x12 EC:2, balanced 2x12 EC:3*, protection 2x12 EC:4",
-		60:  "space 4x15 EC:2, balanced 4x15 EC:4*, protection 4x15 EC:6",
-		120: "space 8x15 EC:2, balanced 8x15 EC:4*, protection 8x15 EC:6",
+	for _, c := range []struct {
+		disks, width int
+		want         string
+	}{
+		{2, 0, ""},
+		{MaxPoolDisks + 1, 0, ""},
+		{3, 0, "[3] 1x3+0: 20*"},
+		{4, 0, "[4] 1x4+0: 30 20*h"},
+		{8, 0, "[8] 1x8+0: 70 60* 50 40h"},
+		{8, 4, "[8] 1x8+0: 70 60* 50 40h"},
+		{12, 0, "[12] 1x12+0: 110 100 90* 80 70 60h"},
+		{16, 0, "[16] 1x16+0: 150 140 130 120* 110 100 90 80h"},
+		{17, 0, "[16 8] 1x16+1: 150 140 130 120* 110 100 90 80h"},
+		{17, 8, "[16 8] 2x8+1: 140! 120* 100 80h"},
+		{24, 0, "[12 8] 2x12+0: 220! 200 180* 160 140 120h"},
+		{24, 8, "[12 8] 3x8+0: 210! 180* 150 120h"},
+		{60, 0, "[15 12 10 8] 4x15+0: 560! 520 480 440* 400 360 320"},
+		{120, 0, "[15 13 12 10 9 8] 8x15+0: 1120! 1040 960 880* 800 720 640"},
+		{120, 13, "[15 13 12 10 9 8] 9x13+3: 1080! 990 900* 810 720 630"},
 	} {
-		if got := show(disks); got != want {
-			t.Errorf("%d disks: %s, want %s", disks, got, want)
+		if got := show(c.disks, c.width); got != c.want {
+			t.Errorf("%d disks, width %d: %s, want %s", c.disks, c.width, got, c.want)
 		}
 	}
-	for disks := 3; disks <= MaxPoolDisks; disks++ {
-		all, recommended := Suggest(disks), 0
-		for i, s := range all {
-			if err := s.Layout.Check(); err != nil || s.Layout.Disks()+s.Reserve != disks || s.Reserve < 0 || s.Reserve > 7 {
-				t.Fatalf("%d disks: %+v %v", disks, s, err)
+	for disks := minWidth; disks <= MaxPoolDisks; disks++ {
+		for _, width := range Levels(sizes(disks, 1), 0).Widths {
+			o := Levels(sizes(disks, 1), width)
+			preselected := 0
+			if o.Width != width || len(o.Levels) != width/2 || disks%o.Auto > disks%width {
+				t.Fatalf("%d disks, width %d: %+v", disks, width, o)
 			}
-			if i > 0 && s.Layout.Parity <= all[i-1].Layout.Parity {
-				t.Fatalf("%d disks: tiers do not differ: %+v", disks, all)
+			for i, l := range o.Levels {
+				if err := l.Layout.Check(); err != nil || l.Layout.Parity != i+1 || l.Layout.Disks()+len(l.Reserve) != disks || len(l.Slots) != l.Layout.Disks() || len(l.Reserve) > 7 {
+					t.Fatalf("%d disks: %+v %v", disks, l, err)
+				}
+				if l.Preselected {
+					preselected++
+					if l.OneFailure || l.Half && disks != 4 {
+						t.Fatalf("%d disks: preselected %+v", disks, l.Layout)
+					}
+				}
 			}
-			if s.Recommended {
-				recommended++
+			if preselected != 1 {
+				t.Fatalf("%d disks: %d preselected", disks, preselected)
 			}
 		}
-		if recommended != 1 {
-			t.Fatalf("%d disks: %d recommended", disks, recommended)
-		}
+	}
+}
+
+// With mixed sizes the largest disks become the reserve, and what the smallest
+// disk of the pool leaves unused on the others is counted.
+func TestLevelsOfMixedSizes(t *testing.T) {
+	mixed := sizes(18, 10)
+	mixed[0], mixed[3], mixed[17] = 16, 12, 16
+	o := Levels(mixed, 16)
+	if o.Width != 16 || o.Auto != 9 {
+		t.Fatal(o.Width, o.Auto)
+	}
+	l := o.Levels[3]
+	if o.Raw != 194 || !slices.Equal(l.Reserve, []int{0, 17}) || l.Slots[0] != 1 || l.Slots[15] != 16 || l.Usable != 120 || l.Unused != 2 {
+		t.Fatalf("%+v %+v", o, l)
+	}
+	if got := fmt.Sprintf("%.1f", o.Share(l)); got != "61.9" {
+		t.Fatal("share", got)
+	}
+	if (Offer{}).Share(l) != 0 {
+		t.Fatal("share of nothing")
 	}
 }
 
@@ -104,16 +143,16 @@ func TestLayoutCheck(t *testing.T) {
 // reboot, engine arguments and rebuild.
 func TestPoolOfEverySize(t *testing.T) {
 	for _, disks := range []int{3, 4, 8, 12, 17, 24, 60, 120} {
-		for _, s := range Suggest(disks) {
-			t.Run(fmt.Sprintf("%d %s", disks, s.Tier), func(t *testing.T) {
+		for _, l := range Levels(sizes(disks, 20<<30), 0).Levels {
+			t.Run(fmt.Sprintf("%d EC:%d", disks, l.Layout.Parity), func(t *testing.T) {
 				t.Parallel()
-				poolLife(t, disks, s)
+				poolLife(t, disks, l)
 			})
 		}
 	}
 }
 
-func poolLife(t *testing.T, disks int, s Suggestion) {
+func poolLife(t *testing.T, disks int, s Level) {
 	ctx, dir := context.Background(), t.TempDir()
 	root, keys, file := filepath.Join(dir, "mnt"), filepath.Join(dir, "keys"), filepath.Join(dir, "pool", "pool.json")
 	f := newPoolFakeOf(root, disks)
@@ -121,7 +160,7 @@ func poolLife(t *testing.T, disks int, s Suggestion) {
 		f.disks[i].FSType, f.disks[i].UUID, f.disks[i].Children = "", "", nil
 	}
 	shape := Shape{Layout: s.Layout}
-	for i := s.Layout.Disks(); i < disks; i++ {
+	for _, i := range s.Reserve {
 		shape.Reserve = append(shape.Reserve, fmt.Sprintf("LAB%04d", i))
 	}
 	targets := layoutTargets(s.Layout)
@@ -129,8 +168,8 @@ func poolLife(t *testing.T, disks int, s Suggestion) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := uint64(20<<30) * uint64((s.Layout.Width-s.Layout.Parity)*s.Layout.Groups); plan.Usable != want {
-		t.Fatalf("usable %d, want %d", plan.Usable, want)
+	if plan.Usable != s.Usable {
+		t.Fatalf("usable %d, want %d", plan.Usable, s.Usable)
 	}
 	id, err := age.GenerateX25519Identity()
 	if err != nil {
@@ -217,7 +256,7 @@ func TestFailuresCountPerGroup(t *testing.T) {
 		return gone
 	}
 	for _, disks := range []int{3, 4, 8, 12, 17, 24, 60, 120} {
-		for _, s := range Suggest(disks) {
+		for _, s := range Levels(sizes(disks, 1), 0).Levels {
 			l := s.Layout
 			most := l.Width - l.MinGroupDisks()
 			last := l.Groups - 1
@@ -231,7 +270,7 @@ func TestFailuresCountPerGroup(t *testing.T) {
 				{"limit in the last group", inGroup(l, last, most), PoolNoReserve},
 				{"one more in the last group", inGroup(l, last, most+1), PoolStopped},
 			} {
-				t.Run(fmt.Sprintf("%d %s %s", disks, s.Tier, c.name), func(t *testing.T) {
+				t.Run(fmt.Sprintf("%d EC:%d %s", disks, l.Parity, c.name), func(t *testing.T) {
 					t.Parallel()
 					checkFailure(t, l, c.gone, c.want)
 				})
