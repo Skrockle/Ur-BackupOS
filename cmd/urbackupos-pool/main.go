@@ -1,5 +1,6 @@
 // urbackupos-pool is the narrow privileged helper that creates the first data
-// pool on empty disks or rebuilds the running pool on its current disks. It runs only fixed commands with fixed absolute paths.
+// pool on empty disks or rebuilds the running pool on its current disks. It
+// runs only fixed commands with fixed absolute paths.
 //
 //	urbackupos-pool handle request.json status.json service mount-root key-dir [recipient-file bundle-dir [pool-file [slot-list]]]
 //
