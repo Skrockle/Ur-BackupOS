@@ -34,6 +34,11 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Keep the Go build cache small
+        run: bash tools/go-cache-limit.sh 10
+      - name: Require free space for the whole build
+        # The container builds the 12 GiB image as a sparse file in Docker's storage.
+        run: bash tools/require-space.sh 15 "$RUNNER_TEMP" "$(docker info --format '{{.DockerRootDir}}')"
       - name: Commit and version
         id: version
         env:
