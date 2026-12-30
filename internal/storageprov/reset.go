@@ -71,6 +71,8 @@ type ResetRequest struct {
 	// ready, so the operator is not left with a pool nobody can recover.
 	Recipient string `json:"recipient,omitempty"`
 	BundleOut string `json:"bundle_out,omitempty"`
+	// Progress is told every step as it begins; nil is fine.
+	Progress Progress `json:"-"`
 }
 
 // ResetResult says how far the reset got. Step is the last finished step.
@@ -88,6 +90,7 @@ type ResetResult struct {
 // the service. The caller must hold an explicit approval of this digest.
 func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error) {
 	res := ResetResult{Step: "none"}
+	req.Progress.tell(StepCheck, 0, 0)
 	if !serviceName.MatchString(req.Service) {
 		return res, errors.New("service name is invalid")
 	}
@@ -117,10 +120,12 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 	for i, m := range members {
 		targets[i] = Target{Slot: m.Slot, Serial: m.Serial}
 	}
+	req.Progress.tell(StepStop, 0, 0)
 	if _, err := r.Run(ctx, nil, "systemctl", "stop", req.Service); err != nil {
 		return res, errors.New("storage service could not be stopped")
 	}
 	res.Step = "service-stopped"
+	req.Progress.tell(StepRelease, 0, 0)
 	if err := Release(ctx, r, targets, req.MountRoot); err != nil {
 		return res, err
 	}
@@ -143,19 +148,22 @@ func Reset(ctx context.Context, r Runner, req ResetRequest) (ResetResult, error)
 			old[sp.Slot] = sp.OldUUID
 		}
 	}
-	if _, err := Apply(ctx, r, targets, Confirmation{Digest: plan.Digest, OldLUKS: old, MountRoot: req.MountRoot, KeyDir: req.KeyDir}); err != nil {
+	if _, err := Apply(ctx, r, targets, Confirmation{Digest: plan.Digest, OldLUKS: old, MountRoot: req.MountRoot, KeyDir: req.KeyDir, Progress: req.Progress}); err != nil {
 		return res, err
 	}
 	res.Step, res.Slots = "provisioned", plan.Slots
+	req.Progress.tell(StepBoot, 0, 0)
 	if err := PersistBoot(ctx, r, targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir, PoolFile: req.PoolFile}); err != nil {
 		return res, err
 	}
 	res.Step = "persisted"
+	req.Progress.tell(StepService, 0, 0)
 	if _, err := r.Run(ctx, nil, "systemctl", "start", req.Service); err != nil {
 		return res, errors.New("storage service did not start")
 	}
 	res.Step, res.BundleRequired = "done", true
 	if req.Recipient != "" {
+		req.Progress.tell(StepBundle, 0, 0)
 		if _, err := CreateBundle(ctx, r, targets, req.KeyDir, req.Recipient, req.BundleOut); err != nil {
 			// The pool itself is fine; the status keeps bundle_required.
 			res.Step = "done-without-bundle"

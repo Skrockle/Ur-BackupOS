@@ -49,11 +49,15 @@ type request struct {
 
 type status struct {
 	State          string    `json:"state"` // running | done | failed
-	Step           string    `json:"step"`
+	Step           string    `json:"step"`  // the step at work, or where it stopped
 	At             time.Time `json:"at"`
 	Digest         string    `json:"digest"`
 	BundleRequired bool      `json:"bundle_required"`
 	Error          string    `json:"error,omitempty"`
+	Action         string    `json:"action,omitempty"`
+	Started        time.Time `json:"started,omitzero"`
+	Disk           int       `json:"disk,omitempty"`  // finished disks
+	Disks          int       `json:"disks,omitempty"` // of so many
 }
 
 var allowed = map[string]string{
@@ -173,17 +177,27 @@ func run(args []string, r storageprov.Runner, stderr io.Writer) int {
 		}
 		bundleOut = filepath.Join(args[7], "ubos-pool-bundle-"+time.Now().UTC().Format("20060102-150405")+".age")
 	}
-	_ = writeStatus(statusPath, status{State: "running", Step: "start", Digest: req.Digest})
+	// Every step is reported as it begins. A lost report never stops the work.
+	now := status{State: "running", Step: storageprov.StepCheck, Digest: req.Digest, Action: req.Action, Started: time.Now().UTC()}
+	_ = writeStatus(statusPath, now)
+	progress := func(step string, done, total int) {
+		now.Step, now.Disk, now.Disks = step, done, total
+		_ = writeStatus(statusPath, now)
+	}
 	var res storageprov.ResetResult
 	if create {
-		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut})
+		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut, Progress: progress})
 	} else {
-		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut})
+		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut, Progress: progress})
 	}
 	if err != nil {
-		return fail(res.Step, req.Digest, err)
+		fmt.Fprintln(stderr, "error:", err)
+		now.State, now.Error, now.BundleRequired = "failed", err.Error(), res.BundleRequired
+		_ = writeStatus(statusPath, now)
+		return 1
 	}
-	if writeStatus(statusPath, status{State: "done", Step: res.Step, Digest: req.Digest, BundleRequired: res.BundleRequired}) != nil {
+	now.State, now.Step, now.BundleRequired = "done", res.Step, res.BundleRequired
+	if writeStatus(statusPath, now) != nil {
 		fmt.Fprintln(stderr, "error: status not written")
 		return 1
 	}

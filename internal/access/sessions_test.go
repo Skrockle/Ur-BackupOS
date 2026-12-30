@@ -310,3 +310,31 @@ func TestPublicLoginCapturesClockAfterAcquiringSessionLock(t *testing.T) {
 		t.Fatal("login used a timestamp captured before serialization")
 	}
 }
+
+// A page that asks by itself must not keep its session alive.
+func TestPeekIsNoActivity(t *testing.T) {
+	now := time.Now()
+	s, err := NewSessions("https://localhost:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, credential := sessionRequest(now, http.MethodPost)
+	cookie, _, err := s.issue(r, credential, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, _ := sessionRequest(now, http.MethodGet)
+	read.AddCookie(&cookie)
+	peek := func(at time.Time) error { return s.examineLocked(read, credential, at, false, false) }
+	for at := time.Duration(0); at < sessionIdle; at += 30 * time.Second {
+		if err := peek(now.Add(at)); err != nil {
+			t.Fatal(at, err)
+		}
+	}
+	if peek(now.Add(sessionIdle)) == nil {
+		t.Fatal("peeks kept the session alive")
+	}
+	if s.Peek(r, credential) == nil {
+		t.Fatal("peek accepts a write")
+	}
+}

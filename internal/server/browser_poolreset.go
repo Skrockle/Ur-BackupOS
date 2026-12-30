@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"ur-backupos/internal/storageprov"
@@ -25,6 +26,9 @@ const poolCreatePhrase = "POOL ANLEGEN"
 type poolHandoff struct {
 	dir       string
 	mountRoot string
+
+	mu    sync.Mutex
+	asked poolAsked // the last request of this process
 }
 
 type poolStatus struct {
@@ -34,16 +38,15 @@ type poolStatus struct {
 	Digest         string    `json:"digest"`
 	BundleRequired bool      `json:"bundle_required"`
 	Error          string    `json:"error"`
+	Action         string    `json:"action"`
+	Started        time.Time `json:"started"`
+	Disk           int       `json:"disk"`
+	Disks          int       `json:"disks"`
 }
 
 type browserPoolResetView struct {
-	Members        []browserPoolSlot
-	Digest         string
-	Phrase         string
-	State, Step    string
-	Running, Done  bool
-	Failed         bool
-	BundleRequired bool
+	Digest, Phrase string
+	Open           bool // the form was refused and stays in view
 }
 
 var errPoolConfig = errors.New("invalid pool spool directory or mount root")
@@ -76,7 +79,7 @@ func (h *poolHandoff) readStatus() (poolStatus, bool) {
 
 func (h *poolHandoff) writeRequest(digest string) error {
 	data, _ := json.Marshal(map[string]string{"action": "reset", "digest": digest, "confirm": poolResetPhrase})
-	return h.publish(data)
+	return h.publish(data, "reset", digest)
 }
 
 func (h *poolHandoff) writeCreate(digest string, targets []storageprov.Target) error {
@@ -86,63 +89,43 @@ func (h *poolHandoff) writeCreate(digest string, targets []storageprov.Target) e
 		Confirm string               `json:"confirm"`
 		Targets []storageprov.Target `json:"targets"`
 	}{"create", digest, poolCreatePhrase, targets})
-	return h.publish(data)
+	return h.publish(data, "create", digest)
 }
 
-func (h *poolHandoff) publish(data []byte) error {
+func (h *poolHandoff) publish(data []byte, action, digest string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	asked := poolAsked{action, digest, time.Now().UTC()}
 	tmp := filepath.Join(h.dir, "request.json.tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(h.dir, "request.json"))
+	if err := os.Rename(tmp, filepath.Join(h.dir, "request.json")); err != nil {
+		return err
+	}
+	h.asked = asked
+	return nil
 }
 
-// poolReset fills the reset panel and handles the POST. It reports whether
-// the page should be rendered with the given status code.
-func (b *browserUI) poolReset(r *http.Request, v *browserView, view *browserPoolView, devices []storageprov.Device) int {
+// poolReset offers the rebuild of a complete pool and handles the POST. asked
+// says that the request was handed over.
+func (b *browserUI) poolReset(r *http.Request, v *browserView, view *browserPoolView, members []storageprov.Member) (status int, asked bool) {
+	if len(members) != storageprov.PoolSlots {
+		return http.StatusOK, false
+	}
 	h := b.poolSpool
-	if h == nil {
-		return http.StatusOK
+	view.Reset = &browserPoolResetView{Digest: storageprov.ResetDigest(members), Phrase: poolResetPhrase}
+	if r.URL.Path != "/admin/storage/pool/reset" {
+		return http.StatusOK, false
 	}
-	members, err := storageprov.PoolMembers(devices, h.mountRoot)
-	if err != nil || len(members) != storageprov.PoolSlots {
-		return http.StatusOK
+	switch {
+	case r.PostForm.Get("confirm") != poolResetPhrase || r.PostForm.Get("digest") != view.Reset.Digest:
+		view.Reset.Open = true
+		v.Error = "Die Bestätigung stimmt nicht oder der Pool hat sich geändert. Seite neu laden und erneut prüfen."
+		return http.StatusConflict, false
+	case h.writeRequest(view.Reset.Digest) != nil:
+		v.Error = "Anfrage konnte nicht abgelegt werden."
+		return http.StatusServiceUnavailable, false
 	}
-	rv := &browserPoolResetView{Digest: storageprov.ResetDigest(members), Phrase: poolResetPhrase}
-	for _, m := range members {
-		rv.Members = append(rv.Members, browserPoolSlot{Slot: m.Slot, Serial: m.Serial})
-	}
-	for i := range rv.Members {
-		for _, d := range devices {
-			if d.Serial == rv.Members[i].Serial {
-				rv.Members[i].Size = v.size(float64(d.Size))
-			}
-		}
-	}
-	view.Reset = rv
-	status := http.StatusOK
-	if r.URL.Path == "/admin/storage/pool/reset" && r.Method == http.MethodPost {
-		switch {
-		case r.PostForm.Get("confirm") != poolResetPhrase || r.PostForm.Get("digest") != rv.Digest:
-			v.Error = "Die Bestätigung stimmt nicht oder der Pool hat sich geändert. Seite neu laden und erneut prüfen."
-			status = http.StatusConflict
-		case h.writeRequest(rv.Digest) != nil:
-			v.Error = "Anfrage konnte nicht abgelegt werden."
-			status = http.StatusServiceUnavailable
-		default:
-			v.Notice = "Auftrag übergeben. Der Status erscheint hier; Seite neu laden."
-		}
-	}
-	if st, ok := h.readStatus(); ok {
-		rv.Step, rv.BundleRequired = st.Step, st.BundleRequired
-		switch st.State {
-		case "running":
-			rv.Running, rv.State = true, v.Text("Läuft")
-		case "done":
-			rv.Done, rv.State = true, v.Text("Abgeschlossen")
-		default:
-			rv.Failed, rv.State = true, v.Text("Fehlgeschlagen")
-		}
-	}
-	return status
+	return http.StatusOK, true
 }

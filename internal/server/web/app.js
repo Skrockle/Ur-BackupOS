@@ -1,21 +1,22 @@
 // Interactions only; authorization and validation remain in Go.
-document.querySelectorAll('form[data-pending]').forEach(form => {
-  form.addEventListener('submit', event => {
-    if (form.dataset.busy) { event.preventDefault(); return; }
-    form.dataset.busy = 'true';
-    form.setAttribute('aria-busy', 'true');
-    const button = event.submitter;
-    if (button) {
-      // Disabled submitters are omitted by native serialization. Preserve the
-      // one selected command before disabling; the server rejects duplicates.
-      if (button.name) {
-        const command = document.createElement('input');
-        command.type = 'hidden'; command.name = button.name; command.value = button.value;
-        form.append(command);
-      }
-      button.disabled = true; button.setAttribute('aria-label', document.body.dataset.pendingLabel);
+// One listener for the document: a live region brings its own forms.
+document.addEventListener('submit', event => {
+  const form = event.target;
+  if (event.defaultPrevented || !form.matches('form[data-pending]')) return;
+  if (form.dataset.busy) { event.preventDefault(); return; }
+  form.dataset.busy = 'true';
+  form.setAttribute('aria-busy', 'true');
+  const button = event.submitter;
+  if (button) {
+    // Disabled submitters are omitted by native serialization. Preserve the
+    // one selected command before disabling; the server rejects duplicates.
+    if (button.name) {
+      const command = document.createElement('input');
+      command.type = 'hidden'; command.name = button.name; command.value = button.value;
+      form.append(command);
     }
-  });
+    button.disabled = true; button.setAttribute('aria-label', document.body.dataset.pendingLabel);
+  }
 });
 window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 const error = document.querySelector('[data-error]');
@@ -222,3 +223,44 @@ document.querySelectorAll('input[type=file][data-max-bytes]').forEach(input => {
 });
 
 document.querySelectorAll('[data-print]').forEach(button => { button.hidden = false; button.addEventListener('click', () => window.print()); });
+
+// A page with a live view asks for its changing parts and replaces only what
+// differs. The question is read-only and does not keep the session alive. It
+// waits longer the longer nothing happens, and not at all in a hidden tab.
+const liveView = document.body.dataset.liveView;
+if (liveView) {
+  const first = 2000, slow = 30000;
+  let delay = first, timer = 0, asking = false;
+  const plan = () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(ask, delay); };
+  const show = text => {
+    const answer = new DOMParser().parseFromString(text, 'text/html');
+    let changed = false, busy = false;
+    answer.querySelectorAll('[data-live]').forEach(next => {
+      const old = document.querySelector('[data-live="' + next.dataset.live + '"]');
+      busy = busy || next.matches('[data-live-busy]') || !!next.querySelector('[data-live-busy]');
+      if (!old || old.outerHTML === next.outerHTML || old.contains(document.activeElement) && document.activeElement.matches('input,textarea,select')) return;
+      const say = document.querySelector('[data-live-say]');
+      if (next.dataset.liveText && next.dataset.liveText !== old.dataset.liveText) say.textContent = next.dataset.liveText;
+      const open = [...old.querySelectorAll('details')].map(details => details.open);
+      old.replaceWith(document.adoptNode(next));
+      next.querySelectorAll('details').forEach((details, index) => { if (open[index]) details.open = true; });
+      changed = true;
+    });
+    delay = changed || busy ? first : Math.min(delay * 1.5, slow);
+  };
+  const ask = async () => {
+    if (asking) return;
+    asking = true;
+    try {
+      const answer = await fetch('/admin/live?view=' + encodeURIComponent(liveView), { redirect: 'manual', cache: 'no-store' });
+      if (answer.type === 'opaqueredirect' || answer.status >= 400 && answer.status < 500) {
+        document.querySelector('[data-live-ended]').hidden = false;
+        return;
+      }
+      if (answer.ok) show(await answer.text()); else delay = Math.min(delay * 1.5, slow);
+    } catch { delay = Math.min(delay * 1.5, slow); } finally { asking = false; }
+    plan();
+  };
+  document.addEventListener('visibilitychange', () => { delay = first; if (document.hidden) clearTimeout(timer); else ask(); });
+  plan();
+}

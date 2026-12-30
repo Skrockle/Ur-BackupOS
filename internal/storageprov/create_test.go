@@ -128,3 +128,45 @@ func TestCreateStopsAtFirstFailureWithoutStartingTheService(t *testing.T) {
 		}
 	}
 }
+
+func TestProgressNamesEveryStepInOrderAndTheOneThatFailed(t *testing.T) {
+	record := func(steps *[]string) Progress {
+		return func(step string, done, total int) {
+			if step == StepDisks {
+				step = fmt.Sprintf("%s %d/%d", step, done, total)
+			}
+			*steps = append(*steps, step)
+		}
+	}
+	disks := make([]string, 0, PoolSlots+1)
+	for i := range PoolSlots + 1 {
+		disks = append(disks, fmt.Sprintf("disks %d/%d", i, PoolSlots))
+	}
+	var got []string
+	f := newBlankFake("/mnt/pool")
+	req := createRequest(t, f)
+	req.Progress = record(&got)
+	if _, err := Create(context.Background(), f, req); err != nil {
+		t.Fatal(err)
+	}
+	if want := "check," + strings.Join(disks, ",") + ",boot,service"; strings.Join(got, ",") != want {
+		t.Fatal(got)
+	}
+	got = nil
+	f = newPoolFake("/mnt/pool")
+	reset := resetRequest(t, f)
+	reset.Progress = record(&got)
+	if _, err := Reset(context.Background(), f, reset); err != nil {
+		t.Fatal(err)
+	}
+	if want := "check,stop,release," + strings.Join(disks, ",") + ",boot,service"; strings.Join(got, ",") != want {
+		t.Fatal(got)
+	}
+	got = nil
+	f = newBlankFake("/mnt/pool")
+	req = createRequest(t, f)
+	req.Digest, req.Progress = strings.Repeat("a", 64), record(&got)
+	if _, err := Create(context.Background(), f, req); err == nil || strings.Join(got, ",") != "check" {
+		t.Fatal(err, got)
+	}
+}

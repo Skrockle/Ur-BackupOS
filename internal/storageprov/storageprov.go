@@ -161,6 +161,8 @@ type Confirmation struct {
 	OldLUKS   map[string]string `json:"old_luks"` // slot -> uuid
 	MountRoot string            `json:"mount_root"`
 	KeyDir    string            `json:"key_dir"`
+	// Progress is told how many slots are finished; it changes nothing.
+	Progress Progress `json:"-"`
 }
 
 // Apply re-observes, requires the identical plan, and provisions each slot.
@@ -192,6 +194,7 @@ func Apply(ctx context.Context, r Runner, targets []Target, c Confirmation) (Pla
 		bySlot[t.Slot] = t
 	}
 	for i, sp := range plan.Slots {
+		c.Progress.tell(StepDisks, i, len(plan.Slots))
 		// A fresh observation before each destructive step. Only slots not yet
 		// written are compared with the approved plan; finished slots are
 		// legitimately mounted by now.
@@ -211,6 +214,7 @@ func Apply(ctx context.Context, r Runner, targets []Target, c Confirmation) (Pla
 			return plan, fmt.Errorf("slot %s: %w", sp.Slot, err)
 		}
 	}
+	c.Progress.tell(StepDisks, len(plan.Slots), len(plan.Slots))
 	return plan, nil
 }
 

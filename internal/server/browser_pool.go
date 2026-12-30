@@ -38,26 +38,21 @@ func (lsblkRunner) Run(ctx context.Context, stdin []byte, name string, args ...s
 	return out.Bytes(), nil
 }
 
-type browserPoolDisk struct {
-	Serial, Name, Size, Status, StatusKey string
-	Selectable                            bool
-	Checked                               bool
-}
-
 type browserPoolSlot struct {
 	Slot, Serial, Size string
 }
 
+// browserPoolView is one of three things: work on the pool, the pool that
+// exists, or the way to the first one.
 type browserPoolView struct {
-	Disks    []browserPoolDisk
-	Slots    []browserPoolSlot
+	Run    *browserPoolRun
+	Now    *browserPoolNow
+	Reset  *browserPoolResetView
+	Choose *browserPoolChoose
+
+	Slots    []browserPoolSlot // of the plan
 	Digest   string
 	Capacity string
-	OldDisks bool // disks of an earlier pool, while none is open
-	Error    string
-	Detail   string
-	Required int
-	Reset    *browserPoolResetView
 	Create   *browserPoolCreateView
 }
 
@@ -65,33 +60,43 @@ type browserPoolView struct {
 // empty disks. The serials are posted again in slot order; the server plans
 // anew and compares the digest before anything is handed to the helper.
 type browserPoolCreateView struct {
-	Serials       []string
-	Digest        string
-	Phrase        string
-	State         string
-	Running, Done bool
-	Failed        bool
-	Error         string
+	Serials        []string
+	Digest, Phrase string
 }
 
 func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
+	const page = "/admin/storage/pool"
 	if !v.CanStorage {
 		fail(http.StatusForbidden, "Speicher benötigt Administratorrechte.")
 		return
 	}
-	resetting := r.URL.Path == "/admin/storage/pool/reset"
-	creating := r.URL.Path == "/admin/storage/pool/create"
-	planning := r.URL.Path == "/admin/storage/pool/plan" || creating
-	posting := planning || resetting
-	if (!posting && r.Method != http.MethodGet) || (posting && r.Method != http.MethodPost) {
+	posting := r.URL.Path != page
+	if posting != (r.Method == http.MethodPost) {
 		w.Header().Set("Allow", map[bool]string{true: "POST", false: "GET"}[posting])
 		fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
 		return
 	}
 	v.Title = "Speicherpool einrichten"
 	v.Section = "storage"
-	view := &browserPoolView{Required: poolSlots}
+	view := &browserPoolView{}
 	v.Pool = view
+	now := time.Now().UTC()
+	var st poolStatus
+	if b.poolSpool != nil {
+		st, _ = b.poolSpool.look(now)
+	}
+	if st.State == "running" {
+		// The disks change hands right now; nothing else is offered.
+		view.Run = poolRunView(v, st, now)
+		v.Title = view.Run.Title
+		v.LiveView = "pool"
+		status := http.StatusOK
+		if posting {
+			v.Error, status = "Ein Auftrag läuft bereits.", http.StatusConflict
+		}
+		b.render(w, status, v)
+		return
+	}
 	if b.diskObserver == nil {
 		v.Notice = "Datenträger-Erkennung ist auf diesem System nicht eingerichtet."
 		b.render(w, http.StatusOK, v)
@@ -103,41 +108,37 @@ func (b *browserUI) poolPage(w http.ResponseWriter, r *http.Request, v browserVi
 		b.render(w, http.StatusServiceUnavailable, v)
 		return
 	}
-	var chosen []string
-	if planning {
-		chosen = r.PostForm["serial"]
-	}
-	for _, d := range devices {
-		if d.Type != "disk" {
-			continue
+	var members []storageprov.Member
+	if b.poolSpool != nil {
+		if members, err = storageprov.PoolMembers(devices, b.poolSpool.mountRoot); err != nil {
+			v.Error = "Datenträger konnten nicht gelesen werden. Seite erneut öffnen."
+			b.render(w, http.StatusServiceUnavailable, v)
+			return
 		}
-		disk := browserPoolDisk{Serial: d.Serial, Name: d.Name, Size: v.size(float64(d.Size))}
-		switch {
-		case d.Serial == "" || !serialAllowed(d.Serial):
-			disk.StatusKey, disk.Status = "unusable", v.Text("Keine verwendbare Seriennummer")
-		case d.ReadOnly || d.Removable:
-			disk.StatusKey, disk.Status = "unusable", v.Text("Schreibgeschützt oder Wechseldatenträger")
-		case diskInUse(d):
-			disk.StatusKey, disk.Status = "busy", v.Text("In Benutzung (eingehängt oder geöffnet)")
-		case len(d.Children) == 0 && d.FSType == "" && d.PTType == "":
-			disk.StatusKey, disk.Status, disk.Selectable = "free", v.Text("Frei"), true
-		case d.FSType == "crypto_LUKS" && len(d.Children) == 0:
-			disk.StatusKey, disk.Status = "old", v.Text("Enthält verschlüsselte Daten, etwa von einem alten Pool (wird nie überschrieben)")
-			view.OldDisks = true
-		default:
-			disk.StatusKey, disk.Status = "signature", v.Text("Enthält Partitionen oder Dateisystem (wird nie überschrieben)")
+	}
+	if st.State != "" && st.State != "done" && (len(members) < storageprov.PoolSlots || now.Sub(st.At) < 24*time.Hour) {
+		view.Run = poolRunView(v, st, now)
+	}
+	status, asked := http.StatusOK, false
+	if len(members) > 0 {
+		v.Title = "Speicherpool"
+		view.Now = b.poolNow(r.Context(), v, st, members, devices, now)
+		status, asked = b.poolReset(r, &v, view, members)
+	} else {
+		serials := r.PostForm["serial"]
+		view.Choose = poolChoose(v, devices, serials)
+		if posting {
+			b.buildPoolPlan(v, devices, serials, view)
 		}
-		disk.Checked = disk.Selectable && contains(chosen, d.Serial)
-		view.Disks = append(view.Disks, disk)
+		if b.poolSpool != nil {
+			status, asked = b.poolCreate(r, &v, view, serials)
+		}
 	}
-	if planning {
-		b.buildPoolPlan(v, devices, chosen, view)
+	if asked {
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
 	}
-	code := b.poolReset(r, &v, view, devices)
-	if c := b.poolCreate(r, &v, view, devices, chosen, creating); c != http.StatusOK {
-		code = c
-	}
-	b.render(w, code, v)
+	b.render(w, status, v)
 }
 
 func serialAllowed(s string) bool {
@@ -169,7 +170,7 @@ func diskInUse(d storageprov.Device) bool {
 // buildPoolPlan shows exactly what would happen. It changes nothing.
 func (b *browserUI) buildPoolPlan(v browserView, devices []storageprov.Device, serials []string, view *browserPoolView) {
 	if len(serials) != poolSlots {
-		view.Error = "Es müssen genau acht Datenträger gewählt werden (sechs Daten- plus zwei Paritätsanteile, zwei Ausfälle sind verkraftbar)."
+		view.Choose.Error = "Es müssen genau acht Datenträger gewählt werden (sechs Daten- plus zwei Paritätsanteile, zwei Ausfälle sind verkraftbar)."
 		return
 	}
 	targets := make([]storageprov.Target, 0, poolSlots)
@@ -178,13 +179,13 @@ func (b *browserUI) buildPoolPlan(v browserView, devices []storageprov.Device, s
 	}
 	plan, err := storageprov.BuildPlan(devices, targets)
 	if err != nil {
-		view.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
-		view.Detail = strings.TrimSpace(err.Error())
+		view.Choose.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
+		view.Choose.Detail = strings.TrimSpace(err.Error())
 		return
 	}
 	// Building a pool never overwrites an old volume, so there is nothing to plan.
 	if slices.ContainsFunc(plan.Slots, func(sp storageprov.SlotPlan) bool { return sp.Disposition != storageprov.Blank }) {
-		view.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
+		view.Choose.Error = "Der Plan ist nicht möglich: Mindestens ein Datenträger ist belegt, ungeeignet oder nicht eindeutig."
 		return
 	}
 	view.Digest = plan.Digest
