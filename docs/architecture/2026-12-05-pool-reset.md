@@ -13,3 +13,5 @@ Hinweis zur Unit: Der Helfer hängt Datenplatten für das ganze System ein und a
 ## Rettungsbündel automatisch
 
 Mit den zwei optionalen Zusatzargumenten `recipient-file bundle-dir` (Datei mit dem öffentlichen age-Schlüssel, Zielordner) schreibt der Helfer nach erfolgreichem Aufbau ein Rettungsbündel `ubos-pool-bundle-<zeit>.age` (`CreateBundle`) und meldet `bundle_required: false`. Schlägt das Bündel fehl, ist der Pool trotzdem bereit; der Status nennt den Schritt `done-without-bundle`, der Hinweis „Neues Rettungsbündel erforderlich“ bleibt. Ohne die Argumente bleibt es beim Hinweis. Das Bündel liegt auf derselben Maschine wie die Schlüssel und gehört für den Ernstfall auf ein anderes Gerät.
+
+Geändert am 30. Dezember 2026: Zahl der Plätze und Aufteilung folgen der [gespeicherten Aufteilung](2026-12-30-pool-geometry.md); die Zahlen hier gelten für den Achterpool.

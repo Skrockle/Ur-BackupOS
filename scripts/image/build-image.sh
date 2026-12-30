@@ -321,8 +321,8 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 
 # Produkt: Server-Unit aktivieren (startet erst mit eingerichteter Konfiguration).
 # Datenpool: Pool-Pfad-Unit an (die Konsole legt den Pool an, Bestaetigung per
-# Phrase und Plan-Digest), RustFS an (startet erst, wenn alle acht Slots
-# eingehaengt sind). Die Pfad-Units fuer Quellen und Quota starten nur auf eine
+# Phrase und Plan-Digest), RustFS an (startet erst, wenn jede
+# Gruppe des Pools genug Platten hat). Die Pfad-Units fuer Quellen und Quota starten nur auf eine
 # Anfrage des Servers, ebenso Firewall, Name und Zeit, Neustart.
 # Netzwerk: gespeicherte Adresse vor NetworkManager bereitlegen, Aenderungen der
 # Konsole nur auf Anfrage und mit Probezeit.

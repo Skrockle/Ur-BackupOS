@@ -2,11 +2,11 @@
 
 ## Kontext und Status
 
-- 30. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorläufig entschieden**, Speicherlogik umgesetzt. Weboberfläche und Pool-Helfer legen weiterhin nur Achterpools an.
+- 30. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: **vorläufig entschieden**, umgesetzt: Speicherlogik, Pool-Helfer und Poolseite.
 - Auftrag von Justus vom 30. Dezember 2026: Pools ab drei Platten in allen sinnvollen Größen und Schutzstufen, ohne willkürliche Obergrenze. Einbau nach 0.9.1 und vor v1.
 - Problem: Acht Platten, sechs nötige Platten und `EC:2` stehen fest im Programm und in `rustfs.service`.
 - REQ-STOR-001, REQ-STOR-002, REQ-STOR-003; SEC-020.
-- Betroffen: `internal/storageprov`, `urbackupos-storage`, `rustfs.service`, `urbackupos-pool-open.service`, Schlüsselnamen in `internal/configbackup`.
+- Betroffen: `internal/storageprov`, `urbackupos-storage`, `rustfs.service`, `urbackupos-pool-open.service`, `urbackupos-pool.service`, `cmd/urbackupos-pool`, Poolseite und Speicheranzeige in `internal/server`, Schlüsselnamen in `internal/configbackup`.
 
 ## Vorgaben der Speicher-Engine
 
@@ -73,19 +73,27 @@ Vorgabe von Justus (30. Dezember 2026): keine benannten Stufen, sondern das EC-L
 
 ### Schritt in der Weboberfläche
 
-`/admin/storage/pool/layout` zeigt Platten, EC-Level, nutzbaren Speicher und den Plan. Der Schritt liest und plant nur, legt nichts an und ist **noch nicht mit der Poolseite verbunden**. Verlinkt ist er nirgends; wer die Adresse kennt und Speicherrechte hat, kann ihn öffnen.
+Solange es keinen Pool gibt, zeigt die Poolseite Platten, EC-Level, nutzbaren Speicher und den Plan. Die Auswahl liest und plant nur. Unter dem Plan steht das Anlegen mit Bestätigungswort. Ändert sich die Auswahl, verschwinden Plan und Anlegen.
 
-Für die sofortige Anzeige braucht das Skript eine Anfrage an den eigenen Server. Die Content-Security-Policy erlaubt das mit `connect-src 'self'` **nur auf dieser Seite**, alle anderen bleiben gesperrt. Verworfen: die Formel im Browser (zweite Berechnung neben Go) und die Freigabe für alle Seiten. Fremde Ziele bleiben ausgeschlossen, die Antwort ist serverseitig maskiertes HTML, und die Anfrage durchläuft dieselbe Rechte-, Sitzungs- und CSRF-Prüfung wie ein Formular. Jede Anfrage liest die Plattenliste einmal mit `lsblk`.
+Für die sofortige Anzeige fragt das Skript `POST /admin/storage/pool/layout`. Die Adresse liefert nur den Teil mit den Zahlen und ist keine eigene Seite. `connect-src 'self'` gilt seit den [mitlaufenden Seiten](2026-12-30-live-view-pool-progress.md) überall. Verworfen: die Formel im Browser (zweite Berechnung neben Go). Fremde Ziele bleiben ausgeschlossen, die Antwort ist serverseitig maskiertes HTML, und die Anfrage durchläuft dieselbe Rechte-, Sitzungs- und CSRF-Prüfung wie ein Formular. Jede Anfrage liest die Plattenliste einmal mit `lsblk`.
+
+### Anlegen und Neuaufsetzen
+
+- Das Formular schickt Seriennummern, Gruppenbreite und EC-Level. Der Server plant neu und verlangt denselben Prüfwert; er deckt Platten, Plätze, Breite, Parität, Gruppen und Reserve ab. Die Plätze folgen der Reihenfolge der Platten im System, nicht der im Formular.
+- Der Auftrag an den Helfer nennt `layout` und `reserve`. Beim Achterpool mit `EC:2` fehlen beide, der Auftrag bleibt wie bisher. Der Helfer nimmt nur Aufträge, bei denen die Zahl der Plätze zur Aufteilung passt, plant selbst noch einmal und vergleicht den Prüfwert.
+- Neuaufsetzen nennt keine Aufteilung. Der Helfer liest sie aus der Pooldatei, der Prüfwert bindet sie. Lässt sich die öffentliche Platzliste nicht lesen, bietet die Seite kein Neuaufsetzen an.
+- Der Helfer schreibt die Platzliste, **bevor** er das Ergebnis meldet. Sonst zeigte die Seite einen fertigen Pool kurz mit der alten Aufteilung.
+- Zeit: Der Dienst darf 2 h laufen. Die Seite wertet 30 min ohne neue Meldung als Abbruch. Jede Platte bringt eine Meldung, und kein einzelner Befehl darf länger als 20 min dauern.
 
 ### Start und Zustand
 
 - Die Engine startet, wenn **jede** Gruppe genug Platten hat und jeder leere Platz einen [geschützten Platzhalter](2026-12-27-pool-degraded-start.md) trägt. Eine einzige zu kleine Gruppe hält den ganzen Pool an, auch wenn insgesamt genug Platten da sind.
 - `rustfs-run` liest Breite, Parität und Pfade aus `pool.json`. Geerbte Werte dieser Einstellungen werden verworfen, Verzeichnisse auf der Befehlszeile abgelehnt.
-- Für die Anzeige zählt die Gruppe mit der kleinsten Reserve: vollständig, eingeschränkt, keine Reserve, gestoppt. Dazu gibt es die Reserve je Gruppe.
+- Für die Anzeige zählt die Gruppe mit der kleinsten Reserve: vollständig, eingeschränkt, keine Reserve, gestoppt. Bei mehreren Gruppen zeigt die Poolseite je Gruppe die Platten und den freien Platz, danach die Reserveplatten.
 
 ### Kapazität
 
-Nutzbar ist: kleinste Platte des Pools × (Breite − Parität) × Gruppen. Die Engine verteilt Objekte gleichmäßig, deshalb bremst die kleinste Platte auch die anderen Gruppen. Dateisystem und Verwaltungsdaten gehen noch ab.
+Nutzbar ist: kleinste Platte des Pools × (Breite − Parität) × Gruppen. Die Engine verteilt Objekte gleichmäßig, deshalb bremst die kleinste Platte auch die anderen Gruppen. Dateisystem und Verwaltungsdaten gehen noch ab. Der freie Platz folgt ebenso der Platte mit dem wenigsten freien Platz.
 
 ### Grenzen
 
@@ -97,12 +105,9 @@ Nutzbar ist: kleinste Platte des Pools × (Breite − Parität) × Gruppen. Die 
 | Rettungsbündel | 256 MiB, rund 15 Platten | 17 MiB je Platte, fortlaufend geschrieben |
 | Konfigurationssicherung | 256 MiB je Datei, 1 GiB gesamt | Rettungsbündel 5 GiB, 6 GiB gesamt |
 | Wartezeit beim Öffnen | 15 min | 2 h |
-
-Noch **nicht** angepasst; nötig, bevor größere Pools angelegt werden können:
-
-- Pool-Helfer: nimmt nur acht Platten, Auftrag höchstens 4 KiB, höchstens 30 min. `poolSetupLimit` im Server muss dazu passen.
-- Weboberfläche: feste Acht beim Planen, Anlegen, Neuaufsetzen und in der Platzanzeige, `poolDataParts` in der Kapazität, `maxStorageSlots` 25.
-- Anlegen vieler Platten: Zeit mit echten Platten messen und die Grenze von 30 min danach festlegen.
+| Auftrag an den Pool-Helfer | 4 KiB, acht Platten | 128 KiB, Platten nach Aufteilung |
+| Laufzeit des Pool-Helfers | 30 min | 2 h |
+| Plätze in der Speicheranzeige | 25 | 1024 |
 
 ### Schlüsselverfahren neuer Platten
 
@@ -159,6 +164,7 @@ Die Grenze von 256 MiB je Datei wäre mit dem neuen Kopf ab etwa 63 Platten geri
 ## Nachweis und Freigabe
 
 - `internal/storageprov/layout_test.go`: Breiten und EC-Level für 3 bis 1024 Platten, gemischte Größen; Anlegen, Pooldatei, Rettungsbündel, Neuaufsetzen und Start für 3, 4, 8, 12, 17, 24, 60 und 120 Platten mit jedem EC-Level; Ausfälle bis zur Grenze in allen Gruppen, in einer Gruppe und eine Platte darüber; unveränderte Pooldatei des Achterpools; widersprüchliche Aufteilungen; Freigabe an Aufteilung und Reserve gebunden.
+- `internal/server/browser_pool_shape_test.go`: Übergabe an den Helfer für 3, 4, 8, 17, 24 und 120 Platten, andere Breite oder anderes EC-Level mit fremdem Prüfwert abgelehnt, Anzeige, Reserve und Neuaufsetzen für Pools mit 3 und 2 × 12 Platten, Speicheranzeige mit 120 Platten. `cmd/urbackupos-pool/main_test.go`: Aufteilung passt nicht zu den Platten, Neuaufsetzen mit Aufteilung.
 - `internal/server/browser_pool_layout_test.go`: Zahlen je EC-Level, Plan, gemischte Größen, nicht freie Platten, Rechte, 1024 Seriennummern mit je 64 Zeichen. `tools/browser-pool-layout-check.cjs` (Chromium, erfundene Platten): 3, 8, 24 und 120 Platten breit und schmal, Tastatur, Suche, Fehlerfall, Englisch, ohne JavaScript, automatische WCAG-Prüfung.
 - `cmd/urbackupos-storage/main_test.go`: Werte aus der Pooldatei statt geerbter Werte, unbekannte Aufteilung und Verzeichnisse auf der Befehlszeile verweigern den Start.
 - Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: mit dem vorausgewählten EC-Level für 3, 4, 8, 17, 24, 60 und 120 Platten. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
