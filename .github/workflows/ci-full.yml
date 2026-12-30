@@ -67,6 +67,10 @@ jobs:
       - name: Keep the Go build cache small
         if: runner.os == 'Linux'
         run: bash tools/go-cache-limit.sh 10
+      - name: Temporary files on the disk
+        # /tmp on the runner is a small tmpfs: no stable file system identity, too little space.
+        if: runner.os == 'Linux'
+        run: echo TMPDIR=/var/tmp >> "$GITHUB_ENV"
       - name: Unit tests
         run: go test -count=1 ./...
       - name: Namespace availability and fail-closed probe
@@ -105,6 +109,8 @@ jobs:
   quality:
     name: Formatting and fuzz
     runs-on: ubuntu-latest
+    env:
+      TMPDIR: /var/tmp
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

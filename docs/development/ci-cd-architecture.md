@@ -94,7 +94,8 @@ Vor der Umstellung nutzten alle `setup-go`-Schritte `cache: false` — jede Ausf
 5. Schlüssel: `setup-go`-Standard (`<os>-go-<version>-<go.sum-hash>`) plus ausdrücklicher `cache-dependency-path`; Architektur ist konstant amd64.
 6. Nicht vertrauenswürdige Pull Requests: Cache-Einträge sind an den Branch gebunden; das Repository ist privat, Pull Requests stammen aus eigenen Branches, und `persist-credentials: false` bleibt überall gesetzt. Kein Cache-Zugriff aus fremden Forks.
 7. Go-Build-Cache auf dem Runner: `gitea-vm-01` führt Jobs direkt auf seinem System aus, `GOCACHE` bleibt also zwischen den Läufen liegen. Am 30. Dezember 2026 war er 46 GB groß, die Platte voll und jeder Lauf rot. `tools/go-cache-limit.sh` räumt deshalb am Anfang der Läufe auf, sobald er größer als 10 GiB ist. Es löscht nur Einträge, die seit mindestens drei Stunden unbenutzt sind; parallel laufende Jobs (höchstens 90 Minuten) verlieren nichts. `go clean -cache` täte das nicht. Der Freigabe-Workflow verlangt vor dem Bau zusätzlich 15 GiB freien Platz.
-8. Übrige Größenbegrenzung, Aufbewahrung und Bereinigung: der Cache-Umfang wird vom Runner bzw. der Gitea-Instanz verwaltet; Begrenzung und Bereinigung sind server-/runnerseitig konfiguriert und nicht Teil dieses Repositories.
+8. Temporäre Dateien: Die Linux-Tests laufen mit `TMPDIR=/var/tmp`. Auf `gitea-vm-01` schlugen am 30. Dezember 2026 zehn Tests fehl, die auf einem kleinen `tmpfs` genauso fehlschlagen: Es hat keine beständige Dateisystemkennung, und die Konfigurationssicherung verlangt 1 GiB freien Platz.
+9. Übrige Größenbegrenzung, Aufbewahrung und Bereinigung: der Cache-Umfang wird vom Runner bzw. der Gitea-Instanz verwaltet; Begrenzung und Bereinigung sind server-/runnerseitig konfiguriert und nicht Teil dieses Repositories.
 
 ## Laufzeiten
 

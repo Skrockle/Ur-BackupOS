@@ -22,6 +22,8 @@ concurrency:
 
 env:
   GOTOOLCHAIN: local
+  # /tmp on the runner is a small tmpfs: no stable file system identity, too little space.
+  TMPDIR: /var/tmp
 
 jobs:
   fast:
