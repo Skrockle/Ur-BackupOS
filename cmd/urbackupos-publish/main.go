@@ -31,13 +31,16 @@ import (
 	"ur-backupos/internal/updatesource"
 )
 
-const usage = `usage: urbackupos-publish --api URL --repo OWNER/NAME --commit SHA --name VERSION [--parts DIR]
-       urbackupos-publish --source ADDRESS --latest FILE [--dev]
+const usage = `usage: urbackupos-publish --api URL --repo OWNER/NAME --commit SHA --name VERSION [--parts DIR [--add]]
+       urbackupos-publish --source ADDRESS --latest FILE [--dev --cache DIR]
+       urbackupos-publish --api URL --repo OWNER/NAME --next-build VERSION
        urbackupos-publish --api URL --repo OWNER/NAME --prune-dev KEEP
 The token comes from UBOS_PUBLISH_TOKEN. Without --parts it only checks that the
 version is not published yet. --latest fetches the newest published package from
 the release page like an appliance, without a token; without one it writes nothing.
-With --dev that may be a development build. --prune-dev removes all development
+With --dev that may be a development build, which is taken from DIR if it lies
+there. --next-build prints the number of the next build before VERSION. --add
+brings further packages to a development build that is published already. --prune-dev removes all development
 builds but the newest KEEP, with their tags, and touches nothing else.`
 
 var (
@@ -116,19 +119,19 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 	flags := flag.NewFlagSet("publish", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	api, repo := flags.String("api", "", ""), flags.String("repo", "", "")
+	add, next, cache := flags.Bool("add", false, ""), flags.String("next-build", "", ""), flags.String("cache", "", "")
 	source, latest := flags.String("source", "", ""), flags.String("latest", "", "")
 	commit, name, parts := flags.String("commit", "", ""), flags.String("name", "", ""), flags.String("parts", "", "")
 	dev, keep := flags.Bool("dev", false, ""), flags.Int("prune-dev", 0, "")
 	err := flags.Parse(args)
-	if err == nil && flags.NArg() == 0 && *source != "" && *latest != "" && (flags.NFlag() == 2 || flags.NFlag() == 3 && *dev) {
-		channel := sysupdate.Stable
+	if err == nil && flags.NArg() == 0 && *source != "" && *latest != "" && (flags.NFlag() == 2 || flags.NFlag() == 4 && *dev && *cache != "") {
 		if *dev {
-			channel = sysupdate.Dev
+			return fetchBase(ctx, *source, *latest, *cache, out)
 		}
-		return fetchLatest(ctx, *source, *latest, channel, out)
+		return fetchLatest(ctx, *source, *latest, sysupdate.Stable, out)
 	}
-	prune := *keep > 0 && flags.NFlag() == 3
-	if err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !prune && (*keep != 0 || *dev || !shaPattern.MatchString(*commit) || !sysupdate.ValidName(*name)) || token == "" {
+	prune := *keep > 0 && flags.NFlag() == 3 || *keep == 0 && *next != "" && flags.NFlag() == 3
+	if err != nil || flags.NArg() != 0 || !repoPattern.MatchString(*repo) || !prune && (*keep != 0 || *next != "" || *dev || *cache != "" || *add && *parts == "" || !shaPattern.MatchString(*commit) || !sysupdate.ValidName(*name)) || token == "" {
 		return errors.New(usage)
 	}
 	base, err := url.Parse(*api)
@@ -143,8 +146,14 @@ func run(ctx context.Context, args []string, token string, out io.Writer) error 
 		}
 		return nil
 	}}
+	if *next != "" {
+		return p.nextBuild(ctx, *next, out)
+	}
 	if prune {
 		return p.prune(ctx, *keep, out)
+	}
+	if *add {
+		return p.add(ctx, *parts, out)
 	}
 	if err = p.free(ctx); err != nil {
 		return err
@@ -172,8 +181,15 @@ func (p *publisher) free(ctx context.Context) error {
 		return err
 	}
 	for _, r := range list {
-		if r.Tag == p.tag {
+		if r.Tag != p.tag {
+			continue
+		}
+		// What a failed build left behind stands in nobody's way.
+		if !r.Draft || !r.Prerelease || buildName(r.Tag) == "" {
 			return errPublished
+		}
+		if _, err = p.call(ctx, "DELETE", fmt.Sprintf("/releases/%d", r.ID), nil, nil); err != nil {
+			return err
 		}
 	}
 	return p.tagIsOurs(ctx, true)
@@ -212,9 +228,13 @@ func (p *publisher) tagIsOurs(ctx context.Context, missing bool) error {
 	return nil
 }
 
-// allFiles returns the complete package and the small ones beside it.
+// allFiles returns the complete package and the small ones beside it. A
+// development build may come with its small one first.
 func allFiles(dir, name string) (map[string]string, error) {
 	files, err := partFiles(dir, name, "")
+	if errors.Is(err, os.ErrNotExist) && sysupdate.ChannelOf(name) == sysupdate.Dev {
+		files, err = map[string]string{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +249,9 @@ func allFiles(dir, name string) (map[string]string, error) {
 			return nil, err
 		}
 		maps.Copy(files, more)
+	}
+	if len(files) == 0 {
+		return nil, errors.New("there is no package")
 	}
 	return files, nil
 }

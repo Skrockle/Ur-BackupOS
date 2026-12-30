@@ -198,6 +198,34 @@ func TestDevelopmentBuilds(t *testing.T) {
 	if r := g.releases[0]; r.Tag != "appliance-0.9.3-dev.4" || !r.Prerelease || !r.Draft {
 		t.Fatal(r)
 	}
+	// The rest of a failed run is replaced, the published build only added to.
+	g.assets = nil
+	if err = call("--commit", commit, "--name", name, "--parts", dir); err != nil || strings.Join(g.removed, " ") != "5" {
+		t.Fatal(err, g.removed)
+	}
+	g.removed, g.releases = nil, []release{{ID: 5, Tag: "appliance-" + name, Prerelease: true}}
+	if call("--commit", commit, "--name", name, "--parts", dir) == nil || call("--commit", strings.Repeat("cd", 20), "--name", name, "--parts", dir, "--add") == nil {
+		t.Fatal("published twice, or for another commit")
+	}
+	g.assets = nil
+	if err = call("--commit", commit, "--name", name, "--parts", dir, "--add"); err != nil || len(g.assets) != 4 || !strings.HasSuffix(g.assets[3].Name, ".parts.json") {
+		t.Fatal(err, g.assets)
+	}
+	var number strings.Builder
+	next := func(version string) error {
+		number.Reset()
+		return run(t.Context(), []string{"--api", s.URL + "/api", "--repo", "o/r", "--next-build", version}, "secret", &number)
+	}
+	if err = next("0.9.3"); err != nil || number.String() != "5\n" {
+		t.Fatal(number.String(), err)
+	}
+	if err = next("0.9.4"); err != nil || number.String() != "1\n" {
+		t.Fatal(number.String(), err)
+	}
+	g.releases = append(g.releases, release{ID: 6, Tag: "v0.9.3"})
+	if next("0.9.3") == nil || next("0.9.3-dev.1") == nil {
+		t.Fatal("build of a published version")
+	}
 	g.releases = []release{
 		{ID: 1, Tag: "appliance-0.9.3-dev.9", Prerelease: true}, {ID: 2, Tag: "appliance-0.9.3-dev.10", Prerelease: true},
 		{ID: 3, Tag: "appliance-0.9.3-dev.2", Prerelease: true}, {ID: 4, Tag: "appliance-0.9.2-dev.99", Prerelease: true},

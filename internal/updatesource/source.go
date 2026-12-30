@@ -165,11 +165,12 @@ func (c *Client) Latest(ctx context.Context, have, channel string) (Offer, bool,
 		for _, a := range r.Assets {
 			files[a.Name] = true
 		}
-		if files[sysupdate.PartListName(found, "")] {
+		// The complete package of a build may still be on its way.
+		small := have != "" && files[sysupdate.PartListName(found, have)]
+		if small {
+			name, base = found, have
+		} else if files[sysupdate.PartListName(found, "")] {
 			name, base = found, ""
-			if have != "" && files[sysupdate.PartListName(name, have)] {
-				base = have
-			}
 		}
 	}
 	if name == "" {
@@ -185,6 +186,22 @@ func (c *Client) Latest(ctx context.Context, have, channel string) (Offer, bool,
 		return Offer{}, false, ErrAnswer
 	}
 	return Offer{Tag: tag, List: list}, true, nil
+}
+
+// Newest names the highest published version, whatever packages it has.
+func (c *Client) Newest(ctx context.Context) (name string, err error) {
+	for _, previews := range []bool{false, true} {
+		list, err := c.releases(ctx, previews)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range list {
+			if found := named(r.Tag); found != "" && !r.Draft && r.Prerelease == (sysupdate.ChannelOf(found) == sysupdate.Dev) && (name == "" || Newer(found, name)) {
+				name = found
+			}
+		}
+	}
+	return name, nil
 }
 
 type release struct {

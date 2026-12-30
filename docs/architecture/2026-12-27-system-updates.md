@@ -70,6 +70,8 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 
 **Angenommenes Restrisiko:** Wer im Heimnetz mitliest oder die Antwort verändert, kann Updates verschweigen, aber keine fremden einspielen.
 
+Für Dev-Stände gelten eigene Regeln (häufigere Suche, auf Wunsch von selbst einspielen): [Update-Kanäle](2026-12-31-update-channels.md).
+
 ### 6. Kleine Pakete
 
 - Jede Version gibt es vollständig. Dazu kommt ein kleines Paket für genau eine Ausgangsversion: die zuletzt veröffentlichte. Im Labor waren das 163 statt 624 MB.
@@ -89,7 +91,7 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 - Eine Datei je Version: signierte TUF-Metadaten und das Slot-Archiv (tar, gzip) mit einem Manifest je Eintrag: Pfad, Art, Rechte, Besitzer, SELinux-Label, Capabilities, SHA-256.
 - Die Metadaten nennen Version, Quellcommit, Größe und SHA-256 des Archivs, Schema der Zustandsdatenbank, die älteste Version, von der aus das Update erlaubt ist, und die enthaltenen Engines.
 - Eigene Vertrauenswurzel für die Appliance, getrennt vom Entwicklungskanal. Sie liegt im Image; der geprüfte Stand liegt root-eigen unter `/srv/ubos/system/update` und überlebt den Slotwechsel.
-- **Ablauf der Signatur:** Der Entwicklungskanal läuft nach 48 Stunden (`timestamp`) und 7 Tagen ab. Für eine Datei, die jemand Wochen später hochlädt, passt das nicht. Vorschlag: 180 Tage für Pakete. Ältere Versionen als die installierte lehnt der Helfer immer ab, auch bei gültiger Signatur.
+- **Ablauf der Signatur:** Der Entwicklungskanal läuft nach 48 Stunden (`timestamp`) und 7 Tagen ab. Für eine Datei, die jemand Wochen später hochlädt, passt das nicht. Vorschlag: 180 Tage für Pakete. Ältere Versionen als die installierte lehnt der Helfer ab, auch bei gültiger Signatur. Einzige Ausnahme ist der Rückweg von einem Dev-Stand, siehe [Update-Kanäle](2026-12-31-update-channels.md).
 - Größe: Das Archiv entpackt nur in den Slot (4 GiB). Vor dem Schreiben prüft der Helfer Paketgröße, entpackte Größe und freien Platz im Dienstebereich.
 
 ### Slot schreiben

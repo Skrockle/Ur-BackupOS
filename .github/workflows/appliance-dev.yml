@@ -1,0 +1,207 @@
+name: Appliance development build
+
+# Builds, signs and publishes one development build of a branch as a preview.
+# Only by hand or through the API, never for a pull request or a push. It has
+# its own key, which no stable version accepts; the key of the stable channel is
+# not used here. docs/architecture/2026-12-31-update-channels.md
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appliance-dev
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+# The jobs run on one machine under one user. They hand their files over on its
+# disk, bound by their digests, because two transfers through the server took
+# five minutes and protected nothing there.
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      digest: ${{ steps.slot.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Clean up and require free space
+        run: |
+          set -euo pipefail
+          store="$HOME/.cache/ubos-appliance-dev"
+          mkdir -p -m 0700 "$store/kept"
+          rm -rf --one-file-system "$store"/run-*
+          bash tools/go-cache-limit.sh 10
+          bash tools/require-space.sh 15 "$store" "$(docker info --format '{{.DockerRootDir}}')"
+      - name: Number the build
+        id: version
+        env:
+          UBOS_PUBLISH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/publish" ./cmd/urbackupos-publish
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/sysrelease" ./cmd/urbackupos-sysrelease
+          next=$(python3 -I -c 'import json; print(json.load(open("deploy/appliance/release.json"))["name"])')
+          build=$("$RUNNER_TEMP/publish" --api "$API" --repo "$REPO" --next-build "$next")
+          rm -f "$RUNNER_TEMP/release.json"
+          name=$("$RUNNER_TEMP/sysrelease" number --release deploy/appliance/release.json --build "$build" --out "$RUNNER_TEMP/release.json")
+          echo "building $name from $(git rev-parse HEAD)"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Fetch the pinned build inputs once
+        env:
+          INPUTS: ${{ vars.UBOS_BUILD_INPUTS }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ vars.UBOS_BUILD_INPUTS }}
+        # Every build checks the files against the pins in its commit again.
+        run: |
+          set -euo pipefail
+          case "$INPUTS" in ''|*[!A-Za-z0-9._-]*|.*) echo 'UBOS_BUILD_INPUTS names no release'; exit 1;; esac
+          kept="$HOME/.cache/ubos-appliance-dev/inputs-$INPUTS"
+          if [ ! -d "$kept" ]; then
+            rm -rf --one-file-system "$kept.part"
+            bash scripts/image/fetch-inputs.sh "$SOURCE" "$kept.part"
+            mv -T "$kept.part" "$kept"
+          fi
+      - name: Build the slot archive in a container without network
+        env:
+          INPUTS: ${{ vars.UBOS_BUILD_INPUTS }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          store="$HOME/.cache/ubos-appliance-dev"
+          rm -rf "$RUNNER_TEMP/payload"
+          python3 -I scripts/appliance_payload.py build --repo "$PWD" --out "$RUNNER_TEMP/payload" \
+            --restic "$store/inputs-$INPUTS/restic" --rustfs "$store/inputs-$INPUTS/rustfs"
+          mkdir -p "$store/run-$RUN/slot"
+          bash scripts/image/container-build.sh "$store/inputs-$INPUTS" "$RUNNER_TEMP/payload" \
+            "$RUNNER_TEMP/sysrelease" "$store/run-$RUN/slot/full" "$RUNNER_TEMP/release.json"
+      - name: Leave out what the last version already has
+        id: slot
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          store="$HOME/.cache/ubos-appliance-dev"; slot="$store/run-$RUN/slot"
+          "$RUNNER_TEMP/publish" --source "$SOURCE" --latest "$store/run-$RUN/last.ubos" --dev --cache "$store/kept" ||
+            echo '::warning::the last version could not be fetched'
+          if [ -f "$store/run-$RUN/last.ubos" ]; then
+            "$RUNNER_TEMP/sysrelease" delta --root deploy/updates/appliance-root.json --dev-root deploy/updates/appliance-root-dev.json \
+              --package "$store/run-$RUN/last.ubos" --release "$slot/full" --out "$slot/small" || {
+                echo '::warning::no small package for the last version, only the complete one'
+                rm -rf "$slot/small"
+              }
+          fi
+          echo "digest=$(cd "$slot" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Remove the build files
+        if: always()
+        run: rm -rf --one-file-system "$RUNNER_TEMP/payload" "$RUNNER_TEMP/release.json"
+
+  # The only job that sees the key. It runs nothing but the signing tool.
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      digest: ${{ steps.parts.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Build the signing tool and check what was handed over
+        env:
+          RUN: ${{ github.run_id }}
+          DIGEST: ${{ needs.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/sysrelease" ./cmd/urbackupos-sysrelease
+          cd "$HOME/.cache/ubos-appliance-dev/run-$RUN/slot"
+          [ "$(find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" = "$DIGEST" ] || { echo 'the slot changed after the build'; exit 1; }
+      - name: Sign
+        env:
+          UBOS_DEV_KEY: ${{ secrets.UBOS_DEV_KEY }}
+          UBOS_DEV_KEY_PASSWORD: ${{ secrets.UBOS_DEV_KEY_PASSWORD }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          run="$HOME/.cache/ubos-appliance-dev/run-$RUN"
+          for slot in "$run"/slot/*/; do
+            bash scripts/image/sign-release.sh --dev "$RUNNER_TEMP/sysrelease" "$slot" "$run/$(basename "$slot").ubos"
+          done
+      - name: Check like an appliance and split
+        id: parts
+        env:
+          RUN: ${{ github.run_id }}
+          PART_BYTES: ${{ vars.UBOS_PART_BYTES || '90000000' }}
+        run: |
+          set -euo pipefail
+          run="$HOME/.cache/ubos-appliance-dev/run-$RUN"
+          for slot in "$run"/slot/*/; do
+            name=$(basename "$slot")
+            "$RUNNER_TEMP/sysrelease" verify --dev --root deploy/updates/appliance-root-dev.json \
+              --package "$run/$name.ubos" --out "$run/parts-$name" --part-bytes "$PART_BYTES"
+          done
+          cd "$run"
+          echo "digest=$(find parts-* -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: [build, sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Publish, the small package first
+        env:
+          UBOS_PUBLISH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          NAME: ${{ needs.build.outputs.name }}
+          DIGEST: ${{ needs.sign.outputs.digest }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/publish" ./cmd/urbackupos-publish
+          store="$HOME/.cache/ubos-appliance-dev"; run="$store/run-$RUN"
+          [ "$(cd "$run" && find parts-* -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" = "$DIGEST" ] || { echo 'the parts changed after signing'; exit 1; }
+          send() { "$RUNNER_TEMP/publish" --api "$API" --repo "$REPO" --commit "$(git rev-parse HEAD)" --name "$NAME" --parts "$@"; }
+          first=full; [ ! -d "$run/parts-small" ] || first=small
+          send "$run/parts-$first"
+          # From now on this build is what the next small package leaves out.
+          rm -f "$store"/kept/*.ubos
+          mv "$run/full.ubos" "$store/kept/$NAME.ubos"
+          [ "$first" = full ] || send "$run/parts-full" --add
+      - name: Remove old development builds
+        env:
+          UBOS_PUBLISH_TOKEN: ${{ github.token }}
+          API: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+        run: '"$RUNNER_TEMP/publish" --api "$API" --repo "$REPO" --prune-dev 5'
+      - name: Remove the files of this run
+        if: always()
+        env:
+          RUN: ${{ github.run_id }}
+        run: rm -rf --one-file-system "$HOME/.cache/ubos-appliance-dev/run-$RUN"

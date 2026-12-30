@@ -119,7 +119,7 @@ func TestSmallPackageOfAPublishedVersion(t *testing.T) {
 		return call(append([]string{"sign", "--keys", p("dev-keys"), "--release", p(release), "--out", p(out), "--passphrase-file", p("pass")}, more...)...)
 	}
 	devDelta := func(release, out string) error {
-		return call("delta", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos"), "--release", p(release), "--out", p(out))
+		return call("delta", "--root", p("keys/appliance-root.json"), "--dev-root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos"), "--release", p(release), "--out", p(out))
 	}
 	if devSign("0.9.3-dev.1", "wrong") == nil || devSign("0.9.3", "wrong", "--dev") == nil {
 		t.Fatal("signed for the other channel")
@@ -132,6 +132,9 @@ func TestSmallPackageOfAPublishedVersion(t *testing.T) {
 	}
 	if err := call("verify", "--dev", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos")); err != nil {
 		t.Fatal(err)
+	}
+	if delta("0.9.3-dev.2", "dev1.ubos", "untrusted") == nil {
+		t.Fatal("base of the other channel without its root")
 	}
 	if err := devDelta("0.9.3-dev.2", "dev-small"); err != nil {
 		t.Fatal(err)

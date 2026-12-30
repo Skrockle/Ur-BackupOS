@@ -29,7 +29,7 @@ const usage = `usage:
   urbackupos-sysrelease init --out DIR
   urbackupos-sysrelease replace-release-key --keys DIR --out DIR
   urbackupos-sysrelease pack --slot DIR --out DIR
-  urbackupos-sysrelease delta --root FILE --package FILE --release DIR --out DIR
+  urbackupos-sysrelease delta --root FILE [--dev-root FILE] --package FILE --release DIR --out DIR
   urbackupos-sysrelease sign [--dev] --keys DIR --release DIR --out FILE
   urbackupos-sysrelease verify [--dev] --root FILE --package FILE [--out DIR [--part-bytes N]]
   urbackupos-sysrelease number --release FILE --build N --out FILE
@@ -57,10 +57,10 @@ func main() {
 }
 
 type options struct {
-	out, keys, slot, release, passphrase, root, pkg string
-	part                                            int64
-	build                                           int
-	dev                                             bool
+	out, keys, slot, release, passphrase, root, devRoot, pkg string
+	part                                                     int64
+	build                                                    int
+	dev                                                      bool
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -76,6 +76,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&o.release, "release", "", "")
 	flags.StringVar(&o.passphrase, "passphrase-file", "", "")
 	flags.StringVar(&o.root, "root", "", "")
+	flags.StringVar(&o.devRoot, "dev-root", "", "")
 	flags.StringVar(&o.pkg, "package", "", "")
 	flags.Int64Var(&o.part, "part-bytes", sysupdate.PartBytes, "")
 	flags.IntVar(&o.build, "build", 0, "")
@@ -181,7 +182,15 @@ func (o options) delta(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	defer old.Close()
-	p, err := sysupdate.Open(old, root, time.Now())
+	trusted := []sysupdate.Trusted{{Channel: sysupdate.Stable, Root: root}}
+	if o.devRoot != "" {
+		dev, err := os.ReadFile(o.devRoot)
+		if err != nil {
+			return err
+		}
+		trusted = append(trusted, sysupdate.Trusted{Channel: sysupdate.Dev, Root: dev})
+	}
+	p, err := sysupdate.OpenChannel(old, trusted, time.Now())
 	if err != nil {
 		return err
 	}

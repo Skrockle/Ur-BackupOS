@@ -243,6 +243,22 @@ func TestDevelopmentBuilds(t *testing.T) {
 	g.releases = append(g.releases, map[string]any{"tag_name": "v0.9.3-dev.13", "prerelease": true}, map[string]any{"tag_name": "v0.9.3-dev.13"}, map[string]any{"tag_name": "appliance-0.9.9"}, map[string]any{"tag_name": "dev-99-abc", "prerelease": true})
 	latest(sysupdate.Stable, "0.9.2")
 	latest(sysupdate.Dev, "0.9.3-dev.10")
+	// Only its small package is there yet: it counts for the matching system.
+	small := sysupdate.PartListName("0.9.3-dev.14", "0.9.3-dev.10")
+	list, err := sysupdate.Split(strings.NewReader("x"), sysupdate.Release{Name: "0.9.3-dev.14", Version: 20014, Base: &sysupdate.Base{Name: "0.9.3-dev.10"}}, 3, func(string) (io.WriteCloser, error) { return nopCloser{io.Discard}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := list.Encode()
+	g.files["appliance-0.9.3-dev.14/"+small] = string(data)
+	g.releases = append(g.releases, map[string]any{"tag_name": "appliance-0.9.3-dev.14", "prerelease": true, "assets": []map[string]any{{"name": small}}})
+	latest(sysupdate.Dev, "0.9.3-dev.10")
+	if o, ok, err := c.Latest(t.Context(), "0.9.3-dev.10", sysupdate.Dev); err != nil || !ok || o.List.Name != "0.9.3-dev.14" {
+		t.Fatal(o, ok, err)
+	}
+	if name, err := c.Newest(t.Context()); err != nil || name != "0.9.3-dev.14" {
+		t.Fatal(name, err)
+	}
 	g.publish(t, "0.9.3", 30000, "next", false, false)
 	latest(sysupdate.Stable, "0.9.3")
 	latest(sysupdate.Dev, "0.9.3")
