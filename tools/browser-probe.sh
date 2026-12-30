@@ -56,3 +56,15 @@ for catalog_mode in available queued expired; do
   node tools/browser-catalog-check.cjs "$URBACKUPOS_BROWSER_CATALOG_FIXTURE" "$PWD/.build/ui/catalog-$catalog_mode" "$catalog_mode"
   wait "$catalog_pid"
 done
+export URBACKUPOS_BROWSER_LAYOUT_FIXTURE="$fixture_dir/layout.json"
+go test ./internal/server -run '^TestBrowserPoolLayoutLiveFixture$' -count=1 -timeout=3m > .build/browser-layout-fixture.log 2>&1 &
+layout_pid=$!
+trap 'touch "$URBACKUPOS_BROWSER_FIXTURE.stop" "$URBACKUPOS_BROWSER_RESTORE_FIXTURE.stop" "$URBACKUPOS_BROWSER_LAYOUT_FIXTURE.stop"; wait "$fixture_pid"; wait "$restore_pid"; wait "$layout_pid"' EXIT
+for attempt in {1..100}; do
+  test -f "$URBACKUPOS_BROWSER_LAYOUT_FIXTURE" && break
+  kill -0 "$layout_pid" || { cat .build/browser-layout-fixture.log; exit 1; }
+  sleep 0.1
+done
+test -f "$URBACKUPOS_BROWSER_LAYOUT_FIXTURE"
+NODE_EXTRA_CA_CERTS=$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.env.URBACKUPOS_BROWSER_LAYOUT_FIXTURE,"utf8")).ca)')
+node tools/browser-pool-layout-check.cjs "$URBACKUPOS_BROWSER_LAYOUT_FIXTURE" "$PWD/.build/ui/pool-layout"

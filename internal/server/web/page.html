@@ -21,7 +21,7 @@
 {{else if .Factor}}{{template "factor" .}}
 {{else if .Overview}}{{template "overview" .}}
 {{else if .Machines}}{{template "machines" .}}{{else if .Machine}}{{template "machine" .}}
-{{else if .Pool}}{{template "pool" .}}{{else if .Storage}}{{template "storage" .}}
+{{else if .PoolLayout}}{{template "pool-layout" .}}{{else if .Pool}}{{template "pool" .}}{{else if .Storage}}{{template "storage" .}}
 {{else if .System}}{{template "system" .}} {{else if .Network}}{{template "network" .}}{{else if .Update}}{{template "updates" .}}{{else if .Config}}{{template "config" .}}{{else if .Notify}}{{template "notify" .}}{{else if .Diagnostics}}{{template "diagnostics" .}}{{else if .Certificates}}{{template "certificates" .}}{{else if .Services}}{{template "services" .}}{{else if .Power}}{{template "power" .}}{{else if .Host}}{{template "host" .}}{{else if .Journal}}{{template "journal" .}}{{else if .Users}}{{template "users" .}}{{else if .Firewall}}{{template "firewall" .}}{{else if .Agents}}{{template "agents" .}}
 {{else if .Setup}}<section class="panel"><h2>{{$.Text "Zuerst eine Quelle und ein Sicherungsziel registrieren."}}</h2><div class="actions"><a class="button" href="/admin/sources/new">{{$.Text "Quelle registrieren"}}</a><a class="button secondary" href="/admin/targets/new">{{$.Text "Sicherungsziel registrieren"}}</a></div></section>
 {{else if .Restore}}{{template "restore" .}}

@@ -1,0 +1,50 @@
+
+/* Pool layout: many disks, the EC levels beside them, the result always in view */
+.layout .disks{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.layout .disks>label{min-height:48px;padding:5px 10px}
+.disk-size,.plan-groups details{border-top:1px solid var(--color-border)}
+.disk-size[open],.plan-groups details[open]{padding-bottom:20px}
+.disk-size>summary,.plan-groups summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-height:46px;list-style:none;cursor:pointer}
+.disk-size>summary::-webkit-details-marker,.plan-groups summary::-webkit-details-marker{display:none}
+.disk-size>summary::before,.plan-groups summary::before{content:"";flex:none;width:9px;height:9px;background:currentColor;clip-path:polygon(15% 0,85% 50%,15% 100%);forced-color-adjust:none}
+.disk-size[open]>summary::before,.plan-groups details[open]>summary::before{clip-path:polygon(0 15%,100% 15%,50% 85%)}
+.disk-size>button{margin-bottom:8px}
+.layout-search{margin-bottom:18px}
+.levels{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:0 14px}
+.levels>*{grid-column:1/-1}
+.levels>label,.level-head{display:grid;grid-template-columns:subgrid;align-items:center;padding:4px 12px;border-top:1px solid var(--color-border)}
+.levels>label{min-height:46px}
+.levels>label:hover{background:var(--color-surface)}
+.levels>label:has(:checked){background:var(--color-surface);outline:2px solid var(--color-primary);outline-offset:-2px}
+.level-head{border:0;color:var(--color-muted);font-size:13.5px;font-weight:500}
+.level-name,.level-space{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
+.level-name small,.level-space small,.level-loss{color:var(--color-muted);font-size:14px}
+.level-space b{min-width:5.2em}
+.level-space small{min-width:2.8em}
+.level-space meter{flex:0 1 110px;width:auto;margin:0}
+.level-loss{text-align:right}
+.level-warning{color:var(--color-warning);font-size:14px}
+.levels>.level-warning{padding:0 12px 10px 46px}
+#layout-choice .facts{margin-top:18px}
+[data-live][aria-busy=true]{opacity:.6}
+.layout-bar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 20px;margin-top:24px;padding:12px 0;background:var(--color-background);border-top:1px solid var(--color-text)}
+#layout-summary{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 22px}
+#layout-summary b{font-size:20px;font-weight:600;font-stretch:108%}
+#layout-plan{scroll-margin-top:20px}
+#layout-plan:focus{outline:0}
+#layout-plan code{word-break:break-all}
+#layout-summary a{color:inherit}
+html:has(.layout-bar){scroll-padding-bottom:6rem}
+@media(min-width:1080.02px){.layout .pick>section+section{max-height:calc(100vh - 7rem);margin-inline:-6px;padding-inline:6px;overflow:auto}}
+@media(max-width:759.98px){
+html:has(.layout-bar){scroll-padding-bottom:calc(var(--areas-height) + 6rem)}
+.layout-bar{bottom:var(--areas-height);flex-wrap:nowrap}
+.level-head span:last-child{width:5rem;text-align:right}
+.layout .disks{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.levels{gap:0 10px}
+.levels>label,.level-head{padding-inline:8px}
+.level-space meter{display:none}
+.levels>.level-warning{padding-left:38px}
+#layout-summary{gap:0 12px}
+#layout-summary b{font-size:17px}
+}

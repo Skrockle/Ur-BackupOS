@@ -71,6 +71,12 @@ Vorgabe von Justus (30. Dezember 2026): keine benannten Stufen, sondern das EC-L
 - Eine Parität von genau der Hälfte trägt ebenfalls eine Warnung: Zum Schreiben und Starten braucht die Gruppe eine Platte mehr als zum Lesen.
 - Übrige Platten werden Reserve. Bei gemischten Größen sind das die größten, damit jede von ihnen jede Platte des Pools ersetzen kann.
 
+### Schritt in der Weboberfläche
+
+`/admin/storage/pool/layout` zeigt Platten, EC-Level, nutzbaren Speicher und den Plan. Der Schritt liest und plant nur, legt nichts an und ist **noch nicht mit der Poolseite verbunden**. Verlinkt ist er nirgends; wer die Adresse kennt und Speicherrechte hat, kann ihn öffnen.
+
+Für die sofortige Anzeige braucht das Skript eine Anfrage an den eigenen Server. Die Content-Security-Policy erlaubt das mit `connect-src 'self'` **nur auf dieser Seite**, alle anderen bleiben gesperrt. Verworfen: die Formel im Browser (zweite Berechnung neben Go) und die Freigabe für alle Seiten. Fremde Ziele bleiben ausgeschlossen, die Antwort ist serverseitig maskiertes HTML, und die Anfrage durchläuft dieselbe Rechte-, Sitzungs- und CSRF-Prüfung wie ein Formular. Jede Anfrage liest die Plattenliste einmal mit `lsblk`.
+
 ### Start und Zustand
 
 - Die Engine startet, wenn **jede** Gruppe genug Platten hat und jeder leere Platz einen [geschützten Platzhalter](2026-12-27-pool-degraded-start.md) trägt. Eine einzige zu kleine Gruppe hält den ganzen Pool an, auch wenn insgesamt genug Platten da sind.
@@ -95,7 +101,7 @@ Nutzbar ist: kleinste Platte des Pools × (Breite − Parität) × Gruppen. Die 
 Noch **nicht** angepasst; nötig, bevor größere Pools angelegt werden können:
 
 - Pool-Helfer: nimmt nur acht Platten, Auftrag höchstens 4 KiB, höchstens 30 min. `poolSetupLimit` im Server muss dazu passen.
-- Weboberfläche: 32 Seriennummern je Formular (`browser.go`), feste Acht beim Planen, Anlegen, Neuaufsetzen und in der Platzanzeige, `poolDataParts` in der Kapazität, `maxStorageSlots` 25.
+- Weboberfläche: feste Acht beim Planen, Anlegen, Neuaufsetzen und in der Platzanzeige, `poolDataParts` in der Kapazität, `maxStorageSlots` 25.
 - Anlegen vieler Platten: Zeit mit echten Platten messen und die Grenze von 30 min danach festlegen.
 
 ### Schlüsselverfahren neuer Platten
@@ -153,6 +159,7 @@ Die Grenze von 256 MiB je Datei wäre mit dem neuen Kopf ab etwa 63 Platten geri
 ## Nachweis und Freigabe
 
 - `internal/storageprov/layout_test.go`: Breiten und EC-Level für 3 bis 1024 Platten, gemischte Größen; Anlegen, Pooldatei, Rettungsbündel, Neuaufsetzen und Start für 3, 4, 8, 12, 17, 24, 60 und 120 Platten mit jedem EC-Level; Ausfälle bis zur Grenze in allen Gruppen, in einer Gruppe und eine Platte darüber; unveränderte Pooldatei des Achterpools; widersprüchliche Aufteilungen; Freigabe an Aufteilung und Reserve gebunden.
+- `internal/server/browser_pool_layout_test.go`: Zahlen je EC-Level, Plan, gemischte Größen, nicht freie Platten, Rechte, 1024 Seriennummern mit je 64 Zeichen. `tools/browser-pool-layout-check.cjs` (Chromium, erfundene Platten): 3, 8, 24 und 120 Platten breit und schmal, Tastatur, Suche, Fehlerfall, Englisch, ohne JavaScript, automatische WCAG-Prüfung.
 - `cmd/urbackupos-storage/main_test.go`: Werte aus der Pooldatei statt geerbter Werte, unbekannte Aufteilung und Verzeichnisse auf der Befehlszeile verweigern den Start.
 - Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: mit dem vorausgewählten EC-Level für 3, 4, 8, 17, 24, 60 und 120 Platten. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
 - `internal/storageprov/luks_test.go` mit echtem `cryptsetup` an einer Datei: Formatieren, Rotieren, Rettungsbündel, Kopf gelöscht und aus dem Bündel zurückgespielt, danach geöffnet. Ohne `cryptsetup` wird er übersprungen, `UBOS_CRYPTSETUP` nennt sonst das Programm.
