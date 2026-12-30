@@ -1493,5 +1493,7 @@
   "Alle Backups in diesem Pool gehen verloren.": "All backups in this pool will be lost.",
   "Richtet dieselben Datenträger mit neuen Schlüsseln neu ein. Der Speicherdienst wird dafür angehalten.": "Sets up the same disks again with new keys. The storage service is stopped for this.",
   "Verschlüsselt und formatiert die Datenträger dieses Plans und startet den Speicherdienst.": "Encrypts and formats the disks of this plan and starts the storage service.",
-  "Beginn": "Started"
+  "Beginn": "Started",
+  "Keine Antwort von der Appliance": "No answer from the appliance",
+  "Es wird weiter versucht.": "Trying again."
 }
