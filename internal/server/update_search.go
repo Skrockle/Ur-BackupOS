@@ -59,6 +59,8 @@ type searchState struct {
 	Done int                 `json:"done,omitempty"` // complete parts in the download file
 	// Handed is the version that the helper got; it is not fetched twice.
 	Handed int64 `json:"handed,omitempty"`
+	// Paused is the version whose transfer somebody stopped; only a click goes on.
+	Paused int64 `json:"paused,omitempty"`
 	// Whole names the installed version whose files no small package fits.
 	Whole string `json:"whole,omitempty"`
 }
@@ -78,7 +80,9 @@ type updateSearch struct {
 	wake chan bool // true: somebody asked for the download as well
 
 	mu      sync.Mutex // both files
+	asked   string     // like running, but the worker has not begun yet
 	running string     // "", "search" or "download"
+	auto    bool       // the download began without a click on it
 	got     int64      // bytes of the part being fetched
 	stop    context.CancelFunc
 }
@@ -157,7 +161,7 @@ func (s *updateSearch) choose(set searchSettings) error {
 		_ = os.Remove(s.part())
 		_ = os.Remove(filepath.Join(s.dir, searchStateFile))
 		if !set.NoSearch {
-			s.ask(false)
+			s.queue(false)
 		}
 	}
 	return nil
@@ -165,20 +169,89 @@ func (s *updateSearch) choose(set searchSettings) error {
 
 func (s *updateSearch) part() string { return filepath.Join(s.h.dir, searchDownloadFile) }
 
-// ask starts a search now, with download also the fetch that follows.
+// ask starts a search now, with download only the fetch of what was found. It
+// is false if other work is going on; asking twice for the same is no mistake.
 func (s *updateSearch) ask(download bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if at := s.at(); at != "" {
+		return !download || at == "download"
+	}
+	if download {
+		if st := s.state(); st.Paused != 0 {
+			if st.Paused = 0; s.save(st) != nil {
+				return false
+			}
+		}
+	}
+	s.queue(download)
+	return true
+}
+
+// queue wakes the worker; the page shows the work from this moment on.
+func (s *updateSearch) queue(download bool) {
 	select {
 	case s.wake <- download:
-		return true
+		if s.asked = "search"; download {
+			s.asked = "download"
+		}
 	default:
-		return false
 	}
 }
 
-func (s *updateSearch) begin(what string, stop context.CancelFunc) {
+// at names the work that is going on or asked for.
+func (s *updateSearch) at() string {
+	if s.running != "" {
+		return s.running
+	}
+	return s.asked
+}
+
+// pause ends a search or a transfer. What is here already stays, but nothing
+// fetches the rest until somebody asks for it.
+func (s *updateSearch) pause() error {
 	s.mu.Lock()
-	s.running, s.stop, s.got = what, stop, 0
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if st := s.state(); st.List != nil && s.at() == "download" {
+		st.Paused = st.List.Version
+		if err := s.save(st); err != nil {
+			return err
+		}
+	}
+	if s.asked != "" {
+		select {
+		case <-s.wake:
+		default:
+		}
+		s.asked = ""
+	}
+	if s.stop != nil {
+		s.stop()
+	}
+	return nil
+}
+
+// take is false if the work was called off before it began.
+func (s *updateSearch) take(asked bool, stop context.CancelFunc) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if asked {
+		if s.asked == "" {
+			return false
+		}
+		s.running, s.asked, s.auto, s.got = s.asked, "", false, 0
+	}
+	s.stop = stop
+	return true
+}
+
+func (s *updateSearch) begin(what string, auto bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running, s.auto, s.got = what, auto, 0
+	if what == "" {
+		s.stop = nil
+	}
 }
 
 func (s *updateSearch) watch(ctx context.Context, every time.Duration, report func(string)) {
@@ -194,7 +267,13 @@ func (s *updateSearch) watch(ctx context.Context, every time.Duration, report fu
 		case download = <-s.wake:
 			asked = true
 		}
-		err := s.round(ctx, asked, download)
+		work, stop := context.WithCancel(ctx)
+		if !s.take(asked, stop) {
+			stop()
+			continue
+		}
+		err := s.round(work, asked, download)
+		stop()
 		if message := reasonOf(err); message != last {
 			if last = message; message != "" && ctx.Err() == nil {
 				report("update search: " + message)
@@ -205,7 +284,7 @@ func (s *updateSearch) watch(ctx context.Context, every time.Duration, report fu
 
 // round does what is due. Errors end up in the state, for the page.
 func (s *updateSearch) round(ctx context.Context, asked, download bool) error {
-	defer s.begin("", nil)
+	defer s.begin("", false)
 	if s.h.trial() {
 		return nil // the state of this start may be thrown away
 	}
@@ -242,13 +321,13 @@ func (s *updateSearch) round(ctx context.Context, asked, download bool) error {
 		st = s.state()
 		s.mu.Unlock()
 	}
-	if st.List == nil || !s.idle() || s.have() >= st.List.Version {
+	if ctx.Err() != nil || st.List == nil || !s.idle() || s.have() >= st.List.Version {
 		return nil
 	}
-	if !download && (st.Handed >= st.List.Version || set.NoDownload || set.NoSearch && !asked) {
+	if !download && (st.Handed >= st.List.Version || st.Paused == st.List.Version || set.NoDownload || set.NoSearch && !asked) {
 		return nil
 	}
-	return s.download(ctx, set)
+	return s.download(ctx, set, !download)
 }
 
 // settle records how a step ended. A change of the settings meanwhile wins.
@@ -281,15 +360,19 @@ func (s *updateSearch) search(ctx context.Context, set searchSettings) error {
 		have = ""
 	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
+	work := ctx
+	ctx, cancel := context.WithTimeout(work, searchTimeout)
 	defer cancel()
-	s.begin("search", cancel)
+	s.begin("search", false)
 	var offer updatesource.Offer
 	found := false
 	client, err := updatesource.Open(set.Source)
 	if err == nil {
 		defer client.Close()
 		offer, found, err = client.Latest(ctx, have)
+	}
+	if work.Err() != nil {
+		return nil // called off or stopping
 	}
 	return s.settle(set.Source, err, func(st *searchState) *int { return &st.Failed }, func(st *searchState) {
 		st.At = s.now()
@@ -300,6 +383,9 @@ func (s *updateSearch) search(ctx context.Context, set searchSettings) error {
 			return
 		}
 		if st.List == nil || st.Tag != offer.Tag || !sameParts(*st.List, offer.List) {
+			if st.Paused != offer.List.Version {
+				st.Paused = 0
+			}
 			st.Tag, st.List, st.Done, st.Broken, st.Handed = offer.Tag, &offer.List, 0, 0, 0
 			_ = os.Remove(s.part())
 		}
@@ -337,10 +423,8 @@ func reasonOf(err error) string {
 
 // download fetches the missing parts, joins them and hands the package over.
 // Complete parts stay after an interruption.
-func (s *updateSearch) download(ctx context.Context, set searchSettings) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	s.begin("download", cancel)
+func (s *updateSearch) download(ctx context.Context, set searchSettings, auto bool) error {
+	s.begin("download", auto)
 	s.mu.Lock()
 	st := s.state()
 	s.mu.Unlock()
@@ -507,10 +591,13 @@ type searchView struct {
 	Search, Download bool
 	Last, Reason     string
 	Found, Size      string // version that is offered
+	Small            bool   // only the changed files of it
 	Running          string // "", "search" or "download"
+	Auto             bool   // the download began by itself
 	Percent          int
 	Done             string
 	Fetchable        bool
+	Paused, Broken   bool // the download was stopped, or it failed
 	Current          bool // answered, and nothing newer there
 }
 
@@ -522,7 +609,7 @@ func (b *browserUI) searchView(v browserView, st sysupdate.Status) *searchView {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	set, found := s.settings(), s.state()
-	out := &searchView{Address: set.Address, Insecure: set.Insecure, Secure: strings.HasPrefix(set.Address, "https:"), Search: !set.NoSearch, Download: !set.NoDownload, Running: s.running, Reason: searchReason(found.Reason)}
+	out := &searchView{Address: set.Address, Insecure: set.Insecure, Secure: strings.HasPrefix(set.Address, "https:"), Search: !set.NoSearch, Download: !set.NoDownload, Running: s.at(), Auto: s.auto, Reason: searchReason(found.Reason)}
 	if !found.At.IsZero() {
 		out.Last = v.Date(found.At)
 	}
@@ -530,13 +617,14 @@ func (b *browserUI) searchView(v browserView, st sysupdate.Status) *searchView {
 		out.Current = out.Last != "" && out.Reason == ""
 		return out
 	}
-	out.Found, out.Size = found.List.Name, v.size(float64(found.List.Bytes))
-	if s.running == "download" {
+	out.Found, out.Size, out.Small = found.List.Name, v.size(float64(found.List.Bytes)), found.List.Base != ""
+	out.Paused, out.Broken = found.Paused == found.List.Version, found.Broken > 0
+	if out.Running == "download" {
 		out.Percent = int(s.got * 100 / found.List.Bytes)
 		out.Done = v.size(float64(s.got))
 	}
 	// A package that is already here only needs the next step.
-	out.Fetchable = s.running == "" && packageHere(st) < found.List.Version && st.State != sysupdate.Working && st.State != sysupdate.Trying
+	out.Fetchable = out.Running == "" && packageHere(st) < found.List.Version && st.State != sysupdate.Working && st.State != sysupdate.Trying
 	return out
 }
 
@@ -580,9 +668,18 @@ func (b *browserUI) searchPoint(v browserView) (browserOpenPoint, bool) {
 	return browserOpenPoint{State: "attention", Text: v.Text("Neue Version") + " " + name, Href: "/admin/system/updates"}, true
 }
 
-// searchStep serves the three forms about the source.
+// searchStep serves the four forms about the source.
 func (b *browserUI) searchStep(ctx context.Context, c state.VaultCaller, actor, step string, form func(string) string) (int, string) {
 	s := b.search
+	if step == "stop" {
+		if b.store.RequestSystemChange(ctx, c, state.SystemChange{Subject: "update-stop"}) != nil {
+			return 503, systemNotRecorded
+		}
+		if s.pause() != nil {
+			return 503, "Die Einstellungen konnten nicht gespeichert werden."
+		}
+		return 200, ""
+	}
 	if step != "source" {
 		if step == "download" {
 			if !b.searchIdle() {

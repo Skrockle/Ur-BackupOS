@@ -1495,5 +1495,15 @@
   "Verschlüsselt und formatiert die Datenträger dieses Plans und startet den Speicherdienst.": "Encrypts and formats the disks of this plan and starts the storage service.",
   "Beginn": "Started",
   "Keine Antwort von der Appliance": "No answer from the appliance",
-  "Es wird weiter versucht.": "Trying again."
+  "Es wird weiter versucht.": "Trying again.",
+  "Die Appliance startet neu. Danach geht es mit der Anmeldung weiter.": "The appliance restarts. Afterwards you sign in again.",
+  "Paket": "Package",
+  "Enthält nur, was sich seit der installierten Version geändert hat.": "Contains only what has changed since the installed version.",
+  "Kleines Paket": "Small package",
+  "Vollständiges Paket": "Complete package",
+  "Wird von selbst heruntergeladen": "Downloading automatically",
+  "Das Herunterladen ist angehalten.": "The download is paused.",
+  "Weiter herunterladen": "Continue the download",
+  "Erneut versuchen": "Try again",
+  "Update: Suche oder Herunterladen abgebrochen": "Update: search or download stopped"
 }

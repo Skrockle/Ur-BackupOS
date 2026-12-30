@@ -129,6 +129,7 @@ func newSearchLab(t *testing.T) *searchLab {
 		t.Fatal(err)
 	}
 	<-s.wake
+	s.asked = ""
 	return l
 }
 
@@ -329,7 +330,7 @@ func TestSearchThroughTheConsole(t *testing.T) {
 	if _, body := call("GET", at); !strings.Contains(body, srv.URL) || strings.Contains(body, "Do not check the certificate") {
 		t.Fatal(body)
 	}
-	if code, _ := call("POST", at+"/search"); code != 303 && code != 409 {
+	if code, _ := call("POST", at+"/search"); code != 303 {
 		t.Fatal(code)
 	}
 	waitFor(t, "the package", func() bool {
@@ -428,4 +429,59 @@ func syntheticSearch(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
+}
+
+// A click shows at once, a second one starts nothing, and what was stopped
+// goes on only after another click.
+func TestSearchIsVisibleFromTheClickAndCanBeStopped(t *testing.T) {
+	l := newSearchLab(t)
+	l.page.publish(t, "1.0.2", 2, "0123456789abcdefghijklm")
+	at := func() string { l.mu.Lock(); defer l.mu.Unlock(); return l.at() }
+	if !l.ask(false) || at() != "search" || !l.ask(false) || l.ask(true) || len(l.wake) != 1 {
+		t.Fatal("click not visible or doubled", at())
+	}
+	if err := l.pause(); err != nil || at() != "" || len(l.wake) != 0 || l.take(true, func() {}) {
+		t.Fatal("called off before it began", at())
+	}
+
+	// The transfer waits at the helper's door, so it can be stopped there.
+	started := make(chan struct{}, 1)
+	hold := true
+	l.h.free = func(string) (uint64, error) {
+		if hold {
+			started <- struct{}{}
+			for at() != "" && l.state().Paused == 0 {
+				time.Sleep(time.Millisecond)
+			}
+		}
+		return 1 << 40, nil
+	}
+	ctx, end := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); l.watch(ctx, 5*time.Millisecond, func(m string) { t.Error(m) }) }()
+	defer func() { end(); <-done }()
+	l.ask(false)
+	<-started
+	l.mu.Lock()
+	auto := l.auto
+	l.mu.Unlock()
+	if at() != "download" || !auto || !l.ask(false) || !l.ask(true) || len(l.wake) != 0 {
+		t.Fatal("transfer after the search", at(), auto)
+	}
+	if err := l.pause(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the stop", func() bool { return at() == "" })
+	time.Sleep(50 * time.Millisecond) // several rounds
+	if st := l.state(); st.Paused != 2 || st.Handed != 0 || st.Reason != "" || l.asked != 0 {
+		t.Fatal("went on by itself", st)
+	}
+	hold = false
+	if !l.ask(true) {
+		t.Fatal("cannot go on")
+	}
+	waitFor(t, "the package", func() bool { return l.state().Handed == 2 })
+	if st := l.state(); st.Paused != 0 {
+		t.Fatal(st)
+	}
 }

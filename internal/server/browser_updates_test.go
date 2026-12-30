@@ -197,7 +197,7 @@ func TestUpdateThroughTheConsole(t *testing.T) {
 	if code, _ := call("POST", "/start"); code != 409 {
 		t.Fatal("start before prepare", code)
 	}
-	if code, _ := call("POST", "/prepare"); code != 200 || l.request().Action != sysupdate.ActionPrepare {
+	if code, _ := call("POST", "/prepare"); code != 303 || l.request().Action != sysupdate.ActionPrepare {
 		t.Fatal("prepare", code)
 	}
 	l.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", l.boot)
@@ -208,7 +208,10 @@ func TestUpdateThroughTheConsole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, body := call("POST", "/start"); code != 200 || !strings.Contains(body, "Wait for running jobs") || !strings.Contains(body, claim.ID) || !store.IntakeHeld() {
+	if code, _ := call("POST", "/start"); code != 303 {
+		t.Fatal(code)
+	}
+	if code, body := call("GET", ""); code != 200 || !strings.Contains(body, "Wait for running jobs") || !strings.Contains(body, claim.ID) || !store.IntakeHeld() {
 		t.Fatal(code, body)
 	}
 	if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/system/power/start", url.Values{"csrf": {admin.csrf}, "id": {"restart"}}); code != 409 {
@@ -220,7 +223,7 @@ func TestUpdateThroughTheConsole(t *testing.T) {
 	if code, _ := call("POST", "/cancel"); code != 200 || store.IntakeHeld() || l.request().Action != "" {
 		t.Fatal("cancel", code)
 	}
-	if code, _ := call("POST", "/start"); code != 200 {
+	if code, _ := call("POST", "/start"); code != 303 {
 		t.Fatal(code)
 	}
 	if err := store.Resolve(ctx, claim, time.Now().UTC(), state.Outcome{JobID: claim.ID, ExecutionID: claim.ExecutionID, Status: state.Committed, Reference: strings.Repeat("a", 64), Quiescent: true}); err != nil {
@@ -298,7 +301,7 @@ func TestUpdateStartAsksForTheSecondFactor(t *testing.T) {
 		}
 	}
 	good := totpCode(t, secret, time.Now())
-	if code, body := chef.do("POST", "/admin/system/updates/start", url.Values{"code": {good}}); code != 200 {
+	if code, body := chef.do("POST", "/admin/system/updates/start", url.Values{"code": {good}}); code != 303 {
 		t.Fatal(code, body)
 	}
 	if code, _ := chef.do("POST", "/admin/system/updates/start", url.Values{"code": {good}}); code != 401 {

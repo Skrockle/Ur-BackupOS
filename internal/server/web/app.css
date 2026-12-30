@@ -480,3 +480,6 @@ main{padding-top:22px}
 .login .field-hint+label{margin-top:16px}
 .login .actions button[type=submit]{margin-top:0}
 .account a{display:inline-flex;align-items:center;min-height:44px}
+[data-live]:empty{display:none}
+.transfer{margin-top:var(--space-lg)}
+.transfer meter{width:min(100%,46rem);margin-block:8px}

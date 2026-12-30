@@ -18,6 +18,10 @@
 - **Nach einem Stromausfall** berichtigt der Helfer beim Start einen stehengebliebenen Stand, damit die Seite nicht ewig wartet.
 - **Aufräumen:** Nach Erfolg oder Rückfall löscht der Helfer das Paket.
 
+- **Sichtbar ab dem Klick (Ergänzung 31. Dezember):** „Die Suche läuft“ steht schon in der Antwort auf „Jetzt suchen“; ein zweiter Klick startet nichts Zweites. Die Seite hält sich [selbst aktuell](2026-12-30-live-view-pool-progress.md): Suche, gefundene Version mit Größe und Art des Pakets oder „Keine neuere Version“, Laden mit Prozent und Menge, Prüfen, Vorbereiten, Neustart. Startet das Laden ohne Klick, steht das dabei.
+- **Abbrechen:** beendet Suche oder Laden. Fertige Teile bleiben liegen. Das angehaltene Laden beginnt für diese Version erst nach „Weiter herunterladen“ wieder; eine neuere Version hebt das auf. Das Abbrechen steht im Auditbuch.
+- **Nach dem Neustart** versucht die Seite weiter, die Appliance zu erreichen, und führt dann zur Anmeldung.
+
 Nicht vorhanden, weil Funktion oder Daten fehlen: verfügbare Version aus dem Netz, Umfang und Änderungsliste, Kanal, automatisches oder zeitgesteuertes Einspielen, „Vorherige Version“ auf Knopfdruck.
 
 ## Verpflichtende Sicherheitsbewertung
@@ -36,4 +40,5 @@ Nicht vorhanden, weil Funktion oder Daten fehlen: verfügbare Version aus dem Ne
 - Servertests: Reihenfolge der Schritte, fehlender und falscher Formularschutz, falsch aufgebautes und zu großes Hochladen, Warten auf einen laufenden Auftrag, Abbruch, Ablehnung durch den Helfer, zweiter Faktor falsch und doppelt, Sperren während der Probe.
 - qemu mit dem Image aus diesem Stand, Testschlüsseln und Bedienung nur über die Oberfläche: Eine fremde und eine beschädigte Datei werden abgelehnt. Das echte Paket (578 MiB) ist nach 8 Sekunden hochgeladen und nach 3 Sekunden geprüft, der andere Slot nach 54 Sekunden geschrieben. Vom Start bis zum bestätigten Update vergehen 74 Sekunden. Eine Änderung während der Probe wird abgelehnt.
 - Browserprobe: 360 bis 1440 px, vier Farben, hell und dunkel, WCAG A/AA ohne Befund.
+- 31. Dezember: Browserprobe `tools/browser-update-check.cjs` mit künstlicher Quelle und künstlichem Helfer von der Suche bis zur Anmeldung nach dem Neustart, ohne Neuladen; begonnene Eingaben bleiben stehen. Der Lauf in qemu folgt am Ende des Stapels.
 - Nicht geprüft: Hochladen über ein langsames Netz, Agenten während der Probe, echte Hardware.
