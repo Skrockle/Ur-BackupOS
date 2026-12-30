@@ -234,6 +234,20 @@ func devicePath(devices []Device, serial string) string {
 	return ""
 }
 
+// Every slot key is 64 random bytes. A slow, memory-hard derivation (Argon2)
+// protects guessable passphrases and gains nothing here, but costs seconds per
+// disk. slotPBKDF is the minimum cryptsetup accepts.
+var slotPBKDF = []string{"--pbkdf", "pbkdf2", "--pbkdf-force-iterations", "1000"}
+
+// luksFormatArgs makes the containers of new disks. The key area shrinks from
+// 16 to 4 MiB, which still holds more key slots than rotation and
+// re-encryption need and makes the rescue bundle a quarter of its size. The
+// data keep starting at 16 MiB (in sectors of 512 bytes).
+func luksFormatArgs(dev string) []string {
+	args := append([]string{"luksFormat", "--type", "luks2", "--batch-mode"}, slotPBKDF...)
+	return append(args, "--luks2-keyslots-size", "4m", "--offset", "32768", "--key-file", "-", dev)
+}
+
 func provision(ctx context.Context, r Runner, sp SlotPlan, dev string, c Confirmation) error {
 	if dev == "/dev/" || !strings.HasPrefix(dev, "/dev/") {
 		return errors.New("disk disappeared")
@@ -273,7 +287,7 @@ func provision(ctx context.Context, r Runner, sp SlotPlan, dev string, c Confirm
 		args  []string
 		name  string
 	}{
-		{keyHex, []string{"luksFormat", "--type", "luks2", "--batch-mode", "--key-file", "-", dev}, "cryptsetup"},
+		{keyHex, luksFormatArgs(dev), "cryptsetup"},
 		{keyHex, []string{"open", "--key-file", "-", dev, mapper}, "cryptsetup"},
 		{nil, []string{"-f", "-L", "ubos-" + sp.Slot, "/dev/mapper/" + mapper}, "mkfs.xfs"},
 		{nil, []string{"-p", mount}, "mkdir"},

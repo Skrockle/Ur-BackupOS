@@ -40,11 +40,14 @@ const (
 	PackageFile  = "backup.age"
 	SnapshotName = "state"
 
-	manifestName  = "manifest.json"
-	maxManifest   = 4 << 20
-	maxFiles      = 20000
-	maxFile       = 256 << 20
-	maxTotal      = 1 << 30
+	manifestName = "manifest.json"
+	maxManifest  = 4 << 20
+	maxFiles     = 20000
+	maxFile      = 256 << 20
+	// The rescue bundle grows by about 4 MiB per disk, 16 MiB for a disk set
+	// up before December 2026. The limits fit the largest pool.
+	maxBundle     = 5 << 30
+	maxTotal      = maxBundle + 1<<30
 	launcherStart = "urbackupos-source-exec-"
 )
 
@@ -147,6 +150,13 @@ func Allowed(name string) bool {
 	return false
 }
 
+func sizeLimit(name string) int64 {
+	if strings.HasPrefix(name, "rescue/ubos-") {
+		return maxBundle
+	}
+	return maxFile
+}
+
 // Create writes the file. root is /srv/ubos, snapshot the directory with the
 // finished copy of the state database.
 func Create(w io.Writer, recipient, root, snapshot string, info Info) (Manifest, error) {
@@ -221,7 +231,7 @@ func addFile(tw *tar.Writer, r *os.Root, source, name string) (File, error) {
 	if err != nil {
 		return File{}, errors.New("missing")
 	}
-	if !before.Mode().IsRegular() || before.Size() > maxFile {
+	if !before.Mode().IsRegular() || before.Size() > sizeLimit(name) {
 		return File{}, errors.New("no usable file")
 	}
 	f, err := r.Open(source)
@@ -353,7 +363,7 @@ func (m Manifest) check() error {
 	have := map[string]bool{}
 	keys, bundles := 0, 0
 	for _, f := range m.Files {
-		if !Allowed(f.Path) || have[f.Path] || f.Size < 0 || f.Size > maxFile || f.Mode&^0o777 != 0 || !digestName.MatchString(f.SHA256) {
+		if !Allowed(f.Path) || have[f.Path] || f.Size < 0 || f.Size > sizeLimit(f.Path) || f.Mode&^0o777 != 0 || !digestName.MatchString(f.SHA256) {
 			return errContent
 		}
 		have[f.Path] = true
@@ -439,7 +449,7 @@ func Extract(source io.Reader, identity, dest string) (m Manifest, err error) {
 			}
 			continue
 		}
-		if total += h.Size; !Allowed(h.Name) || got[h.Name].Path != "" || h.Size > maxFile || total > maxTotal {
+		if total += h.Size; !Allowed(h.Name) || got[h.Name].Path != "" || h.Size > sizeLimit(h.Name) || total > maxTotal {
 			return m, errContent
 		}
 		f, e := extractFile(r, tr, h)

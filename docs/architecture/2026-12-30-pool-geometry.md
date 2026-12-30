@@ -83,16 +83,39 @@ Nutzbar ist: kleinste Platte des Pools × (Breite − Parität) × Gruppen. Die 
 | Platten je Pool im Programm | 8 (Plan 32, Pooldatei 64) | 1024, nur als Schutz vor übergroßen Eingaben |
 | Pooldatei und Platzliste | 16 KiB | 512 KiB |
 | Rettungsbündel | 256 MiB, rund 15 Platten | 17 MiB je Platte, fortlaufend geschrieben |
+| Konfigurationssicherung | 256 MiB je Datei, 1 GiB gesamt | Rettungsbündel 5 GiB, 6 GiB gesamt |
 | Wartezeit beim Öffnen | 15 min | 2 h |
 
 Noch **nicht** angepasst; nötig, bevor größere Pools angelegt werden können:
 
 - Pool-Helfer: nimmt nur acht Platten, Auftrag höchstens 4 KiB, höchstens 30 min. `poolSetupLimit` im Server muss dazu passen.
 - Weboberfläche: 32 Seriennummern je Formular (`browser.go`), feste Acht beim Planen, Anlegen, Neuaufsetzen und in der Platzanzeige, `poolDataParts` in der Kapazität, `maxStorageSlots` 25.
-- Konfigurationssicherung: höchstens 256 MiB je Datei und 1 GiB gesamt. Ein Rettungsbündel ab 16 Platten passt nicht hinein, **die Konfigurationssicherung würde scheitern**.
-- Entsperren: Jede Platte kostet etwa sechs Sekunden Argon2, nacheinander. Das sind hochgerechnet 6 Minuten bei 60 und 12 Minuten bei 120 Platten, beim Anlegen deutlich mehr.
+- Anlegen vieler Platten: Zeit mit echten Platten messen und die Grenze von 30 min danach festlegen.
 
-Offener Vorschlag für die letzten beiden Punkte, nur für neu angelegte Pools: Die Schlüssel sind 64 zufällige Bytes, Argon2 bringt bei ihnen keinen Schutzgewinn. `luksFormat` mit PBKDF2 und kleinem Schlüsselbereich (`--luks2-keyslots-size`) würde Entsperrzeit und Bündelgröße stark senken. Das ändert das Plattenformat und ist deshalb nicht Teil dieser Änderung.
+### Schlüsselverfahren neuer Platten
+
+Technisch von Claude entschieden, **von Justus noch nicht freigegeben**. Gilt für jede neu formatierte Platte: beim Anlegen, Neuaufsetzen und Ersetzen. Bestehende Platten bleiben unverändert.
+
+Jeder Schlüssel besteht aus 64 Bytes aus `crypto/rand`. Ein langsames Verfahren wie Argon2 schützt erratbare Passwörter; bei 512 zufälligen Bits bringt es nichts. Neu ist deshalb PBKDF2 mit fest 1000 Durchläufen, dem Mindestwert von `cryptsetup`, und ein Schlüsselbereich von 4 statt 16 MiB. Verschlüsselung der Daten und Datenbeginn bei 16 MiB bleiben gleich.
+
+Gemessen auf dieser VM an Loop-Dateien (cryptsetup 2.8.6 mit Bibliothek 2.8.1):
+
+| | Vorher | Neu |
+| --- | --- | --- |
+| Formatieren | 5,9 bis 8,3 s | 0,08 s |
+| Öffnen | 1,9 bis 2,2 s | 0,05 s |
+| Kopf je Platte im Rettungsbündel | 16 MiB | 4,03 MiB |
+| 120 Platten, hochgerechnet: Öffnen | rund 4 min (im Labor mit Appliance und 2 vCPU bis 12 min) | 6 s, dazu das Einhängen |
+| 120 Platten, hochgerechnet: Rettungsbündel | 1,9 GiB | 484 MiB |
+
+- 1 MiB lässt nur vier und 2 MiB acht Schlüsselplätze, beides mit Warnung von `cryptsetup`. Mit 4 MiB gibt es keine Warnung und mehr als acht Plätze.
+- Die Rotation erkennt am benutzten Schlüsselplatz, welches Verfahren die Platte hat, und bleibt dabei. Lässt es sich nicht feststellen, ändert sie nichts.
+- Neuverschlüsselung im laufenden Betrieb (`cryptsetup reencrypt`) lief mit 4 MiB durch, die Daten waren danach gleich und das Verfahren blieb PBKDF2.
+- Wird später ein Passwort als weiterer Schlüssel eingeführt, muss dieser Platz Argon2 verwenden.
+
+### Konfigurationssicherung
+
+Die Grenze von 256 MiB je Datei wäre mit dem neuen Kopf ab etwa 63 Platten gerissen, mit dem alten ab 16. Für das Rettungsbündel gilt jetzt eine eigene Grenze von 5 GiB, insgesamt 6 GiB. Das reicht für 1024 Platten. Beim Hochladen begrenzt weiterhin der freie Platz. Kopien in den Pool enthalten das Bündel nicht. Eine ältere Version lehnt größere Dateien ab.
 
 ### Spätere Erweiterung
 
@@ -110,7 +133,7 @@ Offener Vorschlag für die letzten beiden Punkte, nur für neu angelegte Pools: 
 1. Schutzgüter: Backupdaten, Schlüssel der Platten, Systemplatte, Verfügbarkeit des Speichers.
 2. Vertrauensgrenzen: unverändert. Nur root schreibt die Pooldatei. Der Serverbenutzer kann eine Aufteilung vorschlagen, der Helfer prüft sie und die Freigabe selbst.
 3. Angreifer und Fehler: Veränderte Pooldatei (nur root) → Widerspruch blockiert. Geändert, aber in sich stimmig: Eine andere Breite lehnt RustFS anhand der Kennungen auf den Platten ab. Eine andere Parität fiele nicht auf und gälte für neue Objekte. Vertauschte Reihenfolge der Plätze ist ausgeschlossen, weil sie aus den Namen folgt.
-4. Rechte und Secrets: keine neuen. Die Platzliste nennt zusätzlich Aufteilung und Seriennummern der Reserveplatten.
+4. Rechte und Secrets: keine neuen. Das schnelle Schlüsselverfahren stützt sich allein auf die Zufälligkeit der 64 Bytes; wer einen Plattenkopf hat, müsste 512 Bits raten. Die Platzliste nennt zusätzlich Aufteilung und Seriennummern der Reserveplatten.
 5. Datenerhalt: Der Startpfad formatiert, schließt und löscht nichts. Anlegen überschreibt nie alte Daten. Reserveplatten werden nicht beschrieben.
 6. Wiederherstellung: Das Rettungsbündel nennt die Aufteilung und liefert die Pooldatei zurück. Damit ist ein Teil der offenen Lücke aus der [Pooldatei](2026-12-20-pool-file-ab.md) geschlossen; das Zurückspielen bleibt Handarbeit.
 7. Gegenmaßnahmen und Alternativen: siehe Optionen.
@@ -126,4 +149,6 @@ Offener Vorschlag für die letzten beiden Punkte, nur für neu angelegte Pools: 
 - `internal/storageprov/layout_test.go`: Vorschläge für 3 bis 1024 Platten; Anlegen, Pooldatei, Rettungsbündel, Neuaufsetzen und Start für 3, 4, 8, 12, 17, 24, 60 und 120 Platten in jeder Stufe; Ausfälle bis zur Grenze in allen Gruppen, in einer Gruppe und eine Platte darüber; unveränderte Pooldatei des Achterpools; widersprüchliche Aufteilungen; Freigabe an Aufteilung und Reserve gebunden.
 - `cmd/urbackupos-storage/main_test.go`: Werte aus der Pooldatei statt geerbter Werte, unbekannte Aufteilung und Verzeichnisse auf der Befehlszeile verweigern den Start.
 - Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: Stufe „Ausgewogen“ mit 3, 8, 17, 24, 60 und 120 Platten sowie „Mehr Schutz“ mit 4. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
+- `internal/storageprov/luks_test.go` mit echtem `cryptsetup` an einer Datei: Formatieren, Rotieren, Rettungsbündel, Kopf gelöscht und aus dem Bündel zurückgespielt, danach geöffnet. Ohne `cryptsetup` wird er übersprungen, `UBOS_CRYPTSETUP` nennt sonst das Programm.
+- `internal/configbackup`: Sichern und Zurücklesen mit einem Rettungsbündel von 485 MiB (120 Platten), rund 4 s.
 - Offen: echte Platten oder qemu mit anderen Größen, Start als Dienst mit den geänderten Units, Heilung nach Plattentausch bei mehreren Gruppen, gemessene Zeiten bei vielen Platten, RustFS 1.1.0 aus dem eigenen Bau.
