@@ -63,11 +63,10 @@ func TestInterruptedAgentBackupIsReleasedForANewAttempt(t *testing.T) {
 // interruptFixture is a computer that received its key and uses its repository.
 func interruptFixture(t *testing.T) (agentGrantFixture, restgateway.Binding) {
 	t.Helper()
-	f := newAgentGrantFixture(t, true)
-	f.service.mu.Lock()
-	f.service.presence, f.service.interrupts = planPresence, true
-	f.service.mu.Unlock()
-	f.service.present("agent")
+	f := newAgentGrantFixture(t, true, func(s *agentDispatchService) {
+		s.presence, s.interrupts = planPresence, true // as for the plans of the appliance
+		s.present("agent")
+	})
 	b := restgateway.Binding{SourceID: "source", RepositoryID: "repo"}
 	if _, ok := f.service.admit("agent", b, f.offer.ExecutionID); ok {
 		t.Fatal("repository open before the key was released")
