@@ -121,6 +121,13 @@ async function main() {
     await look('expert', [1440, 768, 360]);
     await card.getByRole('link', { name: 'Rechner öffnen' }).click();
     await page.waitForURL('**/admin/sources/detail?id=laptop');
+    // Signed out, and nothing typed: the choices without a preset count for
+    // nothing, and the page leads to the sign-in.
+    await page.goto(fixture.url + '/admin/agents/setup');
+    assert(await page.locator('main select').evaluateAll(all => all.some(one => ![...one.options].some(option => option.defaultSelected))), 'no choice without a preset');
+    await context.clearCookies();
+    await page.waitForURL('**/admin/login', { timeout: 45000 });
+    problems.splice(0, problems.length, ...problems.filter(text => !/status of 401/.test(text)));
     assert.deepEqual(problems, [], 'browser console');
     console.log('connect: one page, command, expiry, computer followed without reload, connected; three widths, eight colour sets');
   } finally {

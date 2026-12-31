@@ -250,14 +250,15 @@ document.querySelectorAll('[data-print]').forEach(button => { button.hidden = fa
 // a hidden tab. What somebody types, selects or has opened stays as it is.
 const liveView = document.body.dataset.liveView;
 if (liveView && document.querySelector('[data-live]:not(h1)')) {
-  const first = 2000, slow = 30000;
+  // Without a limit a question hangs for minutes when the power went away.
+  const first = 2000, slow = 30000, limit = 10000;
   // The answer to a form: a reload shows the page and sends nothing again.
   if (location.pathname + location.search !== liveView) history.replaceState(null, '', liveView);
   const say = document.querySelector('[data-live-say]'), away = document.querySelector('[data-live-away]'), ended = document.querySelector('[data-live-ended]');
   let delay = first, timer = 0, asking = false, missed = 0;
   const plan = () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(ask, delay); };
   const fields = 'input:not([type=hidden]),textarea,select';
-  const changed = field => field.type === 'file' ? field.files.length > 0 : field.type === 'checkbox' || field.type === 'radio' ? field.checked !== field.defaultChecked : field.tagName === 'SELECT' ? [...field.options].some(option => option.selected !== option.defaultSelected) : field.value !== field.defaultValue;
+  const changed = field => field.type === 'file' ? field.files.length > 0 : field.type === 'checkbox' || field.type === 'radio' ? field.checked !== field.defaultChecked : field.tagName === 'SELECT' ? field.selectedIndex !== Math.max(0, [...field.options].findIndex(option => option.defaultSelected)) : field.value !== field.defaultValue;
   const inUse = part => {
     const selection = document.getSelection();
     return !!part.querySelector('[data-busy]') || part.contains(document.activeElement) && document.activeElement.matches(fields) || [...part.querySelectorAll(fields)].some(changed) || !!selection && !selection.isCollapsed && selection.containsNode(part, true);
@@ -299,7 +300,7 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
     if (asking) return;
     asking = true;
     try {
-      const answer = await fetch(liveView, { headers: { 'X-Ubos-Live': '1' }, redirect: 'manual', cache: 'no-store' });
+      const answer = await fetch(liveView, { headers: { 'X-Ubos-Live': '1' }, redirect: 'manual', cache: 'no-store', signal: AbortSignal.timeout(limit) });
       if (answer.type === 'opaqueredirect' || answer.status === 401) {
         // Signed out by time, or after a restart: the page leads to the
         // sign-in and back. What somebody typed stays until they leave.
