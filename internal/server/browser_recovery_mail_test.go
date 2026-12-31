@@ -44,6 +44,7 @@ func TestForgottenPasswordByMail(t *testing.T) {
 		return m[1] + m[2]
 	}
 	// Each step may use the code of a different half minute.
+	awaitPeriod()
 	step := time.Now().Add(-30 * time.Second)
 	app := func() string {
 		step = step.Add(30 * time.Second)

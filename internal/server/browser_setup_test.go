@@ -206,7 +206,7 @@ func TestSecondFactorIsRemovedOnlyWithItsCode(t *testing.T) {
 		}
 		return err == nil
 	})
-	chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}})
+	chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {earlierCode(t, secret)}})
 	if code, body := chef.do("GET", "/admin/overview", nil); code != 200 || strings.Contains(body, "Kein zweiter Faktor") {
 		t.Fatal(code)
 	}

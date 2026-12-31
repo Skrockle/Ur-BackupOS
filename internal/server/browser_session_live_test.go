@@ -29,7 +29,7 @@ func TestBrowserLoginLiveFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	write := func() {
-		data, err := json.Marshal(map[string]any{"url": origin, "ca": ca, "certificates": f.Certificates, "code": totpCode(t, secret, time.Now().Add(-30*time.Second)), "later": totpCode(t, secret, time.Now().Add(30*time.Second))})
+		data, err := json.Marshal(map[string]any{"url": origin, "ca": ca, "certificates": f.Certificates, "code": earlierCode(t, secret), "later": totpCode(t, secret, time.Now().Add(30*time.Second))})
 		if err != nil {
 			t.Fatal(err)
 		}

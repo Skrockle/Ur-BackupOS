@@ -330,7 +330,7 @@ func TestChannelFormsNeedTheCode(t *testing.T) {
 		}
 		return err == nil
 	})
-	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}}); code != 303 {
+	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {earlierCode(t, secret)}}); code != 303 {
 		t.Fatal("login", code)
 	}
 	if _, page := chef.do("GET", "/admin/system/updates", nil); strings.Count(page, `id="channel-code"`) != 1 || strings.Count(page, `id="auto-code"`) != 1 {

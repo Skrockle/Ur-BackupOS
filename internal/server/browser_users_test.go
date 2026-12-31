@@ -121,7 +121,7 @@ func TestUsersAreManagedWithASecondFactor(t *testing.T) {
 		}
 		return err == nil
 	})
-	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}}); code != 303 {
+	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {earlierCode(t, secret)}}); code != 303 {
 		t.Fatal("login", code)
 	}
 	code, body := chef.do("GET", "/admin/users", nil)
@@ -186,7 +186,7 @@ func TestOwnPasswordIsOpenToEveryAccount(t *testing.T) {
 		}
 		return err == nil
 	})
-	chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}})
+	chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {earlierCode(t, secret)}})
 	form := url.Values{"old": {"ein eigenes passwort"}, "password": {"ein neues passwort"}, "password2": {"etwas anderes hier"}, "code": {totpCode(t, secret, time.Now())}}
 	if code, _ := chef.do("POST", "/admin/users/password", form); code != 422 {
 		t.Fatal("different repetition", code)

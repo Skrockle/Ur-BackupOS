@@ -288,7 +288,7 @@ func TestUpdateStartAsksForTheSecondFactor(t *testing.T) {
 		}
 		return err == nil
 	})
-	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}}); code != 303 {
+	if code, _ := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {earlierCode(t, secret)}}); code != 303 {
 		t.Fatal("login", code)
 	}
 	l.answer(sysupdate.ActionPrepare, sysupdate.Prepared, "", l.boot)

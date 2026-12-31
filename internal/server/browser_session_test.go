@@ -55,7 +55,7 @@ func TestLoginAsksForTheCodeOnlyAfterThePassword(t *testing.T) {
 	want(other, "GET", loginCodePath, nil, 303, loginPath)
 	want(other, "POST", loginCodePath, url.Values{"code": {totpCode(t, secret, time.Now())}}, 303, loginPath)
 	want(chef, "POST", loginCodePath, url.Values{"code": {"000000"}}, 401, "Code abgelehnt")
-	code := totpCode(t, secret, time.Now().Add(-30*time.Second))
+	code := earlierCode(t, secret)
 	want(chef, "POST", loginCodePath, url.Values{"code": {code}}, 303, "/admin/jobs?page=2")
 	want(chef, "GET", "/admin/jobs", nil, 200, "Aufträge")
 	// The step is used up, even with another right code.
@@ -122,7 +122,7 @@ func TestSessionLimitIsChangedByAdministratorsAndHoldsAtOnce(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if code, body := chef.do("POST", loginPath, url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {totpCode(t, secret, time.Now().Add(-30*time.Second))}}); code != 303 {
+	if code, body := chef.do("POST", loginPath, url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {earlierCode(t, secret)}}); code != 303 {
 		t.Fatal(code, body)
 	}
 	if code, body := chef.do("GET", "/admin/users", nil); code != 200 || !strings.Contains(body, `<option value="30" selected>`) {

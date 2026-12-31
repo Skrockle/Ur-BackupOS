@@ -200,6 +200,21 @@ func totpCode(t *testing.T, secret string, at time.Time) string {
 	return code
 }
 
+// earlierCode is the code of the period before this one, so that the current
+// one stays free for a later step. It ends with this period: on a loaded
+// machine a sign-in begun in its last seconds would come too late.
+func earlierCode(t *testing.T, secret string) string {
+	t.Helper()
+	awaitPeriod()
+	return totpCode(t, secret, time.Now().Add(-30*time.Second))
+}
+
+func awaitPeriod() {
+	if left := time.Until(time.Now().Truncate(30 * time.Second).Add(30 * time.Second)); left < 10*time.Second {
+		time.Sleep(left)
+	}
+}
+
 func TestConsoleAccountsConfigurationIsStrict(t *testing.T) {
 	cfg, _, _, _ := fixture(t)
 	for _, c := range []func(*Config){
