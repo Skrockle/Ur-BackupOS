@@ -157,6 +157,13 @@ sed -i '/^pool /d' "$root/etc/chrony.conf"
 echo 'sourcedir /etc/chrony.d' >> "$root/etc/chrony.conf"
 mkdir -p "$root/etc/chrony.d"
 echo 'pool 2.rocky.pool.ntp.org iburst' > "$root/etc/chrony.d/ubos.sources"
+# Ein haengendes Geraet startet selbst neu. Antwortet systemd 60 s nicht, setzt der
+# Hardware-Watchdog zurueck, falls es einen gibt. Blockiert eine Aufgabe im Kernel
+# 5 Minuten, bricht er ab und startet nach panic=10 neu.
+mkdir -p "$root/etc/systemd/system.conf.d" "$root/etc/sysctl.d"
+printf '[Manager]\nRuntimeWatchdogSec=60\n' > "$root/etc/systemd/system.conf.d/00-ubos.conf"
+printf 'kernel.hung_task_timeout_secs = 300\nkernel.hung_task_check_interval_secs = 60\nkernel.hung_task_panic = 1\n' \
+  > "$root/etc/sysctl.d/90-ubos-hang.conf"
 
 # Skripte, die wir mit --noscripts uebersprungen haben, nur soweit noetig nachziehen.
 # Diese Kennung gilt nur fuer den Bau; am Ende ist die Datei wieder leer.
