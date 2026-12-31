@@ -117,7 +117,7 @@ async function main() {
     await accessibility(page, 'German dark updates');
     const upload = page.getByRole('button', { name: 'Hochladen und prüfen', exact: true });
     await upload.click();
-    await expect(page.getByRole('alert')).toHaveText('Bitte zuerst eine Datei auswählen.');
+    await expect(page.locator('#update-package-error')).toHaveText('Bitte zuerst eine Datei auswählen.');
     await expect(page.getByLabel('Datei', { exact: true })).toBeFocused();
     await accessibility(page, 'updates without a file');
     await page.screenshot({ path: path.join(output, 'updates-desktop.png'), fullPage: true });
@@ -140,7 +140,7 @@ async function main() {
     await expect(page.getByRole('heading', { name: 'Rechner freigeben' })).toHaveCount(0);
     const back = page.locator('section', { has: page.locator('#config-back') });
     await back.getByRole('button', { name: 'Hochladen und prüfen' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Bitte zuerst eine Datei auswählen.');
+    await expect(page.locator('#config-back-file-error')).toHaveText('Bitte zuerst eine Datei auswählen.');
     await back.getByLabel('Schlüssel vom Papier').fill('AGE-SECRET-KEY-1TEST');
     await back.getByLabel('Datei', { exact: true }).setInputFiles({ name: 'konfiguration.age', mimeType: 'application/octet-stream', buffer: Buffer.alloc(3 << 20, 7) });
     await back.getByRole('button', { name: 'Hochladen und prüfen' }).click();
