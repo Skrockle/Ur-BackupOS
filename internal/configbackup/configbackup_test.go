@@ -49,6 +49,7 @@ func appliance(t *testing.T) (root, snapshot string, kept map[string]string) {
 		"server/vault-key/identity.txt":                              "vault",
 		"server/update-source/settings.json":                         `{"format":1}`,
 		"server/notify/settings.json":                                `{"format":1}`,
+		"server/session/settings.json":                               `{"format":1}`,
 		"server/web-tls-20261227/server.pem":                         "cert",
 		"server/plans/pc-1/plan/plan.json":                           `{"launcher_sha256":"` + sum(launcher) + `"}`,
 		"server/plans/pc-1/plan/.complete":                           "x",

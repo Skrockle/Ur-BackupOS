@@ -29,6 +29,7 @@ Ablauf bis zum 27. Dezember:
 - Konfiguration: `console_accounts: true` verlangt `web_listen` und `managed_identities` und schließt `test_password_login` aus.
 - Erste Anmeldung: Passwort ohne Code öffnet eine Sitzung, die nur `/admin/factor` und Abmelden erreicht. Die Seite zeigt den Schlüssel als Text (die CSP erlaubt keine Bilder). Bestätigt wird mit einem gültigen Code und einem neuen Passwort (zweimal, 12–256 Zeichen, nicht gleich dem bisherigen); beides wird in einem Schritt gespeichert. Das Startpasswort aus Ersteinrichtung oder `console-account-reset` öffnet die Konsole danach nicht mehr (Ergänzung 20.12.2026, Laborbefund: es blieb vorher gültig). Danach endet die Sitzung; es gilt nur das neue Passwort mit Code.
 - Jede Anfrage liest das Sitzungs-Credential und prüft es frisch mit `AuthenticateIdentity` (Widerruf, Gültigkeit, genau ein aktives Credential). Ein widerrufenes Konto verliert den Zugang mit der nächsten Anfrage.
+- Seit 31. Dezember: Passwort und Code in zwei Schritten, Dauer einstellbar, siehe [Anmeldung und Abmelden](2026-12-31-login-steps-and-idle.md).
 - Sitzungen, CSRF, 30 Minuten Laufzeit und 5 Minuten Leerlauf kommen aus dem gemeinsamen `access.Sessions`; neu ist nur die Bindung an eine Verbindung ohne Zertifikat auf dem konfigurierten Host.
 
 ## Verpflichtende Sicherheitsbewertung

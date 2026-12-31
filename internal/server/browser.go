@@ -52,6 +52,8 @@ type browserUI struct {
 	ledgerUse              func(context.Context, time.Time) ([]state.LedgerUse, error) // tests only
 	firewall               *firewallHandoff
 	poolSpool              *poolHandoff
+	logins                 loginSteps    // right passwords that lack their code
+	limit                  *sessionLimit // when the console signs out by itself
 	quota                  *quotaHandoff
 	network                *networkHandoff
 	power                  *powerHandoff
@@ -121,7 +123,12 @@ type browserView struct {
 	First                                                                  *browserSetupView
 	Forgot                                                                 *browserForgotView
 	ForgotOffer                                                            bool // the way by mail exists
+	LoginCode, LoginEnded                                                  bool // the second step; the session ended by itself
+	LoginNext                                                              string
 	Pool                                                                   *browserPoolView
+	Activities                                                             *browserActivities
+	Activity                                                               int // what runs, for the head of the page
+	ActivityKnown                                                          bool
 	Live                                                                   bool   // asked by the open page itself, see browser_live.go
 	LiveView                                                               string // where the page asks for its current state
 	Agents                                                                 *browserAgentsView
@@ -474,6 +481,11 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if !v.Live {
 		v.FindMachines = b.findMachines(r.Context(), v)
+	}
+	b.countActivities(r.Context(), &v)
+	if r.URL.Path == activityPath {
+		b.activityPage(w, r, v, fail)
+		return
 	}
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, c, v, fail)

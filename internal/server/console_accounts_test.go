@@ -61,8 +61,17 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 		body, _ := io.ReadAll(res.Body)
 		return res.StatusCode, res.Header.Get("Location"), string(body)
 	}
-	post := func(path string, form url.Values) (int, string, string) {
+	var post func(path string, form url.Values) (int, string, string)
+	post = func(path string, form url.Values) (int, string, string) {
 		t.Helper()
+		if path == "/admin/login" {
+			status, loc, body := post(loginPath+"#", url.Values{"username": form["username"], "password": form["password"]})
+			if loc != loginCodePath || form.Get("code") == "" {
+				return status, loc, body
+			}
+			return post(loginCodePath, url.Values{"code": form["code"]})
+		}
+		path = strings.TrimSuffix(path, "#")
 		r, _ := http.NewRequest("POST", origin+path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", origin)
@@ -87,7 +96,7 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 	if status, loc, _ := get("/admin/overview"); status != 303 || loc != "/admin/login" {
 		t.Fatal("console open without session", status, loc)
 	}
-	if status, _, body := get("/admin/login"); status != 200 || !strings.Contains(body, `name="code"`) {
+	if status, _, body := get("/admin/login"); status != 200 || strings.Contains(body, `name="code"`) || !strings.Contains(body, `name="password"`) {
 		t.Fatal("account login form", status)
 	}
 	if status, _, _ := post("/admin/login", url.Values{"username": {"console-admin"}, "password": {"wrong password!"}, "code": {""}}); status != 401 {
@@ -118,7 +127,7 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 	if status, _ := own(csrf(), "correct horse battery", "correct horse battery"); status != 422 {
 		t.Fatal("start password kept", status)
 	}
-	if status, loc := own(csrf(), "a fresh console passphrase", "a fresh console passphrase"); status != 303 || loc != "/admin/factor" {
+	if status, loc := own(csrf(), "a fresh console passphrase", "a fresh console passphrase"); status != 303 || loc != "/admin/overview" {
 		t.Fatal("own password", status, loc)
 	}
 	// The factor is an offer: the console is open.
@@ -152,14 +161,17 @@ func TestConsoleAccountLoginNeedsFactorAndFreshIdentity(t *testing.T) {
 		t.Fatal("password-only session survived enrollment", status, loc)
 	}
 	if status, _, _ := post("/admin/login", login); status != 401 {
-		t.Fatal("login without code after enrollment", status)
-	}
-	// The enrollment step is used; the next step is accepted within skew.
-	login.Set("code", totpCode(t, secret, time.Now().Add(30*time.Second)))
-	if status, _, _ := post("/admin/login", login); status != 401 {
 		t.Fatal("start password still opens the console", status)
 	}
 	login.Set("password", "a fresh console passphrase")
+	if status, loc, _ := post("/admin/login", login); status != 303 || loc != loginCodePath {
+		t.Fatal("right password does not ask for the code", status, loc)
+	}
+	if status, loc, _ := get("/admin/overview"); status != 303 || loc != "/admin/login" {
+		t.Fatal("password alone opened the console", status, loc)
+	}
+	// The enrollment step is used; the next step is accepted within skew.
+	login.Set("code", totpCode(t, secret, time.Now().Add(30*time.Second)))
 	if status, loc, _ := post("/admin/login", login); status != 303 || loc != "/admin/overview" {
 		t.Fatal("login with password and code", status, loc)
 	}
@@ -235,7 +247,7 @@ func TestConsoleAccountLoginNeedsOwnOrigin(t *testing.T) {
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS13}}
 	t.Cleanup(tr.CloseIdleConnections)
 	client := &http.Client{Transport: tr, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	form := url.Values{"username": {"console-admin"}, "password": {"correct horse battery"}, "code": {""}}.Encode()
+	form := url.Values{"username": {"console-admin"}, "password": {"correct horse battery"}}.Encode()
 	for _, origin := range []string{"", "https://evil.example", "null"} {
 		r, _ := http.NewRequest("POST", "https://"+web+"/admin/login", strings.NewReader(form))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")

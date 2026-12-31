@@ -32,12 +32,13 @@ func (v browserView) Nav() []browserNavArea {
 		pages               []page
 	}{
 		{"overview", v.Text("Übersicht"), v.Section, []page{
-			{"overview", true, v.Text("Übersicht"), "/admin/overview"}}},
+			{"overview", true, v.Text("Übersicht"), "/admin/overview"},
+			{"activity", true, v.Text("Vorgänge"), activityPath},
+			{"jobs", true, v.Text("Aufträge"), "/admin/jobs"}}},
 		{"machines", v.Text("Rechner"), v.Section, []page{
 			{"sources", true, v.Text("Rechner"), "/admin/sources"},
 			{"plans", true, v.Text("Backuppläne"), "/admin/plans"},
 			{"pools", v.CanManage, v.Text("Jobpools"), "/admin/pools"},
-			{"jobs", true, v.Text("Aufträge"), "/admin/jobs"},
 			{"agents", v.CanConnect, v.Text("Agent anbinden"), "/admin/agents/connect"}}},
 		{"storage", v.Text("Speicher"), storage, []page{
 			{"storage", v.CanStorage, v.Text("Speicher"), "/admin/storage"},

@@ -71,6 +71,7 @@ var poolSteps = []poolStepText{
 	{storageprov.StepBoot, "Pool für den Neustart eintragen", "Der Pool ließ sich nicht dauerhaft eintragen."},
 	{storageprov.StepService, "Speicher starten", "Die Platten sind eingerichtet, aber der Speicher ist nicht gestartet."},
 	{storageprov.StepBundle, "Rettungsbündel schreiben", "Der Pool ist bereit, aber das Rettungsbündel fehlt."},
+	{storageprov.StepReady, "Auf den Speicher warten", "Der Pool ist eingerichtet, aber der Speicher antwortet nicht."},
 }
 
 func poolRunView(v browserView, st poolStatus, now time.Time) *browserPoolRun {

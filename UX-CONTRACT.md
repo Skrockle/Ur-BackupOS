@@ -123,7 +123,7 @@ Die optionale Form-FactsLabel-Disclosure zeigt Punkt-/Katalogdetails auf ausdrü
 
 ## Update workflow contract
 
-Quelle: [Seite „Updates“](docs/architecture/2026-12-27-update-page.md). Nur Administratoren. Datei hochladen → Prüfung → Vorbereiten → Jetzt starten mit neuem Code der App. Jeder Schritt ist nur möglich, wenn der letzte Stand des Helfers ihn erlaubt; sonst 409. Ohne Datei oder bei zu großer Datei bleibt das Formular stehen, die Meldung steht am Feld und das Feld bekommt den Fokus. Nach dem Hochladen folgt ein 303, damit Neuladen nichts erneut schickt. Aktualisieren geschieht von Hand. Während der Probe einer neuen Version steht auf jeder Seite ein Hinweis, Änderungen werden mit 409 abgelehnt. Ein Rückfall oder eine Ablehnung nennt den Grund in einem Satz.
+Quelle: [Seite „Updates“](docs/architecture/2026-12-27-update-page.md). Nur Administratoren. Datei hochladen → Prüfung → Vorbereiten → Jetzt starten mit neuem Code der App. Jeder Schritt ist nur möglich, wenn der letzte Stand des Helfers ihn erlaubt; sonst 409. Ohne Datei oder bei zu großer Datei bleibt das Formular stehen, die Meldung steht am Feld und das Feld bekommt den Fokus. Nach dem Hochladen folgt ein 303, damit Neuladen nichts erneut schickt. Die Seite hält sich selbst aktuell; ohne JavaScript bleibt „Aktualisieren“. Während der Probe einer neuen Version steht auf jeder Seite ein Hinweis, Änderungen werden mit 409 abgelehnt. Ein Rückfall oder eine Ablehnung nennt den Grund in einem Satz.
 
 ## Configuration backup contract
 
@@ -134,6 +134,14 @@ Zurückspielen nach [eigener Entscheidung](docs/architecture/2026-12-27-config-r
 ## Notification contract
 
 Quelle: [Benachrichtigungen](docs/architecture/2026-12-27-notifications.md). Nur Administratoren. Passwort und Webhook-Adresse erscheinen nach dem Speichern nie wieder. Ein leeres Passwortfeld behält das gespeicherte, solange Server, Port und Benutzer gleich bleiben. Nach einem Fehler bleiben die übrigen Eingaben stehen. „Testnachricht gesendet“ bedeutet: Die Gegenseite hat die Nachricht angenommen. Kommt etwas nicht an, nennt die Seite die Ursache, und die Übersicht führt einen offenen Punkt.
+
+## Anmelden und Abmelden
+
+Quelle: [Anmeldung und Abmelden](docs/architecture/2026-12-31-login-steps-and-idle.md). Erst Benutzername und Passwort, der Code nur bei Konten mit zweitem Faktor auf eigener Seite. Vor dem Code keine Navigation und keine Rechte. Automatisches Abmelden stellt der Administrator unter Benutzer ein. Danach nennt die Anmeldung das Ende der Sitzung und führt zur vorherigen Seite zurück.
+
+## Vorgänge
+
+Quelle: [Vorgänge](docs/architecture/2026-12-31-activity-page.md). Jede Rolle sieht nur, was sie auch auf der Seite des Vorgangs sieht; das gilt auch für die Zahl in der Kopfleiste. Jeder Eintrag führt zu dieser Seite. Kein geschätzter Fortschritt. Ist der Zustand nicht lesbar, fehlt die Zahl.
 
 ## Services contract
 

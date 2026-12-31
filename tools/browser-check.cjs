@@ -76,7 +76,8 @@ async function main() {
 
     const areas = page.getByRole('navigation', { name: 'Hauptnavigation', exact: true });
     await expect(areas.getByRole('link')).toHaveText(['Übersicht', 'Rechner', 'Speicher', /^Wiederherstellen/, 'System']);
-    await expect(areas.getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(areas.getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByRole('navigation', { name: 'Seiten im Bereich Übersicht' }).getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page');
     await areas.getByRole('link', { name: 'System', exact: true }).click();
     await expect(areas.getByRole('link', { name: 'System', exact: true })).toHaveAttribute('aria-current', 'true');
     await expect(page.getByRole('navigation', { name: 'Seiten im Bereich System' }).getByRole('link', { name: 'Systemleistung', exact: true })).toHaveAttribute('aria-current', 'page');
@@ -433,7 +434,7 @@ async function main() {
     await page.screenshot({ path: path.join(output, 'workspace-overview-de.png'), fullPage: true });
     checks.push('German/English shared routes and validation; dark/light/system preference persistence; narrow English and contrast');
 
-    await areas.getByRole('link', { name: 'Rechner', exact: true }).click();
+    await areas.getByRole('link', { name: 'Übersicht', exact: true }).click();
     await page.getByRole('link', { name: 'Aufträge', exact: true }).click();
     await page.locator('#q').fill('alpha');
     await page.getByRole('button', { name: 'Suchen', exact: true }).click();

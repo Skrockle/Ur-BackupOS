@@ -10,6 +10,7 @@ const (
 	StepBoot    = "boot"
 	StepService = "service"
 	StepBundle  = "bundle"
+	StepReady   = "ready"
 )
 
 // Progress is called when a step begins; done and total count disks and are

@@ -30,6 +30,8 @@ type CreateRequest struct {
 	BundleOut string `json:"bundle_out,omitempty"`
 	// Progress as in ResetRequest.
 	Progress Progress `json:"-"`
+	// Ready as in ResetRequest.
+	Ready func(context.Context) error `json:"-"`
 }
 
 // PoolPlan is what building a pool would do. Digest covers the disks, the
@@ -154,6 +156,12 @@ func Create(ctx context.Context, r Runner, req CreateRequest) (ResetResult, erro
 			return res, fmt.Errorf("pool is ready but the rescue bundle failed: %w", err)
 		}
 		res.BundleRequired = false
+	}
+	if req.Ready != nil {
+		req.Progress.tell(StepReady, 0, 0)
+		if err := req.Ready(ctx); err != nil {
+			return res, err
+		}
 	}
 	return res, nil
 }

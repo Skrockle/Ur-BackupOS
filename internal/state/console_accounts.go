@@ -31,6 +31,9 @@ import (
 
 var ErrConsoleLogin = errors.New("console login rejected")
 
+// ErrConsoleCodeNeeded: the password is right, the second factor is missing.
+var ErrConsoleCodeNeeded = errors.New("console login needs the second factor")
+
 // ErrConsoleCode: the code does not belong to the new second factor.
 var ErrConsoleCode = errors.New("console code rejected")
 
@@ -220,7 +223,44 @@ func matchTOTP(secret, code string, now time.Time) (uint64, bool) {
 // attempts count per account and lock it for five minutes after five
 // failures; a used code step is never accepted again. Unknown accounts cost
 // the same password work and reveal nothing.
+//
+// Without a code an account that has a second factor gets
+// ErrConsoleCodeNeeded and only the Credential to continue with
+// ConsoleLoginCode: nothing is open yet, and the failures stay counted.
 func (s *Store) ConsoleLogin(ctx context.Context, id, password, code string, now time.Time) (ConsoleSession, error) {
+	return s.consoleLogin(ctx, id, password, "", code, now)
+}
+
+// ConsoleLoginCode is the second step of ConsoleLogin. credential comes from
+// the first one; it is void once the password or the rights have changed.
+func (s *Store) ConsoleLoginCode(ctx context.Context, id, credential, code string, now time.Time) (ConsoleSession, error) {
+	if !validFingerprint(credential) || code == "" {
+		return ConsoleSession{}, ErrConsoleLogin
+	}
+	return s.consoleLogin(ctx, id, "", credential, code, now)
+}
+
+// KeepConsoleCredential lets the credential of an open session go on: how long
+// a session may last is decided where it is kept. A revoked or replaced
+// credential stays void.
+func (s *Store) KeepConsoleCredential(ctx context.Context, credential string, now time.Time) error {
+	if s.schema < 21 || !validFingerprint(credential) || !validTime(now) {
+		return errIdentity
+	}
+	var end int64
+	if s.db.QueryRowContext(ctx, "SELECT not_after FROM identity_credentials WHERE fingerprint=? AND revoked_at=0", credential).Scan(&end) != nil {
+		return errIdentity
+	}
+	if end > now.Add(consoleCredential/2).Unix() {
+		return nil
+	}
+	return s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "UPDATE identity_credentials SET not_after=? WHERE fingerprint=? AND revoked_at=0 AND fingerprint IN (SELECT credential FROM console_accounts)", now.Add(consoleCredential).Unix(), credential)
+		return err
+	})
+}
+
+func (s *Store) consoleLogin(ctx context.Context, id, password, known, code string, now time.Time) (ConsoleSession, error) {
 	if s.schema < 21 || !validTime(now) || len(password) > 256 {
 		return ConsoleSession{}, ErrConsoleLogin
 	}
@@ -236,13 +276,13 @@ func (s *Store) ConsoleLogin(ctx context.Context, id, password, code string, now
 	if found {
 		hash = r.hash
 	}
-	passwordOK := checkPassword(hash, password)
+	passwordOK := known == "" && checkPassword(hash, password)
 	var session ConsoleSession
 	// A rejection commits its counters and denial note, then reports failure:
 	// returning an error from the transaction would roll them back.
-	rejected := false
+	rejected, needed := false, false
 	err := s.transaction(ctx, func(ctx context.Context, tx *sql.Tx) error {
-		rejected = false
+		rejected, needed = false, false
 		if !found {
 			rejected = true
 			return identityDenial(ctx, tx, now)
@@ -268,10 +308,17 @@ func (s *Store) ConsoleLogin(ctx context.Context, id, password, code string, now
 			rejected = true
 			return identityDenial(ctx, tx, now)
 		}
+		if known != "" {
+			passwordOK = r.confirmed == 1 && r.credential == known
+		}
 		if !passwordOK {
 			return fail()
 		}
 		step := int64(0)
+		if r.confirmed == 1 && code == "" {
+			needed, session = true, ConsoleSession{Credential: r.credential}
+			return nil
+		}
 		if r.confirmed == 1 {
 			accepted, ok := matchTOTP(r.secret, code, now)
 			if !ok || int64(accepted) <= r.lastStep {
@@ -301,6 +348,9 @@ func (s *Store) ConsoleLogin(ctx context.Context, id, password, code string, now
 	})
 	if err != nil || rejected {
 		return ConsoleSession{}, ErrConsoleLogin
+	}
+	if needed {
+		return session, ErrConsoleCodeNeeded
 	}
 	return session, nil
 }
