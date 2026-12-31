@@ -1,11 +1,13 @@
 # Wurzelpakete des Appliance-Images (Rocky 10, BaseOS x86_64). Die
 # Abhaengigkeiten holt `scripts/rocky_bundle_fetch.py --closure`.
+# Bewusst ausgelassene Abhaengigkeiten stehen in packages-omit.txt.
 # Eine Zeile je Paketname, Kommentare mit #.
 bash
 chrony
 coreutils
 cryptsetup
 dracut
+glibc-minimal-langpack
 grub2-efi-x64
 kernel
 NetworkManager

@@ -12,7 +12,7 @@ ci-local: fmt-check
 	python3 -m unittest discover -s tools -p test_ci_targeted.py
 	python3 -m unittest discover -s tools -p test_ci_space.py
 	python3 -m unittest discover -s scripts -p test_rustfs_qualification.py
-	python3 -m unittest discover -s scripts -p test_rocky_bundle_fetch.py
+	python3 -m unittest discover -s scripts -p 'test_rocky_*.py'
 	python3 -m unittest discover -s scripts -p test_appliance_payload.py
 	$(GO) test -count=1 ./...
 	$(GO) vet ./...

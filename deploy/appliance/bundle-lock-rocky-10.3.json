@@ -261,13 +261,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 3503236,
-      "name": "fwupd",
-      "sha256": "d668e1c0998d619a4c68802404128cceeeccec597646e9f89a1b1b468e6d359b",
-      "version": "2.1.6-1.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 1108826,
       "name": "gawk",
       "sha256": "24034a7ce83e65eedaf61e4cabeb7250529178f95178c0f113e8bfdded31e32b",
@@ -324,16 +317,16 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 19133472,
-      "name": "glibc-all-langpacks",
-      "sha256": "e1cd0fd6cc6641c787786cc14bd22dd99229cda316f8addff750d7558ccd944b",
+      "bytes": 316534,
+      "name": "glibc-common",
+      "sha256": "0a6cf8c2903d0bb6b9c4ea7438c38db7b90e0616e31720697c917451cbf210be",
       "version": "2.39-147.el10_3.3"
     },
     {
       "arch": "x86_64",
-      "bytes": 316534,
-      "name": "glibc-common",
-      "sha256": "0a6cf8c2903d0bb6b9c4ea7438c38db7b90e0616e31720697c917451cbf210be",
+      "bytes": 26557,
+      "name": "glibc-minimal-langpack",
+      "sha256": "a8cfc925de2d946fa29080d904a10248a794ade0d8687397b5692ecca61c3b53",
       "version": "2.39-147.el10_3.3"
     },
     {
@@ -345,24 +338,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 2801166,
-      "name": "gnupg2",
-      "sha256": "232e8666ce09ebebbe4c126ba5b82dd7bda99ddb72f49df2df90bb077227cc85",
-      "version": "2.4.5-5.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 1617672,
       "name": "gnutls",
       "sha256": "ed04856c3d360928ea6a8f96225b4b429401d9d6cc7f0532afbd6e34256fde35",
       "version": "3.8.10-5.el10_2"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 221727,
-      "name": "gpgme",
-      "sha256": "cb9f1248be0cd16c4b69fcdd6074eeed6eb49ffc811e92cc1af3ac21a7855bef",
-      "version": "1.23.2-6.el10_3.1"
     },
     {
       "arch": "x86_64",
@@ -407,13 +386,6 @@
       "version": "1.13-4.el10_2"
     },
     {
-      "arch": "noarch",
-      "bytes": 1803257,
-      "name": "hwdata",
-      "sha256": "b5559fda9c41018d967e9cfb0516d931d47ddf428f06f2f1021af3e846728078",
-      "version": "0.379-10.10.el10"
-    },
-    {
       "arch": "x86_64",
       "bytes": 18450,
       "name": "inih",
@@ -440,13 +412,6 @@
       "name": "json-c",
       "sha256": "8dfa09211b76f9fe1c9182b5214fcdf35534213436554e029c14e07f11b9ecd2",
       "version": "0.18-3.el10"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 159174,
-      "name": "json-glib",
-      "sha256": "32678343e48e1bfdeb52e4d7d3512727b24add680b5a774e07903c84dc1ab972",
-      "version": "1.8.0-6.el10_3"
     },
     {
       "arch": "x86_64",
@@ -541,13 +506,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 69413,
-      "name": "libassuan",
-      "sha256": "42eb11651b6a9fcf098da7da17df393a6e4eca02cf4339b3d05789d07fe877aa",
-      "version": "2.5.6-6.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 18053,
       "name": "libattr",
       "sha256": "734446694e75a447325bb1026423cb3a16aa8918cfd4b02a7c65b31823086052",
@@ -611,13 +569,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 165356,
-      "name": "libdrm",
-      "sha256": "7163e9205f01064296403d557160eeb918d5b19a25d414b8ce8192a9188a49dc",
-      "version": "2.4.128-1.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 33193,
       "name": "libeconf",
       "sha256": "dd89fefb1eee26bd47d89368c64e64392af79839beeee5ff1d85f8267491db4b",
@@ -667,31 +618,10 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 600261,
-      "name": "libgcrypt",
-      "sha256": "82298e15c404ff7da4fdbe8f607be22f50bacb5c60e299a391bf81f4fe26cf0e",
-      "version": "1.11.0-7.el10_2"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 244235,
-      "name": "libgpg-error",
-      "sha256": "0e4465203825954d485ec128a55a7be33678ac72fa3d84c475ae01b86ec1f69f",
-      "version": "1.50-2.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 123143,
       "name": "libidn2",
       "sha256": "ef86011a7b9b3327ae20dd526f33b5438838505caf2b55268093cd2509c10b9a",
       "version": "2.3.7-3.el10"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 88431,
-      "name": "libjcat",
-      "sha256": "89084298b421bd384652470320847436ac7f75f04a705ee6bedd56c2f66375e7",
-      "version": "0.2.5-1.el10"
     },
     {
       "arch": "x86_64",
@@ -713,13 +643,6 @@
       "name": "libkcapi-hmaccalc",
       "sha256": "bab19f716217f2d4716651ac792e61818f33aec3df93432d080bfe16bba2ab0d",
       "version": "1.5.1-1.el10_2"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 162096,
-      "name": "libksba",
-      "sha256": "4293768f002c5ce98361bc57ffc932628d139bd34524156af996766c34af6a84",
-      "version": "1.6.7-2.el10"
     },
     {
       "arch": "x86_64",
@@ -769,13 +692,6 @@
       "name": "libnghttp2",
       "sha256": "d2fe1b7e2b0446709f26fea07ae864d12bbe8d49ab7425225d850c1b94ee4d78",
       "version": "1.68.0-6.el10"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 27608,
-      "name": "libpciaccess",
-      "sha256": "895711d2825cf585a10a25542f9619c120af2de9ff05ff88e28ca145d5ea6d95",
-      "version": "0.16-16.el10"
     },
     {
       "arch": "x86_64",
@@ -870,13 +786,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 79216,
-      "name": "libusb1",
-      "sha256": "f06eab0a6b2adb6facae7c4153067862d6dea49f0e6e25a0817ecef394eb5a14",
-      "version": "1.0.30-1.el10_2"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 27208,
       "name": "libutempter",
       "sha256": "ab9d3ed14877accc8e9f6f693e14890c9834a24fde28da8f16da956d11a037f8",
@@ -912,13 +821,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 122864,
-      "name": "libxmlb",
-      "sha256": "e583af1a5220f3214b1ab37b366975d3aaa3628ca565c617ef749a10004108a4",
-      "version": "0.3.28-1.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 298869,
       "name": "libzstd",
       "sha256": "1c5459a3f428918b21b0d396642973153f98e6fb953af3662d0566f7b3c6a8c4",
@@ -947,13 +849,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 91317,
-      "name": "mpdecimal",
-      "sha256": "c3439b33060f4cc0cdb30649bcf8c5d057258344d8330c0f96fc1aa7bcfb288f",
-      "version": "2.5.1-12.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 354495,
       "name": "mpfr",
       "sha256": "1de148750d966f0425099f1e1f41083c3fc531cc3c0de261772d5a977f4479d2",
@@ -979,13 +874,6 @@
       "name": "nftables",
       "sha256": "c5f478d8ae534be12be5c34404dd2dff7209daac6fe132a0feff3e57c7e8088c",
       "version": "1.1.5-6.el10_2"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 25347,
-      "name": "npth",
-      "sha256": "ed85aef36fef9b88047f3b7eefe0eed205e1f1163dd466350c9dee149caa4c1c",
-      "version": "1.6-21.el10"
     },
     {
       "arch": "x86_64",
@@ -1021,13 +909,6 @@
       "name": "openssl-libs",
       "sha256": "0a5b59d99a88186f0d608dc4bc2f0f95c7da9a10c3656dfd1753c3cdec4ca4a1",
       "version": "3.5.10-1.el10_3"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 53103,
-      "name": "os-prober",
-      "sha256": "e3467655fb13e68d088f5cf92a1bc798ad97d3c86892ff45800e0bca7b965832",
-      "version": "1.81-9.el10"
     },
     {
       "arch": "x86_64",
@@ -1080,13 +961,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 68862,
-      "name": "polkit-libs",
-      "sha256": "f669e2769490601e936ae2b32731cc7590b0f103e324e488f3f0f6a426f38cc3",
-      "version": "125-6.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 69621,
       "name": "popt",
       "sha256": "69a6cca1e60efcf933a94ae0929923df787e3ddd23e464b17845df9684392d4d",
@@ -1105,27 +979,6 @@
       "name": "publicsuffix-list-dafsa",
       "sha256": "dbaaede562da89fc0a3aa82e824534a068daf07582a855f64a72042756fd1f7d",
       "version": "20240107-5.el10"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 28392,
-      "name": "python3",
-      "sha256": "666cf8e477a0e719f69b47fc60d905912bd9563e2bf16a2d800ff88e10407843",
-      "version": "3.12.16-3.el10_3"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 9383943,
-      "name": "python3-libs",
-      "sha256": "6f1730dfdc8e621189cb392e69d85bdfd08be42cdaec69ea9cb135fc0c91ce44",
-      "version": "3.12.16-3.el10_3"
-    },
-    {
-      "arch": "noarch",
-      "bytes": 1543479,
-      "name": "python3-pip-wheel",
-      "sha256": "06f5244a80ece623b579fb17455a878d9a6be5a93176ded5eb76aee0c73b971b",
-      "version": "23.3.2-11.el10_2"
     },
     {
       "arch": "x86_64",
@@ -1227,13 +1080,6 @@
     },
     {
       "arch": "x86_64",
-      "bytes": 405045,
-      "name": "shared-mime-info",
-      "sha256": "3c5a21553c5807914af08df647103d547eb65a40aa2a22a194deb95176bdf0be",
-      "version": "2.3-8.el10"
-    },
-    {
-      "arch": "x86_64",
       "bytes": 561633,
       "name": "shim-x64",
       "sha256": "a3f186817aa5cc3687b1a35d2a27232bbf7f1d538db464a13d6ca62f8afec5e2",
@@ -1294,27 +1140,6 @@
       "name": "systemd-udev",
       "sha256": "381f7045f9e5a2e528f7a8f0c151563b01f4e4c45c239a1680cce6090bce6f58",
       "version": "257-33.el10_3.4.rocky.0.1"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 804009,
-      "name": "tpm2-tools",
-      "sha256": "fee9affbc9938db177472cd7dbb7cd5faef671f62c653fa1abdd08a585d5339a",
-      "version": "5.7-6.el10"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 439140,
-      "name": "tpm2-tss",
-      "sha256": "999d3707a87606ba95580710082e86536ecd1356fe9dff435f8959265dc9060c",
-      "version": "4.1.3-6.el10"
-    },
-    {
-      "arch": "x86_64",
-      "bytes": 357901,
-      "name": "tpm2-tss-fapi",
-      "sha256": "de542809fbb0a303a9e4f7c3f353419ddaaa7710ed20e1bb33d349219c0562ab",
-      "version": "4.1.3-6.el10"
     },
     {
       "arch": "noarch",

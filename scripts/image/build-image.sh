@@ -96,7 +96,8 @@ mount "${loop}p2" "$root"
 mkdir -p "$root"/{proc,sys,dev/pts,boot/efi}
 mount "${loop}p1" "$root/boot/efi"
 
-# Pakete ohne Skripte installieren (Abhaengigkeiten sind im Satz geprueft).
+# Pakete ohne Skripte installieren. --nodeps nur, weil packages-omit.txt einzelne
+# Abhaengigkeiten bewusst auslaesst; die Pruefung holt der Schritt danach nach.
 # Kein "rpm --initdb": das wechselt auf SELinux-Hosts in rpmdb_t und darf hier
 # nicht schreiben. "rpm -i" legt die Datenbank selbst an, nur nicht deren Elternpfad.
 mkdir -p "$root/usr/lib/sysimage/rpm"
@@ -106,7 +107,11 @@ mkdir -p "$root"/usr/{bin,sbin,lib,lib64}
 for d in bin sbin lib lib64; do ln -s "usr/$d" "$root/$d"; done
 # Alle Sprachen: Das Rocky-Containerimage schraenkt sie sonst auf en_US ein, und
 # das Ergebnis hinge davon ab, wo gebaut wird.
-rpm --root "$root" --define '_install_langs all' -i --noscripts --notriggers "$rpms"/*.rpm
+rpm --root "$root" --define '_install_langs all' -i --nodeps --noscripts --notriggers "$rpms"/*.rpm
+# Offen sein duerfen genau die Anforderungen aus packages-omit.txt. rpm endet dabei
+# mit einem Fehler; bleibt seine Ausgabe leer, schlaegt der Vergleich fehl.
+{ LC_ALL=C rpm --root "$root" -Va --nofiles --nodigest --nosignature --noscripts || true; } \
+  | python3 -I "$repo/scripts/rocky_omit.py" "$repo/deploy/appliance/packages-omit.txt"
 
 # Produktnutzlast vor systemd-sysusers einbauen, damit der Dienstbenutzer entsteht.
 # Programme nach /usr/libexec/urbackupos (dort erwarten Server und Agentenvorlage

@@ -18,6 +18,8 @@ import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
 
+from rocky_omit import OmitError, parse_omit
+
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,127}")
 MAX_META = 256 << 20
 MAX_RPM = 2 << 30
@@ -144,12 +146,14 @@ def parse_primary_graph(path):
     return packages
 
 
-def resolve_closure(packages, roots):
+def resolve_closure(packages, roots, omit=()):
     """Huellt die Abhaengigkeiten der Wurzelpakete deterministisch auf.
 
     Nicht aufloesbare Anforderungen und Rich-Dependencies sind Fehler
     (fail-closed); rpmlib()-Eintraege sind Rpm-Eigenschaften und entfallen.
     Bei mehreren Anbietern gewinnt der gleichnamige, sonst der nach Name erste.
+    omit nennt einzelne Anforderungen, die offen bleiben duerfen. Eine Zeile, die
+    nicht mehr passt oder nichts mehr bewirkt, ist ebenfalls ein Fehler.
     """
     latest = {}
     for pkg in packages:
@@ -163,6 +167,11 @@ def resolve_closure(packages, roots):
     missing = set(roots) - set(latest)
     if missing:
         raise FetchError("packages not found: " + ", ".join(sorted(missing)))
+    waived = {(o.needed_by, o.capability): o for o in omit}
+    for o in omit:
+        if o.package not in latest or o.capability not in latest[o.package]["provides"] | {o.package}:
+            raise FetchError(f"omitted package {o.package} does not provide {o.capability}")
+    used = set()
     chosen, queue = set(roots), sorted(roots)
 
     def add(pkg_name):
@@ -185,6 +194,9 @@ def resolve_closure(packages, roots):
         # Einfache Anforderungen zuerst, damit Alternativen schon Gewaehltes nutzen.
         for cap in sorted(latest[name]["requires"], key=lambda c: (c.startswith("("), c)):
             if cap.startswith("rpmlib("):
+                continue
+            if (name, cap) in waived:
+                used.add((name, cap))
                 continue
             cond = CONDITIONAL.fullmatch(cap)
             if cond:
@@ -220,6 +232,11 @@ def resolve_closure(packages, roots):
                     need(m.group(1).strip("()") if m.group(1).startswith("(") else m.group(1), name)
         if len(chosen) == before and not queue:
             break
+    for key, o in waived.items():
+        if o.package in chosen:
+            raise FetchError(f"omitted package {o.package} is still required by another package")
+        if key not in used:
+            raise FetchError(f"{o.needed_by} no longer requires {o.capability}; remove the line for {o.package}")
     return {n: latest[n] for n in sorted(chosen)}
 
 
@@ -227,7 +244,9 @@ def _vkey(version):
     return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", version) if p]
 
 
-def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
+def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False, omit=()):
+    if omit and not closure:
+        raise FetchError("omitted packages need the closure mode")
     for name in names:
         if not NAME.fullmatch(name):
             raise FetchError("invalid package name")
@@ -237,7 +256,7 @@ def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
     if os.listdir(outdir):
         raise FetchError("output directory must be empty")
     try:
-        return _fetch(baseurl, key_file, key_sha256, names, outdir, closure)
+        return _fetch(baseurl, key_file, key_sha256, names, outdir, closure, omit)
     except BaseException:
         # Nur entfernen, was dieser Lauf selbst angelegt hat: das Verzeichnis
         # war beim Start leer oder neu, der Inhalt stammt also von uns.
@@ -248,7 +267,7 @@ def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
         raise
 
 
-def _fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
+def _fetch(baseurl, key_file, key_sha256, names, outdir, closure=False, omit=()):
     with tempfile.TemporaryDirectory() as work:
         repomd = os.path.join(work, "repomd.xml")
         sig = repomd + ".asc"
@@ -261,7 +280,7 @@ def _fetch(baseurl, key_file, key_sha256, names, outdir, closure=False):
         if sha256_file(primary) != digest:
             raise FetchError("primary metadata digest does not match repomd")
         if closure:
-            entries = resolve_closure(parse_primary_graph(primary), set(names))
+            entries = resolve_closure(parse_primary_graph(primary), set(names), omit)
         else:
             entries = parse_primary(primary, set(names))
         result = []
@@ -285,11 +304,13 @@ def main(argv=None):
     p.add_argument("--key-sha256", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--closure", action="store_true", help="Abhaengigkeiten der Pakete mitbuendeln")
+    p.add_argument("--omit", help="Datei mit bewusst ausgelassenen Abhaengigkeiten (packages-omit.txt)")
     p.add_argument("packages", nargs="+")
     args = p.parse_args(argv)
     try:
-        entries = fetch(args.baseurl, args.key_file, args.key_sha256, args.packages, args.out, args.closure)
-    except (FetchError, subprocess.CalledProcessError, OSError, ET.ParseError) as err:
+        omit = parse_omit(args.omit) if args.omit else ()
+        entries = fetch(args.baseurl, args.key_file, args.key_sha256, args.packages, args.out, args.closure, omit)
+    except (FetchError, OmitError, subprocess.CalledProcessError, OSError, ET.ParseError) as err:
         print("error:", err, file=sys.stderr)
         return 1
     json.dump({"packages": entries}, sys.stdout, indent=2, sort_keys=True)

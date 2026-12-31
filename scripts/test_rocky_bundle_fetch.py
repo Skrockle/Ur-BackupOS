@@ -9,6 +9,7 @@ import threading
 import unittest
 
 import rocky_bundle_fetch as rbf
+from rocky_omit import Omit
 
 REPOMD = """<?xml version="1.0"?>
 <repomd xmlns="http://linux.duke.edu/metadata/repo"><data type="primary">
@@ -87,6 +88,28 @@ class ClosureTest(unittest.TestCase):
         got = rbf.resolve_closure(pkgs, {"a"})
         self.assertEqual(got["a"]["version"], "1-2")
         self.assertEqual(list(got), ["a", "b"])
+
+
+class OmitTest(unittest.TestCase):
+    PKGS = [pkg("a", ["/usr/bin/py", "lib"]), pkg("py", ["pylibs"], ["/usr/bin/py"]), pkg("pylibs"), pkg("lib")]
+    PY = Omit("py", "/usr/bin/py", "a", "Grund")
+
+    def test_leaves_out_the_package_and_what_only_it_needs(self):
+        self.assertEqual(list(rbf.resolve_closure(self.PKGS, {"a"}, [self.PY])), ["a", "lib"])
+
+    def test_another_package_needing_it_is_an_error(self):
+        for needs in ("py", "/usr/bin/py"):
+            with self.assertRaisesRegex(rbf.FetchError, "still required"):
+                rbf.resolve_closure(self.PKGS + [pkg("b", [needs])], {"a", "b"}, [self.PY])
+
+    def test_outdated_line_is_an_error(self):
+        for omit in (self.PY._replace(needed_by="lib"), self.PY._replace(package="lib"), self.PY._replace(package="none")):
+            with self.assertRaises(rbf.FetchError):
+                rbf.resolve_closure(self.PKGS, {"a"}, [omit])
+
+    def test_condition_on_the_omitted_package_does_not_apply(self):
+        pkgs = self.PKGS + [pkg("c", ["(extra if py)"]), pkg("extra")]
+        self.assertEqual(list(rbf.resolve_closure(pkgs, {"a", "c"}, [self.PY])), ["a", "c", "lib"])
 
 
 class FetchTest(unittest.TestCase):

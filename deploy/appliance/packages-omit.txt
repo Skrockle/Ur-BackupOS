@@ -1,0 +1,10 @@
+# Pakete, die das Image bewusst nicht enthaelt, obwohl ein enthaltenes Paket sie
+# verlangt. Je Zeile: ausgelassenes Paket, unerfuellte Anforderung, Paket das sie
+# stellt, dann der Grund. Alles, was nur diese Pakete brauchen, faellt mit weg.
+#
+# scripts/rocky_bundle_fetch.py bricht ab, wenn eine Zeile nicht mehr passt oder
+# das Paket auf anderem Weg doch in den Satz kommt. scripts/image/build-image.sh
+# bricht ab, wenn im fertigen Slot irgendeine andere Anforderung offen ist.
+python3 /usr/bin/python3 xfsprogs # nur fuer xfs_protofile (Vorlagen fuer mkfs.xfs -p), das hier niemand aufruft
+fwupd dbxtool shim-x64 # UEFI-Sperrlisten einspielen; das macht hier kein Dienst
+os-prober os-prober grub2-tools # sucht fremde Systeme fuer grub2-mkconfig; unsere grub.cfg ist fest
