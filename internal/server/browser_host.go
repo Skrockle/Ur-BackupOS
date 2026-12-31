@@ -36,8 +36,14 @@ type hostStatus struct {
 	Error string          `json:"error"`
 }
 
+type hostRequest struct {
+	Actor string          `json:"actor"`
+	Setup hostsetup.Setup `json:"setup"`
+}
+
 type browserHostView struct {
-	Ready, Failed                 bool
+	Ready, Failed, Working        bool
+	Applied, Problem              string
 	Now, Clock, MaxError, Servers string
 	Moved                         string // the page under its new name
 	Form                          hostsetup.Setup
@@ -130,11 +136,29 @@ func (b *browserUI) hostPage(w http.ResponseWriter, r *http.Request, c state.Vau
 		st.Setup = hostsetup.Default()
 	}
 	view.Ready, view.Form = true, st.Setup
-	status := http.StatusOK
-	if r.Method == http.MethodPost {
-		view.Form, status = b.hostApply(r, c, &v)
+	status, now := http.StatusOK, time.Now()
+	stage := handoffStage(h.dir, handoffWait, now)
+	if asked := (hostRequest{}); stage != "" && handoffRequest(h.dir, &asked) {
+		view.Form = asked.Setup
 	}
-	view.Failed = known && st.State == "failed" && r.Method == http.MethodGet
+	if r.Method == http.MethodPost {
+		// Under its old name this page ends here: the link leads on.
+		if view.Form, status = b.hostApply(r, c, &v); v.Error == "" && view.Moved == "" {
+			http.Redirect(w, r, "/admin/system/host", http.StatusSeeOther)
+			return
+		}
+	}
+	switch {
+	case view.Moved != "":
+	case stage == handoffWorking:
+		view.Working = true
+	case stage == handoffSilent:
+		view.Problem = helperSilent
+	case known && st.State == "failed":
+		view.Failed = r.Method == http.MethodGet
+	case known && st.State == "saved" && st.Actor != "" && now.Sub(st.At) < freshResult:
+		view.Applied = v.Date(st.At)
+	}
 	view.Servers, view.Zones = strings.Join(view.Form.Servers, "\n"), zoneNames(view.Form.Zone)
 	view.Now, view.Clock = v.Date(time.Now()), v.Text("Unbekannt")
 	if clock, ok := h.clock(); ok {
@@ -157,11 +181,10 @@ func (b *browserUI) hostApply(r *http.Request, c state.VaultCaller, v *browserVi
 		v.Error = systemNotRecorded
 		return typed, http.StatusServiceUnavailable
 	}
-	if spool.Write(filepath.Join(b.hostSetup.dir, "request.json"), map[string]any{"actor": v.Principal.ID, "setup": setup}, 0o600) != nil {
+	if spool.Write(filepath.Join(b.hostSetup.dir, "request.json"), hostRequest{v.Principal.ID, setup}, 0o600) != nil {
 		v.Error = "Anfrage konnte nicht abgelegt werden."
 		return typed, http.StatusServiceUnavailable
 	}
-	v.Notice = "Gesendet. In wenigen Sekunden gelten die neuen Angaben; die Seite dann neu laden."
 	if v.Host.Moved = movedTo(r.Host, setup.Name); v.Host.Moved != "" {
 		v.Notice = "Gesendet. In wenigen Sekunden gilt nur noch der neue Name."
 	}

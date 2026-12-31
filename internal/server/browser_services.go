@@ -140,10 +140,12 @@ func (b *browserUI) servicesPage(w http.ResponseWriter, r *http.Request, c state
 			view.Ask = action
 		} else {
 			status, v.Error = h.start(r.Context(), c, v.Principal.ID, action)
+			v.follow(servicesPath)
 		}
 	case servicesPath + "/cancel":
 		if status, v.Error = h.cancel(r.Context(), c); v.Error == "" {
 			v.Notice = "Abgebrochen. Neue Aufträge starten wieder."
+			v.follow(servicesPath)
 		}
 	default:
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")

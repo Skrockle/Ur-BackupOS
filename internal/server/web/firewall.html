@@ -1,6 +1,9 @@
 {{define "firewall"}}{{if .Firewall.Ready}}
-<section class="panel" aria-labelledby="fw-state"><div class="section-heading"><h2 id="fw-state">{{$.Text "Zugang"}}</h2><span class="status-tag">{{.Firewall.State}}</span></div>
+<section class="panel" aria-labelledby="fw-state" data-live="fw-state" data-live-text="{{.Firewall.State}}"{{if .Firewall.Working}} data-live-busy{{end}}><div class="section-heading"><h2 id="fw-state">{{$.Text "Zugang"}}</h2><span class="status-tag">{{.Firewall.State}}</span></div>
 <dl class="detail-facts">{{range .Firewall.Ports}}<div><dt>{{.Label}} ({{.Number}})</dt><dd>{{range .Active}}{{.}}<br>{{else}}{{$.Text "Alle Netze"}}{{end}}</dd></div>{{end}}</dl>
+{{if .Firewall.Applied}}<p class="notice" role="status">{{$.Text "Übernommen"}}: {{.Firewall.Applied}}</p>{{end}}
+{{if .Firewall.Problem}}<p class="notice" role="alert">{{$.Text .Firewall.Problem}}</p>{{end}}
+{{if .Firewall.Working}}<noscript><div class="actions"><a class="button" href="/admin/setup/firewall">{{$.Text "Aktualisieren"}}</a></div></noscript>{{end}}
 {{if .Firewall.Failed}}<p class="notice" role="alert">{{$.Text "Die letzte Änderung wurde nicht übernommen. Es gilt die angezeigte Regel."}}</p>{{end}}</section>
 <section class="panel configuration" aria-labelledby="fw-form"><div class="h-info"><h2 id="fw-form">{{$.Text "Wer darf zugreifen?"}}</h2>{{template "info" ($.Text "Alles andere ist von außen gesperrt. Agenten in nicht erlaubten Netzen können nicht mehr sichern. Das Netz dieses Browsers muss für die Weboberfläche erlaubt bleiben.")}}</div>
 <form action="/admin/setup/firewall/apply" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{.CSRF}}">

@@ -1569,5 +1569,10 @@
   "Rechner anbinden: Anfrage angenommen": "Connect computer: request accepted",
   "Rechner registrieren": "Register computer",
   "Zuerst einen Rechner und ein Sicherungsziel registrieren.": "Register a computer and a backup target first.",
-  "Ein Agent gehört zu genau einem Rechner und einem Sicherungsziel. Es wird nur das öffentliche Zertifikat eingetragen, der private Schlüssel bleibt auf dem Rechner.": "An agent belongs to exactly one computer and one backup target. Only the public certificate is entered; the private key stays on the computer."
+  "Ein Agent gehört zu genau einem Rechner und einem Sicherungsziel. Es wird nur das öffentliche Zertifikat eingetragen, der private Schlüssel bleibt auf dem Rechner.": "An agent belongs to exactly one computer and one backup target. Only the public certificate is entered; the private key stays on the computer.",
+  "Wird übernommen": "Being applied",
+  "Zugang ändern": "Change access",
+  "Name und Zeit ändern": "Change name and time",
+  "Die Appliance startet neu. Danach wieder anmelden.": "The appliance is restarting. Sign in again afterwards.",
+  "Die Konfiguration wird zurückgespielt. Danach mit einem Konto aus der Sicherung anmelden. Der Browser kann vor einem neuen Zertifikat warnen.": "The configuration is being restored. Then sign in with an account from the backup. The browser may warn about a new certificate."
 }

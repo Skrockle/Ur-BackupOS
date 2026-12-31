@@ -15,6 +15,16 @@ func liveQuestion(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.Header.Get(liveHeader) == "1"
 }
 
+// follow lets the answer to a form go on asking like the page it belongs to.
+// It is for steps that may stop the server or take its address away: a
+// redirect would lead to a page that is gone. The script then puts the address
+// of the page in the place of the form's, so that a reload sends nothing again.
+func (v *browserView) follow(page string) {
+	if v.Error == "" {
+		v.LiveView = page
+	}
+}
+
 // LiveWhole marks the content of a page that only shows state: the page asks
 // again for all of it. Pages with a form to fill in mark their own parts
 // instead. It is the attributes of the element around the content.

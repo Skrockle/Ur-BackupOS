@@ -41,10 +41,18 @@ type networkStatus struct {
 	Error     string              `json:"error"`
 }
 
+type networkRequest struct {
+	Action string             `json:"action"`
+	Actor  string             `json:"actor"`
+	Config networkprov.Config `json:"config"`
+	Digest string             `json:"digest"`
+}
+
 type browserNetworkView struct {
 	Interface, Address, Mode            string // now
 	State, Expires, Trial, TrialAddress string
-	CanConfirm, Failed                  bool
+	CanConfirm, Failed, Working         bool
+	Problem                             string
 	ServerCA                            string
 	FormMode, FormAddress, FormGateway  string
 	FormDNS                             string
@@ -99,7 +107,7 @@ func (h *networkHandoff) readStatus() (networkStatus, bool) {
 }
 
 func (h *networkHandoff) writeRequest(action, actor string, cfg networkprov.Config, digest string) error {
-	data, err := json.Marshal(map[string]any{"action": action, "actor": actor, "config": cfg, "digest": digest})
+	data, err := json.Marshal(networkRequest{action, actor, cfg, digest})
 	if err != nil {
 		return err
 	}
@@ -158,15 +166,21 @@ func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, c state.
 			view.Mode = v.Text("Fest eingetragen")
 		}
 	}
+	const page = "/admin/system/network"
 	status := http.StatusOK
+	stage := handoffStage(h.dir, networkWait, time.Now())
 	switch r.URL.Path {
 	case "/admin/system/network/apply":
-		status = b.networkApply(r, c, &v, view, st)
+		// The address of this page may go away at once, so the answer stays
+		// here and goes on asking instead of leading to a page that is gone.
+		if status = b.networkApply(r, c, &v, view, st); v.Error == "" {
+			v.LiveView, view.Working = page, true
+		}
 	case "/admin/system/network/confirm", "/admin/system/network/revert":
 		confirm := r.URL.Path == "/admin/system/network/confirm"
-		action, notice := "revert", "Rücknahme gesendet. Gleich gilt wieder die vorherige Einstellung."
+		action := "revert"
 		if confirm {
-			action, notice = "confirm", "Bestätigung gesendet. Der Status wird gleich aktualisiert."
+			action = "confirm"
 		}
 		switch {
 		case !known || st.State != "trial" || r.PostForm.Get("digest") != st.Digest:
@@ -179,11 +193,26 @@ func (b *browserUI) networkPage(w http.ResponseWriter, r *http.Request, c state.
 			v.Error, status = systemNotRecorded, http.StatusServiceUnavailable
 		case h.writeRequest(action, v.Principal.ID, st.Config, st.Digest) != nil:
 			v.Error, status = "Anfrage konnte nicht abgelegt werden.", http.StatusServiceUnavailable
+		case confirm:
+			http.Redirect(w, r, page, http.StatusSeeOther)
+			return
 		default:
-			v.Notice, known = notice, false
+			v.Notice = "Rücknahme gesendet. Gleich gilt wieder die vorherige Einstellung."
+			v.LiveView, view.Working = page, true
 		}
 	}
-	if known && v.Notice == "" {
+	if r.Method == http.MethodGet && stage == handoffWorking {
+		view.Working = true
+		if asked := (networkRequest{}); handoffRequest(h.dir, &asked) && asked.Action == "apply" && asked.Config.Mode == networkprov.ModeStatic {
+			address, _, _ := strings.Cut(asked.Config.Address, "/")
+			view.TrialAddress = h.webURL(b.host, address)
+		}
+	} else if r.Method == http.MethodGet && stage == handoffSilent {
+		view.Problem = helperSilent
+	}
+	if view.Working {
+		view.State = v.Text("Wird übernommen")
+	} else if known {
 		switch st.State {
 		case "trial":
 			view.State, view.Trial, view.Expires = v.Text("Test läuft"), st.Digest, v.Date(*st.ExpiresAt)

@@ -47,8 +47,11 @@ func TestHostPageSetsNameAndZoneAndShowsTheClock(t *testing.T) {
 	if _, err := os.Stat(request); err == nil {
 		t.Fatal("request written for refused input")
 	}
-	if code, body := apply("Backup-01", "Europe/Berlin", "192.168.1.1\nptb.example"); code != 200 || !strings.Contains(body, "reload the page") {
+	if code, body := apply("Backup-01", "Europe/Berlin", "192.168.1.1\nptb.example"); code != 303 || body != "" {
 		t.Fatal(code)
+	}
+	if body := page("/admin/system/host"); !strings.Contains(body, "Being applied") || !strings.Contains(body, `value="backup-01"`) || !strings.Contains(body, "data-live-busy") {
+		t.Fatal("no progress", body)
 	}
 	raw, _ := os.ReadFile(request)
 	if !strings.Contains(string(raw), `"setup":{"name":"backup-01","zone":"Europe/Berlin","servers":["192.168.1.1","ptb.example"]}`) {
@@ -60,6 +63,8 @@ func TestHostPageSetsNameAndZoneAndShowsTheClock(t *testing.T) {
 	}
 	if body := page("/admin/system/host"); !strings.Contains(body, " JST<") || !strings.Contains(body, "Times in Asia/Tokyo") || !strings.Contains(body, `<option value="Asia/Tokyo" selected>`) {
 		t.Fatal("zone not used")
+	} else if !strings.Contains(body, "Applied: ") || strings.Contains(body, "Being applied") {
+		t.Fatal("no result")
 	}
 	waitFor(t, "the outcome", func() bool { return strings.Contains(page("/admin/audit"), "Name and time: applied") })
 	if code, _ := catalogBrowserCall(t, f, catalogBrowserLogin(t, f, "auditor"), "GET", "/admin/system/host", nil); code != 403 {

@@ -113,6 +113,9 @@ func (b *browserUI) notifyPage(w http.ResponseWriter, r *http.Request, c state.V
 	if failed == "" && v.Notice == "" && step != "" {
 		v.Notice = "Gespeichert."
 	}
+	if step != "" {
+		v.follow(notifyPath)
+	}
 	s, err := n.settings()
 	if err != nil && v.Error == "" {
 		v.Error = "Die gespeicherten Einstellungen sind nicht lesbar. Bitte neu eingeben."

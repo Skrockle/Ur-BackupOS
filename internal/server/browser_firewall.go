@@ -29,10 +29,17 @@ type firewallStatus struct {
 	Error  string              `json:"error"`
 }
 
+type firewallRequest struct {
+	Actor  string              `json:"actor"`
+	Client string              `json:"client"`
+	Policy firewallprov.Policy `json:"policy"`
+}
+
 type browserFirewallView struct {
-	Ready, Failed bool
-	State         string
-	Ports         []browserFirewallPort
+	Ready, Failed, Working bool
+	State, Applied         string
+	Problem                string
+	Ports                  []browserFirewallPort
 }
 
 type browserFirewallPort struct {
@@ -90,15 +97,32 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, c state
 	view.Ready = true
 	st, known := h.readStatus()
 	form := st.Policy
-	status := http.StatusOK
+	status, now := http.StatusOK, time.Now()
+	stage := handoffStage(h.dir, handoffWait, now)
+	if asked := (firewallRequest{}); stage != "" && handoffRequest(h.dir, &asked) {
+		form = asked.Policy
+	}
 	if r.Method == http.MethodPost {
-		form, status = b.firewallApply(r, c, &v)
+		if form, status = b.firewallApply(r, c, &v); v.Error == "" {
+			http.Redirect(w, r, "/admin/setup/firewall", http.StatusSeeOther)
+			return
+		}
 	}
 	view.Ports = []browserFirewallPort{
 		{Name: "web", Label: v.Text("Weboberfläche"), Number: firewallprov.WebPort, All: form.Web.All, Networks: strings.Join(form.Web.Networks, "\n"), Active: st.Policy.Web.Networks},
 		{Name: "agents", Label: v.Text("Agenten"), Number: firewallprov.AgentPort, All: form.Agents.All, Networks: strings.Join(form.Agents.Networks, "\n"), Active: st.Policy.Agents.Networks},
 	}
-	view.State, view.Failed = firewallState(v, st, known), known && st.State == "failed" && r.Method == http.MethodGet
+	view.State = firewallState(v, st, known)
+	switch {
+	case stage == handoffWorking:
+		view.State, view.Working = v.Text("Wird übernommen"), true
+	case stage == handoffSilent:
+		view.Problem = helperSilent
+	case known && st.State == "failed":
+		view.Failed = r.Method == http.MethodGet
+	case st.State == "saved" && st.Actor != "" && now.Sub(st.At) < freshResult:
+		view.Applied = v.Date(st.At)
+	}
 	b.render(w, status, v)
 }
 
@@ -140,12 +164,11 @@ func (b *browserUI) firewallApply(r *http.Request, c state.VaultCaller, v *brows
 		v.Error = systemNotRecorded
 		return typed, http.StatusServiceUnavailable
 	}
-	request := map[string]any{"actor": v.Principal.ID, "client": client.Addr().Unmap().String(), "policy": policy}
+	request := firewallRequest{Actor: v.Principal.ID, Client: client.Addr().Unmap().String(), Policy: policy}
 	if spool.Write(filepath.Join(b.firewall.dir, "request.json"), request, 0o600) != nil {
 		v.Error = "Anfrage konnte nicht abgelegt werden."
 		return typed, http.StatusServiceUnavailable
 	}
-	v.Notice = "Gesendet. In wenigen Sekunden gilt die neue Regel; die Seite dann neu laden."
 	return policy, http.StatusOK
 }
 

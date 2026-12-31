@@ -289,6 +289,14 @@ func (b *browserUI) configPage(w http.ResponseWriter, r *http.Request, c state.V
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
 		return
 	}
+	switch {
+	case v.Error != "" || step == "" || step == "key":
+	case step == "restore/apply":
+		v.follow(configPath) // the server stops for it
+	default:
+		http.Redirect(w, r, configPath, http.StatusSeeOther)
+		return
+	}
 	b.configView(r.Context(), w, status, c, v, fail)
 }
 

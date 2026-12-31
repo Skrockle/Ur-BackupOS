@@ -142,6 +142,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .pip{display:inline-block}
 
 .banner,.notice{padding:14px 16px;background:var(--color-surface);border:1px solid var(--color-border)}
+[data-live=message]:empty{display:none}
 .banner p{margin-top:4px}
 .banner a{display:inline-flex;align-items:center;min-height:44px}
 .warning{border-color:var(--color-warning)}

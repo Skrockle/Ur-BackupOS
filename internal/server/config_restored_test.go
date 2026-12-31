@@ -162,7 +162,7 @@ func TestComputersWaitForTheirRelease(t *testing.T) {
 	if code, _ := release(url.Values{"locked": {"operator"}}); code != 400 {
 		t.Fatal("other identity locked", code)
 	}
-	if code, body := release(url.Values{"locked": {"agent"}}); code != 200 || strings.Contains(body, "config/release") {
+	if code, body := release(url.Values{"locked": {"agent"}}); code != 303 || body != "" {
 		t.Fatal(code, body)
 	}
 	if code, _ := release(url.Values{}); code != 409 {

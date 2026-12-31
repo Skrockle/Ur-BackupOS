@@ -251,6 +251,8 @@ document.querySelectorAll('[data-print]').forEach(button => { button.hidden = fa
 const liveView = document.body.dataset.liveView;
 if (liveView && document.querySelector('[data-live]:not(h1)')) {
   const first = 2000, slow = 30000;
+  // The answer to a form: a reload shows the page and sends nothing again.
+  if (location.pathname + location.search !== liveView) history.replaceState(null, '', liveView);
   const say = document.querySelector('[data-live-say]'), away = document.querySelector('[data-live-away]'), ended = document.querySelector('[data-live-ended]');
   let delay = first, timer = 0, asking = false, missed = 0;
   const plan = () => { clearTimeout(timer); if (!document.hidden) timer = setTimeout(ask, delay); };
@@ -280,6 +282,10 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
       const old = document.querySelector('[data-live="' + next.dataset.live + '"]');
       const sent = next.outerHTML;
       if (!old || old.liveSent === sent || inUse(old)) return;
+      // What the page came with stays until somebody leaves it: the answer to
+      // a form is not part of the state.
+      if ('liveKeep' in old.dataset && !old.liveCame && !next.textContent.trim()) return;
+      next.liveCame = true;
       if (next.dataset.liveText && next.dataset.liveText !== old.dataset.liveText) say.textContent = next.dataset.liveText;
       next.liveSent = sent;
       swap(old, next);

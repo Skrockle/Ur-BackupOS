@@ -75,8 +75,11 @@ func TestConfigBackupIsMadeAndDownloaded(t *testing.T) {
 	if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/system/config/create", url.Values{"csrf": {"x"}}); code != 403 {
 		t.Fatal("form protection", code)
 	}
-	if code, body := call("POST", "/create"); code != 200 || !strings.Contains(body, "is being created") {
+	if code, body := call("POST", "/create"); code != 303 || body != "" {
 		t.Fatal(code, body)
+	}
+	if _, body := call("GET", ""); !strings.Contains(body, "is being created") || !strings.Contains(body, "data-live-busy") {
+		t.Fatal(body)
 	}
 	if code, _ := call("POST", "/create"); code != 409 {
 		t.Fatal("two at once", code)
@@ -115,7 +118,7 @@ func TestConfigBackupFailuresAreShown(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	h.free = freeSpace
-	if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/system/config/create", form); code != 200 {
+	if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/system/config/create", form); code != 303 {
 		t.Fatal(code)
 	}
 	if st := h.look(time.Now().Add(2 * time.Minute)); st.Reason != "silent" {

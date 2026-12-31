@@ -165,7 +165,19 @@ func (b *browserUI) systemActivities(v browserView, now time.Time, run, wait fun
 			run(browserActivity{Title: v.Text("Kopie der Konfiguration"), Href: configPath}, st.At)
 		}
 	}
-	if b.network != nil {
+	for _, setup := range []struct {
+		title, href, dir string
+		wait             time.Duration
+	}{
+		{"Zugang ändern", "/admin/setup/firewall", b.firewall.spool(), handoffWait},
+		{"Name und Zeit ändern", "/admin/system/host", b.hostSetup.spool(), handoffWait},
+		{"Netzwerk ändern", "/admin/system/network", b.network.spool(), networkWait},
+	} {
+		if setup.dir != "" && handoffStage(setup.dir, setup.wait, now) == handoffWorking {
+			run(browserActivity{Title: v.Text(setup.title), Href: setup.href}, time.Time{})
+		}
+	}
+	if b.network != nil && handoffStage(b.network.dir, networkWait, now) == "" {
 		if st, ok := b.network.readStatus(); ok && st.State == "trial" && st.ExpiresAt != nil && now.Before(*st.ExpiresAt) {
 			wait(browserActivity{Title: v.Text("Netzwerk ändern"), Href: "/admin/system/network", Step: v.Text("Wartet auf Bestätigung")}, st.At)
 		}

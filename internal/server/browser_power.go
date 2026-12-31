@@ -343,10 +343,12 @@ func (b *browserUI) powerPage(w http.ResponseWriter, r *http.Request, c state.Va
 			view.Ask = action
 		} else {
 			status, v.Error = h.start(r.Context(), c, v.Principal.ID, action)
+			v.follow("/admin/system/power")
 		}
 	case "/admin/system/power/cancel":
 		if status, v.Error = h.cancel(r.Context(), c); v.Error == "" {
 			v.Notice = "Abgebrochen. Neue Aufträge starten wieder."
+			v.follow("/admin/system/power")
 		}
 	default:
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
