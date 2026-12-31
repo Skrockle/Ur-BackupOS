@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -51,12 +50,6 @@ func (h *updateHandoff) channelStatus() (st sysupdate.ChannelStatus, ok bool) {
 	return st, ok
 }
 
-// hasDev: this image knows the key of the development builds.
-func (h *updateHandoff) hasDev() bool {
-	_, err := os.Stat(filepath.Join(systemShare, "update-root-dev.json"))
-	return err == nil
-}
-
 func (h *updateHandoff) follows(version int64) bool {
 	return version > 0 && sysupdate.Follows(h.system.Version, version, h.channel())
 }
@@ -99,7 +92,7 @@ func (h *updateHandoff) chosen(now time.Time) (r systemReport, answered, ok bool
 // was asked for last, the facts what is in force.
 type channelView struct {
 	Name         string
-	Choice, Dev  bool
+	Dev          bool
 	Builds, Auto bool
 	Waiting      bool
 	Reason       string
@@ -118,7 +111,6 @@ func (b *browserUI) channelView(typed url.Values) *channelView {
 	if v.Dev {
 		v.Name = "Dev"
 	}
-	v.Choice = v.Dev || h.hasDev()
 	switch about := asked.Action == sysupdate.ActionDev || asked.Action == sysupdate.ActionStable; {
 	case about && (!known || st.At.Before(asked.At)):
 		v.Waiting, v.Dev = true, asked.Action == sysupdate.ActionDev
@@ -261,7 +253,7 @@ func (h *powerHandoff) startBuild(ctx context.Context, detail string, now time.T
 }
 
 // channelStep serves the two forms about the channel. Both ask for the second
-// factor: the first lets another key in, the second gives up the question
+// factor: the first lets development builds in, the second gives up the question
 // before every start.
 func (b *browserUI) channelStep(r *http.Request, c state.VaultCaller, v browserView, step string) (int, string) {
 	const impossible = "Dieser Schritt ist gerade nicht möglich."
@@ -274,7 +266,7 @@ func (b *browserUI) channelStep(r *http.Request, c state.VaultCaller, v browserV
 		return http.StatusForbidden, "Updates benötigen Administratorrechte."
 	case step == "channel" && want != sysupdate.Stable && want != sysupdate.Dev:
 		return http.StatusBadRequest, "Diese Anfrage ist ungültig."
-	case step == "channel" && want == sysupdate.Dev && !h.hasDev(), h.trial():
+	case h.trial():
 		return http.StatusConflict, impossible
 	}
 	if status, problem := b.confirmProof(r, c, v, now); problem != "" {

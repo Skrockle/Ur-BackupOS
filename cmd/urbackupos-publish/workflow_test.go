@@ -21,21 +21,32 @@ func workflow(t *testing.T, name string) string {
 	return string(data)
 }
 
-// Each workflow knows its own key only, and a development tag starts neither
-// the stable workflow nor the cleanup of the former dev-* releases.
+// Both workflows sign with one key. The development workflow starts by hand
+// only, signs nothing but development builds, shows the key to a single step
+// and runs nothing after it. A development tag starts neither the stable
+// workflow nor the cleanup of the former dev-* releases.
 func TestWorkflowsKeepTheChannelsApart(t *testing.T) {
 	stable, dev := workflow(t, "appliance-release.yml"), workflow(t, "appliance-dev.yml")
-	if strings.Contains(stable, "UBOS_DEV_") || strings.Contains(stable, "root-dev") || strings.Contains(stable, "--dev") {
-		t.Error("the stable workflow knows the development channel")
+	const signs, checks = "scripts/image/sign-release.sh ", `sysrelease" verify `
+	if strings.Contains(stable, "--dev") || !strings.Contains(stable, signs) || !strings.Contains(stable, checks) {
+		t.Error("the stable workflow takes development builds")
 	}
-	if strings.Contains(dev, "UBOS_RELEASE_") {
-		t.Error("the development workflow knows the stable key")
+	for _, call := range []string{signs, checks} {
+		if n := strings.Count(dev, call); n != 1 || strings.Count(dev, call+"--dev ") != n {
+			t.Error("the development workflow takes stable versions:", call, n)
+		}
 	}
 	if on, _, _ := strings.Cut(dev, "\npermissions:"); !strings.HasSuffix(strings.TrimSpace(on), "on:\n  workflow_dispatch:") {
 		t.Error("the development workflow starts by itself")
 	}
-	if strings.Count(dev, "secrets.UBOS_DEV_KEY }}") != 1 || strings.Count(dev, "secrets.") != 2 {
+	_, job, _ := strings.Cut(dev, "\n  sign:\n")
+	job, _, found := strings.Cut(job, "\n  publish:\n")
+	before, step, _ := strings.Cut(job, "      - name: Sign\n")
+	if !found || strings.Count(dev, "secrets.") != 2 || strings.Count(step, "secrets.UBOS_RELEASE_KEY }}") != 1 || strings.Count(step, "secrets.UBOS_RELEASE_KEY_PASSWORD }}") != 1 {
 		t.Error("another step sees the key")
+	}
+	if strings.Contains(step, "\n      - ") || strings.Count(before, "\n      - ") != 3 || strings.Contains(before, "payload") || strings.Contains(before, "container-build") {
+		t.Error("the signing job does more than it must")
 	}
 	m := regexp.MustCompile(`tags: \['([^']+)'\]`).FindStringSubmatch(stable)
 	if m == nil {

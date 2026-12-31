@@ -1,9 +1,7 @@
 package sysupdate
 
 import (
-	"bytes"
 	"errors"
-	"io"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,8 +10,9 @@ import (
 	"ur-backupos/internal/identifiers"
 )
 
-// Two channels with one trust root each. Name and number both tell the channel,
-// so a release needs no further field that older systems would refuse.
+// Two channels under one key. What tells them apart is the signed description:
+// name and number both name the channel, so a release needs no further field
+// that older systems would refuse.
 //
 // Stable versions have the numbers 20000, 30000 and so on; those before 0.9.2
 // counted from 1. Development builds of the next stable version lie in the gap
@@ -28,8 +27,7 @@ const (
 
 var namePattern = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4}){1,2}(-dev\.[1-9][0-9]{0,3})?$`)
 
-// ErrChannel: a genuine version of a channel that this system does not follow,
-// or one signed with the key of the other channel.
+// ErrChannel: a genuine version of a channel that this system does not follow.
 var ErrChannel = errors.New("this version belongs to another channel")
 
 // ValidName tells whether name is one of either channel.
@@ -85,50 +83,6 @@ func Follows(have, next int64, channel string) bool {
 }
 
 func devNumber(version int64) bool { return version > numberStep && version%numberStep != 0 }
-
-// Trusted is the root of one channel.
-type Trusted struct {
-	Channel string
-	Root    []byte
-}
-
-// OpenChannel verifies a package against the roots in order. The version must
-// belong to the channel whose key signed it.
-func OpenChannel(f io.ReadSeeker, trusted []Trusted, now time.Time) (*Package, error) {
-	refused := ErrNoTrust
-	for i, t := range trusted {
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return nil, err
-		}
-		p, err := Open(f, t.Root, now)
-		if err == nil {
-			if ChannelOf(p.Release.Name) != t.Channel {
-				return nil, ErrChannel
-			}
-			p.Channel = t.Channel
-			return p, nil
-		}
-		if i == 0 || !errors.Is(err, ErrSignature) {
-			refused = err
-		}
-	}
-	return nil, refused
-}
-
-// SameRoot tells whether two roots share a key. The channels must not.
-func SameRoot(a, b []byte) bool {
-	x, errX := parseRoot(a)
-	y, errY := parseRoot(b)
-	if errX != nil || errY != nil {
-		return bytes.Equal(a, b)
-	}
-	for id := range x.Signed.Keys {
-		if y.Signed.Keys[id] != nil {
-			return true
-		}
-	}
-	return false
-}
 
 // Requests that choose the channel. The answer lies in ChannelFile, beside the
 // status of the last package, which stays as it is.

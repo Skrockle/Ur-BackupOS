@@ -43,6 +43,8 @@ Geprüft anhand der Gitea-Dokumentation und des eigenen Servers:
 
 **Angenommenes Restrisiko:** Wer in diesem Repository einen Branch pushen oder auf dem Runner Code ausführen darf, kommt an den Freigabeschlüssel und kann Updates unterschreiben. Ein eigenes Repository mit eigenem Runner hätte das verhindert; Justus hat sich dagegen entschieden. Der Hauptschlüssel liegt nicht in Gitea und ersetzt einen gestohlenen Freigabeschlüssel.
 
+Seit dem 31. Dezember 2026 unterschreibt derselbe Schlüssel auch Dev-Stände aus Branches ([Update-Kanäle](2026-12-31-update-channels.md)).
+
 **Schlüssel gestohlen:** `urbackupos-sysrelease replace-release-key --keys … --out …` auf einem eigenen Rechner, neue Kette einchecken, neues Secret ablegen, sofort eine neue Version veröffentlichen.
 
 ### 4. Freigabe

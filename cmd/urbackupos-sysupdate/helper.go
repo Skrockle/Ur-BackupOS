@@ -141,11 +141,22 @@ func (h *helper) report(st *sysupdate.Status, state string) error {
 
 // open verifies the package up to its slot archive and whether it fits here.
 func (h *helper) open(f *os.File, st *sysupdate.Status) (*sysupdate.Package, error) {
-	trusted, err := h.trusted()
+	shipped, err := os.ReadFile(filepath.Join(h.share, "update-root.json"))
+	if err != nil {
+		return nil, sysupdate.ErrNoTrust
+	}
+	stored, err := os.ReadFile(filepath.Join(h.own, "root.json"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	trusted, err := sysupdate.NewestRoot(shipped, stored)
 	if err != nil {
 		return nil, err
 	}
-	p, err := sysupdate.OpenChannel(f, trusted, h.now())
+	if _, err = f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	p, err := sysupdate.Open(f, trusted, h.now())
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +164,8 @@ func (h *helper) open(f *os.File, st *sysupdate.Status) (*sysupdate.Package, err
 	return p, h.accept(p.Release)
 }
 
-// accept asks whether the release fits this system and its plans as they are now.
+// accept asks whether the release fits this system, its channel and its plans as
+// they are now. The key says nothing about the channel.
 func (h *helper) accept(r sysupdate.Release) error {
 	have := h.system.Installed(state.SchemaVersion)
 	have.Channel = h.channel()
@@ -207,8 +219,7 @@ func (h *helper) verify(ctx context.Context, f *os.File, st *sysupdate.Status) e
 	if err = p.Finish(); err != nil {
 		return err
 	}
-	_, stored := rootFiles(p.Channel)
-	return replace(filepath.Join(h.own, stored), p.Root)
+	return replace(filepath.Join(h.own, "root.json"), p.Root)
 }
 
 func (h *helper) prepare(ctx context.Context, st *sysupdate.Status) error {

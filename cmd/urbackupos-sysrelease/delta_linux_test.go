@@ -106,20 +106,14 @@ func TestSmallPackageOfAPublishedVersion(t *testing.T) {
 		}
 	}
 
-	// Development builds have their own key and may build on anything; a stable
-	// version never builds on them.
+	// Development builds have the same key, but only --dev signs them, and then
+	// nothing else. They may build on anything, a stable version never on them.
 	complete("0.9.2", 20000, 1, "stable")
 	complete("0.9.3-dev.1", 20001, 1, "first build")
 	complete("0.9.3-dev.2", 20002, 1, "second build")
 	complete("0.9.3", 30000, 1, "next")
-	if err := call("init", "--out", p("dev-keys"), "--passphrase-file", p("pass")); err != nil {
-		t.Fatal(err)
-	}
 	devSign := func(release, out string, more ...string) error {
-		return call(append([]string{"sign", "--keys", p("dev-keys"), "--release", p(release), "--out", p(out), "--passphrase-file", p("pass")}, more...)...)
-	}
-	devDelta := func(release, out string) error {
-		return call("delta", "--root", p("keys/appliance-root.json"), "--dev-root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos"), "--release", p(release), "--out", p(out))
+		return call(append([]string{"sign", "--keys", p("keys"), "--release", p(release), "--out", p(out), "--passphrase-file", p("pass")}, more...)...)
 	}
 	if devSign("0.9.3-dev.1", "wrong") == nil || devSign("0.9.3", "wrong", "--dev") == nil {
 		t.Fatal("signed for the other channel")
@@ -127,22 +121,19 @@ func TestSmallPackageOfAPublishedVersion(t *testing.T) {
 	if err := devSign("0.9.3-dev.1", "dev1.ubos", "--dev"); err != nil {
 		t.Fatal(err)
 	}
-	if call("verify", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos")) == nil {
-		t.Fatal("verified as stable")
+	if call("verify", "--root", p("keys/appliance-root.json"), "--package", p("dev1.ubos")) == nil || call("verify", "--dev", "--root", p("keys/appliance-root.json"), "--package", p("old.ubos")) == nil {
+		t.Fatal("verified for the other channel")
 	}
-	if err := call("verify", "--dev", "--root", p("dev-keys/appliance-root.json"), "--package", p("dev1.ubos")); err != nil {
+	if err := call("verify", "--dev", "--root", p("keys/appliance-root.json"), "--package", p("dev1.ubos")); err != nil {
 		t.Fatal(err)
 	}
-	if delta("0.9.3-dev.2", "dev1.ubos", "untrusted") == nil {
-		t.Fatal("base of the other channel without its root")
-	}
-	if err := devDelta("0.9.3-dev.2", "dev-small"); err != nil {
+	if err := delta("0.9.3-dev.2", "dev1.ubos", "dev-small"); err != nil {
 		t.Fatal(err)
 	}
 	if err := devSign("dev-small", "dev2.ubos", "--dev"); err != nil {
 		t.Fatal(err)
 	}
-	if err := devDelta("0.9.3", "stable-small"); err == nil || !strings.Contains(err.Error(), "never builds on a development build") {
+	if err := delta("0.9.3", "dev1.ubos", "stable-small"); err == nil || !strings.Contains(err.Error(), "never builds on a development build") {
 		t.Fatal("stable on a development build", err)
 	}
 	sign("0.9.2", "stable.ubos")

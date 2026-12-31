@@ -1,12 +1,12 @@
-{{define "update-channel"}}{{with .Update.Channel}}<section class="panel configuration" aria-labelledby="update-channel"><div class="h-info"><h2 id="update-channel">{{$.Text "Updatekanal"}}</h2>{{if .Choice}}{{template "info" ($.Text "Stable enthält nur freigegebene Versionen. Dev bringt Zwischenstände mit eigenem Schlüssel, oft mehrmals am Tag. Zurück geht es nur, solange die stabile Version die Verwaltungsdaten noch lesen kann.")}}{{end}}</div>
+{{define "update-channel"}}{{with .Update.Channel}}<section class="panel configuration" aria-labelledby="update-channel"><div class="h-info"><h2 id="update-channel">{{$.Text "Updatekanal"}}</h2>{{template "info" ($.Text "Stable enthält nur freigegebene Versionen. Dev bringt noch nicht freigegebene Zwischenstände, oft mehrmals am Tag. Zurück geht es nur, solange die stabile Version die Verwaltungsdaten noch lesen kann.")}}</div>
 <div data-live="update-channel"{{if .Waiting}} data-live-busy{{end}} data-live-text="{{if .Waiting}}{{$.Text "Der Kanal wird gewechselt."}}{{else if .Reason}}{{$.Text .Reason}}{{else}}{{$.Text "Aktueller Kanal"}} {{.Name}}{{end}}"><dl class="detail-facts"><div><dt>{{$.Text "Aktueller Kanal"}}</dt><dd>{{.Name}}</dd></div></dl>
 {{if .Waiting}}<p>{{$.Text "Der Kanal wird gewechselt."}}</p>{{else if .Reason}}<p class="notice" role="alert">{{$.Text .Reason}}</p>{{end}}</div>
-{{if .Choice}}<form action="/admin/system/updates/channel" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<form action="/admin/system/updates/channel" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <fieldset class="field"><legend>{{$.Text "Versionen aus diesem Kanal"}}</legend>
 <label><input type="radio" name="channel" value="stable"{{if not .Dev}} checked{{end}}> Stable</label>
 <label><input type="radio" name="channel" value="dev"{{if .Dev}} checked{{end}}> Dev</label></fieldset>
 {{if $.Update.Code}}{{template "proof" ($.Proof "channel-code")}}{{end}}
-<div class="actions"><button class="secondary" type="submit">{{$.Text "Kanal speichern"}}</button></div></form>{{end}}</section>
+<div class="actions"><button class="secondary" type="submit">{{$.Text "Kanal speichern"}}</button></div></form></section>
 {{if .Builds}}<section class="panel configuration" aria-labelledby="update-auto"><div class="h-info"><h2 id="update-auto">{{$.Text "Dev-Stände einspielen"}}</h2>{{template "info" ($.Text "Ein neuer Dev-Stand wird geprüft, vorbereitet und gestartet, sobald keine Aufträge mehr laufen. Die Appliance startet dabei neu. Ein Stand, der nicht richtig läuft, wird nicht noch einmal versucht.")}}</div>
 <form action="/admin/system/updates/auto" method="post" novalidate data-pending><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label class="check-option"><input type="checkbox" name="auto" value="on"{{if .Auto}} checked{{end}}>{{$.Text "Neue Dev-Stände von selbst einspielen"}}</label>

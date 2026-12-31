@@ -1392,7 +1392,7 @@
   "Täglich von selbst suchen": "Search every day",
   "Alle paar Minuten von selbst suchen": "Search every few minutes",
   "Updatekanal": "Update channel",
-  "Stable enthält nur freigegebene Versionen. Dev bringt Zwischenstände mit eigenem Schlüssel, oft mehrmals am Tag. Zurück geht es nur, solange die stabile Version die Verwaltungsdaten noch lesen kann.": "Stable contains released versions only. Dev brings interim builds with a key of their own, often several times a day. The way back is only open while the stable version can still read the administration data.",
+  "Stable enthält nur freigegebene Versionen. Dev bringt noch nicht freigegebene Zwischenstände, oft mehrmals am Tag. Zurück geht es nur, solange die stabile Version die Verwaltungsdaten noch lesen kann.": "Stable contains released versions only. Dev brings interim builds that are not released yet, often several times a day. The way back is only open while the stable version can still read the administration data.",
   "Aktueller Kanal": "Current channel",
   "Der Kanal wird gewechselt.": "The channel is being changed.",
   "Versionen aus diesem Kanal": "Versions from this channel",
