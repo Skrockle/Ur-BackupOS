@@ -119,5 +119,15 @@ Ohne Anmeldung zeigt das Gerät seine Version nicht, und das bleibt so. `/api/v1
 - Go-Tests: Name gegen Nummer, Reihenfolge, beide Rückwege; fremder, falscher und abgelaufener Schlüssel je Kanal; Dev-Stand auf stabilem Gerät; gefälschte Kopie des Kanals; Wahl während eines Wechsels; Verlassen nach dem Vorbereiten; älteres Schema; stabile Version nie auf Dev-Stand; Suche je Kanal; Selbstlauf mit laufendem Auftrag, Rückfall und zweitem Versuch; Veröffentlichen, Ergänzen, Aufräumen; Trennung der Workflows.
 - 31. Dezember 2026: Paket 0.9.2 mit Nummer 20000 und Testschlüssel vom unveränderten Werkzeug aus `v0.9.1` geprüft und angenommen; ein Dev-Stand wurde dort abgelehnt.
 - 31. Dezember 2026: Bedienung auf der Seite „Updates“ mit Go-Tests (auch mit falschem Code und ohne Dev-Wurzel) und Browserprobe `tools/browser-update-check.cjs` mit nachgebildetem Helfer: Kanalwechsel ohne Neuladen, axe, 1440/360 Pixel, hell/dunkel, vier Paletten.
-- **Offen:** Lauf auf dem Gitea-Runner samt Zeiten, Durchlauf stable → dev → dev → stable in qemu, voller Testlauf, Schlüssel von Justus.
+- 31. Dezember 2026, voller Testlauf auf der Build-VM, Commit `3c48bf3`: alle Teile von `make ci-local` bestanden, 12 Minuten. `internal/server` und `internal/state` liefen mit Race-Prüfung in je zwei Teilen, weil sie am Stück das Zeitlimit überschreiten.
+- 31. Dezember 2026, qemu mit Wegwerfschlüsseln, lokaler Quelle und eigenen Laborständen (ein Gerät ohne Pool und Aufträge, SELinux erzwingend). Gebaut mit `build-image.sh`, nicht im Container des Workflows. Nebenher liefen Imagebauten:
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Stable-Gerät 0.9.3, Dev-Stand veröffentlicht | Suche: „Keine neuere Version“; hochgeladen: abgelehnt, „Die Signatur ist ungültig“ |
+| 0.9.3 → 0.9.4-dev.1, von Hand | kleines Paket, 3:19 Minuten vom Fund bis zur Bestätigung |
+| 0.9.4-dev.1 → 0.9.4-dev.2, von selbst | kleines Paket (175 MB), 3:54 Minuten von der Veröffentlichung bis zur Bestätigung |
+| 0.9.4-dev.3, Server startet nicht | nach 4:19 Minuten von selbst zurück auf dev.2, bei der nächsten Suche nicht erneut eingespielt |
+
+- **Offen:** in qemu der Rückweg dev → stable, der gesperrte Rückweg bei neuerem Schema und die nächste stabile Version; Lauf auf dem Gitea-Runner samt Zeiten; Schlüssel von Justus.
 - **Migration:** 0.9.1 und 0.9.2 kennen keine Kanäle. 0.9.2 erscheint ohne sie, die Kanäle kommen mit 0.9.3. Ein Gerät braucht also zuerst die stabile Version 0.9.3; der erste Dev-Stand ist `0.9.4-dev.1` (Nummer 30001). Die öffentliche Dev-Wurzel muss vor dem Bau von 0.9.3 im Repository liegen. Nach der Veröffentlichung von 0.9.3 wird `release.json` auf 0.9.4 mit 40000 gesetzt.
