@@ -149,6 +149,14 @@ mkdir -p "$root/srv/ubos" "$root/var/log/journal" "$root/etc/systemd/journald.co
 # Systemprotokoll: bleibt ueber Neustart und Slotwechsel, mit fester Obergrenze.
 printf '[Journal]\nStorage=persistent\nSystemMaxUse=200M\nSystemKeepFree=1G\nMaxRetentionSec=90day\n' \
   > "$root/etc/systemd/journald.conf.d/00-ubos.conf"
+# Ein Backupserver schlaeft nie: weder durch eine Taste noch durch einen Befehl.
+# Ausschalten und Neustarten bleiben, auch ueber die Einschalttaste.
+mkdir -p "$root/etc/systemd/logind.conf.d" "$root/etc/systemd/sleep.conf.d"
+printf '[Login]\nHandleSuspendKey=ignore\nHandleSuspendKeyLongPress=ignore\nHandleHibernateKey=ignore\nHandleHibernateKeyLongPress=ignore\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\nHandleLidSwitchDocked=ignore\nIdleAction=ignore\n' \
+  > "$root/etc/systemd/logind.conf.d/00-ubos-awake.conf"
+printf '[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowSuspendThenHibernate=no\nAllowHybridSleep=no\n' \
+  > "$root/etc/systemd/sleep.conf.d/00-ubos.conf"
+chroot "$root" systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
 echo ubos-appliance > "$root/etc/hostname"
 echo 'LANG=C.UTF-8' > "$root/etc/locale.conf"
 # Zeitserver stehen nicht in chrony.conf, sondern in einer eigenen Quelldatei, die
@@ -349,7 +357,7 @@ User=urbackupos
 ExecStartPre=/bin/sleep 5
 Group=urbackupos
 StandardOutput=file:/dev/ttyS0
-ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path | paste -sd, -) firewall=$$(systemctl show -P Result urbackupos-firewall-restore.service) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
+ExecStart=/bin/sh -c 'echo "UBOS-IMAGE-PAYLOAD user=$$(id -un) ctx=$$(id -Z | cut -d: -f3) files=$$(ls /usr/libexec/urbackupos | wc -l) server=$$(/usr/libexec/urbackupos/urbackupos-server --version) statedir=$$(stat -c %%U:%%a:%%m /srv/ubos/server 2>/dev/null || echo fehlt) server_unit=$$(systemctl is-enabled urbackupos-server.service)/$$(systemctl show -P ConditionResult urbackupos-server.service) paths=$$(systemctl is-enabled urbackupos-firewall.path urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path | paste -sd, -) firewall=$$(systemctl show -P Result urbackupos-firewall-restore.service) setup=$$(systemctl show -P Result urbackupos-setup.service) config=$$(test -f /srv/ubos/server/server.json && echo ja || echo nein) server_state=$$(systemctl is-active urbackupos-server.service) rustfs=$$(systemctl is-enabled rustfs.service)/$$(systemctl show -P ConditionResult rustfs.service) pool_open=$$(systemctl show -P Result urbackupos-pool-open.service)/$$(systemctl show -P ConditionResult urbackupos-pool-open.service) crypttab_bytes=$$(stat -c %%s /etc/crypttab 2>/dev/null || echo fehlt) sleep=$$(systemctl is-enabled sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target | sort -u | paste -sd, -) engine=$$(test -x /usr/libexec/urbackupos/rustfs && echo ja || echo nein)"'
 [Install]
 WantedBy=multi-user.target
 UNIT

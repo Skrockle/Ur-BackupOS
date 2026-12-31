@@ -152,3 +152,40 @@ func TestImageHasNoMachineIdentity(t *testing.T) {
 		t.Fatal("copied an empty identity")
 	}
 }
+
+// A sleeping backup server answers nobody. No key and no command may send the
+// image to sleep, the power key still turns it off.
+func TestImageNeverSleeps(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/image/build-image.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(script)
+	masked := ""
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(line, `chroot "$root" systemctl mask sleep.target`) {
+			masked = line + " "
+		}
+	}
+	for _, unit := range []string{"sleep", "suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"} {
+		if !strings.Contains(masked, " "+unit+".target ") {
+			t.Errorf("%s.target is not masked", unit)
+		}
+	}
+	for _, key := range []string{
+		"HandleSuspendKey", "HandleSuspendKeyLongPress", "HandleHibernateKey", "HandleHibernateKeyLongPress",
+		"HandleLidSwitch", "HandleLidSwitchExternalPower", "HandleLidSwitchDocked", "IdleAction",
+	} {
+		if !strings.Contains(text, `\n`+key+`=ignore\n`) {
+			t.Errorf("%s is not ignored", key)
+		}
+	}
+	for _, key := range []string{"AllowSuspend", "AllowHibernation", "AllowSuspendThenHibernate", "AllowHybridSleep"} {
+		if !strings.Contains(text, `\n`+key+`=no\n`) {
+			t.Errorf("%s is not refused", key)
+		}
+	}
+	if strings.Contains(text, "HandlePowerKey") {
+		t.Error("the image changes the power key")
+	}
+}
