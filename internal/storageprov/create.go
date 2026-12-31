@@ -22,6 +22,8 @@ type CreateRequest struct {
 	// Recipient and BundleOut as in ResetRequest.
 	Recipient string `json:"recipient,omitempty"`
 	BundleOut string `json:"bundle_out,omitempty"`
+	// Progress as in ResetRequest.
+	Progress Progress `json:"-"`
 }
 
 // Create provisions a new pool. Unlike Reset it never destroys anything: an
@@ -32,6 +34,7 @@ type CreateRequest struct {
 // storage service is not started.
 func Create(ctx context.Context, r Runner, req CreateRequest) (ResetResult, error) {
 	res := ResetResult{Step: "none"}
+	req.Progress.tell(StepCheck, 0, 0)
 	if !serviceName.MatchString(req.Service) {
 		return res, errors.New("service name is invalid")
 	}
@@ -70,19 +73,22 @@ func Create(ctx context.Context, r Runner, req CreateRequest) (ResetResult, erro
 		}
 	}
 	// Apply observes again before every slot and stops at any change.
-	if _, err := Apply(ctx, r, req.Targets, Confirmation{Digest: plan.Digest, MountRoot: req.MountRoot, KeyDir: req.KeyDir}); err != nil {
+	if _, err := Apply(ctx, r, req.Targets, Confirmation{Digest: plan.Digest, MountRoot: req.MountRoot, KeyDir: req.KeyDir, Progress: req.Progress}); err != nil {
 		return res, err
 	}
 	res.Step, res.Slots = "provisioned", plan.Slots
+	req.Progress.tell(StepBoot, 0, 0)
 	if err := PersistBoot(ctx, r, req.Targets, BootConfig{Crypttab: req.Crypttab, Fstab: req.Fstab, MountRoot: req.MountRoot, KeyDir: req.KeyDir, PoolFile: req.PoolFile}); err != nil {
 		return res, err
 	}
 	res.Step = "persisted"
+	req.Progress.tell(StepService, 0, 0)
 	if _, err := r.Run(ctx, nil, "systemctl", "start", req.Service); err != nil {
 		return res, errors.New("storage service did not start")
 	}
 	res.Step, res.BundleRequired = "done", true
 	if req.Recipient != "" {
+		req.Progress.tell(StepBundle, 0, 0)
 		if _, err := CreateBundle(ctx, r, req.Targets, req.KeyDir, req.Recipient, req.BundleOut); err != nil {
 			res.Step = "done-without-bundle"
 			return res, fmt.Errorf("pool is ready but the rescue bundle failed: %w", err)

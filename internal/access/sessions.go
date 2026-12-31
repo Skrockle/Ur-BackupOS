@@ -263,7 +263,19 @@ func (s *Sessions) check(r *http.Request, credential string, now time.Time, writ
 	return s.checkLocked(r, credential, now, write)
 }
 
+// Peek is Check for a read that a page repeats by itself. It does not count as
+// activity: an unattended page must not keep its session alive.
+func (s *Sessions) Peek(r *http.Request, credential string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.examineLocked(r, credential, time.Now(), false, false)
+}
+
 func (s *Sessions) checkLocked(r *http.Request, credential string, now time.Time, write bool) error {
+	return s.examineLocked(r, credential, now, write, true)
+}
+
+func (s *Sessions) examineLocked(r *http.Request, credential string, now time.Time, write, activity bool) error {
 	if !s.binding(r, credential, now) {
 		return errSession
 	}
@@ -297,7 +309,7 @@ func (s *Sessions) checkLocked(r *http.Request, credential string, now time.Time
 	}
 	// Requests may capture time in a different order from lock acquisition.
 	// Older in-flight requests must neither rewind activity nor log users out.
-	if now.After(v.last) {
+	if activity && now.After(v.last) {
 		v.last = now
 	}
 	s.sessions[id] = v

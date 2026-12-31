@@ -88,10 +88,13 @@ main:focus-visible{outline:0}
 
 /* Work surface */
 main{padding:30px var(--gutter) 28px}
-main>*+*{margin-top:var(--space-section)}
+main>*+*,main>[data-live]>*+*{margin-top:var(--space-section)}
 main>.page-tools+*,main>.page-meta+*{margin-top:var(--space-lg)}
 .panel{min-width:0}
 .panel>h2,.panel>.h-info{margin-bottom:14px}
+details.panel>summary,.panel details>summary{display:flex;align-items:center;min-height:44px;width:fit-content;cursor:pointer;font-weight:600}
+details.panel>summary::before,.panel>details:not(.form-facts)>summary::before{content:"";width:8px;height:8px;margin:0 12px 0 3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+details.panel[open]>summary::before,.panel>details[open]:not(.form-facts)>summary::before{transform:rotate(45deg)}
 .panel>*+h2,.panel>*+section{margin-top:var(--space-section)}
 .section-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;min-height:44px;margin-bottom:12px}
 .h-info{display:flex;align-items:center}
@@ -239,10 +242,14 @@ meter::-moz-meter-bar{border-radius:0;background:var(--color-primary)}
 .bay a[data-state=missing],.bay a[data-state=unknown]{outline:3px solid var(--color-field-warning);outline-offset:-3px}
 .bay a[data-state=missing] svg,.bay a[data-state=unknown] svg{background:repeating-linear-gradient(-45deg,transparent 0 5px,rgb(255 255 255/.25) 5px 10px)}
 .disks{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px;margin:0;padding:0;border:0}
-.disks>label,.disks>div{display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;background:var(--color-surface);overflow-wrap:anywhere}
+.disks>:is(label,div,li){display:flex;align-items:center;gap:12px;min-height:56px;padding:10px 12px;background:var(--color-surface);overflow-wrap:anywhere}
 .disks>label{cursor:pointer}
 .disks>label:has(:checked){outline:2px solid var(--color-primary);outline-offset:-2px}
 .disks>div{color:var(--color-muted)}
+ul.disks{margin-top:var(--space-lg);list-style:none}
+.update-steps+.detail-facts{margin-top:var(--space-lg)}
+.disks small.job-state{display:flex;color:inherit}
+.disks small.job-state[data-state=failed]{color:var(--color-danger)}
 .disks span>*{display:block}
 .disks small{color:var(--color-muted)}
 .plan-facts{margin-top:20px}
@@ -323,7 +330,10 @@ a.metric:hover>span{color:var(--color-text);text-decoration:underline}
 .check-step.done{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-on-primary)}
 .update-steps{max-width:46rem;padding:0;list-style:none}
 .update-steps li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:14px;min-height:46px;padding:9px 0;border-top:1px solid var(--color-border);color:var(--color-muted)}
-.update-steps .done,.update-steps [aria-current]{color:var(--color-text)}
+.update-steps li.done,.update-steps [aria-current]{color:var(--color-text)}
+.update-steps li.failed{color:var(--color-danger);font-weight:600}
+.check-step.failed{border-color:currentColor}
+.update-steps small{font-weight:400}
 .update-steps [aria-current]{font-weight:600}
 .update-steps [aria-current] .check-step{border:2px solid var(--color-primary)}
 .chart{display:block;width:100%;height:9rem;margin-bottom:8px}

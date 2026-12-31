@@ -80,7 +80,7 @@ func TestBrowserFontIsLocalAndCacheable(t *testing.T) {
 		}
 	}
 	browserHeaders(w)
-	if csp := w.header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "font-src 'self';") || strings.Contains(csp, "unsafe") || strings.Contains(csp, "data:") {
+	if csp := w.header.Get("Content-Security-Policy"); csp != "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" {
 		t.Fatal("content security policy", csp)
 	}
 }

@@ -122,6 +122,8 @@ type browserView struct {
 	Forgot                                                                 *browserForgotView
 	ForgotOffer                                                            bool // the way by mail exists
 	Pool                                                                   *browserPoolView
+	Live                                                                   bool   // asked by the open page itself, see browser_live.go
+	LiveView                                                               string // where the page asks for its current state
 	Agents                                                                 *browserAgentsView
 	CanConnect                                                             bool
 	Machines                                                               *browserMachinesView
@@ -203,7 +205,7 @@ func contains(v []string, s string) bool {
 }
 
 func browserHeaders(w http.ResponseWriter) {
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	// Native POST navigations serialize Origin as null under no-referrer.
 	// strict-origin preserves CSRF origin proof without disclosing paths/query.
 	w.Header().Set("Referrer-Policy", "strict-origin")
@@ -397,6 +399,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		return
 	}
 	v.CSRF = csrfCookie(r)
+	if v.Live = liveQuestion(r); v.Live && (v.CSRF == "" || b.sessions.Peek(r, c.Fingerprint) != nil) {
+		http.Error(w, "session ended", http.StatusUnauthorized)
+		return
+	}
 	// A restart ends the trial; the old version then runs again.
 	if v.Trial && r.Method == "POST" && r.URL.Path != "/admin/logout" && !strings.HasPrefix(r.URL.Path, "/admin/system/power/") {
 		fail(409, trialLocked)
@@ -448,13 +454,18 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			fail(403, "Sitzung oder Formularschutz ungültig. Erneut anmelden.")
 			return
 		}
-	} else {
+	} else if !v.Live {
 		if v.CSRF == "" || b.sessions.Check(r, c.Fingerprint, false) != nil {
 			http.Redirect(w, r, "/admin/login", 303)
 			return
 		}
 	}
-	v.FindMachines = b.findMachines(r.Context(), v)
+	if r.Method == http.MethodGet {
+		v.LiveView = r.URL.RequestURI()
+	}
+	if !v.Live {
+		v.FindMachines = b.findMachines(r.Context(), v)
+	}
 	if r.URL.Path == "/admin/storage" {
 		b.storagePage(w, r, c, v, fail)
 		return

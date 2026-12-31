@@ -78,7 +78,7 @@ func TestPoolCreateNeedsPhrasePlanAndEmptyDisksAndOnlyHandsOver(t *testing.T) {
 	if _, err := os.Stat(request); err == nil {
 		t.Fatal("request written for a refused create")
 	}
-	if post(free, poolCreatePhrase, plan.Digest, admin.csrf) != 200 {
+	if post(free, poolCreatePhrase, plan.Digest, admin.csrf) != 303 {
 		t.Fatal("valid create refused")
 	}
 	raw, err := os.ReadFile(request)
@@ -105,6 +105,9 @@ func TestPoolCreateNeedsPhrasePlanAndEmptyDisksAndOnlyHandsOver(t *testing.T) {
 		members = append(members, poolMemberDisk(i))
 	}
 	f.server.browser.diskObserver = fakeLsblk{lsblkJSON(t, append(members, disks...)...)}
+	if err := h.answer(t, "done", "done", 0); err != nil {
+		t.Fatal(err)
+	}
 	if _, body = catalogBrowserCall(t, f, admin, "POST", "/admin/storage/pool/plan", url.Values{"csrf": {admin.csrf}, "serial": free}); strings.Contains(body, "pool-create") {
 		t.Fatal("create offered although a pool exists")
 	}

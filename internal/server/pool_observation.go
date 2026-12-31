@@ -90,7 +90,6 @@ func (b *browserUI) poolInSetup() bool {
 	if b.poolSpool == nil {
 		return false
 	}
-	st, ok := b.poolSpool.readStatus()
-	age := time.Since(st.At)
-	return ok && st.State == "running" && age > -time.Minute && age < poolSetupLimit
+	st, ok := b.poolSpool.look(time.Now().UTC())
+	return ok && st.State == "running"
 }

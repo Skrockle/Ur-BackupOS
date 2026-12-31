@@ -56,12 +56,18 @@ func TestPoolResetNeedsPhraseAndCurrentDigestAndOnlyHandsOver(t *testing.T) {
 	if c, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/storage/pool/reset", url.Values{"csrf": {"bad"}, "confirm": {poolResetPhrase}, "digest": {digest}}); c != 403 {
 		t.Fatal("csrf not enforced", c)
 	}
-	if post(poolResetPhrase, digest) != 200 {
+	if post(poolResetPhrase, digest) != 303 {
 		t.Fatal("valid reset refused")
 	}
 	raw, _ := os.ReadFile(filepath.Join(dir, "request.json"))
 	if !strings.Contains(string(raw), `"action":"reset"`) || !strings.Contains(string(raw), digest) {
 		t.Fatal(string(raw))
+	}
+	if post(poolResetPhrase, digest) != 409 {
+		t.Fatal("second reset while the first is unanswered")
+	}
+	if err := h.answer(t, "done", "done", 0); err != nil {
+		t.Fatal(err)
 	}
 	// A pool that lost a member offers no reset at all.
 	f.server.browser.diskObserver = fakeLsblk{lsblkJSON(t, disks[:7]...)}
