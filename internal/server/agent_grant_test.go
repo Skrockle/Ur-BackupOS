@@ -35,7 +35,9 @@ type agentGrantFixture struct {
 // newAgentGrantFixture provisions a vault with the policy's repository secret,
 // one enrolled agent and its private registration, then lets the productive
 // dispatch owner claim and bind the queued backup.
-func newAgentGrantFixture(t *testing.T, withVault bool) agentGrantFixture {
+// prepare sets up the owner before it starts; afterwards its fields are read
+// without a lock.
+func newAgentGrantFixture(t *testing.T, withVault bool, prepare ...func(*agentDispatchService)) agentGrantFixture {
 	t.Helper()
 	store := agentDispatchEvidenceStore(t)
 	ctx := context.Background()
@@ -83,6 +85,9 @@ func newAgentGrantFixture(t *testing.T, withVault bool) agentGrantFixture {
 	service.lease = 3 * time.Second
 	if withVault {
 		service.vaultIdentity = filepath.Join(vaultKeys, "identity.txt")
+	}
+	for _, set := range prepare {
+		set(service)
 	}
 	if err = service.start(ctx); err != nil {
 		t.Fatal(err)
