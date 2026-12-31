@@ -50,6 +50,8 @@ Der Befehl `appliance-bundle-signatures` führt zuerst die vollständige Dateive
 - Grenzen: Nur BaseOS; Pakete aus AppStream/CRB fehlen noch (Anforderungen daraus wären ein Fehler, nicht still ergänzt). Die Auflösung ist eine Näherung an dnf (keine Modul-/Obsoletes-Logik); ob ein Slot damit tatsächlich bootet, ist nicht bewiesen (kein Image, kein UEFI-Start). Die RPM-Paketsignaturen prüft weiter `urbackupos-check appliance-bundle-signatures`.
 - Abnahmeprüfung (Laborhost): Testtransaktion des ganzen Satzes auf leerer RPM-Datenbank, ohne Installation: `rpm --root <leeres Verzeichnis> -i --test --noscripts --notriggers *.rpm`. Sie fand, dass eine erste Fassung `(A if B)` zu Unrecht übersprang (dracut/tpm2-tools, rpm-libs/rpm-plugin-syslog). Bekannte Näherung: Die Versionswahl vergleicht Version-Release ohne Epoch und ohne `~`/`^`, und Versionsbedingungen der Anforderungen werden nicht geprüft; die Testtransaktion fängt solche Fälle bei künftigen Repository-Ständen ab.
 
+Seit dem 31. Dezember 2026 enthält das Image nur noch 171 Pakete; drei Anforderungen bleiben bewusst offen ([Kleinerer Paketsatz](2026-12-31-image-package-set.md)).
+
 ## Aktualisierung des Paketsatzes (27. Dezember 2026)
 
 28 der 196 Pakete wurden auf den Stand vom 27. Dezember 2026 gehoben, darunter Kernel 6.12.0-264.29.1, glibc 2.39-147.3, OpenSSL 3.5.10, systemd 257-33.4, sqlite 3.46.1-8 und expat, libxml2, libzstd, glib2, dbus. Laut Änderungslisten der Pakete schließen sie Sicherheitslücken in glibc, dbus, expat, glib2, libxml2, libzstd, sqlite und im Kernel. Name und Zahl der Pakete sind gleich geblieben.

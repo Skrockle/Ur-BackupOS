@@ -82,9 +82,17 @@ parted -s "$image" mklabel gpt \
   mkpart slotB xfs 4609MiB 8705MiB \
   mkpart services xfs 8705MiB 100%
 loop=$(losetup --find --show --partscan "$image")
-# Die Partitionsknoten erscheinen nicht immer sofort (einmal beobachtet).
+# udev auf dem Rechner liest die Tabelle nach dem Anlegen noch einmal ein; dabei
+# verschwinden die Partitionsknoten kurz. Erst weitermachen, wenn alle vier zwei
+# Sekunden lang durchgehend da waren.
 if command -v udevadm >/dev/null; then udevadm settle; fi  # fehlt im Baucontainer
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -b "${loop}p4" ] && break; sleep 0.5; done
+steady=0
+for _ in $(seq 60); do
+  if [ -b "${loop}p1" ] && [ -b "${loop}p2" ] && [ -b "${loop}p3" ] && [ -b "${loop}p4" ]; then steady=$((steady + 1)); else steady=0; fi
+  [ $steady -lt 5 ] || break
+  sleep 0.5
+done
+[ $steady -ge 5 ] || { echo "Partitionen von $loop erscheinen nicht" >&2; exit 1; }
 mkfs.vfat -F32 -n UBOS-EFI "${loop}p1" >/dev/null
 mkfs.xfs -q -L ubos-slot-a "${loop}p2"
 mkfs.xfs -q -L ubos-slot-b "${loop}p3"

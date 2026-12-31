@@ -2,6 +2,8 @@
 
 5. Dezember 2026. `scripts/image/build-image.sh <rpm-dir> <image.raw>` baut aus dem gesperrten Rocky-10.3-Satz (`deploy/appliance/bundle-lock-rocky-10.3.json`, 188 RPMs) ein GPT-Image: EFI 512 MiB, Slot A und B je 4 GiB (XFS), Dienste (Rest, XFS). Das Skript läuft nur als root auf einem Laborhost, in einem privaten Mount-Namespace, und löscht beim Aufräumen nie über Mountgrenzen.
 
+Seit dem 31. Dezember 2026 sind es 171 RPMs, installiert mit `--nodeps` und genauer Prüfung der offenen Anforderungen ([Kleinerer Paketsatz](2026-12-31-image-package-set.md)).
+
 ## Nachweis (Laborhost .68, qemu-kvm 10.1.0, edk2-ovmf 20260221)
 
 - Bau 28 s, Image 12 GiB sparse, rund 1 GB belegt. Vor dem Bau prüft das Skript Namen, Größe und SHA-256 jeder Datei gegen die Lockdatei (zusätzliche oder verfälschte Pakete werden abgelehnt).
