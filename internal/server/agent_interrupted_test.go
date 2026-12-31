@@ -111,7 +111,7 @@ func TestRepositoryIsOpenOnlyForTheCurrentExecution(t *testing.T) {
 		t.Fatal("ended execution still reaches the repository")
 	}
 	waitForState(t, f.store, "reconciling")
-	time.Sleep(2 * time.Second)
+	time.Sleep(f.service.lease + time.Second)
 	if job := waitForState(t, f.store, "reconciling"); job.ExecutionID != old {
 		t.Fatal("released while a request was running", job)
 	}
@@ -212,7 +212,7 @@ func TestSilenceAfterTheReportedEndKeepsTheClaimForTheCheck(t *testing.T) {
 	f.service.mu.Lock()
 	f.service.seen["agent"] = time.Now().Add(-planPresence)
 	f.service.mu.Unlock()
-	time.Sleep(2500 * time.Millisecond)
+	time.Sleep(f.service.lease + time.Second)
 	if job := agentDispatchInventory(t, f.store)[0]; job.State != "running" || job.ExecutionID != f.offer.ExecutionID {
 		t.Fatalf("%+v", job)
 	}
