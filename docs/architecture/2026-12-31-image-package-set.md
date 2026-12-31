@@ -55,13 +55,15 @@ Laborhost, qemu/KVM mit OVMF, SELinux erzwingend, nur Testschlüssel und synthet
 - Start ohne und mit Secure Boot („Secure boot enabled“): alle Bootmarken, keine fehlgeschlagene Unit. Eine SELinux-Ablehnung (`systemd-tmpfile`, `sys_ptrace`) gibt es gleich im alten Image.
 - Gerät mit acht leeren Platten: Ersteinrichtung, Pool, Rechner angebunden, Backup, Wiederherstellung; nach Neustart noch einmal Backup und Wiederherstellung.
 - Update von 0.9.1 (alter Satz) mit dem kleinen Paket über die Updateseite: „Update erfolgreich“, Start in Slot B, dort Backup und Wiederherstellung, nach Neustart wieder Slot B und Backup.
-- Die erste Wiederherstellung nach dem Update lief über drei Minuten, während auf dem Laborhost Bau und Tests liefen; das Gerät wurde dabei ausgeschaltet. Ihre Belege zeigen stetigen Fortschritt, und nach dem Neustart stand sie auf „Abgeschlossen“. Eine zweite in Slot B dauerte 91 Sekunden, vor dem Update waren es rund 60 bis 70. Ein Vergleich ohne Nebenlast fehlt.
+- Dauer der Wiederherstellung, ohne Nebenlast verglichen: ein Gerät von 0.9.1 aus demselben Abbild einmal auf den alten und einmal auf den neuen Paketsatz gebracht, beide in Slot B, gleiche Daten (rund 100 MB), je drei Läufe. Alter Satz 71, 68 und 68 Sekunden, neuer Satz 52, 64 und 52 Sekunden. Der neue Satz ist also nicht langsamer; drei Läufe reichen nicht, um ihn schneller zu nennen.
+- In einem früheren Versuch war die erste Wiederherstellung nach dem Update nach drei Minuten noch nicht fertig. Ihre Belege zeigen stetigen Fortschritt, und nach dem Ausschalten und Neustart stand sie auf „Abgeschlossen“. Damals liefen auf dem Laborhost Bau und Tests, die Last lag bei 14 auf vier Kernen. Ohne Nebenlast trat das in keinem der sechs Läufe auf.
+- Rückfall: neuer Satz vorbereitet und gestartet, im Probestart in Slot B den Strom weggenommen. Das Gerät startete danach in Slot A mit 0.9.1 und meldete „Zur vorherigen Version zurückgekehrt“; Backup und Wiederherstellung liefen dort.
 - Bau im Container wie im Freigabelauf, mit Bauteilen aus einem nachgestellten Release: 170 Pakete aus dem alten Archiv, eines einzeln aus `rocky-packages`.
 - Automatische Tests für Ausnahmeliste, Auswahl, Hochladen und Zurücklesen, auch mit falscher Prüfsumme, falscher Größe und vorhandener abweichender Datei.
 
 Beim Containerbau fiel ein älterer Fehler auf: Der Rechner liest die Partitionstabelle nach dem Anlegen noch einmal ein, dabei verschwinden die Partitionsknoten kurz, und `mkfs.vfat` scheiterte. Der Bau wartet jetzt, bis alle vier Knoten zwei Sekunden stabil da sind.
 
-**Nicht geprüft:** echte Hardware, der Bau auf dem Runner selbst, das vollständige statt des kleinen Updatepakets auf einem Gerät, Rückfall auf den alten Slot mit diesem Satz und ein Update von älteren Versionen als 0.9.1.
+**Nicht geprüft:** echte Hardware, der Bau auf dem Runner selbst, das vollständige statt des kleinen Updatepakets auf einem Gerät und ein Update von älteren Versionen als 0.9.1.
 
 ## Sicherheitsbewertung
 

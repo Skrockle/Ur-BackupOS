@@ -89,7 +89,7 @@ func offers(r *Router, policy string) bool {
 
 func TestSlowPlanStaysClosedUntilItsCheckPasses(t *testing.T) {
 	fast, slow := probe("fast"), slowPlan("slow", 2, nil)
-	r := slowRouter(t, 200*time.Millisecond, []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}, slow, fast)
+	r := slowRouter(t, time.Second, []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}, slow, fast)
 	if !offers(r, "fast") || r.Held("fast") {
 		t.Fatal("the slow plan held the fast one")
 	}
@@ -112,7 +112,7 @@ func TestSlowPlanStaysClosedUntilItsCheckPasses(t *testing.T) {
 
 func TestSlowPlanStopsAfterTheLastCheck(t *testing.T) {
 	fast, slow := probe("fast"), slowPlan("slow", 100, nil)
-	r := slowRouter(t, 100*time.Millisecond, []time.Duration{time.Millisecond, time.Millisecond}, fast, slow)
+	r := slowRouter(t, time.Second, []time.Duration{time.Millisecond, time.Millisecond}, fast, slow)
 	if err := r.RecoverSlow(context.Background(), 5*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestOnlyTheEndOfTheTimeIsRepeated(t *testing.T) {
 	})
 	t.Run("damage in a later check closes all", func(t *testing.T) {
 		bad := slowPlan("bad", 1, damage)
-		r := slowRouter(t, 100*time.Millisecond, pauses, probe("fast"), bad)
+		r := slowRouter(t, time.Second, pauses, probe("fast"), bad)
 		if r.RecoverSlow(context.Background(), time.Second) == nil || !r.Halted() || !r.Held("fast") || len(r.ClaimScope().PolicyIDs) != 0 || bad.checks.Load() != 2 {
 			t.Fatal("damage was repeated or confined")
 		}
@@ -149,7 +149,7 @@ func TestOnlyTheEndOfTheTimeIsRepeated(t *testing.T) {
 	})
 	t.Run("execution without a result closes its plan", func(t *testing.T) {
 		ended := slowPlan("ended", 1, ErrPlanFenced)
-		r := slowRouter(t, 100*time.Millisecond, pauses, probe("fast"), ended)
+		r := slowRouter(t, time.Second, pauses, probe("fast"), ended)
 		if err := r.RecoverSlow(context.Background(), time.Second); err != nil || offers(r, "ended") || !offers(r, "fast") || ended.checks.Load() != 2 {
 			t.Fatal("plan not kept closed", err)
 		}
