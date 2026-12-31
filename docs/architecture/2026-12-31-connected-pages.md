@@ -26,4 +26,4 @@
 - `TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels`, `TestOverviewNamesOnlyWhatIsMissingOrStandsStill`, `TestJobLeadsToItsPlanTargetAndRestore`, `TestEmptyListsOfferOneWay`, `TestZoneOfTheBrowserReplacesNoSetting`, Ersteinrichtung mit Zeitzone.
 - Browserproben aus `tools/`, Deutsch und Englisch, hell und dunkel, 360 bis 1440 px.
 - qemu am 31. Dezember (Image aus 7bc8687): Zeitzone Europe/Berlin aus dem Browser übernommen und auf „Name und Zeit“ sichtbar; „Nächster Schritt“ nannte nacheinander Speicher, Rechner anbinden und Erstes Backup und verschwand nach dem ersten Backup. Dabei gefunden: Das Ziel im eigenen Pool hieß „Externer S3-Speicher“. Die Korrektur ist durch einen Test belegt, nicht erneut in qemu.
-- Offen: Speicherlimit und Belegung eines neuen Ziels erscheinen erst mit der nächsten Messung, bis dahin steht „Unbekannt“. Gemessen wird alle 30 Minuten.
+- Offen: Limit und Belegung eines Ziels misst die Appliance noch nicht, dort steht „Unbekannt“ und „Nicht gemessen“. Das ist ein eigener Schritt.
