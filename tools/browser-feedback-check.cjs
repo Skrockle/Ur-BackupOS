@@ -65,7 +65,7 @@ async function main() {
     await expect(state).toContainText('Wird übernommen');
     await mark();
     await expect(state.getByRole('alert')).toContainText('nicht übernommen', { timeout: 30000 });
-    await expect(page.locator('#fw-web')).toHaveValue('127.0.0.0/8\n10.0.0.0/8');
+    await expect(page.locator('#fw-web')).toHaveValue('10.0.0.0/8\n127.0.0.0/8');
     await same();
     await look('refused', [1440, 360]);
     await page.goto(fixture.url + '/admin/system/config');

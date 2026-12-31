@@ -93,8 +93,11 @@ func TestNetworkPageHandsOverOnlyValidChangesAndConfirmsAtTheNewAddress(t *testi
 	if code, _ = post("confirm", url.Values{"digest": {"other"}}); code != 409 {
 		t.Fatal("confirmed another change", code)
 	}
-	if code, _ = post("confirm", url.Values{"digest": {"d"}}); code != 200 {
+	if code, _ = post("confirm", url.Values{"digest": {"d"}}); code != 303 {
 		t.Fatal("confirm", code)
+	}
+	if body = page(); !strings.Contains(body, "Being applied") || strings.Contains(body, "Keep permanently") || strings.Contains(body, "/network/apply") {
+		t.Fatal("no progress", body)
 	}
 	if raw, _ = os.ReadFile(request); !strings.Contains(string(raw), `"action":"confirm"`) || !strings.Contains(string(raw), `"digest":"d"`) {
 		t.Fatal(string(raw))

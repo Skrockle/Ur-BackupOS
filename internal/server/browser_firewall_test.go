@@ -49,7 +49,7 @@ func TestFirewallPageWritesOnlyValidatedRequestsAndShowsStatus(t *testing.T) {
 		t.Fatal("apply", code)
 	}
 	// The page goes on by itself and keeps what was asked for in the form.
-	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/setup/firewall", nil); !strings.Contains(body, "Being applied") || !strings.Contains(body, `data-live="fw-state"`) || !strings.Contains(body, "data-live-busy") || !strings.Contains(body, "127.0.0.0/8\n10.0.0.0/8") {
+	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/setup/firewall", nil); !strings.Contains(body, "Being applied") || !strings.Contains(body, `data-live="fw-state"`) || !strings.Contains(body, "data-live-busy") || !strings.Contains(body, "10.0.0.0/8\n127.0.0.0/8") {
 		t.Fatal("no progress", body)
 	}
 	if _, body := catalogBrowserCall(t, f, admin, "GET", activityPath, nil); !strings.Contains(body, "Change access") {

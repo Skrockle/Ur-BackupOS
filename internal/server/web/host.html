@@ -2,8 +2,8 @@
 {{if .Host.Moved}}<p class="actions"><a class="button" href="{{.Host.Moved}}">{{$.Text "Mit neuem Namen öffnen"}}</a></p>{{end}}
 <section class="panel" aria-labelledby="host-now" data-live="host-now"{{if .Host.Working}} data-live-busy data-live-text="{{$.Text "Wird übernommen"}}"{{else if .Host.Applied}} data-live-text="{{$.Text "Übernommen"}}"{{end}}><div class="section-heading"><h2 id="host-now">{{$.Text "Uhr"}}</h2><span class="status-tag">{{.Host.Clock}}</span></div>
 <dl class="detail-facts"><div><dt>{{$.Text "Zeit"}}</dt><dd>{{.Host.Now}}</dd></div>{{if .Host.MaxError}}<div><dt>{{$.Text "Abweichung höchstens"}}</dt><dd>{{.Host.MaxError}}</dd></div>{{end}}</dl>
-{{if .Host.Working}}<p class="notice" role="status">{{$.Text "Wird übernommen"}}</p><noscript><div class="actions"><a class="button" href="/admin/system/host">{{$.Text "Aktualisieren"}}</a></div></noscript>{{end}}
-{{if .Host.Applied}}<p class="notice" role="status">{{$.Text "Übernommen"}}: {{.Host.Applied}}</p>{{end}}
+{{if .Host.Working}}<p class="point" data-state="running" role="status">{{$.Text "Wird übernommen"}}</p><noscript><div class="actions"><a class="button" href="/admin/system/host">{{$.Text "Aktualisieren"}}</a></div></noscript>{{end}}
+{{if .Host.Applied}}<p class="point" data-state="done" role="status">{{$.Text "Übernommen"}}: {{.Host.Applied}}</p>{{end}}
 {{if .Host.Problem}}<p class="notice" role="alert">{{$.Text .Host.Problem}}</p>{{end}}
 {{if .Host.Failed}}<p class="notice" role="alert">{{$.Text "Die letzte Änderung wurde nicht übernommen. Es gilt die vorherige Einstellung."}}</p>{{end}}</section>
 <section class="panel configuration" aria-labelledby="host-form"><div class="h-info"><h2 id="host-form">{{$.Text "Einstellungen"}}</h2>{{template "info" ($.Text "Die Zeitzone gilt für alle Zeitangaben in dieser Oberfläche. Bestehende Backuppläne behalten ihre eigene Zeitzone. Anmeldung, Zertifikate und Zeitpläne brauchen eine richtige Uhr.")}}</div>

@@ -1,7 +1,7 @@
 {{define "firewall"}}{{if .Firewall.Ready}}
 <section class="panel" aria-labelledby="fw-state" data-live="fw-state" data-live-text="{{.Firewall.State}}"{{if .Firewall.Working}} data-live-busy{{end}}><div class="section-heading"><h2 id="fw-state">{{$.Text "Zugang"}}</h2><span class="status-tag">{{.Firewall.State}}</span></div>
 <dl class="detail-facts">{{range .Firewall.Ports}}<div><dt>{{.Label}} ({{.Number}})</dt><dd>{{range .Active}}{{.}}<br>{{else}}{{$.Text "Alle Netze"}}{{end}}</dd></div>{{end}}</dl>
-{{if .Firewall.Applied}}<p class="notice" role="status">{{$.Text "Übernommen"}}: {{.Firewall.Applied}}</p>{{end}}
+{{if .Firewall.Applied}}<p class="point" data-state="done" role="status">{{$.Text "Übernommen"}}: {{.Firewall.Applied}}</p>{{end}}
 {{if .Firewall.Problem}}<p class="notice" role="alert">{{$.Text .Firewall.Problem}}</p>{{end}}
 {{if .Firewall.Working}}<noscript><div class="actions"><a class="button" href="/admin/setup/firewall">{{$.Text "Aktualisieren"}}</a></div></noscript>{{end}}
 {{if .Firewall.Failed}}<p class="notice" role="alert">{{$.Text "Die letzte Änderung wurde nicht übernommen. Es gilt die angezeigte Regel."}}</p>{{end}}</section>
