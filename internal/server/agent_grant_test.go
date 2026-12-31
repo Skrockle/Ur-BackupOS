@@ -78,6 +78,9 @@ func newAgentGrantFixture(t *testing.T, withVault bool) agentGrantFixture {
 		t.Fatal(err)
 	}
 	service := agentDispatchTestService(t, store, registry, 0)
+	// Room for a slow machine: an offer whose lease ends during the setup is
+	// taken back, as it should be.
+	service.lease = 3 * time.Second
 	if withVault {
 		service.vaultIdentity = filepath.Join(vaultKeys, "identity.txt")
 	}

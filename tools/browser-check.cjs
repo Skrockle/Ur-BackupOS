@@ -117,7 +117,7 @@ async function main() {
     await accessibility(page, 'German dark updates');
     const upload = page.getByRole('button', { name: 'Hochladen und prüfen', exact: true });
     await upload.click();
-    await expect(page.getByRole('alert')).toHaveText('Bitte zuerst eine Datei auswählen.');
+    await expect(page.locator('#update-package-error')).toHaveText('Bitte zuerst eine Datei auswählen.');
     await expect(page.getByLabel('Datei', { exact: true })).toBeFocused();
     await accessibility(page, 'updates without a file');
     await page.screenshot({ path: path.join(output, 'updates-desktop.png'), fullPage: true });
