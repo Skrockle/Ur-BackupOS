@@ -49,7 +49,6 @@ func TestBrowserUpdateLiveFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	l, with := updateDirs(t)
-	putJSON(t, filepath.Join(systemShare, "update-root-dev.json"), 1)
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) { with(c); c.UpdateSourceDir = dir })
 	l.boot = f.server.browser.updates.bootID
 	stop, done := make(chan struct{}), make(chan struct{})

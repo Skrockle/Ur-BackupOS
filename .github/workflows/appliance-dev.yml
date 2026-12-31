@@ -1,9 +1,10 @@
 name: Appliance development build
 
 # Builds, signs and publishes one development build of a branch as a preview.
-# Only by hand or through the API, never for a pull request or a push. It has
-# its own key, which no stable version accepts; the key of the stable channel is
-# not used here. docs/architecture/2026-12-31-update-channels.md
+# Only by hand or through the API, never for a pull request or a push. The key is
+# the one of the stable channel; the tool signs nothing but development builds
+# here, and only systems on that channel take them.
+# docs/architecture/2026-12-31-update-channels.md
 on:
   workflow_dispatch:
 
@@ -94,7 +95,7 @@ jobs:
           "$RUNNER_TEMP/publish" --source "$SOURCE" --latest "$store/run-$RUN/last.ubos" --dev --cache "$store/kept" ||
             echo '::warning::the last version could not be fetched'
           if [ -f "$store/run-$RUN/last.ubos" ]; then
-            "$RUNNER_TEMP/sysrelease" delta --root deploy/updates/appliance-root.json --dev-root deploy/updates/appliance-root-dev.json \
+            "$RUNNER_TEMP/sysrelease" delta --root deploy/updates/appliance-root.json \
               --package "$store/run-$RUN/last.ubos" --release "$slot/full" --out "$slot/small" || {
                 echo '::warning::no small package for the last version, only the complete one'
                 rm -rf "$slot/small"
@@ -105,13 +106,14 @@ jobs:
         if: always()
         run: rm -rf --one-file-system "$RUNNER_TEMP/payload" "$RUNNER_TEMP/release.json"
 
-  # The only job that sees the key. It runs nothing but the signing tool.
+  # The only job that sees the key, and only in its last step. It runs nothing
+  # but the signing tool from the source; of the built slot it reads bytes.
   sign:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      digest: ${{ steps.parts.outputs.digest }}
+      digest: ${{ steps.sign.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,9 +132,10 @@ jobs:
           cd "$HOME/.cache/ubos-appliance-dev/run-$RUN/slot"
           [ "$(find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" = "$DIGEST" ] || { echo 'the slot changed after the build'; exit 1; }
       - name: Sign
+        id: sign
         env:
-          UBOS_DEV_KEY: ${{ secrets.UBOS_DEV_KEY }}
-          UBOS_DEV_KEY_PASSWORD: ${{ secrets.UBOS_DEV_KEY_PASSWORD }}
+          UBOS_RELEASE_KEY: ${{ secrets.UBOS_RELEASE_KEY }}
+          UBOS_RELEASE_KEY_PASSWORD: ${{ secrets.UBOS_RELEASE_KEY_PASSWORD }}
           RUN: ${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -140,21 +143,8 @@ jobs:
           for slot in "$run"/slot/*/; do
             bash scripts/image/sign-release.sh --dev "$RUNNER_TEMP/sysrelease" "$slot" "$run/$(basename "$slot").ubos"
           done
-      - name: Check like an appliance and split
-        id: parts
-        env:
-          RUN: ${{ github.run_id }}
-          PART_BYTES: ${{ vars.UBOS_PART_BYTES || '90000000' }}
-        run: |
-          set -euo pipefail
-          run="$HOME/.cache/ubos-appliance-dev/run-$RUN"
-          for slot in "$run"/slot/*/; do
-            name=$(basename "$slot")
-            "$RUNNER_TEMP/sysrelease" verify --dev --root deploy/updates/appliance-root-dev.json \
-              --package "$run/$name.ubos" --out "$run/parts-$name" --part-bytes "$PART_BYTES"
-          done
-          cd "$run"
-          echo "digest=$(find parts-* -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          digest=$(cd "$run" && sha256sum full.ubos $([ ! -f small.ubos ] || echo small.ubos) | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
   publish:
     needs: [build, sign]
@@ -170,19 +160,32 @@ jobs:
         with:
           go-version-file: .go-version
           cache: false
+      - name: Check like an appliance and split
+        env:
+          DIGEST: ${{ needs.sign.outputs.digest }}
+          RUN: ${{ github.run_id }}
+          PART_BYTES: ${{ vars.UBOS_PART_BYTES || '90000000' }}
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/sysrelease" ./cmd/urbackupos-sysrelease
+          run="$HOME/.cache/ubos-appliance-dev/run-$RUN"
+          [ "$(cd "$run" && sha256sum full.ubos $([ ! -f small.ubos ] || echo small.ubos) | sha256sum | cut -d' ' -f1)" = "$DIGEST" ] || { echo 'the packages changed after signing'; exit 1; }
+          for slot in "$run"/slot/*/; do
+            name=$(basename "$slot")
+            "$RUNNER_TEMP/sysrelease" verify --dev --root deploy/updates/appliance-root.json \
+              --package "$run/$name.ubos" --out "$run/parts-$name" --part-bytes "$PART_BYTES"
+          done
       - name: Publish, the small package first
         env:
           UBOS_PUBLISH_TOKEN: ${{ github.token }}
           API: ${{ github.api_url }}
           REPO: ${{ github.repository }}
           NAME: ${{ needs.build.outputs.name }}
-          DIGEST: ${{ needs.sign.outputs.digest }}
           RUN: ${{ github.run_id }}
         run: |
           set -euo pipefail
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/publish" ./cmd/urbackupos-publish
           store="$HOME/.cache/ubos-appliance-dev"; run="$store/run-$RUN"
-          [ "$(cd "$run" && find parts-* -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)" = "$DIGEST" ] || { echo 'the parts changed after signing'; exit 1; }
           send() { "$RUNNER_TEMP/publish" --api "$API" --repo "$REPO" --commit "$(git rev-parse HEAD)" --name "$NAME" --parts "$@"; }
           first=full; [ ! -d "$run/parts-small" ] || first=small
           send "$run/parts-$first"

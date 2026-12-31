@@ -2,7 +2,7 @@
 # Bringt den aktuellen Stand als Dev-Stand auf die Dev-VM.
 #   scripts/dev-release.sh [--no-wait]
 # Baut und unterschreibt nicht selbst: Das tut der Workflow appliance-dev.yml auf
-# dem Gitea-Runner, dort liegt der Dev-Schluessel. Der Stand muss eingecheckt und
+# dem Gitea-Runner, dort liegt der Freigabeschluessel. Der Stand muss eingecheckt und
 # im gleichnamigen Branch auf Gitea sein; dieses Skript pusht nichts.
 #
 # UBOS_GITEA_TOKEN_FILE  Token zum Starten (Standard ~/.config/ubos-gitea-token)

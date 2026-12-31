@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -57,51 +58,44 @@ func TestFollows(t *testing.T) {
 	}
 }
 
-func TestEachKeySignsItsChannelOnly(t *testing.T) {
-	stable, dev, other := trust(t), trust(t), trust(t)
-	pack := func(name string, number int64, by Trust) []byte {
-		t.Helper()
+// One key signs both channels, so the description alone must tell them apart.
+func TestDescriptionTellsTheChannel(t *testing.T) {
+	key := trust(t)
+	build := func(name string, number int64) ([]byte, error) {
 		r := release()
 		r.Name, r.Version = name, number
 		var out bytes.Buffer
-		if err := Build(&out, [][]byte{by.Root}, by.ReleaseKey, r, bytes.NewReader(slot), now); err != nil {
-			t.Fatal(err)
-		}
-		return out.Bytes()
+		err := Build(&out, [][]byte{key.Root}, key.ReleaseKey, r, bytes.NewReader(slot), now)
+		return out.Bytes(), err
 	}
-	one := []Trusted{{Stable, stable.Root}}
-	both := append(one, Trusted{Dev, dev.Root})
-	for name, c := range map[string]struct {
-		data []byte
-		with []Trusted
-		want error
-	}{
-		"stable on stable":           {pack("0.9.3", 30000, stable), one, nil},
-		"stable on dev":              {pack("0.9.3", 30000, stable), both, nil},
-		"dev on dev":                 {pack("0.9.3-dev.1", 20001, dev), both, nil},
-		"dev on stable":              {pack("0.9.3-dev.1", 20001, dev), one, ErrSignature},
-		"stable signed as dev":       {pack("0.9.3", 30000, dev), both, ErrChannel},
-		"dev signed as stable":       {pack("0.9.3-dev.1", 20001, stable), both, ErrChannel},
-		"dev signed as stable, else": {pack("0.9.3-dev.1", 20001, stable), one, ErrChannel},
-		"foreign":                    {pack("0.9.3-dev.1", 20001, other), both, ErrSignature},
-		"no root":                    {pack("0.9.3", 30000, stable), nil, ErrNoTrust},
-	} {
-		p, err := OpenChannel(bytes.NewReader(c.data), c.with, now)
-		if !errors.Is(err, c.want) || err == nil && (p.Channel != ChannelOf(p.Release.Name) || p.Finish() != nil) {
-			t.Error(name, err)
+	for _, c := range []struct {
+		name   string
+		number int64
+	}{{"0.9.3-dev.1", 5}, {"0.9.3-dev.1", 30000}, {"0.9.3-dev.1", 20002}, {"0.9.3", 20001}, {"0.9.3-dev.0", 20000}} {
+		if _, err := build(c.name, c.number); err == nil {
+			t.Error("signed", c)
 		}
 	}
-	if _, err := OpenChannel(bytes.NewReader(pack("0.9.3-dev.1", 20001, dev)), both, now.Add(2*packageLifetime)); !errors.Is(err, ErrExpired) {
-		t.Error("expired", err)
+	data, err := build("0.9.3-dev.1", 20001)
+	if err != nil {
+		t.Fatal(err)
 	}
-	next, err := ReplaceReleaseKey(stable.Root, stable.RootKey, now)
-	if err != nil || !SameRoot(stable.Root, next.Root) || SameRoot(stable.Root, dev.Root) {
-		t.Error("roots", err)
+	p, err := Open(bytes.NewReader(data), key.Root, now)
+	if err != nil {
+		t.Fatal(err)
 	}
-	r := release()
-	r.Name, r.Version = "0.9.3-dev.1", 5
-	if Build(io.Discard, [][]byte{dev.Root}, dev.ReleaseKey, r, bytes.NewReader(slot), now) == nil {
-		t.Error("signed a number of the other channel")
+	// 0.9.1 and 0.9.2 trust the same key and know no channels. What keeps
+	// builds away from them is their pattern for names.
+	if regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4}){1,2}$`).MatchString(p.Release.Name) {
+		t.Error("0.9.1 and 0.9.2 would take this name")
+	}
+	have := Installed{Version: 20000, StateSchema: p.Release.StateSchema, Restic: p.Release.Restic, RustFS: p.Release.RustFS}
+	if err = p.Release.Accept(have); !errors.Is(err, ErrChannel) {
+		t.Error("a genuine build on a stable system:", err)
+	}
+	have.Channel = Dev
+	if err = p.Release.Accept(have); err != nil {
+		t.Error(err)
 	}
 }
 

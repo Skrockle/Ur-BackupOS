@@ -127,11 +127,6 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
   if [ -f "$repo/deploy/updates/appliance-root.json" ]; then
     install -m 0644 "$repo/deploy/updates/appliance-root.json" "$root/usr/share/urbackupos/update-root.json"
   fi
-  # Zweite Wurzel fuer Dev-Staende. Sie gilt erst, wenn ein Administrator den
-  # Dev-Kanal waehlt; das entscheidet urbackupos-sysupdate.
-  if [ -f "$repo/deploy/updates/appliance-root-dev.json" ]; then
-    install -m 0644 "$repo/deploy/updates/appliance-root-dev.json" "$root/usr/share/urbackupos/update-root-dev.json"
-  fi
   install -m 0644 "$repo/deploy/appliance/sysusers.d/urbackupos.conf" "$root/usr/lib/sysusers.d/urbackupos.conf"
   install -m 0644 "$repo/deploy/appliance/tmpfiles.d/urbackupos.conf" "$root/usr/lib/tmpfiles.d/urbackupos.conf"
   for unit in "$repo"/deploy/appliance/systemd/urbackupos-* "$repo"/deploy/appliance/systemd/rustfs.service; do

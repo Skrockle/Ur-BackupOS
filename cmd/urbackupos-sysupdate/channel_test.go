@@ -47,32 +47,24 @@ func (l *lab) refused(what, action, reason string) {
 
 func TestChannels(t *testing.T) {
 	l := newLab(t)
-	dev, err := sysupdate.NewTrust(time.Now())
+	foreign, err := sysupdate.NewTrust(time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	l.install("0.9.2", 20000)
-	l.offer("0.9.3-dev.1", 20001, dev)
-	if st, err := l.choose(sysupdate.ActionDev); err == nil || st.Channel != sysupdate.Stable || st.Asked != sysupdate.Dev || st.Reason != "no-trust" {
-		t.Fatal("image without the key:", st, err)
-	}
-	l.put("share/update-root-dev.json", l.trust.Root)
-	if st, err := l.choose(sysupdate.ActionDev); err == nil || st.Reason != "no-trust" {
-		t.Fatal("one key for both channels:", st, err)
-	}
-	l.put("share/update-root-dev.json", dev.Root)
-	l.refused("build on a stable system", sysupdate.ActionCheck, "signature")
+	// Uploaded by hand, with a valid signature: the channel alone refuses it.
+	l.offer("0.9.3-dev.1", 20001, l.trust)
+	l.refused("check on a stable system", sysupdate.ActionCheck, "channel")
+	l.refused("prepare on a stable system", sysupdate.ActionPrepare, "channel")
 	// The console cannot decide it with its own copy.
 	l.put("spool/"+sysupdate.ChannelFile, sysupdate.ChannelStatus{Channel: sysupdate.Dev, Asked: sysupdate.Dev, Actor: "admin"})
-	l.refused("forged channel", sysupdate.ActionCheck, "signature")
+	l.refused("forged channel", sysupdate.ActionPrepare, "channel")
 
 	if st, err := l.choose(sysupdate.ActionDev); err != nil || st.Channel != sysupdate.Dev || st.Actor != "admin" {
 		t.Fatal(st, err)
 	}
-	l.offer("0.9.3", 30000, dev)
-	l.refused("stable version under the development key", sysupdate.ActionPrepare, "channel")
-	l.offer("0.9.3-dev.1", 20001, l.trust)
-	l.refused("build under the stable key", sysupdate.ActionPrepare, "channel")
+	l.offer("0.9.3-dev.1", 20001, foreign)
+	l.refused("foreign key", sysupdate.ActionPrepare, "signature")
 	if l.written {
 		t.Fatal("a refused package was written")
 	}
@@ -82,12 +74,9 @@ func TestChannels(t *testing.T) {
 	}
 
 	// Prepared, then the channel is left: the build must not start.
-	l.offer("0.9.3-dev.1", 20001, dev)
+	l.offer("0.9.3-dev.1", 20001, l.trust)
 	if st, err := l.ask(sysupdate.ActionPrepare); err != nil || st.State != sysupdate.Prepared {
 		t.Fatal(st, err)
-	}
-	if _, err = os.Stat(filepath.Join(l.dir, "own/root-dev.json")); err != nil {
-		t.Fatal("newest root of the channel:", err)
 	}
 	if st, err := l.choose(sysupdate.ActionStable); err != nil || st.Channel != sysupdate.Stable {
 		t.Fatal(st, err)
@@ -112,8 +101,8 @@ func TestChannels(t *testing.T) {
 	}
 	// Unreadable means stable.
 	l.put("own/"+chosenFile, []byte("{"))
-	l.offer("0.9.3-dev.2", 20002, dev)
-	l.refused("damaged choice", sysupdate.ActionCheck, "signature")
+	l.offer("0.9.3-dev.2", 20002, l.trust)
+	l.refused("damaged choice", sysupdate.ActionCheck, "channel")
 }
 
 func TestWayBackToStable(t *testing.T) {

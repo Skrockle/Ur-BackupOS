@@ -138,10 +138,8 @@ type Package struct {
 	// Root is the newest root of the package. It is to be kept, so that
 	// packages of a replaced release key stay refused.
 	Root []byte
-	// Channel is set by OpenChannel.
-	Channel string
-	slot    *checkedReader
-	tar     *tar.Reader
+	slot *checkedReader
+	tar  *tar.Reader
 }
 
 // Open verifies the metadata against the trusted root at the given time.

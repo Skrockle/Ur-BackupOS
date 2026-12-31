@@ -75,7 +75,6 @@ func buildFixture(t *testing.T) (*browserFixture, *updateLab) {
 	t.Helper()
 	l, set := updateDirs(t)
 	putJSON(t, filepath.Join(systemShare, "release.json"), map[string]any{"version": 20000, "name": "0.9.2", "minimum_version": 1})
-	putJSON(t, filepath.Join(systemShare, "update-root-dev.json"), 1)
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) { set(c); c.UpdateSourceDir = filepath.Join(t.TempDir(), "source") })
 	l.boot = f.server.browser.updates.bootID
 	return f, l
@@ -245,12 +244,6 @@ func TestChannelStepAsksForTheProof(t *testing.T) {
 			t.Error(name, c.got)
 		}
 	}
-	if err := os.Remove(filepath.Join(systemShare, "update-root-dev.json")); err != nil {
-		t.Fatal(err)
-	}
-	if got := call(true, "channel", dev); got != http.StatusConflict {
-		t.Error("image without the key", got)
-	}
 	if l.request().Action != "" || b.search.autoState().On {
 		t.Error("changed")
 	}
@@ -288,16 +281,6 @@ func TestChannelOnThePage(t *testing.T) {
 	)
 	english := func(reason string) string { return browserView{Language: "en"}.Text(updateReason(reason)) }
 	see([]string{stable, choice, "Search every day"}, auto, waiting, devChosen)
-	// An image without the key only knows stable versions.
-	key := filepath.Join(systemShare, "update-root-dev.json")
-	if err := os.Remove(key); err != nil {
-		t.Fatal(err)
-	}
-	see([]string{stable}, choice, auto, `value="dev"`)
-	if code, _ := call("POST", "/channel", url.Values{"channel": {"dev"}}); code != http.StatusConflict {
-		t.Fatal(code)
-	}
-	putJSON(t, key, 1)
 	if code, _ := call("POST", "/channel", url.Values{"channel": {"dev"}}); code != http.StatusSeeOther || l.request().Action != sysupdate.ActionDev {
 		t.Fatal(code)
 	}
@@ -320,11 +303,6 @@ func TestChannelOnThePage(t *testing.T) {
 	if code, _ := call("POST", "/auto", url.Values{}); code != http.StatusSeeOther || b.search.autoState().On {
 		t.Fatal(code)
 	}
-	// The way back stays open without the key.
-	if err := os.Remove(key); err != nil {
-		t.Fatal(err)
-	}
-	see([]string{dev, choice})
 	waitFor(t, "the end of the search", b.searchIdle)
 	if err := b.updates.send(sysupdate.ActionStable, "bootstrap-admin", time.Now().UTC().Add(-2*updateAnswer)); err != nil {
 		t.Fatal(err)
@@ -341,7 +319,6 @@ func TestChannelOnThePage(t *testing.T) {
 // what was chosen if the code is wrong.
 func TestChannelFormsNeedTheCode(t *testing.T) {
 	l, set := updateDirs(t)
-	putJSON(t, filepath.Join(systemShare, "update-root-dev.json"), 1)
 	setChannel(t, l.dir, sysupdate.Dev)
 	f, origin, secret := accountFixture(t, func(c *Config) { set(c); c.UpdateSourceDir = filepath.Join(t.TempDir(), "source") })
 	l.boot = f.server.browser.updates.bootID
