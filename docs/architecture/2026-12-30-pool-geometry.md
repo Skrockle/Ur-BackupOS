@@ -170,7 +170,19 @@ Die Grenze von 256 MiB je Datei wäre mit dem neuen Kopf ab etwa 63 Platten geri
 - Echte Engine (RustFS 1.0.7, eigener Debug-Build mit AP36, Testordner statt Platten, Prüfung auf getrennte Laufwerke dafür ausgeschaltet), gestartet mit den Werten und Pfaden aus `Layout`: mit dem vorausgewählten EC-Level für 3, 4, 8, 17, 24, 60 und 120 Platten. Die Engine meldete jedes Mal die erwartete Zahl der Gruppen, Breite und Parität. Danach Neustart mit so vielen nicht beschreibbaren Ordnern in Gruppe 1, wie die Startregel zulässt: vorhandene 3 MB waren gleich lesbar, Schreiben gelang. Das prüft nicht `rustfs-run`, Platzhalter oder LUKS.
 - `internal/storageprov/luks_test.go` mit echtem `cryptsetup` an einer Datei: Formatieren, Rotieren, Rettungsbündel, Kopf gelöscht und aus dem Bündel zurückgespielt, danach geöffnet. Ohne `cryptsetup` wird er übersprungen, `UBOS_CRYPTSETUP` nennt sonst das Programm.
 - `internal/configbackup`: Sichern und Zurücklesen mit einem Rettungsbündel von 485 MiB (120 Platten), rund 4 s.
-- qemu mit fertigem Testimage dieses Stands (RustFS 1.0.7, SELinux erzwungen, virtuelle Platten mit je 4 GB), alles über die Weboberfläche: Anlegen, Neustart, zulässige Ausfälle, einer zu viel, Rückkehr aller Platten. Nach jedem Start wurden alle früheren Dateien bytegenau verglichen und zwölf neue geschrieben. Bestanden für 3 Platten mit EC:1, 4 mit EC:2 (dazu Neuaufsetzen) und 8 mit EC:2. Bei einer Platte zu viel blieb der Speicher aus. Gegenprobe mit 0.9.1 und festem Achterpool: gleiches Ergebnis.
-- RustFS antwortet nach dem Start des Dienstes zuerst mit 503. Gemessen bis zur ersten richtigen Antwort: 6 bis 14 s auf der belasteten Test-VM, 1,5 bis 3,3 s in der Gegenprobe mit 0.9.1. „active“ bei systemd heißt also noch nicht bereit. Ein Lauf, der in dieser Zeit las, meldete deshalb 36 unlesbare Dateien; dieselben Platten lieferten danach alle 36 bytegenau.
-- Bei zwei fehlenden Platten von acht meldete RustFS in einem Lauf nach 37 s, dass es `pool.bin` nicht reparieren kann und Änderungen daran sperrt. Daten blieben les- und schreibbar, nach der Rückkehr kam die Meldung nicht wieder. Ein längerer Vergleich mit 0.9.1 fehlt noch.
-- Offen: qemu mit 8 Platten und EC:3, 17 und 24 Platten, echte Platten, Heilung nach Plattentausch bei mehreren Gruppen, gemessene Zeiten bei vielen Platten, RustFS 1.1.0 aus dem eigenen Bau.
+- qemu mit fertigem Testimage dieses Stands (RustFS 1.0.7, SELinux erzwungen, virtuelle Platten mit je 4 GB, bei 17 Platten eine mit 5 GB), alles über die Weboberfläche. Je Lauf: Anlegen, Neustart, zulässige Ausfälle, einer zu viel, Rückkehr aller Platten. Nach jedem Start mit laufendem Speicher wurden alle früheren Dateien bytegenau verglichen und zwölf neue geschrieben.
+
+  | Platten | Aufteilung | Zulässige Ausfälle geprüft | Speicher bleibt aus bei |
+  |---|---|---|---|
+  | 3 | 1 × 3, EC:1 | 1 | 2 |
+  | 4 | 1 × 4, EC:2, dazu Neuaufsetzen | 1 | 2 |
+  | 8 | 1 × 8, EC:2 | 2 | 3 |
+  | 8 | 1 × 8, EC:3 | 3 | 4 |
+  | 17 | 1 × 16, EC:4, eine Platte Reserve | 4 | 5 |
+  | 24 | 2 × 12, EC:3, dazu Neuaufsetzen | 3 je Gruppe, 6 zusammen | 4 in einer Gruppe, 1 in der anderen |
+
+  Alle bestanden. 3 und 4 Platten liefen vor dem Einarbeiten von 0.9.2, 8 mit EC:2 davor und danach, die übrigen danach. Gegenprobe mit 0.9.1 und festem Achterpool: gleiches Ergebnis. Anlegen bis „Pool ist bereit“ dauerte 34 bis 43 s.
+- RustFS antwortet nach dem Start des Dienstes zuerst mit 503. Bis zur ersten richtigen Antwort vergingen je nach Last der Test-VM 1,5 bis 14 s. „active“ bei systemd heißt also noch nicht bereit. Ein früher Lauf, der in dieser Zeit las, meldete 36 unlesbare Dateien; dieselben Platten lieferten danach alle 36 bytegenau.
+- „Pool ist bereit“ kam beim Anlegen in jedem gemessenen Lauf mit dem Stand 0.9.2 erst nach dem ersten erfolgreichen Schreiben und Zurücklesen mit Anmeldung. Nach einem Neustart fragt die Poolseite den Speicher nicht und kann einige Sekunden zu früh „bereit“ zeigen.
+- Acht Platten mit EC:2, zwei davon gut sieben Minuten lang fehlend: 29 Runden Lesen und Schreiben ohne Fehler, mit 0.9.1 waren es 28. RustFS 1.0.7 meldet in dieser Zeit auf beiden Ständen, dass es `pool.bin` nicht reparieren kann, und sperrt Änderungen daran. Nach der Rückkehr kommt die Meldung nicht wieder. Dasselbe bei jeder anderen geprüften Größe ab acht Platten, wenn alle zulässigen Platten fehlen.
+- Offen: echte Platten, Heilung nach Plattentausch bei mehreren Gruppen, gemessene Zeiten bei mehr als 24 Platten, voller Testlauf auf dem Stand nach 0.9.3, RustFS 1.1.0 aus dem eigenen Bau.
