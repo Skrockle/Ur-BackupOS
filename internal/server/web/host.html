@@ -1,6 +1,6 @@
 {{define "host"}}{{if .Host.Ready}}
 {{if .Host.Moved}}<p class="actions"><a class="button" href="{{.Host.Moved}}">{{$.Text "Mit neuem Namen öffnen"}}</a></p>{{end}}
-<section class="panel" aria-labelledby="host-now"><div class="section-heading"><h2 id="host-now">{{$.Text "Uhr"}}</h2><span class="status-tag">{{.Host.Clock}}</span></div>
+<section class="panel" aria-labelledby="host-now" data-live="host-now"><div class="section-heading"><h2 id="host-now">{{$.Text "Uhr"}}</h2><span class="status-tag">{{.Host.Clock}}</span></div>
 <dl class="detail-facts"><div><dt>{{$.Text "Zeit"}}</dt><dd>{{.Host.Now}}</dd></div>{{if .Host.MaxError}}<div><dt>{{$.Text "Abweichung höchstens"}}</dt><dd>{{.Host.MaxError}}</dd></div>{{end}}</dl>
 {{if .Host.Failed}}<p class="notice" role="alert">{{$.Text "Die letzte Änderung wurde nicht übernommen. Es gilt die vorherige Einstellung."}}</p>{{end}}</section>
 <section class="panel configuration" aria-labelledby="host-form"><div class="h-info"><h2 id="host-form">{{$.Text "Einstellungen"}}</h2>{{template "info" ($.Text "Die Zeitzone gilt für alle Zeitangaben in dieser Oberfläche. Bestehende Backuppläne behalten ihre eigene Zeitzone. Anmeldung, Zertifikate und Zeitpläne brauchen eine richtige Uhr.")}}</div>
