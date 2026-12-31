@@ -67,7 +67,7 @@ func TestBrowserPoolLiveFixture(t *testing.T) {
 		if !wait(3 * time.Second) {
 			return
 		}
-		for _, s := range []string{storageprov.StepCheck, storageprov.StepDisks, storageprov.StepBoot, storageprov.StepService} {
+		for _, s := range []string{storageprov.StepCheck, storageprov.StepDisks, storageprov.StepBoot, storageprov.StepService, storageprov.StepBundle, storageprov.StepReady} {
 			last := 0
 			if s == storageprov.StepDisks {
 				last = storageprov.PoolSlots
