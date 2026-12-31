@@ -1,0 +1,10 @@
+{{define "activity"}}{{$a := .Activities}}<div data-live="activities"{{if $a.Running}} data-live-busy{{if $a.Pace}}="{{$a.Pace}}"{{end}}{{end}} data-live-text="{{$.Text "Läuft"}}: {{$.Number $a.Count}}">
+<section class="panel" aria-labelledby="activity-running"><h2 id="activity-running">{{$.Text "Läuft"}}</h2>{{if $a.Running}}{{template "activity-list" $a.Running}}{{else}}<p class="empty">{{$.Text "Nichts läuft."}}</p>{{end}}</section>
+{{if $a.Waiting}}<section class="panel" aria-labelledby="activity-waiting"><h2 id="activity-waiting">{{$.Text "Wartet"}}</h2>{{template "activity-list" $a.Waiting}}</section>{{end}}
+{{if $a.More}}<div class="actions"><a class="button secondary" href="/admin/jobs">{{$.Text "Alle Aufträge"}}</a></div>{{end}}
+<section class="panel" aria-labelledby="activity-done"><h2 id="activity-done">{{$.Text "Zuletzt beendet"}}</h2>{{if $a.Done}}{{template "activity-list" $a.Done}}{{else}}<p class="empty">{{$.Text "Noch nichts beendet."}}</p>{{if and $a.Connect (not $a.Running)}}<div class="actions"><a class="button" href="/admin/agents/setup">{{$.Text "Rechner anbinden"}}</a></div>{{end}}{{end}}</section>
+<noscript><div class="actions"><a class="button" href="/admin/activity">{{$.Text "Aktualisieren"}}</a></div></noscript></div>{{end}}
+
+{{define "activity-list"}}<ul class="point-list activities">{{range .}}<li><div><a href="{{.Href}}">{{.Title}}{{if .Object}} <b>{{.Object}}</b>{{end}}</a>{{if or .Step .Percent}}<small>{{if .Percent}}<meter min="0" max="100" value="{{.Percent}}" aria-label="{{.Title}}"></meter>{{.Percent}} %{{if .Step}}, {{end}}{{end}}{{.Step}}</small>{{end}}</div><span class="activity-time">{{if .Since}}<span>{{.Since}}</span>{{end}}{{if .Lasted}}<small>{{.Lasted}}</small>{{end}}</span><span class="job-state" data-state="{{.State}}">{{.Text}}</span></li>{{end}}</ul>{{end}}
+
+{{define "activity-button"}}<a class="find activity" href="/admin/activity" data-live="activity"{{if .Activity}} data-running{{end}} aria-label="{{$.Text "Vorgänge"}}: {{$.Number .Activity}} {{$.Text "laufen"}}">{{template "icon-activity"}}<span class="wide">{{$.Text "Vorgänge"}}</span><b>{{$.Number .Activity}}</b></a>{{end}}

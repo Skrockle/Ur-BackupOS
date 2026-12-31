@@ -265,7 +265,9 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
       swap(old, next);
       news = true;
     });
-    delay = news || answer.querySelector('[data-live-busy]') ? first : Math.min(delay * 1.5, slow);
+    // data-live-busy names the seconds if the usual pace makes no sense.
+    const paces = [...answer.querySelectorAll('[data-live-busy]')].map(part => Number(part.dataset.liveBusy) * 1000 || first);
+    delay = paces.length ? Math.min(...paces) : news ? first : Math.min(delay * 1.5, slow);
   };
   const ask = async () => {
     if (asking) return;

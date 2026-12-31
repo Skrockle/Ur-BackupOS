@@ -51,12 +51,21 @@ async function main() {
     await expect(page.locator('main form')).toHaveCount(0);
     await expect(page.locator('main meter')).toHaveAttribute('value', '1', { timeout: 30000 });
     await look('running', [1440, 768, 360]);
+    const other = await context.newPage();
+    await other.goto(fixture.url + '/admin/activity');
+    await expect(other.locator('header .activity b')).toHaveText('1');
+    await expect(other.locator('main .activities').first()).toContainText('Pool wird angelegt');
+    await other.screenshot({ path: path.join(output, 'activity-pool-1440.png'), fullPage: true });
     await expect(page.locator('main meter')).toHaveAttribute('value', '7', { timeout: 60000 });
     await expect(page.getByRole('heading', { name: 'Pool ist bereit' })).toBeVisible({ timeout: 60000 });
     assert(await page.evaluate(() => window.sameDocument), 'the page was reloaded');
     await expect(page.locator('main .disks li')).toHaveCount(8);
     await expect(page.locator('main').getByRole('link', { name: /Rechner anbinden|Speicher ansehen/ })).toHaveCount(1);
     await look('done', [1440, 768, 360]);
+    await other.bringToFront();
+    await expect(other.locator('header .activity b')).toHaveText('0', { timeout: 40000 });
+    await expect(other.locator('main .activities').last()).toContainText('Pool anlegen');
+    await other.close();
     assert.deepEqual(problems, [], 'browser console');
     console.log('pool: chosen, created, followed without reload, ready; three widths, eight colour sets');
   } finally {

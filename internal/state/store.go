@@ -76,6 +76,8 @@ type Store struct {
 	copying   func()         // tests only: called before every copied step
 	watchMu   sync.Mutex
 	watching  map[string]map[*context.CancelCauseFunc]bool
+	beganMu   sync.Mutex
+	began     map[string]time.Time // see OpenJobs
 }
 
 // Directory identifies the immutable private state root for trusted path isolation.
