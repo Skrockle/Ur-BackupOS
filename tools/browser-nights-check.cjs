@@ -110,6 +110,36 @@ async function main() {
     await page.getByRole('link', { name: 'Nächste Seite' }).click();
     await expect(page.locator('tbody tr')).toHaveCount(3);
     await steady('/admin/sources/detail?id=web-01', 'machine-empty');
+    // Pages follow by themselves: the answer to their own question replaces what
+    // differs, but not what somebody uses.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    let change = text => text;
+    const live = request => request.headers()['x-ubos-live'] === '1';
+    await page.route('**/admin/**', async route => {
+      if (!live(route.request())) return route.continue();
+      const answer = await route.fetch();
+      return route.fulfill({ response: answer, body: change(await answer.text()) });
+    });
+    const follows = async (url, from, to) => {
+      change = text => text;
+      await page.goto(fixture.url + url);
+      await expect(page.locator('main')).not.toContainText(to);
+      change = text => text.replaceAll(from, to);
+      await expect(page.locator('main')).toContainText(to, { timeout: 15000 });
+    };
+    await follows('/admin/overview', 'Handlungsbedarf', 'Bedarf neu');
+    await page.locator('.night[tabindex="0"]').focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('[data-night-text]')).not.toBeEmpty();
+    await page.unroute('**/admin/**');
+    await page.goto(fixture.url + '/admin/sources');
+    await page.locator('#q').fill('db');
+    const asked = page.waitForResponse(answer => live(answer.request()), { timeout: 35000 });
+    await asked;
+    await page.waitForTimeout(200);
+    await expect(page.locator('#q')).toHaveValue('db');
+    await expect(page.locator('#q')).toBeFocused();
+    checks.push('pages follow by themselves and leave what is in use');
     await steady('/admin/activity', 'activity');
     await expect(page.locator('.activities').first().locator('li')).toHaveCount(1);
     await expect(page.locator('header .activity b')).toHaveText('1');

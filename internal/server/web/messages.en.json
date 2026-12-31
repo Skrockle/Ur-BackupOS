@@ -1530,5 +1530,7 @@
   "Minuten": "Minutes",
   "Eigene Zahl": "Other number",
   "Aus": "Off",
-  "Eine ganze Zahl von 1 bis 1440 Minuten eingeben.": "Enter a whole number from 1 to 1440 minutes."
+  "Eine ganze Zahl von 1 bis 1440 Minuten eingeben.": "Enter a whole number from 1 to 1440 minutes.",
+  "Auf den Speicher warten": "Waiting for the storage",
+  "Der Pool ist eingerichtet, aber der Speicher antwortet nicht.": "The pool is set up, but the storage does not answer."
 }

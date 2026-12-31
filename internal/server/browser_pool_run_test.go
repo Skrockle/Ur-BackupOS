@@ -89,6 +89,12 @@ func TestPoolPageShowsTheWorkThenTheResultThenThePool(t *testing.T) {
 		if body = page(path); !strings.Contains(body, "the storage did not start") || strings.Contains(body, "The pool is ready") {
 			t.Fatal(path, "hides the failure")
 		}
+		if err := h.answer(t, "failed", storageprov.StepReady, 0); err != nil {
+			t.Fatal(err)
+		}
+		if body = page(path); !strings.Contains(body, "the storage does not answer") || strings.Contains(body, "The pool is ready") {
+			t.Fatal(path, "calls a silent storage ready")
+		}
 	}
 }
 

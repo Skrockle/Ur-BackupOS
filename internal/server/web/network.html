@@ -1,5 +1,5 @@
 {{define "network"}}{{if .Network.Interface}}
-<section class="panel" aria-labelledby="net-now"><div class="section-heading"><h2 id="net-now">{{$.Text "Aktuelle Verbindung"}}</h2>{{if .Network.State}}<span class="status-tag">{{.Network.State}}</span>{{end}}</div>
+<section class="panel" aria-labelledby="net-now" data-live="net-now"{{if .Network.Trial}} data-live-busy{{end}}><div class="section-heading"><h2 id="net-now">{{$.Text "Aktuelle Verbindung"}}</h2>{{if .Network.State}}<span class="status-tag">{{.Network.State}}</span>{{end}}</div>
 <dl class="detail-facts"><div><dt>{{$.Text "Adresse"}}</dt><dd>{{.Network.Address}}</dd></div><div><dt>{{$.Text "Vergabe"}}</dt><dd>{{.Network.Mode}}</dd></div><div><dt>{{$.Text "Anschluss"}}</dt><dd>{{.Network.Interface}}</dd></div>{{if .Network.Expires}}<div><dt>{{$.Text "Test endet"}}</dt><dd>{{.Network.Expires}}</dd></div>{{end}}</dl>
 {{if .Network.TrialAddress}}<p>{{$.Text "Neue Adresse:"}} <a href="{{.Network.TrialAddress}}">{{.Network.TrialAddress}}</a></p>{{end}}
 {{if .Network.Failed}}<p class="notice" role="alert">{{$.Text "Die Änderung hat nicht funktioniert. Es gilt die vorherige Einstellung."}}</p>{{end}}
