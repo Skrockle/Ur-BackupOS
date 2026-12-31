@@ -307,6 +307,10 @@ func TestChannelOnThePage(t *testing.T) {
 	}
 	refused(sysupdate.Stable, sysupdate.Dev, "busy")
 	see([]string{stable, english("busy")}, waiting, auto, devChosen)
+	// The answer is on the page, so the next change is possible at once.
+	if code, _ := call("POST", "/channel", url.Values{"channel": {"dev"}}); code != http.StatusSeeOther {
+		t.Fatal("still waiting for an answer that is there", code)
+	}
 	setChannel(t, l.dir, sysupdate.Dev)
 	see([]string{dev, devChosen, auto, "Search every few minutes"}, waiting, `name="auto" value="on" checked`)
 	if code, _ := call("POST", "/auto", url.Values{"auto": {"on"}}); code != http.StatusSeeOther || !b.search.autoState().On {

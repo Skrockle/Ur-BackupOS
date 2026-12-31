@@ -296,6 +296,10 @@ func (b *browserUI) channelStep(r *http.Request, c state.VaultCaller, v browserV
 		return http.StatusConflict, impossible
 	}
 	defer h.upload.Unlock()
+	// The last answer about the channel may be there and not yet on record.
+	if last, ok := (channelReporter{b}).report(); ok {
+		_ = b.store.CompleteSystemChange(r.Context(), last.actor, last.change, last.ok, last.at)
+	}
 	if !b.searchIdle() {
 		return http.StatusConflict, impossible
 	}
