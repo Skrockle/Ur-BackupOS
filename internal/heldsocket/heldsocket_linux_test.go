@@ -170,3 +170,44 @@ func TestStopDoesNotWaitForAConnection(t *testing.T) {
 		}
 	}
 }
+
+// A server that starts again in this same process gets its socket back, and a
+// connection made in between waits for it.
+func TestConnectionWaitsForTheNextServerOfThisProcess(t *testing.T) {
+	path, files, _ := manager(t)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := free.Addr().String()
+	free.Close()
+	s := &Sockets{notify: path}
+	first, err := s.Listen("web", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := <-files // systemd's copy stays open throughout
+	defer held.Close()
+	for range 3 {
+		first.Close()
+		c, err := net.DialTimeout("tcp", address, 5*time.Second)
+		if err != nil {
+			t.Fatal("refused between two servers", err)
+		}
+		if first, err = s.Listen("web", address); err != nil {
+			t.Fatal(err)
+		}
+		accepted, err := first.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(accepted, "answered\n")
+		accepted.Close()
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		if line, err := bufio.NewReader(c).ReadString('\n'); err != nil || line != "answered\n" {
+			t.Fatal(line, err)
+		}
+		c.Close()
+	}
+	first.Close()
+}

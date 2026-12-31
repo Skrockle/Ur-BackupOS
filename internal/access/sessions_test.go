@@ -405,3 +405,61 @@ func TestAccountSessionsFollowTheirOwnLimit(t *testing.T) {
 		t.Fatal("certificate session without its idle bound")
 	}
 }
+
+// A console that starts again in the same process keeps its users, with the
+// clocks they had. Another origin or way to sign in does not inherit them.
+func TestSessionsSurviveARestartInTheSameProcess(t *testing.T) {
+	now := time.Now()
+	console := func(origin string, accounts bool) *Sessions {
+		t.Helper()
+		s, err := NewSessions(origin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if accounts {
+			s.EnableAccounts()
+		}
+		s.SetAccountIdle(30 * time.Minute)
+		return s
+	}
+	const origin = "https://localhost:8443"
+	ended := console(origin, true)
+	open := func(at time.Time) http.Cookie {
+		t.Helper()
+		r, _ := sessionRequest(at, http.MethodPost)
+		r.TLS.PeerCertificates, r.TLS.VerifiedChains = nil, nil
+		cookie, _, err := ended.issue(r, "account", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cookie
+	}
+	check := func(s *Sessions, c http.Cookie, at time.Time) error {
+		r, _ := sessionRequest(at, http.MethodGet)
+		r.TLS.PeerCertificates, r.TLS.VerifiedChains = nil, nil
+		r.AddCookie(&c)
+		return s.examineLocked(r, "account", at, false, false)
+	}
+	idle, live := open(now.Add(-31*time.Minute)), open(now.Add(-20*time.Minute))
+	next := console(origin, true)
+	next.Adopt(ended)
+	if check(next, live, now) != nil {
+		t.Fatal("signed out by the restart")
+	}
+	if check(next, idle, now) == nil || check(next, live, now.Add(11*time.Minute)) == nil {
+		t.Fatal("the restart prolonged a session")
+	}
+	if len(ended.sessions) != 0 {
+		t.Fatal("the ended console still knows them")
+	}
+	for _, other := range []*Sessions{console("https://localhost:9443", true), console(origin, false)} {
+		ended = console(origin, true)
+		c := open(now)
+		other.Adopt(ended)
+		if len(other.sessions) != 0 || check(other, c, now) == nil {
+			t.Fatal("foreign console took the sessions over")
+		}
+	}
+	next.Adopt(nil)
+	next.Adopt(next)
+}

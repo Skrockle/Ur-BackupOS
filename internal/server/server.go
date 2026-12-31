@@ -1320,7 +1320,10 @@ func (s *Server) Serve(ctx context.Context, opened net.Listener) (serveErr error
 			if e != nil {
 				_ = s.http.Close()
 			}
-			if ctx.Err() == nil {
+			// ErrRestart alone says that everything ended in order.
+			if ctx.Err() == nil && e == nil {
+				e = planErr
+			} else if ctx.Err() == nil {
 				e = errors.Join(e, planErr)
 			}
 			shutdown <- e
@@ -1364,6 +1367,14 @@ func (s *Server) Serve(ctx context.Context, opened net.Listener) (serveErr error
 // UseSockets takes the listening sockets that systemd held since the last end
 // of the service.
 func (s *Server) UseSockets(sockets *heldsocket.Sockets) { s.sockets = sockets }
+
+// AdoptSessions keeps the users of a server that ended with ErrRestart in this
+// same process signed in.
+func (s *Server) AdoptSessions(ended *Server) {
+	if s.browser != nil && ended != nil && ended.browser != nil {
+		s.browser.sessions.Adopt(ended.browser.sessions)
+	}
+}
 
 func (s *Server) Run(ctx context.Context) error {
 	listener, err := s.sockets.Listen("api", s.http.Addr)

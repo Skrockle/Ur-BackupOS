@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -16,6 +17,8 @@ import (
 // browserComputersView is the one page that connects a computer: those on the
 // way with their next step, the connected ones, and one form for the next.
 type browserComputersView struct {
+	Free     float64 // of the pool; 0 is unknown
+	Over     string  // a limit above it, sent once and not yet confirmed
 	Commands []browserCommand
 	Pairs    []browserPairing
 	Rows     []browserComputerRow
@@ -60,6 +63,35 @@ type browserPairing struct {
 	Steps                                                 []browserPairStep
 	Again, Resume, Rescue, File, Done                     bool // the one next button
 	Used, Busy                                            bool
+}
+
+// suggestQuota offers half of what is free, down to one leading digit: the
+// pool then keeps room for other computers. Below 2 GB there is no offer.
+func suggestQuota(free float64) (amount, unit string) {
+	half := free / 2
+	if half < minQuotaBytes {
+		return "", "GB"
+	}
+	step := math.Pow(10, math.Floor(math.Log10(half)))
+	bytes := math.Floor(half/step) * step
+	if bytes >= 1e12 {
+		return strconv.FormatFloat(math.Round(bytes/1e12), 'f', -1, 64), "TB"
+	}
+	return strconv.FormatFloat(math.Round(bytes/1e9), 'f', -1, 64), "GB"
+}
+
+// offerQuota fills in the suggestion and shows the free space next to it.
+func (view *browserComputersView) offerQuota(v browserView, free float64) {
+	view.Free = free
+	amount, unit := suggestQuota(free)
+	for i := range view.Fields {
+		switch f := &view.Fields[i]; f.Name {
+		case "quota":
+			f.Value, f.Hint = amount, v.Text("Frei im Speicherpool")+": "+v.size(free)
+		case "unit":
+			f.Value = unit
+		}
+	}
 }
 
 type browserPairStep struct{ State, Text string }
@@ -161,6 +193,9 @@ func (b *browserUI) connectPage(w http.ResponseWriter, r *http.Request, c state.
 		}
 		view.CanPair = b.pairs != nil && view.Package != ""
 		view.Import = !view.CanPair
+		if free, ok := b.freeSpace(r.Context(), time.Now()); ok && !view.NoPool {
+			view.offerQuota(v, free)
+		}
 		v.Agents.Computers = view
 	}
 	if setup && r.Method == http.MethodPost {
@@ -358,6 +393,12 @@ func (b *browserUI) beginComputer(r *http.Request, c state.VaultCaller, view *br
 	}
 	if field != "" {
 		mark(field, computerFieldErrors[field])
+		return http.StatusUnprocessableEntity, "Eingaben prüfen. Die Konfiguration wurde nicht gespeichert."
+	}
+	// More than is free is possible, but only on purpose: the same amount again.
+	if amount := strconv.FormatUint(setup.QuotaBytes, 10); view.Free > 0 && float64(setup.QuotaBytes) > view.Free && r.PostForm.Get("over") != amount {
+		view.Over = amount
+		mark("quota", "Das Limit liegt über dem freien Platz. Zum Bestätigen erneut absenden.")
 		return http.StatusUnprocessableEntity, "Eingaben prüfen. Die Konfiguration wurde nicht gespeichert."
 	}
 	var err error

@@ -398,15 +398,21 @@ func (b *browserUI) poolFree(ctx context.Context, v browserView, now time.Time) 
 	if !v.CanStorage {
 		return ""
 	}
-	obs, err := b.storage(ctx)
-	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime {
-		return ""
-	}
-	free, _, ok := obs.capacity()
+	free, ok := b.freeSpace(ctx, now)
 	if !ok {
 		return ""
 	}
 	return v.size(free)
+}
+
+// freeSpace is what the pool can still take, from a current observation only.
+func (b *browserUI) freeSpace(ctx context.Context, now time.Time) (float64, bool) {
+	obs, err := b.storage(ctx)
+	if err != nil || now.Sub(obs.ObservedAt) > storageObservationLifetime {
+		return 0, false
+	}
+	free, _, ok := obs.capacity()
+	return free, ok
 }
 
 func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principal) browserSummary {

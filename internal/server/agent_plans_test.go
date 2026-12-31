@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -814,5 +815,57 @@ func TestPlanOwnerRuleReachesRestoreAndCompletion(t *testing.T) {
 		if p.AgentCompletion.Bindings[0].ServiceOwner != rule || p.AgentCompletion.Bindings[0].RestoreOnly || p.LocalJobs.Bindings[0].ServiceOwner != rule {
 			t.Fatal("owner rule of the plan lost", rule)
 		}
+	}
+}
+
+// Taking over a new plan starts the server again in the same process: whoever
+// is signed in stays so and can go on, also for the second computer.
+func TestSignInSurvivesThePlanTakeover(t *testing.T) {
+	root := testsupport.TempDir(t)
+	at := func(name string) string { return filepath.Join(root, name) }
+	plans := AgentPlans{Directory: at("plans"), RuntimeDirectory: at("runtime"), ProgramDirectory: at("programs"), VaultIdentity: at("vault/identity.txt"), Setup: &PoolSetup{SpoolDirectory: at("spool"), Endpoint: "https://127.0.0.1:9120", CACertPath: at("ca.pem"), RecoveryRecipient: at("recipient.txt")}}
+	if err := InitializeAgentPlans(plans); err != nil {
+		t.Fatal(err)
+	}
+	var used *Config
+	f, admin, _ := separateConsole(t, func(c *Config) { c.AgentPlans, used = &plans, c })
+	cfg := *used
+	f.stop()
+	ended := f.server
+	for range 2 {
+		s, err := New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.AdoptSessions(ended)
+		done := make(chan error, 1)
+		go func() { done <- s.Run(context.Background()) }()
+		for i := 0; ; i++ {
+			c, err := net.Dial("tcp", cfg.WebListen)
+			if err == nil {
+				c.Close()
+				break
+			}
+			if i == 100 {
+				t.Fatal(err)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if code, _ := catalogBrowserCall(t, f, admin, "GET", connectPath, nil); code != 200 {
+			t.Error("signed out by the takeover", code)
+		}
+		if code, _ := catalogBrowserCall(t, f, admin, "POST", connectPath+"/resume", url.Values{"csrf": {admin.csrf}, "id": {"unknown"}}); code == 303 || code == 403 {
+			t.Error("form refused after the takeover", code)
+		}
+		s.plans.requestRestart()
+		select {
+		case err = <-done:
+		case <-time.After(20 * time.Second):
+			t.Fatal("no end")
+		}
+		if err != ErrRestart { // exactly: cmd/urbackupos-server starts again only then
+			t.Fatal(err)
+		}
+		ended = s
 	}
 }

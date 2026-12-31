@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -31,6 +32,11 @@ func connectFixture(t *testing.T) (*browserFixture, catalogBrowserSession, strin
 	b.computers = fake.owner()
 	t.Cleanup(b.computers.close)
 	b.pairs.computers = b.computers
+	pool := fmt.Sprintf(`{"version":1,"observed_at":%q,"capacity":{"total_bytes":20000000000000,"free_bytes":10900000000000},"devices":[{"slot":1,"state":"online","replacement":false}]}`, time.Now().UTC().Format(time.RFC3339))
+	b.storageObservationFile = newStorageObservationFixturePath(t)
+	if err := os.WriteFile(b.storageObservationFile, []byte(pool), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	return f, admin, donor.setup.Request, fake
 }
 

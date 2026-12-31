@@ -43,6 +43,15 @@ Der Server liest die Bündel nur beim Start und prüft jedes mit denselben Regel
 
 Laufende Sicherungen und Wiederherstellungen werden nicht abgebrochen.
 
+**Nachtrag 31. Dezember, Neustart im selben Prozess**: Die Anmeldungen stehen nur im Speicher. Mit dem Prozess endeten sie, und wer gerade einen Rechner anband, musste sich neu anmelden. Der Server beginnt deshalb nach Schritt 3 im selben Prozess von vorn: Er schließt Aufträge, Zustand und Tresor, liest Konfiguration und Bündel neu und macht die Inventur wie bei jedem Start. Der Neubeginn übernimmt nur zwei Dinge:
+
+- die beiden offenen Ports (`heldsocket` behält dafür eine eigene Kopie),
+- die laufenden Anmeldungen (`Sessions.Adopt`): nur im Speicher, mit ihren alten Fristen, nur für dieselbe Adresse und dieselbe Art der Anmeldung. Jeder Aufruf prüft Konto und Rechte weiterhin neu am Zustand.
+
+Endet beim Schließen etwas nicht sauber oder scheitert der Neubeginn, endet der Prozess wie bisher und systemd startet ihn. Dann ist eine neue Anmeldung nötig, ebenso nach Update, Neustart des Geräts und Wechsel der Adresse. Bündel im laufenden Betrieb einzuhängen bleibt verworfen: Registrierung, Abschlussprüfung, Gateway, Router und Runner entstehen gemeinsam aus einer vollständigen Inventur.
+
+Sicherheit: Anmeldungen kommen nicht auf Platte und nicht zu systemd; gespeichert sind wie bisher nur Prüfsummen von Sitzung und CSRF-Schutz. Sie leben nicht länger als ohne Neustart. Restrisiko: Ein Fehler, den nur ein neuer Prozess behebt, bleibt über die Übernahme bestehen.
+
 ### Nur Rechner, die sich melden
 
 Ein Angebot hält die Sperren für Quelle und Ziel und belegt einen der beiden Sicherungsplätze. Bisher bekam auch ein ausgeschalteter Rechner eins und behielt es bis zu 24 Stunden; so lange war sein Restore blockiert. Mit Planbündeln erhält ein Rechner nur dann Aufträge, wenn er in den letzten fünf Minuten danach gefragt hat. Schweigt er danach, geht ein Angebot ohne ausgegebenen Schlüssel zurück in die Warteschlange. Das Abfrageintervall des Rechners muss deshalb deutlich unter fünf Minuten liegen.
@@ -75,5 +84,6 @@ Zwei Sicherungen gleichzeitig, daneben eine Wiederherstellung, höchstens acht P
 - `internal/server`: beschädigtes, unvollständiges und widersprüchliches Bündel sperrt nur seinen Plan; laufender Auftrag verzögert den Neustart; Angebot ohne Schlüssel kehrt zurück; nur Rechner, die sich melden, erhalten Aufträge; abgelehnte Inventur lässt die Konsole laufen.
 - `internal/jobs`, `internal/state`, `internal/agentbinding`: Aufträge der Rechner blockieren den Router nicht, keine Annahme nach der Pause, Zusammenführen der Registrierungen.
 - `internal/nativelab`: `TestAgentPlansTakeoverAusRustFS` mit echtem restic, Launcher und RustFS auf Loopback. Ersten Plan übernehmen, ganze Wiederherstellung mit Inhaltsvergleich, zweiten Plan nach dieser abgeschlossenen Wiederherstellung übernehmen, danach eine einzelne Datei wiederherstellen. Der Test startet den Server im selben Prozess neu, nicht über systemd. Nur synthetische Daten.
+- Nachtrag: `TestSignInSurvivesThePlanTakeover` (zwei Übernahmen, Seite und Formular mit derselben Anmeldung), `TestSessionsSurviveARestartInTheSameProcess` (Fristen, fremde Adresse, andere Anmeldung), `TestConnectionWaitsForTheNextServerOfThisProcess`.
 - Offen: Neustart über die Unit im Image, Sicherung zweier echter Rechner nebeneinander, unabhängige Sicherheitsabnahme.
 - Rückfall: Ein älterer Stand kennt `agent_plans` nicht und lehnt eine `server.json` mit diesem Feld ab. Vor einem Rückfall muss der Abschnitt entfernt werden; die Bündel bleiben liegen.

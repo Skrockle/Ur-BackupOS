@@ -77,6 +77,7 @@ func (s *Sockets) Listen(name, address string) (net.Listener, error) {
 		_ = l.Close()
 	}
 	if found != nil {
+		s.keep(name, found)
 		return found, nil
 	}
 	if len(files) != 0 {
@@ -93,7 +94,31 @@ func (s *Sockets) Listen(name, address string) (net.Listener, error) {
 			_ = raw.Control(func(fd uintptr) { _ = s.send("FDSTORE=1\nFDNAME="+name, int(fd)) })
 		}
 	}
+	s.keep(name, l)
 	return l, nil
+}
+
+// keep holds a copy in this process too, for a server that starts again here.
+// Without it the next Listen would find the address occupied by systemd's copy.
+func (s *Sockets) keep(name string, l net.Listener) {
+	tcp, ok := l.(*net.TCPListener)
+	if !ok {
+		return
+	}
+	raw, err := tcp.SyscallConn()
+	if err != nil {
+		return
+	}
+	copied := -1
+	if raw.Control(func(fd uintptr) { copied, err = unix.FcntlInt(fd, unix.F_DUPFD_CLOEXEC, 0) }) != nil || err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.held == nil {
+		s.held = map[string][]*os.File{}
+	}
+	s.held[name] = []*os.File{os.NewFile(uintptr(copied), name)}
 }
 
 // listen waits a moment for systemd to let go of the old socket.

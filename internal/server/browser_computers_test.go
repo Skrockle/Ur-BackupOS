@@ -166,3 +166,46 @@ func TestComputerRowNamesTheReachedLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestSuggestedLimitIsHalfOfTheFreeSpaceRoundedDown(t *testing.T) {
+	for free, want := range map[float64][2]string{
+		0: {"", "GB"}, 1.9e9: {"", "GB"}, 2e9: {"1", "GB"}, 39e9: {"10", "GB"}, 1.3e12: {"600", "GB"},
+		2e12: {"1", "TB"}, 10.9e12: {"5", "TB"}, 47e12: {"20", "TB"},
+	} {
+		amount, unit := suggestQuota(free)
+		if amount != want[0] || unit != want[1] {
+			t.Fatal(free, amount, unit)
+		}
+		if bytes, ok := parseQuota(amount, unit); !ok || float64(bytes) > free/2 {
+			t.Fatal("not a valid limit", free, bytes)
+		}
+	}
+}
+
+func TestLimitAboveTheFreeSpaceNeedsASecondSubmission(t *testing.T) {
+	f, admin, _, _ := connectFixture(t)
+	code, body := catalogBrowserCall(t, f, admin, "GET", connectPath, nil)
+	if code != 200 || !strings.Contains(body, `name="quota" value="5"`) || !strings.Contains(body, `value="TB" selected`) || !strings.Contains(body, "Free in the storage pool: 10.9 TB") {
+		t.Fatal("no suggestion next to the free space", code)
+	}
+	form := url.Values{"csrf": {admin.csrf}, "name": {"laptop"}, "path": {"/home/data"}, "retention": {"14"}, "quota": {"12"}, "unit": {"TB"}, "time": {"02:30"}, "zone": {"Europe/Berlin"}}
+	for _, over := range []string{"", "11000000000000"} { // an earlier confirmation of another amount
+		if over != "" {
+			form.Set("over", over)
+		}
+		code, body = catalogBrowserCall(t, f, admin, "POST", connectPath, form)
+		if code != 422 || !strings.Contains(body, "above the free space") || !strings.Contains(body, `name="over" value="12000000000000"`) || !strings.Contains(body, `name="quota" value="12"`) || !strings.Contains(body, "10.9 TB") {
+			t.Fatal("limit above the free space without notice", over, code)
+		}
+	}
+	form.Set("over", "12000000000000")
+	if code, _ = catalogBrowserCall(t, f, admin, "POST", connectPath, form); code != 303 {
+		t.Fatal("confirmed limit refused", code)
+	}
+	form.Del("over")
+	form.Set("name", "desk")
+	form.Set("quota", "10.9")
+	if code, _ = catalogBrowserCall(t, f, admin, "POST", connectPath, form); code != 303 {
+		t.Fatal("limit within the free space refused", code)
+	}
+}

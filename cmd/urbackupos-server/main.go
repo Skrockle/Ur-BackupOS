@@ -105,16 +105,31 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if *appliance {
 		read = readApplianceConfig
 	}
-	cfg, err := read(*path)
-	if err != nil {
-		return err
+	return serve(ctx, sockets, func() (server.Config, error) { return read(*path) })
+}
+
+// serve starts the server again in this process when it ended in order to take
+// over new plans: whoever is signed in stays so. Anything else ends the
+// process, and systemd decides (urbackupos-server.service).
+func serve(ctx context.Context, sockets *heldsocket.Sockets, read func() (server.Config, error)) error {
+	var ended *server.Server
+	for {
+		cfg, err := read()
+		if err != nil {
+			return err
+		}
+		s, err := server.New(cfg)
+		if err != nil {
+			return err
+		}
+		s.UseSockets(sockets)
+		s.AdoptSessions(ended)
+		// Not errors.Is: joined with another error, something did not end.
+		if err = s.Run(ctx); err != server.ErrRestart || ctx.Err() != nil {
+			return err
+		}
+		ended = s
 	}
-	s, err := server.New(cfg)
-	if err != nil {
-		return err
-	}
-	s.UseSockets(sockets)
-	return s.Run(ctx)
 }
 
 func runState(ctx context.Context, args []string, out io.Writer) (result error) {

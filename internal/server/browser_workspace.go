@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"ur-backupos/internal/access"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/state"
@@ -80,7 +81,7 @@ func browserAllowedFields(path string) []string {
 	case invitePath:
 		return []string{"csrf", "source", "target", "certificate"}
 	case connectPath:
-		return []string{"csrf", "name", "request", "way", "path", "retention", "quota", "unit", "time", "zone"}
+		return []string{"csrf", "name", "request", "way", "path", "retention", "quota", "unit", "over", "time", "zone"}
 	case "/admin/setup/firewall/confirm":
 		return []string{"csrf"}
 	case "/admin/targets/quota":
@@ -366,7 +367,9 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					if len(buckets) > 0 {
 						detail.Description = "Sicherungsziel im RustFS-Pool der Appliance."
 						detail.Facts = append(detail.Facts, targetBucketFacts(*v, buckets, observed, at)...)
-						detail.Quota = b.quotaForm(*v, t.ID, buckets, observed)
+						if detail.Quota = b.quotaForm(*v, t.ID, buckets, observed); detail.Quota != nil {
+							detail.Quota.Free = b.poolFree(r.Context(), *v, time.Now())
+						}
 					}
 				}
 			}

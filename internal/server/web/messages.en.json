@@ -1574,5 +1574,7 @@
   "Zugang ändern": "Change access",
   "Name und Zeit ändern": "Change name and time",
   "Die Appliance startet neu. Danach wieder anmelden.": "The appliance is restarting. Sign in again afterwards.",
-  "Die Konfiguration wird zurückgespielt. Danach mit einem Konto aus der Sicherung anmelden. Der Browser kann vor einem neuen Zertifikat warnen.": "The configuration is being restored. Then sign in with an account from the backup. The browser may warn about a new certificate."
+  "Die Konfiguration wird zurückgespielt. Danach mit einem Konto aus der Sicherung anmelden. Der Browser kann vor einem neuen Zertifikat warnen.": "The configuration is being restored. Then sign in with an account from the backup. The browser may warn about a new certificate.",
+  "Frei im Speicherpool": "Free in the storage pool",
+  "Das Limit liegt über dem freien Platz. Zum Bestätigen erneut absenden.": "The limit is above the free space. Submit again to confirm."
 }

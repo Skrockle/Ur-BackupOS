@@ -61,13 +61,21 @@ async function main() {
     await expect(page.getByLabel('Agentenzertifikat (PEM)')).toBeHidden();
     await expect(page.getByLabel('Anfragedatei', { exact: true })).toBeHidden();
     await look('form', [1440, 768, 360]);
+    // Half of the free space is offered, and the free space stands next to it.
+    await expect(page.getByLabel('Speicherlimit', { exact: true })).toHaveValue('5');
+    await expect(page.getByLabel('Einheit')).toHaveValue('TB');
+    await expect(page.getByText('Frei im Speicherpool: 10,9 TB')).toBeVisible();
     // A wrong field keeps what was typed.
     await page.getByLabel('Name des Rechners').fill('laptop');
     await page.getByLabel('Zu sicherndes Verzeichnis').fill('/home/data');
     await page.getByLabel('Speicherlimit', { exact: true }).fill('');
     await page.getByRole('button', { name: 'Befehl erzeugen' }).click();
     await expect(page.locator('[aria-invalid=true]')).toHaveAttribute('name', 'quota');
-    await page.getByLabel('Speicherlimit', { exact: true }).fill('500');
+    await page.getByLabel('Speicherlimit', { exact: true }).fill('20');
+    await page.getByRole('button', { name: 'Befehl erzeugen' }).click();
+    await expect(page.getByText('Das Limit liegt über dem freien Platz')).toBeVisible();
+    await expect(page.getByLabel('Speicherlimit', { exact: true })).toHaveValue('20');
+    await look('limit', [1440, 768, 360]);
     await page.getByRole('button', { name: 'Befehl erzeugen' }).click();
     const command = page.getByLabel('Im Terminal des Rechners einfügen');
     const card = page.locator('section[data-computer=laptop]');

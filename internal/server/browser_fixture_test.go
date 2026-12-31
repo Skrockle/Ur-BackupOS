@@ -155,12 +155,12 @@ func browserFixtureWithConfig(t *testing.T, restore, catalogs bool, setup func(*
 	run, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(run, listener) }()
-	f.stop = func() {
+	f.stop = sync.OnceFunc(func() {
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
 		}
-	}
+	})
 	t.Cleanup(f.stop)
 	// A test may otherwise stop a server that is still starting.
 	r, err := f.client(t, "admin").Get("https://" + cfg.Listen + "/healthz")

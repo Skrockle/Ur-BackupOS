@@ -45,6 +45,7 @@ type quotaStatus struct {
 // browserQuotaForm is the "Speicherlimit" panel on an S3 target.
 type browserQuotaForm struct {
 	TargetID, Bucket, Current, Value, Unit, Status string
+	Free                                           string // in the pool; empty is unknown
 	Failed                                         bool
 }
 

@@ -64,6 +64,33 @@ func (s *Sessions) SetAccountIdle(idle time.Duration) {
 	s.limited, s.accountIdle = true, max(0, idle)
 }
 
+// Adopt takes over the live sessions of a console that ended in this same
+// process, so that nobody has to sign in again. They stay in memory only, keep
+// their clocks and bounds, and every request still re-authenticates its
+// credential against the store. Another origin or another way to sign in
+// starts without them.
+func (s *Sessions) Adopt(ended *Sessions) {
+	if ended == nil || ended == s {
+		return
+	}
+	ended.mu.Lock()
+	sessions := ended.sessions
+	ended.sessions = make(map[[sha256.Size]byte]browserSession)
+	origin, accounts, lab := ended.origin, ended.accounts, ended.labCredential
+	ended.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if origin != s.origin || accounts != s.accounts || lab != s.labCredential || len(s.sessions) != 0 {
+		return
+	}
+	now := time.Now()
+	for id, v := range sessions {
+		if !s.over(v, now) {
+			s.sessions[id] = v
+		}
+	}
+}
+
 // EnableAccounts allows console account sessions on the separate web
 // listener. The caller authenticates password and second factor itself and
 // must recheck the credential against the store on every request.
