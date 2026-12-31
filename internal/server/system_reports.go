@@ -35,7 +35,7 @@ func (b *browserUI) systemReporters() (out []systemReporter) {
 		out = append(out, b.hostSetup)
 	}
 	if b.updates != nil {
-		out = append(out, b.updates)
+		out = append(out, b.updates, channelReporter{b})
 	}
 	if b.config != nil {
 		out = append(out, b.config, configRestoreReporter{b.config})
@@ -137,6 +137,12 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Update: Quelle und Suche geändert")
 	case "update-download":
 		return v.Text("Update: herunterladen")
+	case "update-channel-dev":
+		return v.Text("Update: Dev-Stände erlaubt")
+	case "update-channel-stable":
+		return v.Text("Update: nur noch stabile Versionen")
+	case "update-auto":
+		return v.Text("Update: Dev-Stände von selbst einspielen geändert")
 	case "update-stop":
 		return v.Text("Update: Suche oder Herunterladen abgebrochen")
 	case "update-check":

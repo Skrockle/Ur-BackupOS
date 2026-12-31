@@ -66,7 +66,7 @@ func (p *releasePage) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for name := range p.files {
 				assets = append(assets, map[string]any{"name": name})
 			}
-			out = append(out, map[string]any{"tag_name": "v" + p.name, "assets": assets})
+			out = append(out, map[string]any{"tag_name": sysupdate.Tag(p.name), "prerelease": sysupdate.ChannelOf(p.name) == sysupdate.Dev, "assets": assets})
 		}
 		_ = json.NewEncoder(w).Encode(out)
 		return

@@ -46,7 +46,6 @@ var (
 
 var (
 	pathPattern = regexp.MustCompile(`^/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$`)
-	tagPattern  = regexp.MustCompile(`^v([0-9]{1,4}(?:\.[0-9]{1,4}){1,2})$`)
 )
 
 // Source is one repository. Insecure accepts any certificate: whoever can read
@@ -142,46 +141,44 @@ func Open(s Source) (*Client, error) {
 func (c *Client) Close() { c.client.CloseIdleConnections() }
 
 // Latest returns the highest published version, or false if there is none.
-// Drafts, previews and everything not named like a version do not count. If it
-// has a small package for systems with the version have, that one is offered.
-func (c *Client) Latest(ctx context.Context, have string) (Offer, bool, error) {
-	data, err := c.small(ctx, "/api/v1/repos"+c.base.Path+"/releases?draft=false&pre-release=false&limit=50", maxAnswer)
+// Drafts and everything not named like a version do not count. Development
+// builds count for that channel only; they are published as previews. If the
+// version has a small package for systems with the version have, that is offered.
+func (c *Client) Latest(ctx context.Context, have, channel string) (Offer, bool, error) {
+	releases, err := c.releases(ctx, false)
+	if err == nil && channel == sysupdate.Dev {
+		var builds []release
+		builds, err = c.releases(ctx, true)
+		releases = append(releases, builds...)
+	}
 	if err != nil {
 		return Offer{}, false, err
 	}
-	var releases []struct {
-		Tag        string `json:"tag_name"`
-		Draft      bool   `json:"draft"`
-		Prerelease bool   `json:"prerelease"`
-		Assets     []struct {
-			Name string `json:"name"`
-		} `json:"assets"`
-	}
-	if json.Unmarshal(data, &releases) != nil {
-		return Offer{}, false, ErrAnswer
-	}
 	name, base := "", ""
 	for _, r := range releases {
-		m := tagPattern.FindStringSubmatch(r.Tag)
-		if m == nil || r.Draft || r.Prerelease || name != "" && !newer(m[1], name) {
+		found := named(r.Tag)
+		dev := sysupdate.ChannelOf(found) == sysupdate.Dev
+		if found == "" || r.Draft || r.Prerelease != dev || dev && channel != sysupdate.Dev || name != "" && !Newer(found, name) {
 			continue
 		}
 		files := map[string]bool{}
 		for _, a := range r.Assets {
 			files[a.Name] = true
 		}
-		if files[sysupdate.PartListName(m[1], "")] {
-			name, base = m[1], ""
-			if have != "" && files[sysupdate.PartListName(name, have)] {
-				base = have
-			}
+		// The complete package of a build may still be on its way.
+		small := have != "" && files[sysupdate.PartListName(found, have)]
+		if small {
+			name, base = found, have
+		} else if files[sysupdate.PartListName(found, "")] {
+			name, base = found, ""
 		}
 	}
 	if name == "" {
 		return Offer{}, false, nil
 	}
-	tag := "v" + name
-	if data, err = c.small(ctx, c.asset(tag, sysupdate.PartListName(name, base)), sysupdate.MaxPartList); err != nil {
+	tag := sysupdate.Tag(name)
+	data, err := c.small(ctx, c.asset(tag, sysupdate.PartListName(name, base)), sysupdate.MaxPartList)
+	if err != nil {
 		return Offer{}, false, err
 	}
 	list, err := sysupdate.ParsePartList(data)
@@ -191,8 +188,56 @@ func (c *Client) Latest(ctx context.Context, have string) (Offer, bool, error) {
 	return Offer{Tag: tag, List: list}, true, nil
 }
 
-// newer compares two names that match the pattern.
-func newer(a, b string) bool {
+// Newest names the highest published version, whatever packages it has.
+func (c *Client) Newest(ctx context.Context) (name string, err error) {
+	for _, previews := range []bool{false, true} {
+		list, err := c.releases(ctx, previews)
+		if err != nil {
+			return "", err
+		}
+		for _, r := range list {
+			if found := named(r.Tag); found != "" && !r.Draft && r.Prerelease == (sysupdate.ChannelOf(found) == sysupdate.Dev) && (name == "" || Newer(found, name)) {
+				name = found
+			}
+		}
+	}
+	return name, nil
+}
+
+type release struct {
+	Tag        string `json:"tag_name"`
+	Draft      bool   `json:"draft"`
+	Prerelease bool   `json:"prerelease"`
+	Assets     []struct {
+		Name string `json:"name"`
+	} `json:"assets"`
+}
+
+func (c *Client) releases(ctx context.Context, previews bool) (list []release, err error) {
+	data, err := c.small(ctx, fmt.Sprintf("/api/v1/repos%s/releases?draft=false&pre-release=%t&limit=50", c.base.Path, previews), maxAnswer)
+	if err != nil {
+		return nil, err
+	}
+	if json.Unmarshal(data, &list) != nil {
+		return nil, ErrAnswer
+	}
+	return list, nil
+}
+
+// named is the version that a tag stands for, or empty.
+func named(tag string) string {
+	for _, start := range []string{"v", "appliance-"} {
+		if name, ok := strings.CutPrefix(tag, start); ok && sysupdate.ValidName(name) && sysupdate.Tag(name) == tag {
+			return name
+		}
+	}
+	return ""
+}
+
+// Newer compares two valid names. A stable version comes after its builds.
+func Newer(a, b string) bool {
+	a, buildA, devA := strings.Cut(a, "-dev.")
+	b, buildB, devB := strings.Cut(b, "-dev.")
 	x, y := strings.Split(a, "."), strings.Split(b, ".")
 	for i := range 3 {
 		var m, n int
@@ -206,7 +251,12 @@ func newer(a, b string) bool {
 			return m > n
 		}
 	}
-	return false
+	if devA && devB {
+		m, _ := strconv.Atoi(buildA)
+		n, _ := strconv.Atoi(buildB)
+		return m > n
+	}
+	return devB && !devA
 }
 
 // asset builds the address itself: the one in the answer is not trusted.

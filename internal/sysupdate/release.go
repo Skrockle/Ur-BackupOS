@@ -45,8 +45,9 @@ type Base struct {
 	Manifest string `json:"manifest"`
 }
 
+// valid: a stable version never builds on a development build.
 func (b Base) valid(r Release) bool {
-	return b.Version >= r.MinimumVersion && b.Version < r.Version && namePattern.MatchString(b.Name) && b.Name != r.Name && commitPattern.MatchString(b.Commit) && validDigest(b.Manifest)
+	return b.Version >= r.MinimumVersion && b.Version < r.Version && numbered(b.Name, b.Version) && b.Name != r.Name && (ChannelOf(b.Name) == Stable || ChannelOf(r.Name) == Dev) && commitPattern.MatchString(b.Commit) && validDigest(b.Manifest)
 }
 
 const (
@@ -60,7 +61,6 @@ const (
 )
 
 var (
-	namePattern   = regexp.MustCompile(`^[0-9]{1,4}(\.[0-9]{1,4}){1,2}$`)
 	commitPattern = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
@@ -74,7 +74,7 @@ func (r Release) valid() bool {
 		return false
 	}
 	return len(r.ResticFrom) <= maxEngines && r.Schema == 1 && r.Product == product && r.Version > 0 && r.MinimumVersion > 0 && r.MinimumVersion <= r.Version &&
-		namePattern.MatchString(r.Name) && commitPattern.MatchString(r.Commit) && r.StateSchema > 0 &&
+		numbered(r.Name, r.Version) && commitPattern.MatchString(r.Commit) && r.StateSchema > 0 &&
 		validDigest(r.Restic) && validDigest(r.RustFS) && validDigest(r.Manifest) && r.Unpacked > 0 && r.Unpacked <= MaxUnpacked
 }
 
@@ -88,6 +88,8 @@ type Installed struct {
 	Version     int64
 	Commit      string
 	StateSchema int
+	// Channel is the one this system follows; empty means Stable.
+	Channel string
 	// Manifest is the digest of the running slot, if an update wrote it.
 	Manifest string
 	Restic   string
@@ -116,7 +118,9 @@ var (
 // the old system might no longer read the pool after a rollback.
 func (r Release) Accept(have Installed) error {
 	switch {
-	case r.Version <= have.Version:
+	case ChannelOf(r.Name) == Dev && have.Channel != Dev:
+		return ErrChannel
+	case !Follows(have.Version, r.Version, have.Channel):
 		return ErrNotNewer
 	case have.Version < r.MinimumVersion:
 		return ErrTooOld

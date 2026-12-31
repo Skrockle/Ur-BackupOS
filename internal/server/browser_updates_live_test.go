@@ -44,11 +44,12 @@ func TestBrowserUpdateLiveFixture(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	set := searchSettings{Format: searchFormat, Source: updatesource.Source{Address: source.URL + "/a/b"}}
+	set := searchSettings{Format: searchFormat, NoSearch: true, Source: updatesource.Source{Address: source.URL + "/a/b"}}
 	if err := spool.Write(filepath.Join(dir, searchSettingsFile), set, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	l, with := updateDirs(t)
+	putJSON(t, filepath.Join(systemShare, "update-root-dev.json"), 1)
 	f := browserFixtureWithConfig(t, false, false, func(c *Config) { with(c); c.UpdateSourceDir = dir })
 	l.boot = f.server.browser.updates.bootID
 	stop, done := make(chan struct{}), make(chan struct{})
@@ -67,6 +68,15 @@ func TestBrowserUpdateLiveFixture(t *testing.T) {
 				continue
 			}
 			last = r.At
+			if want, ok := strings.CutPrefix(r.Action, "channel-"); ok {
+				select {
+				case <-stop:
+					return
+				case <-time.After(3 * time.Second):
+				}
+				putJSON(t, filepath.Join(l.dir, sysupdate.ChannelFile), sysupdate.ChannelStatus{Channel: want, Asked: want, Actor: "bootstrap-admin", At: time.Now().UTC()})
+				continue
+			}
 			result := map[string]string{sysupdate.ActionCheck: sysupdate.Checked, sysupdate.ActionPrepare: sysupdate.Prepared}[r.Action]
 			if result == "" {
 				continue // the restart is played by the browser

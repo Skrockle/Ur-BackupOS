@@ -75,7 +75,9 @@ type updateSearch struct {
 	have func() int64                // version of the package that is ready here
 	// misfit is the version whose small package does not fit this system.
 	misfit func() int64
-	now    func() time.Time
+	// next carries a development build one step on; true if it asked for one.
+	next func(context.Context) (bool, error)
+	now  func() time.Time
 
 	wake chan bool // true: somebody asked for the download as well
 
@@ -125,7 +127,7 @@ func (s *updateSearch) state() searchState {
 	if err != nil || strictjson.Decode(data, &st) != nil || st.Format != searchFormat {
 		return searchState{Format: searchFormat}
 	}
-	if st.Source != s.settings().Address {
+	if st.Source != s.origin() {
 		return searchState{Format: searchFormat}
 	}
 	if st.List != nil {
@@ -133,7 +135,7 @@ func (s *updateSearch) state() searchState {
 		if err == nil {
 			_, err = sysupdate.ParsePartList(data)
 		}
-		if err != nil || st.Tag != "v"+st.List.Name || st.Done < 0 || st.Done > len(st.List.Parts) || st.List.Version <= s.h.system.Version {
+		if err != nil || st.Tag != sysupdate.Tag(st.List.Name) || st.Done < 0 || st.Done > len(st.List.Parts) || !s.h.follows(st.List.Version) {
 			st.Tag, st.List, st.Done = "", nil, 0
 		}
 	}
@@ -141,7 +143,7 @@ func (s *updateSearch) state() searchState {
 }
 
 func (s *updateSearch) save(st searchState) error {
-	st.Format, st.Source = searchFormat, s.settings().Address
+	st.Format, st.Source = searchFormat, s.origin()
 	return spool.Write(filepath.Join(s.dir, searchStateFile), st, 0o600)
 }
 
@@ -255,15 +257,15 @@ func (s *updateSearch) begin(what string, auto bool) {
 }
 
 func (s *updateSearch) watch(ctx context.Context, every time.Duration, report func(string)) {
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+	timer := time.NewTimer(every)
+	defer timer.Stop()
 	last := ""
 	for {
 		asked, download := false, false
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-timer.C:
 		case download = <-s.wake:
 			asked = true
 		}
@@ -274,6 +276,7 @@ func (s *updateSearch) watch(ctx context.Context, every time.Duration, report fu
 		}
 		err := s.round(work, asked, download)
 		stop()
+		timer.Reset(s.pace(every))
 		if message := reasonOf(err); message != last {
 			if last = message; message != "" && ctx.Err() == nil {
 				report("update search: " + message)
@@ -288,12 +291,18 @@ func (s *updateSearch) round(ctx context.Context, asked, download bool) error {
 	if s.h.trial() {
 		return nil // the state of this start may be thrown away
 	}
+	if s.next != nil && !asked {
+		if moved, err := s.next(ctx); moved || err != nil {
+			return err
+		}
+	}
+	pause, spread := s.rhythm()
 	s.mu.Lock()
 	set, st := s.settings(), s.state()
-	if st.Next.IsZero() || st.Next.After(s.now().Add(searchPause+searchSpread)) {
+	if st.Next.IsZero() || st.Next.After(s.now().Add(pause+spread)) {
 		// The first search comes at some moment, not when every appliance
 		// has just started.
-		st.Next = s.now().Add(rand.N(searchSpread))
+		st.Next = s.now().Add(rand.N(spread))
 		if err := s.save(st); err != nil {
 			s.mu.Unlock()
 			return err
@@ -321,7 +330,7 @@ func (s *updateSearch) round(ctx context.Context, asked, download bool) error {
 		st = s.state()
 		s.mu.Unlock()
 	}
-	if ctx.Err() != nil || st.List == nil || !s.idle() || s.have() >= st.List.Version {
+	if ctx.Err() != nil || st.List == nil || !s.idle() || s.h.covers(s.have(), st.List.Version) {
 		return nil
 	}
 	if !download && (st.Handed >= st.List.Version || st.Paused == st.List.Version || set.NoDownload || set.NoSearch && !asked) {
@@ -344,6 +353,9 @@ func (s *updateSearch) settle(source updatesource.Source, err error, count func(
 		wait := searchRetryMax
 		if *n < 8 {
 			wait = min(searchRetry<<(*n-1), searchRetryMax)
+		}
+		if s.h.channel() == sysupdate.Dev {
+			wait = min(wait, searchRetry)
 		}
 		st.Next = s.now().Add(wait)
 	} else {
@@ -369,15 +381,16 @@ func (s *updateSearch) search(ctx context.Context, set searchSettings) error {
 	client, err := updatesource.Open(set.Source)
 	if err == nil {
 		defer client.Close()
-		offer, found, err = client.Latest(ctx, have)
+		offer, found, err = client.Latest(ctx, have, s.h.channel())
 	}
 	if work.Err() != nil {
 		return nil // called off or stopping
 	}
 	return s.settle(set.Source, err, func(st *searchState) *int { return &st.Failed }, func(st *searchState) {
 		st.At = s.now()
-		st.Next = st.At.Add(searchPause - searchSpread/2 + rand.N(searchSpread))
-		if !found || offer.List.Version <= s.h.system.Version {
+		pause, spread := s.rhythm()
+		st.Next = st.At.Add(pause - spread/2 + rand.N(spread))
+		if !found || !s.h.follows(offer.List.Version) {
 			st.Tag, st.List, st.Done, st.Broken = "", nil, 0, 0
 			_ = os.Remove(s.part())
 			return
@@ -624,7 +637,7 @@ func (b *browserUI) searchView(v browserView, st sysupdate.Status) *searchView {
 		out.Done = v.size(float64(s.got))
 	}
 	// A package that is already here only needs the next step.
-	out.Fetchable = out.Running == "" && packageHere(st) < found.List.Version && st.State != sysupdate.Working && st.State != sysupdate.Trying
+	out.Fetchable = out.Running == "" && !s.h.covers(packageHere(st), found.List.Version) && st.State != sysupdate.Working && st.State != sysupdate.Trying
 	return out
 }
 
@@ -653,7 +666,7 @@ func (b *browserUI) searchPoint(v browserView) (browserOpenPoint, bool) {
 	}
 	st := b.updates.look(time.Now().UTC())
 	name := ""
-	if packageHere(st) > b.updates.system.Version && st.State != sysupdate.Returned {
+	if b.updates.follows(packageHere(st)) && st.State != sysupdate.Returned {
 		name = st.Release.Name
 	} else {
 		b.search.mu.Lock()

@@ -101,6 +101,7 @@ func (r runner) Run(ctx context.Context, name string, args ...string) ([]byte, e
 
 func (h *helper) handle(ctx context.Context) error {
 	st := sysupdate.Status{BootID: h.bootID, At: h.now()}
+	chosen := false
 	data, err := spool.Read(filepath.Join(h.requests, sysupdate.RequestFile), 4<<10)
 	var req sysupdate.Request
 	if err != nil || strictjson.Decode(data, &req) != nil {
@@ -115,7 +116,12 @@ func (h *helper) handle(ctx context.Context) error {
 			err = h.prepare(ctx, &st)
 		case sysupdate.ActionStart:
 			err = h.start(ctx, &st)
+		case sysupdate.ActionStable, sysupdate.ActionDev:
+			chosen, err = true, h.choose(req)
 		}
+	}
+	if chosen {
+		return err // with an answer of its own
 	}
 	if err != nil {
 		st.State, st.Reason, st.At = sysupdate.Failed, sysupdate.Reason(err), h.now()
@@ -135,22 +141,11 @@ func (h *helper) report(st *sysupdate.Status, state string) error {
 
 // open verifies the package up to its slot archive and whether it fits here.
 func (h *helper) open(f *os.File, st *sysupdate.Status) (*sysupdate.Package, error) {
-	shipped, err := os.ReadFile(filepath.Join(h.share, "update-root.json"))
-	if err != nil {
-		return nil, sysupdate.ErrNoTrust
-	}
-	stored, err := os.ReadFile(filepath.Join(h.own, "root.json"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, err
-	}
-	trusted, err := sysupdate.NewestRoot(shipped, stored)
+	trusted, err := h.trusted()
 	if err != nil {
 		return nil, err
 	}
-	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	p, err := sysupdate.Open(f, trusted, h.now())
+	p, err := sysupdate.OpenChannel(f, trusted, h.now())
 	if err != nil {
 		return nil, err
 	}
@@ -161,6 +156,7 @@ func (h *helper) open(f *os.File, st *sysupdate.Status) (*sysupdate.Package, err
 // accept asks whether the release fits this system and its plans as they are now.
 func (h *helper) accept(r sysupdate.Release) error {
 	have := h.system.Installed(state.SchemaVersion)
+	have.Channel = h.channel()
 	if p, err := h.prepared(); err == nil && p.Release.Version == h.system.Version && p.Release.Commit == h.system.Commit {
 		have.Manifest = p.Release.Manifest
 	}
@@ -211,7 +207,8 @@ func (h *helper) verify(ctx context.Context, f *os.File, st *sysupdate.Status) e
 	if err = p.Finish(); err != nil {
 		return err
 	}
-	return replace(filepath.Join(h.own, "root.json"), p.Root)
+	_, stored := rootFiles(p.Channel)
+	return replace(filepath.Join(h.own, stored), p.Root)
 }
 
 func (h *helper) prepare(ctx context.Context, st *sysupdate.Status) error {

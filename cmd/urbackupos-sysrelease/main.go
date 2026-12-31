@@ -29,11 +29,15 @@ const usage = `usage:
   urbackupos-sysrelease init --out DIR
   urbackupos-sysrelease replace-release-key --keys DIR --out DIR
   urbackupos-sysrelease pack --slot DIR --out DIR
-  urbackupos-sysrelease delta --root FILE --package FILE --release DIR --out DIR
-  urbackupos-sysrelease sign --keys DIR --release DIR --out FILE
-  urbackupos-sysrelease verify --root FILE --package FILE [--out DIR [--part-bytes N]]
+  urbackupos-sysrelease delta --root FILE [--dev-root FILE] --package FILE --release DIR --out DIR
+  urbackupos-sysrelease sign [--dev] --keys DIR --release DIR --out FILE
+  urbackupos-sysrelease verify [--dev] --root FILE --package FILE [--out DIR [--part-bytes N]]
+  urbackupos-sysrelease number --release FILE --build N --out FILE
 delta turns the packed slot in --release into a small one for systems that run
 the version in --package. Passphrases are asked for; --passphrase-file reads one passphrase for both keys.
+sign and verify take stable versions, with --dev only development builds; each
+channel has its own keys. number turns the next stable version in FILE into its
+development build N.
 verify checks a package like an appliance that trusts FILE; with --out it then
 writes the parts of a release and their list.`
 
@@ -53,8 +57,10 @@ func main() {
 }
 
 type options struct {
-	out, keys, slot, release, passphrase, root, pkg string
-	part                                            int64
+	out, keys, slot, release, passphrase, root, devRoot, pkg string
+	part                                                     int64
+	build                                                    int
+	dev                                                      bool
 }
 
 func run(ctx context.Context, args []string, out io.Writer) error {
@@ -70,8 +76,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&o.release, "release", "", "")
 	flags.StringVar(&o.passphrase, "passphrase-file", "", "")
 	flags.StringVar(&o.root, "root", "", "")
+	flags.StringVar(&o.devRoot, "dev-root", "", "")
 	flags.StringVar(&o.pkg, "package", "", "")
 	flags.Int64Var(&o.part, "part-bytes", sysupdate.PartBytes, "")
+	flags.IntVar(&o.build, "build", 0, "")
+	flags.BoolVar(&o.dev, "dev", false, "")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || (o.out == "" && args[0] != "verify") || o.part < 1 || o.part > sysupdate.PartBytes {
 		return errors.New(usage)
 	}
@@ -112,6 +121,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return o.sign(out)
 	case "verify":
 		return o.verify(out)
+	case "number":
+		return o.number(out)
 	}
 	return errors.New(usage)
 }
@@ -171,12 +182,23 @@ func (o options) delta(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	defer old.Close()
-	p, err := sysupdate.Open(old, root, time.Now())
+	trusted := []sysupdate.Trusted{{Channel: sysupdate.Stable, Root: root}}
+	if o.devRoot != "" {
+		dev, err := os.ReadFile(o.devRoot)
+		if err != nil {
+			return err
+		}
+		trusted = append(trusted, sysupdate.Trusted{Channel: sysupdate.Dev, Root: dev})
+	}
+	p, err := sysupdate.OpenChannel(old, trusted, time.Now())
 	if err != nil {
 		return err
 	}
 	if r.Base != nil || p.Release.Base != nil {
 		return errors.New("a small package needs two complete ones")
+	}
+	if sysupdate.ChannelOf(r.Name) == sysupdate.Stable && sysupdate.ChannelOf(p.Release.Name) != sysupdate.Stable {
+		return errors.New("a stable version never builds on a development build")
 	}
 	if p.Release.Version < r.MinimumVersion || p.Release.Version >= r.Version {
 		return errors.New("this release does not update the version in the package")
@@ -232,6 +254,9 @@ func (o options) sign(out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if sysupdate.ChannelOf(r.Name) != o.channel() {
+		return sysupdate.ErrChannel
+	}
 	slot, err := os.Open(filepath.Join(o.release, archiveFile))
 	if err != nil {
 		return err
@@ -266,7 +291,7 @@ func (o options) verify(out io.Writer) error {
 		return err
 	}
 	defer f.Close()
-	p, err := sysupdate.Open(f, root, time.Now())
+	p, err := sysupdate.OpenChannel(f, []sysupdate.Trusted{{Channel: o.channel(), Root: root}}, time.Now())
 	if err != nil {
 		return err
 	}
@@ -295,6 +320,41 @@ func (o options) verify(out io.Writer) error {
 		}
 	}
 	_, err = fmt.Fprintf(out, "Verified %s (%d), commit %s.\n", p.Release.Name, p.Release.Version, p.Release.Commit)
+	return err
+}
+
+func (o options) channel() string {
+	if o.dev {
+		return sysupdate.Dev
+	}
+	return sysupdate.Stable
+}
+
+// number writes the release file that the image of a development build gets
+// instead of the one in the source, which so stays unmodified.
+func (o options) number(out io.Writer) error {
+	var r struct {
+		Version        int64  `json:"version"`
+		Name           string `json:"name"`
+		MinimumVersion int64  `json:"minimum_version"`
+	}
+	data, err := os.ReadFile(o.release)
+	if err != nil {
+		return err
+	}
+	if strictjson.Decode(data, &r) != nil {
+		return errors.New("release description is invalid")
+	}
+	if r.Name, r.Version, err = sysupdate.DevBuild(r.Name, r.Version, o.build); err != nil {
+		return err
+	}
+	if data, err = json.Marshal(r); err != nil {
+		return err
+	}
+	if err = writeNew(o.out, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, r.Name)
 	return err
 }
 

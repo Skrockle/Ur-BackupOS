@@ -58,7 +58,7 @@ func ReadSystem(directory string) (System, error) {
 			s.RustFS = f.SHA256
 		}
 	}
-	if s.Version < 1 || s.MinimumVersion < 1 || s.MinimumVersion > s.Version || !namePattern.MatchString(s.Name) || !commitPattern.MatchString(s.Commit) || !validDigest(s.Restic) || !validDigest(s.RustFS) {
+	if s.Version < 1 || s.MinimumVersion < 1 || s.MinimumVersion > s.Version || !numbered(s.Name, s.Version) || !commitPattern.MatchString(s.Commit) || !validDigest(s.Restic) || !validDigest(s.RustFS) {
 		return System{}, errSystem
 	}
 	return s, nil

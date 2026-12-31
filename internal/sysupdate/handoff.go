@@ -59,7 +59,7 @@ type Status struct {
 }
 
 func (r Request) Check(bootID string, now time.Time) error {
-	if (r.Action != ActionCheck && r.Action != ActionPrepare && r.Action != ActionStart) || !identifiers.Valid(r.Actor) {
+	if (r.Action != ActionCheck && r.Action != ActionPrepare && r.Action != ActionStart && r.Action != ActionStable && r.Action != ActionDev) || !identifiers.Valid(r.Actor) {
 		return errors.New("invalid request")
 	}
 	if age := now.Sub(r.At); bootID == "" || r.BootID != bootID || age < -5*time.Second || age > MaxAge {
@@ -72,7 +72,7 @@ func (r Request) Check(bootID string, now time.Time) error {
 func Reason(err error) string {
 	for word, known := range map[string]error{
 		"not-newer": ErrNotNewer, "too-old": ErrTooOld, "schema": ErrSchema, "restic": ErrRestic, "rustfs": ErrRustFS, "base": ErrBase,
-		"package": ErrPackage, "signature": ErrSignature, "expired": ErrExpired, "no-trust": ErrNoTrust, "busy": ErrBusy,
+		"package": ErrPackage, "signature": ErrSignature, "expired": ErrExpired, "no-trust": ErrNoTrust, "channel": ErrChannel, "busy": ErrBusy,
 	} {
 		if errors.Is(err, known) {
 			return word

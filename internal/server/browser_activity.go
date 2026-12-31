@@ -150,7 +150,7 @@ func (b *browserUI) systemActivities(v browserView, now time.Time, run, wait fun
 			run(browserActivity{Title: v.Text("Nach Updates suchen"), Href: updates}, time.Time{})
 		} else if s != nil && s.Running == "download" {
 			run(browserActivity{Title: v.Text("Update herunterladen"), Object: s.Found, Href: updates, Step: s.Done + " " + v.Text("von") + " " + s.Size, Percent: v.Number(s.Percent)}, time.Time{})
-		} else if next := updateNext(st); next == sysupdate.ActionStart && st.State == sysupdate.Prepared && !updating {
+		} else if next := b.updates.next(st); next == sysupdate.ActionStart && st.State == sysupdate.Prepared && !updating {
 			wait(browserActivity{Title: v.Text("Neue Version starten"), Object: st.Release.Name, Href: updates, Step: v.Text("Wartet auf Bestätigung")}, st.At)
 		}
 	}

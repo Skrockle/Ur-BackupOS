@@ -9,6 +9,9 @@
 # scripts/appliance_payload.py gebaute und gepruefte Nutzlast (Komponenten,
 # optional Engines), Dienstbenutzer, Server-Unit und Helfer-Units (#33).
 #
+# Mit UBOS_IMAGE_RELEASE=<datei> (aus "urbackupos-sysrelease number") traegt ein
+# Dev-Stand seine eigene Nummer, ohne dass sich der Quellstand aendert.
+#
 # Mit UBOS_IMAGE_SLOT_OUT=<neues verzeichnis> und UBOS_IMAGE_SLOT_TOOL=<pfad zu
 # urbackupos-sysrelease> entsteht zusaetzlich das Slot-Archiv fuer ein Update.
 #
@@ -118,11 +121,16 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
     install -m 0755 "$UBOS_IMAGE_PAYLOAD/$name" "$root/usr/libexec/urbackupos/$name"
   done
   install -m 0644 "$UBOS_IMAGE_PAYLOAD/payload.json" "$root/usr/share/urbackupos/payload.json"
-  install -m 0644 "$repo/deploy/appliance/release.json" "$root/usr/share/urbackupos/release.json"
+  install -m 0644 "${UBOS_IMAGE_RELEASE:-$repo/deploy/appliance/release.json}" "$root/usr/share/urbackupos/release.json"
   # Vertrauenswurzel fuer Updates. Fehlt sie im Repository, nimmt das System kein
   # Update an. Testschluessel kommen nie ueber dieses Skript in ein Image.
   if [ -f "$repo/deploy/updates/appliance-root.json" ]; then
     install -m 0644 "$repo/deploy/updates/appliance-root.json" "$root/usr/share/urbackupos/update-root.json"
+  fi
+  # Zweite Wurzel fuer Dev-Staende. Sie gilt erst, wenn ein Administrator den
+  # Dev-Kanal waehlt; das entscheidet urbackupos-sysupdate.
+  if [ -f "$repo/deploy/updates/appliance-root-dev.json" ]; then
+    install -m 0644 "$repo/deploy/updates/appliance-root-dev.json" "$root/usr/share/urbackupos/update-root-dev.json"
   fi
   install -m 0644 "$repo/deploy/appliance/sysusers.d/urbackupos.conf" "$root/usr/lib/sysusers.d/urbackupos.conf"
   install -m 0644 "$repo/deploy/appliance/tmpfiles.d/urbackupos.conf" "$root/usr/lib/tmpfiles.d/urbackupos.conf"
