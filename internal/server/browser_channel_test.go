@@ -367,3 +367,27 @@ func TestChannelFormsNeedTheCode(t *testing.T) {
 		t.Fatal(code)
 	}
 }
+
+// A build that is ready, or came back, is no longer offered once its channel
+// was left: the helper would refuse it.
+func TestLeftChannelOffersNoBuild(t *testing.T) {
+	f, l := buildFixture(t)
+	admin := catalogBrowserLogin(t, f, "admin")
+	for _, c := range []struct{ action, state, step string }{
+		{sysupdate.ActionCheck, sysupdate.Checked, "prepare"},
+		{sysupdate.ActionPrepare, sysupdate.Prepared, "start"},
+		{sysupdate.ActionStart, sysupdate.Returned, "start"},
+	} {
+		l.build(c.action, c.state, "", "bootstrap-admin", 1)
+		for channel, want := range map[string]bool{sysupdate.Dev: true, sysupdate.Stable: false} {
+			setChannel(t, l.dir, channel)
+			if _, page := catalogBrowserCall(t, f, admin, "GET", "/admin/system/updates", nil); strings.Contains(page, `action="/admin/system/updates/`+c.step+`"`) != want {
+				t.Error(c.state, channel, "offered:", !want)
+			}
+		}
+		setChannel(t, l.dir, sysupdate.Stable)
+		if code, _ := catalogBrowserCall(t, f, admin, "POST", "/admin/system/updates/"+c.step, url.Values{"csrf": {admin.csrf}}); code != http.StatusConflict || l.request().Action != "" {
+			t.Error(c.state, code)
+		}
+	}
+}

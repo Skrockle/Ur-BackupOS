@@ -220,6 +220,16 @@ func updateNext(st sysupdate.Status) string {
 	return ""
 }
 
+// next is that step for this system: what its channel no longer takes, the
+// helper would refuse.
+func (h *updateHandoff) next(st sysupdate.Status) string {
+	step := updateNext(st)
+	if (step == sysupdate.ActionPrepare || step == sysupdate.ActionStart) && st.Release != nil && !h.follows(st.Release.Version) {
+		return ""
+	}
+	return step
+}
+
 func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
 	const page = "/admin/system/updates"
 	if !v.CanManage {
@@ -250,7 +260,7 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 	case page + "/check", page + "/prepare":
 		status, v.Error = b.updateStep(r.Context(), c, v.Principal.ID, step)
 	case page + "/start":
-		if updateNext(h.look(time.Now().UTC())) != sysupdate.ActionStart {
+		if h.next(h.look(time.Now().UTC())) != sysupdate.ActionStart {
 			status, v.Error = http.StatusConflict, "Dieser Schritt ist gerade nicht möglich."
 		} else if status, v.Error = b.confirmProof(r, c, v, time.Now()); v.Error == "" {
 			status, v.Error = b.power.start(r.Context(), c, v.Principal.ID, powerUpdate)
@@ -296,7 +306,7 @@ func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, statu
 	if view.Uploading = !h.upload.TryLock(); !view.Uploading {
 		h.upload.Unlock()
 	}
-	view.Phase, view.Next = st.State, updateNext(st)
+	view.Phase, view.Next = st.State, h.next(st)
 	view.Busy = st.State == sysupdate.Working || st.State == sysupdate.Trying || power.Waiting != ""
 	if !st.At.IsZero() {
 		view.Changed = v.Date(st.At)
@@ -389,7 +399,7 @@ func (b *browserUI) updateStep(ctx context.Context, c state.VaultCaller, actor, 
 		return http.StatusConflict, "Es wird schon eine Datei hochgeladen."
 	}
 	defer h.upload.Unlock()
-	if updateNext(st) != action || b.power.waiting() {
+	if h.next(st) != action || b.power.waiting() {
 		return http.StatusConflict, "Dieser Schritt ist gerade nicht möglich."
 	}
 	return b.updateAsk(ctx, c, actor, action, updateDetail(st.Release))

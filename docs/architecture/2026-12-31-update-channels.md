@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 31. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, bis der Durchlauf in qemu und auf dem Runner nachgewiesen ist.
+- 31. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden, bis der Lauf auf dem Runner nachgewiesen ist.
 - REQ-OPS-001, REQ-OPS-002, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
 - Auftrag von Justus: zwei Arten von Releases und ein schneller Weg, die Dev-VM zu aktualisieren. Er hat außerdem entschieden, dass der Dev-Schlüssel als Secret in Gitea liegt.
 - Baut auf [Updates über zwei Systemslots](2026-12-27-system-updates.md) auf. Bisher gab es eine Wurzel, und jede ältere Version wurde abgelehnt.
@@ -120,14 +120,19 @@ Ohne Anmeldung zeigt das Gerät seine Version nicht, und das bleibt so. `/api/v1
 - 31. Dezember 2026: Paket 0.9.2 mit Nummer 20000 und Testschlüssel vom unveränderten Werkzeug aus `v0.9.1` geprüft und angenommen; ein Dev-Stand wurde dort abgelehnt.
 - 31. Dezember 2026: Bedienung auf der Seite „Updates“ mit Go-Tests (auch mit falschem Code und ohne Dev-Wurzel) und Browserprobe `tools/browser-update-check.cjs` mit nachgebildetem Helfer: Kanalwechsel ohne Neuladen, axe, 1440/360 Pixel, hell/dunkel, vier Paletten.
 - 31. Dezember 2026, voller Testlauf auf der Build-VM, Commit `3c48bf3`: alle Teile von `make ci-local` bestanden, 12 Minuten. `internal/server` und `internal/state` liefen mit Race-Prüfung in je zwei Teilen, weil sie am Stück das Zeitlimit überschreiten.
-- 31. Dezember 2026, qemu mit Wegwerfschlüsseln, lokaler Quelle und eigenen Laborständen (ein Gerät ohne Pool und Aufträge, SELinux erzwingend). Gebaut mit `build-image.sh`, nicht im Container des Workflows. Nebenher liefen Imagebauten:
+- 31. Dezember 2026, qemu mit Wegwerfschlüsseln, lokaler Quelle und eigenen Laborständen (ein Gerät ohne Pool und Aufträge, SELinux erzwingend). Gebaut mit `build-image.sh`, nicht im Container des Workflows. Bei den ersten vier Schritten liefen nebenher Imagebauten:
 
 | Schritt | Ergebnis |
 | --- | --- |
 | Stable-Gerät 0.9.3, Dev-Stand veröffentlicht | Suche: „Keine neuere Version“; hochgeladen: abgelehnt, „Die Signatur ist ungültig“ |
 | 0.9.3 → 0.9.4-dev.1, von Hand | kleines Paket, 3:19 Minuten vom Fund bis zur Bestätigung |
 | 0.9.4-dev.1 → 0.9.4-dev.2, von selbst | kleines Paket (175 MB), 3:54 Minuten von der Veröffentlichung bis zur Bestätigung |
-| 0.9.4-dev.3, Server startet nicht | nach 4:19 Minuten von selbst zurück auf dev.2, bei der nächsten Suche nicht erneut eingespielt |
+| 0.9.4-dev.3, Server startet nicht | nach 4:19 Minuten von selbst zurück auf dev.2, bei zwei weiteren Suchen, eine davon nach einem Neustart des Geräts, nicht erneut eingespielt |
+| 0.9.4-dev.2 → 0.9.3, Kanal stable gewählt | vollständiges Paket (636 MB), 3:00 Minuten von der Wahl bis zur Bestätigung |
+| 0.9.3 → 0.9.4-dev.4 mit Schema 28, von selbst | 2:15 Minuten von der Wahl des Kanals bis zur Bestätigung |
+| 0.9.4-dev.4 → 0.9.3 | abgelehnt, „Diese Version kann die vorhandenen Verwaltungsdaten nicht lesen.“; dev.4 lief weiter |
+| 0.9.4-dev.4 → 0.9.4 im Kanal stable | vollständiges Paket, obwohl ein kleines für 0.9.3 dalag; 2:50 Minuten von der Suche bis zur Bestätigung |
 
-- **Offen:** in qemu der Rückweg dev → stable, der gesperrte Rückweg bei neuerem Schema und die nächste stabile Version; Lauf auf dem Gitea-Runner samt Zeiten; Schlüssel von Justus.
+- Bei der Probe aufgefallen und danach behoben, mit Go-Test: Nach dem Verlassen des Dev-Kanals bot die Seite einen vorbereiteten oder zurückgenommenen Dev-Stand noch an, obwohl der Helfer ihn ablehnt.
+- **Offen:** Lauf auf dem Gitea-Runner samt Zeiten und Containerbau, Schlüssel von Justus, Dev-Stand mit laufendem Pool und Aufträgen in qemu (bisher nur Go-Tests).
 - **Migration:** 0.9.1 und 0.9.2 kennen keine Kanäle. 0.9.2 erscheint ohne sie, die Kanäle kommen mit 0.9.3. Ein Gerät braucht also zuerst die stabile Version 0.9.3; der erste Dev-Stand ist `0.9.4-dev.1` (Nummer 30001). Die öffentliche Dev-Wurzel muss vor dem Bau von 0.9.3 im Repository liegen. Nach der Veröffentlichung von 0.9.3 wird `release.json` auf 0.9.4 mit 40000 gesetzt.
