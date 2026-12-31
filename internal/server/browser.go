@@ -89,6 +89,8 @@ type browserView struct {
 	Login, Recovery, CanManage, CanAudit, Overview, AuditBound, AuditKnown bool
 	Columns                                                                []string
 	Rows                                                                   []browserRow
+	Empty                                                                  browserFact // the button of an empty list
+	OneWay                                                                 bool        // computers come by the one page that connects them
 	Total, Page                                                            int
 	Identity                                                               *state.IdentityMetadata
 	Progress                                                               state.AuditInfo
@@ -705,6 +707,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			return
 		}
 	}
+	hasPlans := false
 	total := -1 // of the ledgers, which are read page by page
 	switch r.URL.Path {
 	case "/":
@@ -798,7 +801,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 				v.Rows = append(v.Rows, browserRow{ID: t.ID, Href: v.ListPath + "/detail?id=" + t.ID, Cells: []string{t.ID, t.Kind, targetBackend(v, buckets), targetCapacity(v, buckets, observed)}})
 			}
 		case "plans":
-			v.Columns = []string{"Backupplan", "Quelle", "Sicherungsziel", "Zeitplan", "Ausführung"}
+			v.Columns = []string{"Backupplan", "Rechner", "Sicherungsziel", "Zeitplan", "Ausführung"}
 			if err == nil {
 				v.Pools, err = b.store.JobPools(r.Context())
 			}
@@ -808,9 +811,10 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.ListPath = "/admin/jobs"
 		v.Title = "Aufträge"
 		v.Section = "jobs"
-		v.Columns = []string{"Auftrag", "Art", "Zustand", "Quelle", "Repository"}
+		v.Columns = []string{"Auftrag", "Art", "Zustand", "Rechner", "Sicherungsziel"}
 		var snapshot state.Snapshot
 		snapshot, err = b.store.Snapshot(r.Context())
+		hasPlans = len(visibleInventory(snapshot, c.Principal).Policies) > 0
 		v.Rows = visibleBrowserJobs(snapshot, c.Principal)
 		for i := range v.Rows {
 			v.Rows[i].Href = "/admin/jobs/detail?id=" + v.Rows[i].ID
@@ -819,7 +823,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.ListPath = "/admin/vault"
 		v.Title = "Schlüssel-Metadaten"
 		v.Section = "vault"
-		v.Columns = []string{"Referenz", "Zweck", "Version", "Quelle", "Repository"}
+		v.Columns = []string{"Referenz", "Zweck", "Version", "Rechner", "Repository"}
 		var secrets []state.VaultSecret
 		secrets, err = b.store.ListVault(r.Context(), c)
 		for _, m := range secrets {
@@ -833,7 +837,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		v.ListPath = "/admin/identities"
 		v.Title = "Identitäten"
 		v.Section = "identities"
-		v.Columns = []string{"Identität", "Rolle", "Zustand", "Quellen", "Repositories", "Aktion"}
+		v.Columns = []string{"Identität", "Rolle", "Zustand", "Rechner", "Repositories", "Aktion"}
 		var identities []state.IdentityMetadata
 		identities, err = b.store.ListIdentities(r.Context(), c)
 		people := map[string]bool{}
@@ -935,6 +939,11 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 	}
 	if v.Page < last {
 		v.Next = pageURL(v.Page + 1)
+	}
+	if v.Total == 0 && v.Query == "" && v.StateFilter == "" {
+		if v.Empty = b.emptyAction(v, hasPlans); v.Empty.Href != "" {
+			v.CreatePath = ""
+		}
 	}
 	b.render(w, 200, v)
 }

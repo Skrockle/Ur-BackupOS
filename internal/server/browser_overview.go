@@ -17,7 +17,7 @@ import (
 // never a guess; Detail says what was found.
 type browserSetupStep struct {
 	Label, Detail, Href string
-	Done                bool
+	Done, Next          bool // Next is the first one that is open
 	Number              string
 }
 
@@ -25,7 +25,7 @@ type browserSummary struct {
 	Sources, Repositories, Queued, Active, Attention int
 	SourceCount, TargetCount, PlanCount              int
 	AgentCount                                       int
-	AgentsKnown                                      bool
+	AgentsKnown, HasBackup                           bool
 	SetupOpen                                        bool
 	Steps                                            []browserSetupStep // the first-time setup
 	NextStart, PoolFree                              string             // empty: not known
@@ -85,17 +85,7 @@ func (b *browserUI) overview(ctx context.Context, v *browserView, c state.VaultC
 	v.Summary = summarizeBrowserSnapshot(snapshot, v.Principal)
 	inventory := visibleInventory(snapshot, v.Principal)
 	jobs := visibleJobs(snapshot, v.Principal)
-	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
-	if b.agentConnectable(*v) {
-		if ids, err := b.store.ListIdentities(ctx, c); err == nil {
-			v.Summary.AgentsKnown = true
-			for _, m := range ids {
-				if m.Role == access.Agent && m.State == "active" {
-					v.Summary.AgentCount++
-				}
-			}
-		}
-	}
+	b.setupFacts(ctx, v, c, inventory, jobs)
 	if v.Summary.AgentsKnown && v.Notice == "" {
 		if n, err := b.store.AgentCredentialsExpiring(ctx, now); err == nil && n > 0 {
 			v.Notice = "Der Ausweis eines Rechners läuft bald ab oder ist abgelaufen. Rechner einschalten."
@@ -438,6 +428,38 @@ func summarizeBrowserSnapshot(snapshot state.Snapshot, principal access.Principa
 	return summary
 }
 
+// setupFacts counts what setupSteps reports on.
+func (b *browserUI) setupFacts(ctx context.Context, v *browserView, c state.VaultCaller, inventory state.Snapshot, jobs []visibleJob) {
+	v.Summary.SourceCount, v.Summary.TargetCount, v.Summary.PlanCount = len(inventory.Sources), len(inventory.Targets), len(inventory.Policies)
+	if b.agentConnectable(*v) {
+		if ids, err := b.store.ListIdentities(ctx, c); err == nil {
+			v.Summary.AgentsKnown = true
+			for _, m := range ids {
+				if m.Role == access.Agent && m.State == "active" {
+					v.Summary.AgentCount++
+				}
+			}
+		}
+	}
+	v.Summary.HasBackup = slices.ContainsFunc(jobs, func(j visibleJob) bool { return j.Kind == "backup" && j.State == "succeeded" })
+}
+
+// nextStep leads on from a finished step of the first-time setup. Nothing is
+// left once everything is set up, or when the state cannot be read.
+func (b *browserUI) nextStep(ctx context.Context, v browserView, c state.VaultCaller) *browserSetupStep {
+	snapshot, err := b.store.Snapshot(ctx)
+	if err != nil {
+		return nil
+	}
+	b.setupFacts(ctx, &v, c, visibleInventory(snapshot, v.Principal), visibleJobs(snapshot, v.Principal))
+	for _, step := range b.setupSteps(ctx, v) {
+		if step.Next {
+			return &step
+		}
+	}
+	return nil
+}
+
 // setupSteps lists the first-time setup in order. Steps that this system
 // cannot report on (no firewall helper, no storage observation) are left out
 // rather than shown as open.
@@ -477,12 +499,22 @@ func (b *browserUI) setupSteps(ctx context.Context, v browserView) []browserSetu
 		}
 		add("Speicher", detail, "/admin/storage/pool", done)
 	}
-	add("Quellen", count(v.Summary.SourceCount, v.Text("registriert")), "/admin/sources", v.Summary.SourceCount > 0)
-	add("Sicherungsziele", count(v.Summary.TargetCount, v.Text("registriert")), "/admin/targets", v.Summary.TargetCount > 0)
 	if v.Summary.AgentsKnown {
-		add("Agenten", count(v.Summary.AgentCount, v.Text("verbunden")), connectPath, v.Summary.AgentCount > 0)
+		add("Rechner anbinden", count(v.Summary.AgentCount, v.Text("verbunden")), connectPath, v.Summary.AgentCount > 0)
+	} else {
+		add("Rechner", count(v.Summary.SourceCount, v.Text("registriert")), "/admin/sources", v.Summary.SourceCount > 0)
 	}
-	add("Backuppläne", count(v.Summary.PlanCount, v.Text("angelegt")), "/admin/plans", v.Summary.PlanCount > 0)
+	detail := v.Text("noch keine")
+	if v.Summary.HasBackup {
+		detail = v.Text("Abgeschlossen")
+	}
+	add("Erstes Backup", detail, "/admin/plans", v.Summary.HasBackup)
+	for i := range steps {
+		if !steps[i].Done {
+			steps[i].Next = true
+			break
+		}
+	}
 	return steps
 }
 
@@ -510,6 +542,11 @@ func (b *browserUI) openPoints(v browserView) []browserOpenPoint {
 	if b.hostSetup != nil && v.CanManage {
 		if clock, ok := b.hostSetup.clock(); ok && !clock.Synchronized {
 			open = append(open, browserOpenPoint{"attention", v.Text("Uhr") + ": " + v.Text("Nicht synchron"), "", "/admin/system/host"})
+		}
+	}
+	if b.hostSetup != nil && v.CanManage {
+		if st, ok := b.hostSetup.readStatus(); ok && st.State == "default" && st.Setup.Zone == "UTC" {
+			open = append(open, browserOpenPoint{"attention", v.Text("Zeitzone nicht eingestellt"), "UTC", "/admin/system/host"})
 		}
 	}
 	if b.plans == nil || !v.CanConnect {

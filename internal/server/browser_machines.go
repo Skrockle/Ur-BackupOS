@@ -390,6 +390,9 @@ func (b *browserUI) machineList(w http.ResponseWriter, r *http.Request, c state.
 	if v.CanManage && !b.recovery && !(v.CanConnect && b.computers != nil) {
 		v.CreatePath, v.CreateLabel = "/admin/sources/new", configurationTitle("sources")
 	}
+	if !view.Search {
+		v.Empty = b.emptyAction(*v, false)
+	}
 	b.render(w, 200, *v)
 }
 

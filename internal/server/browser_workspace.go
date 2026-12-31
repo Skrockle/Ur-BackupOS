@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ type browserWorkspace struct {
 	Related                                []browserFact
 	Selection                              []string
 	RunPath                                string
+	RestorePath                            string // of a job that is a restore point
 	Quota                                  *browserQuotaForm
 	Abandon                                *browserAbandonView
 }
@@ -32,6 +34,26 @@ type browserField struct {
 }
 
 func (f browserField) Selected(value string) bool { return contains(f.Values, value) }
+
+// emptyAction is the one button of an empty list: the way to its first entry.
+func (b *browserUI) emptyAction(v browserView, plans bool) browserFact {
+	switch v.Section {
+	case "sources", "plans", "jobs":
+		switch {
+		case v.Section == "jobs" && plans:
+			return browserFact{Label: "Backuppläne", Href: "/admin/plans"}
+		case b.agentConnectable(v):
+			return browserFact{Label: "Rechner anbinden", Href: connectPath}
+		case v.CanManage && !b.recovery:
+			return browserFact{Label: "Rechner registrieren", Href: "/admin/sources/new"}
+		}
+	case "targets":
+		if b.poolSpool != nil && v.CanStorage && !b.recovery {
+			return browserFact{Label: "Speicherpool einrichten", Href: "/admin/storage/pool"}
+		}
+	}
+	return browserFact{}
+}
 
 type browserConfigurationForm struct {
 	Action, Back, Submit                           string
@@ -135,7 +157,7 @@ func targetKindLabel(kind string) string {
 	return kind
 }
 
-func configFields(section string, snapshot state.Snapshot) *browserConfigurationForm {
+func configFields(section string, snapshot state.Snapshot, zone string) *browserConfigurationForm {
 	f := &browserConfigurationForm{Action: "/admin/" + section + "/new", Back: "/admin/" + section, Submit: "Registrieren"}
 	f.Fields = []browserField{{Name: "id", Label: "Kennung", Hint: "Kleinbuchstaben, Ziffern, Bindestrich oder Unterstrich; maximal 64 Zeichen."}}
 	switch section {
@@ -145,14 +167,14 @@ func configFields(section string, snapshot state.Snapshot) *browserConfiguration
 		f.Fields = append(f.Fields, browserField{Name: "kind", Label: "Zieltyp", Value: "local", Hint: "Wo die Sicherungen liegen: auf den Datenplatten dieser Appliance, auf einem USB-Datenträger oder in einem S3-kompatiblen Speicher außerhalb dieser Appliance.", Options: []browserOption{{"local", targetKindLabels["local"]}, {"usb", targetKindLabels["usb"]}, {"s3", targetKindLabels["s3"]}}})
 	case "plans":
 		f.Submit = "Backupplan anlegen"
-		source, target := browserField{Name: "source", Label: "Quelle"}, browserField{Name: "target", Label: "Sicherungsziel"}
+		source, target := browserField{Name: "source", Label: "Rechner"}, browserField{Name: "target", Label: "Sicherungsziel"}
 		for _, s := range snapshot.Sources {
 			source.Options = append(source.Options, browserOption{s.ID, s.ID})
 		}
 		for _, t := range snapshot.Targets {
 			target.Options = append(target.Options, browserOption{t.ID, t.ID})
 		}
-		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Hint: "Ein täglicher Plan berücksichtigt auch den letzten fälligen Termin.", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
+		f.Fields = append(f.Fields, source, target, browserField{Name: "schedule", Label: "Ausführung", Value: "manual", Hint: "Ein täglicher Plan berücksichtigt auch den letzten fälligen Termin.", Options: []browserOption{{"manual", "Ohne Zeitplan"}, {"daily", "Täglich"}}}, browserField{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM. Nur für tägliche Pläne."}, browserField{Name: "zone", Label: "Zeitzone", Value: zone, Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."})
 	}
 	// Native selects own their OS popup. Empty metadata cannot create a fake choice.
 	for i := range f.Fields {
@@ -165,7 +187,7 @@ func configFields(section string, snapshot state.Snapshot) *browserConfiguration
 func workspaceTitle(section string) string {
 	switch section {
 	case "sources":
-		return "Quellen"
+		return "Rechner"
 	case "targets":
 		return "Sicherungsziele"
 	case "plans":
@@ -176,7 +198,7 @@ func workspaceTitle(section string) string {
 func configurationTitle(section string) string {
 	switch section {
 	case "sources":
-		return "Quelle registrieren"
+		return "Rechner registrieren"
 	case "targets":
 		return "Sicherungsziel registrieren"
 	}
@@ -231,9 +253,9 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 			return true
 		}
 		v.Title = configurationTitle(section)
-		v.Form = configFields(section, inventory)
+		v.Form = configFields(section, inventory, b.zone().String())
 		if section == "plans" && (len(inventory.Sources) == 0 || len(inventory.Targets) == 0) {
-			v.Setup = true
+			v.Setup, v.OneWay = true, v.CanConnect && b.computers != nil
 			v.Form = nil
 			status := 200
 			if r.Method != "GET" {
@@ -304,7 +326,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 				}
 			}
 			if !sourceOK {
-				setError("source", "Eine registrierte Quelle auswählen.")
+				setError("source", "Einen registrierten Rechner auswählen.")
 			}
 			if !targetOK {
 				setError("target", "Ein registriertes Sicherungsziel auswählen.")
@@ -382,7 +404,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					if v.CanManage && !b.recovery {
 						detail.RunPath = "/admin/plans/run"
 					}
-					detail.Facts = []browserFact{{Label: "Quelle", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Zeitplan", Value: "Ohne Zeitplan"}}
+					detail.Facts = []browserFact{{Label: "Rechner", Value: p.SourceID, Href: "/admin/sources/detail?id=" + p.SourceID}, {Label: "Sicherungsziel", Value: p.TargetID, Href: "/admin/targets/detail?id=" + p.TargetID}, {Label: "Zeitplan", Value: "Ohne Zeitplan"}}
 					run := planRun(p, b.planRunFacts(r.Context(), c, snapshot.Jobs, schedules, v.Pools))
 					execution := browserFact{Label: "Ausführung", Value: planRunText(*v, run), Href: b.planRunHref(*v, run)}
 					labels := browserScheduleDescriptions(p.ID, schedules)
@@ -406,10 +428,19 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					found = true
 					detail.Kind = row.Cells[1]
 					detail.Description = "Auftragszustand aus der dauerhaften Steuerung. Ein wartender Auftrag ist keine abgeschlossene Sicherung."
-					detail.Facts = []browserFact{{Label: "Art", Value: row.Cells[1]}, {Label: "Zustand", Value: row.Cells[2]}, {Label: "Quelle", Value: row.Cells[3], Href: "/admin/sources/detail?id=" + row.Cells[3]}, {Label: "Repository", Value: row.Cells[4]}}
+					detail.Facts = []browserFact{{Label: "Art", Value: row.Cells[1]}, {Label: "Zustand", Value: row.Cells[2]}, {Label: "Rechner", Value: row.Cells[3], Href: "/admin/sources/detail?id=" + row.Cells[3]}, {Label: "Sicherungsziel", Value: row.Cells[4]}}
+					if identifiers.Valid(row.Cells[4]) {
+						detail.Facts[3].Href = "/admin/targets/detail?id=" + row.Cells[4]
+					}
 					for _, j := range snapshot.Jobs {
 						if j.ID != id {
 							continue
+						}
+						if j.PolicyID != "" {
+							detail.Facts = append(detail.Facts, browserFact{Label: "Backupplan", Value: j.PolicyID, Href: "/admin/plans/detail?id=" + url.QueryEscape(j.PolicyID)})
+						}
+						if points := b.restorePoints(c, *v, visibleJobs(snapshot, c.Principal)); slices.ContainsFunc(points, func(p restorePoint) bool { return p.job.ID == id }) {
+							detail.RestorePath = "/admin/restores/new?point=" + url.QueryEscape(id)
 						}
 						if j.FailureStage != "" {
 							detail.Facts = append(detail.Facts, browserFact{Label: "Fehlgeschlagener Schritt", Value: failureStageLabel(j.FailureStage)}, browserFact{Label: "Fehlerart", Value: failureClassLabel(j.FailureClass)})

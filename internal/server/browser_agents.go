@@ -84,11 +84,11 @@ func (b *browserUI) expertAgents(r *http.Request, c state.VaultCaller, v browser
 
 func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAgentsView) (int, string) {
 	if !contains(view.Sources, view.Source) || !contains(view.Targets, view.Target) {
-		return http.StatusUnprocessableEntity, "Quelle und Sicherungsziel müssen registriert sein."
+		return http.StatusUnprocessableEntity, "Rechner und Sicherungsziel müssen registriert sein."
 	}
 	id := "agent-" + view.Source
 	if !identifiers.Valid(id) {
-		return http.StatusUnprocessableEntity, "Die Quellen-ID ist für einen Agenten zu lang."
+		return http.StatusUnprocessableEntity, "Der Name des Rechners ist für einen Agenten zu lang."
 	}
 	now := time.Now()
 	cert, err := access.VerifyAgentPEM([]byte(view.Certificate), b.roots, now)
@@ -107,7 +107,7 @@ func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAge
 	p := access.Principal{ID: id, Role: access.Agent, SourceIDs: []string{view.Source}, RepositoryIDs: []string{view.Target}}
 	token, err := b.store.InviteIdentity(r.Context(), p, cert, now)
 	if err != nil {
-		return http.StatusConflict, "Für diese Quelle oder dieses Sicherungsziel besteht schon ein Agent."
+		return http.StatusConflict, "Für diesen Rechner oder dieses Sicherungsziel besteht schon ein Agent."
 	}
 	view.ID, view.Token = id, token
 	expiry := now.Add(10 * time.Minute)

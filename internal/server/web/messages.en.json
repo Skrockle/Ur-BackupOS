@@ -1576,5 +1576,21 @@
   "Die Appliance startet neu. Danach wieder anmelden.": "The appliance is restarting. Sign in again afterwards.",
   "Die Konfiguration wird zurückgespielt. Danach mit einem Konto aus der Sicherung anmelden. Der Browser kann vor einem neuen Zertifikat warnen.": "The configuration is being restored. Then sign in with an account from the backup. The browser may warn about a new certificate.",
   "Frei im Speicherpool": "Free in the storage pool",
-  "Das Limit liegt über dem freien Platz. Zum Bestätigen erneut absenden.": "The limit is above the free space. Submit again to confirm."
+  "Das Limit liegt über dem freien Platz. Zum Bestätigen erneut absenden.": "The limit is above the free space. Submit again to confirm.",
+  "Rechner und Sicherungsziel müssen registriert sein.": "Computer and backup target must be registered.",
+  "Der Name des Rechners ist für einen Agenten zu lang.": "The computer name is too long for an agent.",
+  "Für diesen Rechner oder dieses Sicherungsziel besteht schon ein Agent.": "An agent already exists for this computer or backup target.",
+  "1 bis 8. Gemeinsame Rechner und Ziele bleiben exklusiv gesperrt.": "1 to 8. Shared computers and targets remain exclusively locked.",
+  "Ein relativer Pfad je Zeile, maximal 32. Namen werden wörtlich verwendet. Ein Punkt (.) wählt alles.": "One relative path per line, up to 32. Names are used literally. A dot (.) selects everything.",
+  "Bediener und Prüfer brauchen mindestens einen Rechner und ein Sicherungsziel.": "Operators and auditors need at least one computer and one backup target.",
+  "Einen registrierten Rechner auswählen.": "Choose a registered computer.",
+  "Alles auswählen": "Select everything",
+  "Administratoren verwalten alles. Bediener sichern und stellen wieder her, Prüfer lesen nur; beide sehen nur die gewählten Rechner und Sicherungsziele.": "Administrators manage everything. Operators back up and restore, auditors only read; both see only the selected computers and backup targets.",
+  "Für Administratoren gelten Rechner und Sicherungsziele nicht; sie sehen alles.": "Computers and backup targets do not apply to administrators; they see everything.",
+  "Status": "Status",
+  "Zugriff": "Access",
+  "Erstes Backup": "First backup",
+  "Zeitzone nicht eingestellt": "Time zone not set",
+  "Nächster Schritt": "Next step",
+  "läuft bereits": "already running"
 }

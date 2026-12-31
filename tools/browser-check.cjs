@@ -80,7 +80,8 @@ async function main() {
     await expect(page.getByRole('navigation', { name: 'Seiten im Bereich Übersicht' }).getByRole('link', { name: 'Übersicht', exact: true })).toHaveAttribute('aria-current', 'page');
     await areas.getByRole('link', { name: 'System', exact: true }).click();
     await expect(areas.getByRole('link', { name: 'System', exact: true })).toHaveAttribute('aria-current', 'true');
-    await expect(page.getByRole('navigation', { name: 'Seiten im Bereich System' }).getByRole('link', { name: 'Systemleistung', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Seiten im Bereich System' }).getByRole('link')).toHaveText(['Status', 'Netzwerk', 'Gerät', 'Zugriff']);
+    await expect(page.getByRole('navigation', { name: 'Seiten im Bereich Status' }).getByRole('link', { name: 'Systemleistung', exact: true })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: 'Systemleistung', exact: true })).toBeVisible();
     await expect(page.locator('.metric').first()).toContainText('Prozessorlast');
     await expect(page.locator('svg.chart')).toHaveCount(2);
@@ -285,7 +286,7 @@ async function main() {
     await accessibility(page, 'English dark confirmation error');
     await page.getByRole('link', { name: 'Cancel', exact: true }).click();
     await page.goto(fixture.url + '/admin/sources/new');
-    await expect(page.getByRole('heading', { name: 'Register source', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Register computer', exact: true })).toBeVisible();
     await page.screenshot({ path: path.join(output, 'workspace-source-form.png'), fullPage: true });
     await page.locator('#field-id').fill('BAD ID');
     await page.locator('#field-kind').selectOption('qnap');

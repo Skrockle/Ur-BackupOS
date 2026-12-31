@@ -20,14 +20,14 @@
 <tbody>{{range $view.Rows}}<tr data-computer="{{.Name}}"><th scope="row"><a class="object-link" href="/admin/sources/detail?id={{.Name}}">{{.Name}}</a></th><td><code>{{.Path}}</code></td><td><span class="job-state" data-state="{{.State}}">{{.Text}}</span>{{if .Outdated}}<br><span class="job-state" data-state="queued">{{$.Text "Älterer Agent"}}</span>{{end}}</td><td>{{if .Limit}}<a class="button" href="/admin/targets/detail?id={{.Limit}}">{{$.Text "Speicherlimit"}}</a>{{end}}{{if .Rescue}}<form action="/admin/agents/setup/rescue" method="post" novalidate><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.Name}}"><button class="secondary" type="submit">{{$.Text "Rettungsbündel"}}</button></form>{{end}}</td></tr>{{end}}</tbody></table></div>
 {{if and $view.Outdated $view.Package}}<div class="field"><div class="h-info"><label for="cs-update">{{$.Text "Älteren Agenten aktualisieren"}}</label>{{template "info" ($.Text "Auf dem Rechner ausführen, wenn dort keine Sicherung läuft. Plan und Zertifikat bleiben, eine neue Einrichtungsdatei ist nicht nötig.")}}</div><textarea id="cs-update" class="command" rows="3" readonly spellcheck="false">{{$view.Update}}</textarea></div>
 <div class="actions"><a class="button secondary" href="{{$view.Package}}" download>{{$.Text "Agent für Linux herunterladen"}}</a></div>{{end}}</section>{{end}}</div>
-<section class="panel configuration" aria-labelledby="cs-form"><h2 id="cs-form">{{$.Text "Neuer Rechner"}}</h2>
+<section class="panel configuration wide" aria-labelledby="cs-form"><h2 id="cs-form">{{$.Text "Neuer Rechner"}}</h2>
 {{if $view.NoPool}}<p>{{$.Text "Zuerst einen Speicherpool anlegen."}}</p><div class="actions"><a class="button" href="/admin/storage/pool">{{$.Text "Speicherpool einrichten"}}</a></div>
 {{else}}<form action="/admin/agents/setup" method="post" enctype="multipart/form-data" novalidate data-pending><input type="hidden" name="csrf" value="{{.CSRF}}">
 {{if $view.Over}}<input type="hidden" name="over" value="{{$view.Over}}">{{end}}
-{{range $view.Fields}}<div class="field"><label for="field-{{.Name}}">{{$.Text .Label}}</label>
+<div class="field-grid">{{range $view.Fields}}<div class="field"><label for="field-{{.Name}}">{{$.Text .Label}}</label>
 {{if .Options}}{{$selected := .Value}}<select id="field-{{.Name}}" name="{{.Name}}">{{range .Options}}<option value="{{.Value}}" {{if eq .Value $selected}}selected{{end}}>{{.Label}}</option>{{end}}</select>
 {{else}}<input id="field-{{.Name}}" name="{{.Name}}" value="{{.Value}}" type="text" autocomplete="off" {{if and (eq .Name "name") $view.Known}}list="cs-known"{{end}} aria-describedby="help-{{.Name}} error-{{.Name}}" {{if .Error}}aria-invalid="true"{{end}}>{{end}}
-{{if .Hint}}<p class="field-hint" id="help-{{.Name}}">{{$.Text .Hint}}</p>{{end}}{{if .Error}}<p class="field-error" id="error-{{.Name}}">{{$.Text .Error}}</p>{{end}}</div>{{end}}
+{{if .Hint}}<p class="field-hint" id="help-{{.Name}}">{{$.Text .Hint}}</p>{{end}}{{if .Error}}<p class="field-error" id="error-{{.Name}}">{{$.Text .Error}}</p>{{end}}</div>{{end}}</div>
 {{if $view.Known}}<datalist id="cs-known">{{range $view.Known}}<option value="{{.}}"></option>{{end}}</datalist>{{end}}
 {{if $view.CanPair}}<div class="actions"><button type="submit">{{$.Text "Befehl erzeugen"}}</button></div>{{end}}
 <details class="form-more"{{if $view.Import}} open{{end}}><summary>{{$.Text "Ohne direkte Verbindung"}}</summary>

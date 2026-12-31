@@ -48,6 +48,7 @@ type browserHostView struct {
 	Moved                         string // the page under its new name
 	Form                          hostsetup.Setup
 	Zones                         []string
+	Next                          *browserSetupStep // what the first-time setup still needs
 }
 
 func newHostHandoff(dir string) (*hostHandoff, error) {
@@ -157,7 +158,7 @@ func (b *browserUI) hostPage(w http.ResponseWriter, r *http.Request, c state.Vau
 	case known && st.State == "failed":
 		view.Failed = r.Method == http.MethodGet
 	case known && st.State == "saved" && st.Actor != "" && now.Sub(st.At) < freshResult:
-		view.Applied = v.Date(st.At)
+		view.Applied, view.Next = v.Date(st.At), b.nextStep(r.Context(), v, c)
 	}
 	view.Servers, view.Zones = strings.Join(view.Form.Servers, "\n"), zoneNames(view.Form.Zone)
 	view.Now, view.Clock = v.Date(time.Now()), v.Text("Unbekannt")

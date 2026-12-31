@@ -71,16 +71,20 @@ func TestFirewallPageWritesOnlyValidatedRequestsAndShowsStatus(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(status), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/setup/firewall", nil); !strings.Contains(body, want) || !strings.Contains(body, "10.1.0.0/16") {
+		_, body := catalogBrowserCall(t, f, admin, "GET", "/admin/setup/firewall", nil)
+		if !strings.Contains(body, want) || !strings.Contains(body, "10.1.0.0/16") {
 			t.Fatal(state, "not shown")
 		} else if strings.Contains(body, "Applied: ") != (state == "saved") || strings.Contains(body, "Being applied") {
 			t.Fatal(state, "wrong result")
 		}
 		_, over := catalogBrowserCall(t, f, admin, "GET", "/admin/overview", nil)
-		// Access is the first setup step; the list goes once all are done.
-		_, first, open := strings.Cut(over, "check-step")
-		if open != (state == "failed") || strings.HasPrefix(first, " done") {
+		// Access is the first setup step; once done the next one is offered.
+		_, first, _ := strings.Cut(over, "check-step")
+		if strings.HasPrefix(first, " done") != (state != "failed") || strings.Contains(over, "Next step: Access") != (state == "failed") {
 			t.Fatal(state, "setup list")
+		}
+		if state == "saved" && !strings.Contains(body, ">Next step: ") {
+			t.Fatal("the result does not lead on")
 		}
 	}
 	open := t.TempDir()

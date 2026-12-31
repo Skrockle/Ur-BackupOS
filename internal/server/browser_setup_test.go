@@ -121,7 +121,16 @@ func TestFirstStartInTheBrowser(t *testing.T) {
 	setup(first, "Herr Admin", "ein eigenes passwort", "ein eigenes passwort", 422, "Kleinbuchstaben")
 	setup(first, "justus", "zu kurz", "zu kurz", 422, "12 bis 256")
 	setup(first, "justus", "ein eigenes passwort", "ein anderes passwort", 422, `value="justus"`)
-	setup(first, "justus", "ein eigenes passwort", "ein eigenes passwort", 303, "/admin/overview")
+	// The zone of the browser is taken over on a device without a setting.
+	if err = os.WriteFile(filepath.Join(hostSpool, "status.json"), []byte(`{"actor":"","state":"default","setup":{"name":"keller-nas","zone":"UTC"},"at":"2026-12-31T00:00:00Z"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	own := form("justus", "ein eigenes passwort", "ein eigenes passwort")
+	own.Set("zone", "Europe/Berlin")
+	expect(first, "POST", setupPath, own, 303, "/admin/overview")
+	if raw, err := os.ReadFile(filepath.Join(hostSpool, "request.json")); err != nil || !strings.Contains(string(raw), `"setup":{"name":"keller-nas","zone":"Europe/Berlin"}`) || !strings.Contains(string(raw), `"actor":"justus"`) {
+		t.Fatal("zone not taken over", string(raw), err)
+	}
 	if body := setup(second, "admin", "ein eigenes passwort", "ein eigenes passwort", 409, "Bereits eingerichtet"); strings.Contains(body, "justus") {
 		t.Fatal("names the administrator")
 	}
@@ -212,5 +221,23 @@ func TestSecondFactorIsRemovedOnlyWithItsCode(t *testing.T) {
 	}
 	if code, body := chef.do("POST", "/admin/login", url.Values{"username": {"chef"}, "password": {"ein eigenes passwort"}, "code": {""}}); code != 303 || !strings.HasPrefix(body, "/admin/overview") {
 		t.Fatal(code, body)
+	}
+}
+
+// Whatever the browser says, a setting stays and an unknown zone is ignored.
+func TestZoneOfTheBrowserReplacesNoSetting(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	f := browserFixtureWithConfig(t, false, false, func(c *Config) { c.HostSpoolDir = dir })
+	for _, c := range [][3]string{{"saved", "UTC", "Europe/Berlin"}, {"default", "UTC", "Mars/Base"}, {"default", "UTC", "../../etc/passwd"}, {"default", "UTC", ""}, {"default", "Europe/Berlin", "Europe/Berlin"}} {
+		if err := os.WriteFile(filepath.Join(dir, "status.json"), []byte(`{"actor":"","state":"`+c[0]+`","setup":{"name":"nas","zone":"`+c[1]+`"},"at":"2026-12-31T00:00:00Z"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f.server.browser.adoptZone(context.Background(), state.LocalVaultCaller(), c[2])
+		if _, err := os.Lstat(filepath.Join(dir, "request.json")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("replaced", c)
+		}
 	}
 }

@@ -137,15 +137,15 @@ func TestNightAtNoonWaitsForItsFirstJob(t *testing.T) {
 func TestOverviewNamesOnlyWhatIsMissingOrStandsStill(t *testing.T) {
 	b := &browserUI{}
 	v := browserView{Language: "de", CanConnect: true}
-	v.Summary = browserSummary{SourceCount: 1, TargetCount: 1, PlanCount: 1, AgentCount: 1, AgentsKnown: true}
+	v.Summary = browserSummary{SourceCount: 1, TargetCount: 1, PlanCount: 1, AgentCount: 1, AgentsKnown: true, HasBackup: true}
 	missing := func() []browserSetupStep {
 		return slices.DeleteFunc(b.setupSteps(context.Background(), v), func(s browserSetupStep) bool { return s.Done })
 	}
 	if got := missing(); len(got) != 0 || len(b.openPoints(v)) != 0 {
 		t.Fatalf("notice without a gap: %+v", got)
 	}
-	v.Summary.PlanCount, v.Summary.AgentCount = 0, 0
-	if got := missing(); len(got) != 2 || got[0].Label != "Agenten" || got[0].Detail != "noch keine" || got[0].Href != connectPath || got[1].Href != "/admin/plans" {
+	v.Summary.HasBackup, v.Summary.AgentCount = false, 0
+	if got := missing(); len(got) != 2 || got[0].Label != "Rechner anbinden" || !got[0].Next || got[1].Next || got[1].Label != "Erstes Backup" || got[0].Detail != "noch keine" || got[0].Href != connectPath || got[1].Href != "/admin/plans" {
 		t.Fatalf("missing setup: %+v", got)
 	}
 	b.plans = &agentPlanOwner{phase: PlansActive, services: &planServices{records: []planRecord{{}}, blocked: []BlockedPlan{{ID: "p", Reason: PlanDamaged}}}}

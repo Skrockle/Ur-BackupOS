@@ -1,20 +1,24 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"ur-backupos/internal/access"
+	"ur-backupos/internal/hostsetup"
 	"ur-backupos/internal/identifiers"
 	"ur-backupos/internal/privatefs"
 	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/state"
 )
 
@@ -169,7 +173,7 @@ func (b *browserUI) setupAdmin(w http.ResponseWriter, r *http.Request, v browser
 		b.render(w, 200, v)
 		return
 	}
-	if !browserForm(w, r, "username", "password", "password2") {
+	if !browserForm(w, r, "username", "password", "password2", "zone") {
 		fail(400, "Ungültiges Verwaltungsformular.")
 		return
 	}
@@ -205,20 +209,41 @@ func (b *browserUI) setupAdmin(w http.ResponseWriter, r *http.Request, v browser
 		fail(503, "Die Änderung wurde nicht gespeichert. Seite erneut öffnen.")
 		return
 	}
-	b.signIn(w, r, id, password, fail)
+	b.signIn(w, r, id, password, r.PostForm.Get("zone"), fail)
+}
+
+// adoptZone sets the time zone of the first administrator's browser on a fresh
+// device. It never replaces a setting, and a zone the system does not know or
+// a failure leaves UTC: the overview then asks for it.
+func (b *browserUI) adoptZone(ctx context.Context, c state.VaultCaller, zone string) {
+	if b.hostSetup == nil || zone == "" {
+		return
+	}
+	st, ok := b.hostSetup.readStatus()
+	if !ok || st.State != "default" || st.Setup.Zone == zone || !slices.Contains(zoneNames("UTC"), zone) {
+		return
+	}
+	st.Setup.Zone = zone
+	setup, err := hostsetup.Normalize(st.Setup)
+	if err != nil || b.store.RequestSystemChange(ctx, c, state.SystemChange{Subject: "host-apply"}) != nil {
+		return
+	}
+	_ = spool.Write(filepath.Join(b.hostSetup.dir, "request.json"), hostRequest{c.Principal.ID, setup}, 0o600)
 }
 
 // signIn opens the session after the own password was just set.
-func (b *browserUI) signIn(w http.ResponseWriter, r *http.Request, id, password string, fail func(int, string)) {
+func (b *browserUI) signIn(w http.ResponseWriter, r *http.Request, id, password, zone string, fail func(int, string)) {
 	session, err := b.store.ConsoleLogin(r.Context(), id, password, "", time.Now())
 	if err != nil {
 		http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
 		return
 	}
-	if status, message := b.openSession(w, r, state.VaultCaller{Principal: session.Principal, Fingerprint: session.Credential}); status != 0 {
+	caller := state.VaultCaller{Principal: session.Principal, Fingerprint: session.Credential}
+	if status, message := b.openSession(w, r, caller); status != 0 {
 		fail(status, message)
 		return
 	}
+	b.adoptZone(r.Context(), caller, zone)
 	http.Redirect(w, r, "/admin/overview", http.StatusSeeOther)
 }
 
@@ -338,7 +363,7 @@ func (b *browserUI) ownStartPassword(w http.ResponseWriter, r *http.Request, c s
 		return
 	}
 	b.endSession(w, r, c)
-	b.signIn(w, r, c.Principal.ID, password, fail)
+	b.signIn(w, r, c.Principal.ID, password, "", fail)
 }
 
 func (b *browserUI) endSession(w http.ResponseWriter, r *http.Request, c state.VaultCaller) {

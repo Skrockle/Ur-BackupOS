@@ -20,7 +20,7 @@ func poolForm(snapshot state.Snapshot, pools []state.JobPool) *browserConfigurat
 		{Name: "time", Label: "Fensterbeginn", Value: "02:00", Hint: "Täglicher Beginn im 24-Stunden-Format HH:MM."},
 		{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin", Hint: "IANA-Zeitzone, zum Beispiel Europe/Berlin oder UTC."},
 		{Name: "window", Label: "Startfenster in Minuten", Value: "240", Hint: "1 bis 720 Minuten. Danach beginnen keine weiteren Jobs; laufende Sicherungen dürfen fertig werden."},
-		{Name: "parallel", Label: "Maximal parallele Jobs", Value: "2", Hint: "1 bis 8. Gemeinsame Quellen und Ziele bleiben exklusiv gesperrt."},
+		{Name: "parallel", Label: "Maximal parallele Jobs", Value: "2", Hint: "1 bis 8. Gemeinsame Rechner und Ziele bleiben exklusiv gesperrt."},
 		{Name: "cpu", Label: "CPU-Grenze in Prozent", Value: "75", Hint: "Neue Jobs starten nur unterhalb dieser Grenze. Erlaubt: 1 bis 95."},
 		{Name: "memory", Label: "RAM-Grenze in Prozent", Value: "85", Hint: "Belegter Arbeitsspeicher unter Berücksichtigung von MemAvailable. Erlaubt: 1 bis 95."},
 		{Name: "io", Label: "I/O-Druckgrenze in Prozent", Value: "10", Hint: "PSI some avg10: Anteil der Wartezeit auf I/O, keine Laufwerksauslastung. Erlaubt: 1 bis 50."},

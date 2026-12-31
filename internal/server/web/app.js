@@ -1,6 +1,9 @@
 // What the server sent, before anything below changes it; see the end.
 document.querySelectorAll('[data-live]').forEach(part => { part.liveSent = part.outerHTML; });
 
+// The first setup takes the time zone of this browser over.
+document.querySelectorAll('[data-browser-zone]').forEach(field => { field.value = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; });
+
 // Interactions only; authorization and validation remain in Go.
 // One listener for the document: a live region brings its own forms.
 document.addEventListener('submit', event => {

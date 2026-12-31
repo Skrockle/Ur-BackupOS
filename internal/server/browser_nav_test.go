@@ -14,6 +14,9 @@ func navSummary(v browserView) string {
 		for _, p := range area.Pages {
 			line += fmt.Sprintf(" %s%s", p.Href, p.Current)
 		}
+		for _, p := range area.Group.Pages {
+			line += fmt.Sprintf(" >%s%s", p.Href, p.Current)
+		}
 		out = append(out, line)
 	}
 	return strings.Join(out, "\n")
@@ -26,11 +29,28 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 		"machines=/admin/sources /admin/sources /admin/plans /admin/pools /admin/agents/setup",
 		"storage=/admin/storagetrue /admin/storage /admin/storage/poolpage /admin/targets",
 		"restore=/admin/restores/new",
-		"system=/admin/system /admin/system /admin/system/network /admin/setup/firewall /admin/system/host /admin/system/services /admin/system/power /admin/system/certificates /admin/system/updates /admin/system/config /admin/system/notify /admin/system/journal /admin/system/diagnostics /admin/energy /admin/identities /admin/vault /admin/audit",
+		"system=/admin/system /admin/system /admin/system/network /admin/system/host /admin/identities",
 	}, "\n")
 	if got := navSummary(admin); got != want {
 		t.Fatalf("administrator navigation:\n%s\nwant:\n%s", got, want)
 	}
+	admin.Section, admin.Pool = "firewall", nil
+	if got := navSummary(admin); !strings.HasSuffix(got, "system=/admin/systemtrue /admin/system /admin/system/networktrue /admin/system/host /admin/identities >/admin/system/network >/admin/setup/firewallpage >/admin/system/certificates") {
+		t.Fatalf("open group:\n%s", got)
+	}
+	auditor := browserView{Language: "de", Section: "audit", CanAudit: true}
+	if got := navSummary(auditor); !strings.HasSuffix(got, "system=/admin/vaulttrue /admin/vault /admin/auditpage") {
+		t.Fatalf("one group is no choice:\n%s", got)
+	}
+	found := map[string]string{}
+	admin.CSRF = "x"
+	for _, item := range admin.Find() {
+		found[item.Href] = item.Kind
+	}
+	if len(found) != 27 || found["/admin/system/power"] != "System · Gerät" || found["/admin/overview"] != "Seite" || found["/admin/restores/new"] != "Seite" {
+		t.Fatal("search misses a page of a group", len(found), found)
+	}
+	admin.CSRF = ""
 	operator := browserView{Language: "de", Section: "vault"}
 	want = strings.Join([]string{
 		"overview=/admin/overview /admin/overview /admin/activity /admin/jobs",

@@ -38,6 +38,7 @@ type firewallRequest struct {
 type browserFirewallView struct {
 	Ready, Failed, Working bool
 	State, Applied         string
+	Next                   *browserSetupStep // what the first-time setup still needs
 	Problem                string
 	Ports                  []browserFirewallPort
 }
@@ -121,7 +122,7 @@ func (b *browserUI) firewallPage(w http.ResponseWriter, r *http.Request, c state
 	case known && st.State == "failed":
 		view.Failed = r.Method == http.MethodGet
 	case st.State == "saved" && st.Actor != "" && now.Sub(st.At) < freshResult:
-		view.Applied = v.Date(st.At)
+		view.Applied, view.Next = v.Date(st.At), b.nextStep(r.Context(), v, c)
 	}
 	b.render(w, status, v)
 }

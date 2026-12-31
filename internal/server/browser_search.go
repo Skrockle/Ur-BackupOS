@@ -38,11 +38,17 @@ func (v browserView) Find() []browserFindItem {
 	}
 	out := v.FindMachines
 	for _, area := range v.Nav() {
-		if len(area.Pages) == 0 {
-			out = append(out, browserFindItem{Label: area.Label, Kind: v.Text("Seite"), Href: area.Href})
-		}
-		for _, page := range area.Pages {
-			out = append(out, browserFindItem{Label: page.Label, Kind: area.Label, Href: page.Href})
+		for _, group := range area.All {
+			for _, page := range group.Pages {
+				kind := area.Label
+				if group.Label != "" {
+					kind += " · " + group.Label
+				}
+				if page.Label == area.Label {
+					kind = v.Text("Seite")
+				}
+				out = append(out, browserFindItem{Label: page.Label, Kind: kind, Href: page.Href})
+			}
 		}
 	}
 	return out

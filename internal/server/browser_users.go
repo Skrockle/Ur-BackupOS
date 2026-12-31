@@ -174,7 +174,7 @@ func (b *browserUI) usersPage(w http.ResponseWriter, r *http.Request, c state.Va
 	case kind == state.AccountCreate && (!identifiers.Valid(target.ID) || target.ID == "local-admin"):
 		v.Error, status = "Der Name besteht aus Kleinbuchstaben, Ziffern, Bindestrich oder Unterstrich und hat höchstens 64 Zeichen.", http.StatusUnprocessableEntity
 	case (kind == state.AccountCreate || kind == state.AccountRights) && target.Validate() != nil:
-		v.Error, status = "Bediener und Prüfer brauchen mindestens eine Quelle und ein Sicherungsziel.", http.StatusUnprocessableEntity
+		v.Error, status = "Bediener und Prüfer brauchen mindestens einen Rechner und ein Sicherungsziel.", http.StatusUnprocessableEntity
 	default:
 		password, err = b.store.ChangeConsoleAccount(r.Context(), c, r.PostForm.Get("code"), kind, target, time.Now().UTC())
 		switch {

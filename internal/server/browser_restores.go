@@ -122,6 +122,10 @@ func (b *browserUI) restoreMissing(v browserView, data machineData) []browserSet
 	if allowed && destinations && backup {
 		add("Backup mit Restoreziel", false, "", "Kein Backup gehört zu einem Restoreziel Ihres Bereichs", "")
 	}
+	// One way at a time: the later steps need this one.
+	if i := slices.IndexFunc(steps, func(s browserSetupStep) bool { return s.Href != "" }); i >= 0 {
+		steps[i].Next = true
+	}
 	return steps
 }
 
@@ -178,7 +182,7 @@ func (b *browserUI) restoreRoute(w http.ResponseWriter, r *http.Request, c state
 		fail(404, "Objekt nicht gefunden oder nicht für Ihren Bereich freigegeben.")
 		return true
 	}
-	f := &browserConfigurationForm{Heading: "Dateien", Action: "/admin/restores/preview", Back: "/admin/jobs", Submit: "Vorschau prüfen", Fields: []browserField{{Name: "id", Hidden: true}, {Name: "point", Label: "Stand"}, {Name: "destination", Label: "Restoreziel", Options: []browserOption{{Value: "", Label: "Bitte auswählen"}}}, {Name: "paths", Label: "Dateien und Verzeichnisse", Hint: "Ein relativer Pfad je Zeile, maximal 32. Namen werden wörtlich verwendet. Ein Punkt (.) wählt die ganze Quelle."}}}
+	f := &browserConfigurationForm{Heading: "Dateien", Action: "/admin/restores/preview", Back: "/admin/jobs", Submit: "Vorschau prüfen", Fields: []browserField{{Name: "id", Hidden: true}, {Name: "point", Label: "Stand"}, {Name: "destination", Label: "Restoreziel", Options: []browserOption{{Value: "", Label: "Bitte auswählen"}}}, {Name: "paths", Label: "Dateien und Verzeichnisse", Hint: "Ein relativer Pfad je Zeile, maximal 32. Namen werden wörtlich verwendet. Ein Punkt (.) wählt alles."}}}
 	view.Point, view.Destination, view.Paths = &f.Fields[1], &f.Fields[2], &f.Fields[3]
 	if selected >= 0 {
 		chosen := points[selected]
@@ -278,7 +282,7 @@ func (b *browserUI) restoreRoute(w http.ResponseWriter, r *http.Request, c state
 	f.Submit = "Restoreauftrag anlegen"
 	f.AlternateAction = "/admin/restores/new"
 	f.AlternateLabel = "Auswahl ändern"
-	f.Facts = append(f.Facts, browserFact{Label: "Quelle", Value: preview.SourceID}, browserFact{Label: "Sicherungsziel", Value: preview.RepositoryID}, browserFact{Label: "Sicherungspunkt", Value: preview.PointJobID}, browserFact{Label: "Restoreziel", Value: r.PostForm.Get("destination")})
+	f.Facts = append(f.Facts, browserFact{Label: "Rechner", Value: preview.SourceID}, browserFact{Label: "Sicherungsziel", Value: preview.RepositoryID}, browserFact{Label: "Sicherungspunkt", Value: preview.PointJobID}, browserFact{Label: "Restoreziel", Value: r.PostForm.Get("destination")})
 	view.Preview, view.Selection = true, preview.Paths
 	f.Fields[3].Value = strings.Join(preview.Paths, "\n")
 	b.render(w, 200, *v)
