@@ -14,20 +14,20 @@ import (
 	"time"
 )
 
-// freeLoopback returns an address nobody listens on. Its port lies below the
-// range the system hands out for port 0: a later listener of the same test, or
-// of one that runs beside it, would otherwise get it now and then.
+// freeLoopback stays below the ports the system hands out for ":0". Otherwise
+// the next listener of a test may get this very port, and the server refuses
+// one address for both.
 func freeLoopback(t *testing.T) string {
 	t.Helper()
+	var err error
 	for range 100 {
-		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000)))
-		if err != nil {
-			continue
+		var l net.Listener
+		if l, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000))); err == nil {
+			defer l.Close()
+			return l.Addr().String()
 		}
-		defer l.Close()
-		return l.Addr().String()
 	}
-	t.Fatal("no free port")
+	t.Fatal(err)
 	return ""
 }
 
