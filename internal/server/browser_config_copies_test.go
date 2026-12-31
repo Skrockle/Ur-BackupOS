@@ -163,7 +163,7 @@ func TestCopyIsChosenOnThePage(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, configbackup.RestoreRequestFile)); err == nil {
 		t.Fatal("request without permission")
 	}
-	if code := call(name, "KEY"); code != 200 {
+	if code := call(name, "KEY"); code != 303 {
 		t.Fatal(code)
 	}
 	var req configbackup.RestoreRequest

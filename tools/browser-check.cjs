@@ -174,7 +174,7 @@ async function main() {
     await expect(page.locator('[data-error]')).toContainText('passt nicht');
     await expect(paper).toHaveValue('');
     await page.getByRole('button', { name: 'Neu erstellen', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('wird erstellt');
+    await expect(page.locator('main [data-live=config-file]')).toContainText('wird erstellt');
     await expect(page.getByRole('link', { name: /^Herunterladen/ })).toHaveCount(0);
     checks.push('configuration backup: download, wrong recovery key refused, new file in progress');
     await page.goto(fixture.url + '/admin/system/notify');
@@ -190,7 +190,7 @@ async function main() {
     await expect(mailForm.getByLabel('Absender', { exact: true })).toHaveValue('ubos@example.org');
     await mailForm.getByLabel('Passwort', { exact: true }).fill('nur-ein-test');
     await mailForm.getByRole('button', { name: 'Mail speichern', exact: true }).click();
-    await expect(page.getByRole('status')).toContainText('Gespeichert');
+    await expect(page.locator('main [data-live=message]')).toContainText('Gespeichert');
     await expect(mailForm.getByLabel('Passwort', { exact: true })).toHaveValue('');
     expect(await page.content()).not.toContain('nur-ein-test');
     await page.getByRole('button', { name: 'Test-Mail senden', exact: true }).click();
