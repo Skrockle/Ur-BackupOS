@@ -2,7 +2,7 @@
 
 ## Kontext und Status
 
-- 31. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: Entwurf, Umsetzung folgt in diesem PR. Refs #33, #54. REQ-NET-001, SEC-005, SEC-006.
+- 31. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden; unabhängige Sicherheitsabnahme bleibt Folgegate. Refs #33, #54. REQ-NET-001, SEC-005, SEC-006.
 - Auslöser, Justus: „bei agent anbinden ist einfach ein text für das zertifikat. da muss auch ein erzeugen button sein oder ein import“ und „der client ist ja eine software die auch installiert wird und das zertifiakt erzeugen kann“.
 - Heute gibt es zwei Seiten: „Agent anbinden“ verlangt ein fertiges Zertifikat als Text, [„Rechner einrichten“](2026-12-27-computer-setup.md) die Ausgabe von `prepare` als Text und danach eine Datei.
 - Ergänzt [Agent herunterladen](2026-12-28-agent-download.md) und [Server-CA](2026-12-27-server-ca.md).
@@ -23,14 +23,15 @@
 
 ## Code
 
-- 128 Bit Zufall, steht nur im Befehl und wird nur einmal angezeigt. Gespeichert wird sein Hashwert.
+- 128 Bit Zufall, steht nur im Befehl. Gespeichert wird sein Hashwert. Den Klartext hält der Server nur im Arbeitsspeicher und zeigt ihn nur der Sitzung, die ihn erzeugt hat, solange er gilt. Nach einem Neustart hilft „Neuen Befehl erzeugen“.
 - Gilt 30 Minuten und nur für den angelegten Namen. Name, Verzeichnis und Rechte kommen vom Formular, nie vom Rechner.
-- Die erste gültige Anfrage verbraucht ihn: Er ist dann fest an die Schlüssel dieses Rechners gebunden. Derselbe Rechner darf mit demselben Code weitermachen, ein anderer wird abgewiesen, und die Seite meldet das.
-- Er handelt im Namen des Administrators, der ihn erzeugt hat. Verliert das Konto seine Rechte oder wird es gesperrt, gilt er nicht mehr. Abmelden schadet nicht.
+- Die erste gültige Anfrage verbraucht ihn: Er ist dann fest an die Schlüssel dieses Rechners gebunden. Maßgeblich ist die gespeicherte Einrichtung, die genau einmal geschrieben wird. Vorher fragt der Rechner nach dem Verzeichnis und prüft es, ohne den Code zu verbrauchen; ein Tippfehler legt so nichts an. Derselbe Rechner darf mit demselben Code weitermachen, ein anderer wird abgewiesen, und die Seite meldet das.
+- Er handelt im Namen des Administrators, der ihn erzeugt hat. Verliert das Konto seine Rechte oder wird es gesperrt, gilt er nicht mehr. Abmelden schadet nicht. Wer danach auf der Seite fortsetzt oder das Rettungsbündel lädt, steht ab dann dafür ein.
 
 ## Prüfung der Appliance
 
 - Der Befehl enthält die Server-CA der Appliance. `curl` vertraut nur ihr und nur für genau diese Adresse. Erst nach dieser Prüfung lädt es etwas herunter; ausgeführt wird nur, was vollständig angekommen ist.
+- `curl` liest keine Einstellungen des Benutzers und keine Zertifikate des Systems (`-q`, leeres `--capath`). Die Prüfsumme des Archivs steht im Befehl. Der Code ist nie Argument eines Programms.
 - `pair` prüft dieselbe CA noch einmal selbst. Einen Schalter zum Abschalten gibt es nicht.
 - Der Weg läuft über den Port der Weboberfläche. Der Agentenport verlangt weiter ausnahmslos ein Clientzertifikat. Hat die Weboberfläche ein eigenes Zertifikat (ACME), bekommt ein Aufruf über die IP-Adresse trotzdem das der Server-CA.
 
@@ -39,11 +40,12 @@
 | Fall | Verhalten |
 |---|---|
 | Befehl bricht beim Laden ab | Nichts installiert, derselbe Befehl gilt weiter |
-| Rechner geht nach der Anfrage aus | Derselbe Befehl macht mit denselben Schlüsseln weiter |
+| Rechner geht nach der Anfrage aus | Derselbe Befehl macht mit denselben Schlüsseln weiter, bis zu 24 Stunden. Die erhaltene Einrichtungsdatei liegt privat auf dem Rechner, bis er eingerichtet ist |
 | Appliance startet neu, auch bei der Planübernahme | Zustand liegt auf der Platte, der Agent fragt weiter |
 | Einrichtung scheitert auf der Appliance | Seite zeigt Grund und „Fortsetzen“, der Agent wartet |
 | Code abgelaufen | Beide Seiten sagen es, „Neuen Befehl erzeugen“ mit denselben Angaben |
-| Rechner ist schon angebunden | Agent sagt es und ändert nichts |
+| Rechner ist schon angebunden | Agent sagt es, startet nur den Dienst und ändert nichts |
+| Appliance probt gerade ein Update oder richtet einen anderen Rechner ein | Agent wartet, der Code bleibt frei |
 
 ## Verpflichtende Sicherheitsbewertung
 
@@ -58,6 +60,8 @@
 
 ## Nachweis
 
-- Geplant: Tests für Code (einmalig, Frist, Name, zweiter Rechner, Rechteentzug), jede Zeile der Tabelle oben, falsche CA.
-- Geplant: qemu mit einem zweiten Linux-Rechner von „Befehl erzeugen“ bis zum ersten Backup.
-- Grenzen: Linux auf x86-64. Als root gesicherte Rechner bleiben ausgeschlossen wie bisher.
+- `internal/server/computer_pair_test.go`: vom Befehl bis „verbunden“ mit Neustarts dazwischen, Frist, zweiter Rechner, Rechteentzug, belegter Name, Limit, Warten, abgewiesene Aufrufe, Seite und Datei-Import.
+- `cmd/urbackupos-agent/pair_test.go`: Warten und Verbinden, Stromausfall vor dem letzten Schritt, jede Ablehnung mit Grund, falsches Verzeichnis, falsche CA, schon angebunden.
+- `tools/browser-connect-check.cjs` mit `TestBrowserConnectLiveFixture`: ganzer Ablauf ohne Neuladen, abgelaufener Befehl, Kopieren, 360 bis 1440 px, hell und dunkel, vier Farben.
+- Offen: qemu mit einem zweiten Linux-Rechner von „Befehl erzeugen“ bis zum ersten Backup.
+- Grenzen: Linux auf x86-64 mit systemd, `curl` und `sudo`. Als root gesicherte Rechner bleiben ausgeschlossen wie bisher.

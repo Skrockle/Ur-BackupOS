@@ -5,6 +5,8 @@
 - 27. Dezember 2026, Projektentwicklung (Claude im Auftrag von Justus). Status: vorläufig entschieden; unabhängige Sicherheitsabnahme bleibt Folgegate. Paket D der Pool-Einrichtung (#33, #17, #54), baut auf [Root-Helfer](2026-12-27-pool-source-helper.md), Planübernahme (PR #129) und [Server-CA](2026-12-27-server-ca.md) auf. REQ-NET-001, SEC-005, SEC-006.
 - Problem: Einen Rechner anzubinden hieß Quelle, Ziel, Plan, Bucket, Schlüssel, Repository, Zertifikat und Agentenkonfiguration einzeln von Hand anzulegen.
 
+- Der Normalfall ist seit dem 31. Dezember 2026 [ein Befehl auf dem Rechner](2026-12-31-pair-computer.md). Der Weg mit Dateien bleibt für Rechner ohne direkte Verbindung; die Anfrage kommt als Datei.
+
 ## Optionen und Entscheidung
 
 1. Weiter von Hand mit Vorlagen: fehleranfällig, Schlüssel gehen durch Menschenhände. Bleibt für fremde Ziele bestehen.
