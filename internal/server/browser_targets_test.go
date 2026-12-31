@@ -41,6 +41,15 @@ func TestTargetShowsBucketFactsAndHandsQuotaToHelper(t *testing.T) {
 			t.Fatalf("detail %d lacks %q", code, want)
 		}
 	}
+	// A pool target is registered as S3, but its bucket lies in this appliance.
+	if targetKindLabel("s3", []string{"ubos-alpha"}) != targetKindLabels["local"] || targetKindLabel("s3", nil) != targetKindLabels["s3"] {
+		t.Fatal("own and external S3 targets mixed up")
+	}
+	for _, page := range []string{"/admin/targets", "/admin/targets/detail?id=alpha"} {
+		if _, body := catalogBrowserCall(t, f, admin, "GET", page, nil); !strings.Contains(body, "Internal storage") || strings.Contains(body, "External S3 storage") {
+			t.Fatal("own pool shown as external storage", page)
+		}
+	}
 	post := func(c catalogBrowserSession, id, limit, unit string) int {
 		code, _ := catalogBrowserCall(t, f, c, "POST", "/admin/targets/quota", url.Values{"csrf": {c.csrf}, "id": {id}, "limit": {limit}, "unit": {unit}})
 		return code

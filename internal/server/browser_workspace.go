@@ -150,7 +150,12 @@ var targetKindLabels = map[string]string{
 	"s3":    "Externer S3-Speicher (andere Appliance oder Cloud)",
 }
 
-func targetKindLabel(kind string) string {
+// A target with a bucket in the engine of this appliance is internal storage,
+// although it is registered as S3.
+func targetKindLabel(kind string, buckets []string) string {
+	if len(buckets) > 0 {
+		kind = "local"
+	}
 	if label, ok := targetKindLabels[kind]; ok {
 		return label
 	}
@@ -385,7 +390,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					detail.Description = "Registriertes Sicherungsziel. Backend und Verschlüsselung müssen vor der ersten Sicherung eingerichtet und geprüft werden."
 					buckets := b.targetBuckets[t.ID]
 					observed, at := b.observedBuckets()
-					detail.Facts = []browserFact{{Label: "Zieltyp", Value: v.Text(targetKindLabel(t.Kind))}, {Label: "Backend", Value: targetBackend(*v, buckets)}, {Label: "Kapazität", Value: targetCapacity(*v, buckets, observed)}}
+					detail.Facts = []browserFact{{Label: "Zieltyp", Value: v.Text(targetKindLabel(t.Kind, buckets))}, {Label: "Backend", Value: targetBackend(*v, buckets)}, {Label: "Kapazität", Value: targetCapacity(*v, buckets, observed)}}
 					if len(buckets) > 0 {
 						detail.Description = "Sicherungsziel im RustFS-Pool der Appliance."
 						detail.Facts = append(detail.Facts, targetBucketFacts(*v, buckets, observed, at)...)

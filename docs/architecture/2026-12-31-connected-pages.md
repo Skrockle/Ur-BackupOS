@@ -12,7 +12,7 @@
 2. **System in Gruppen**: Status, Netzwerk, Gerät, Zugriff. Eine Gruppe öffnet ihre erste erlaubte Seite, ihre Seiten stehen in einer zweiten Zeile. Wer nur eine Gruppe sehen darf, sieht direkt deren Seiten. Die Suche kennt weiterhin jede Seite.
 3. **Verweise**: Vom Auftrag zu Rechner, Plan, Sicherungsziel und, wenn er ein Wiederherstellungspunkt ist, zur Wiederherstellung. Plan und Ziel sind auch auf der Rechnerseite Verweise. Ob ein Punkt angeboten wird, entscheidet dieselbe Prüfung wie auf der Seite Wiederherstellen.
 4. **Leere Listen**: genau ein Knopf zum ersten Eintrag, nur mit passendem Recht. Eine leere Suche hat keinen.
-5. **Begriffe**: „Rechner“ statt „Quelle“. IDs, Adressen und Schnittstellen heißen weiter `source`.
+5. **Begriffe**: „Rechner“ statt „Quelle“. IDs, Adressen und Schnittstellen heißen weiter `source`. Ein Sicherungsziel mit Bucket im eigenen Pool heißt „Interner Speicher“, auch wenn es als S3 eingetragen ist.
 6. **Zeitzone**: Die Ersteinrichtung übernimmt die Zeitzone des Browsers, wenn am Gerät noch nichts eingestellt ist und das System sie kennt. Die Änderung läuft über denselben Helfer und dasselbe Protokoll wie die Seite „Name und Zeit“. Steht das Gerät auf der Vorgabe UTC, nennt die Übersicht das als offenen Punkt.
 
 ## Sicherheitsbewertung
@@ -25,3 +25,5 @@
 
 - `TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels`, `TestOverviewNamesOnlyWhatIsMissingOrStandsStill`, `TestJobLeadsToItsPlanTargetAndRestore`, `TestEmptyListsOfferOneWay`, `TestZoneOfTheBrowserReplacesNoSetting`, Ersteinrichtung mit Zeitzone.
 - Browserproben aus `tools/`, Deutsch und Englisch, hell und dunkel, 360 bis 1440 px.
+- qemu am 31. Dezember (Image aus 7bc8687): Zeitzone Europe/Berlin aus dem Browser übernommen und auf „Name und Zeit“ sichtbar; „Nächster Schritt“ nannte nacheinander Speicher, Rechner anbinden und Erstes Backup und verschwand nach dem ersten Backup. Dabei gefunden: Das Ziel im eigenen Pool hieß „Externer S3-Speicher“. Die Korrektur ist durch einen Test belegt, nicht erneut in qemu.
+- Offen: Speicherlimit und Belegung eines neuen Ziels erscheinen erst mit der nächsten Messung, bis dahin steht „Unbekannt“. Gemessen wird alle 30 Minuten.

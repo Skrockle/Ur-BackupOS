@@ -798,7 +798,7 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 			observed, _ := b.observedBuckets()
 			for _, t := range inventory.Targets {
 				buckets := b.targetBuckets[t.ID]
-				v.Rows = append(v.Rows, browserRow{ID: t.ID, Href: v.ListPath + "/detail?id=" + t.ID, Cells: []string{t.ID, t.Kind, targetBackend(v, buckets), targetCapacity(v, buckets, observed)}})
+				v.Rows = append(v.Rows, browserRow{ID: t.ID, Href: v.ListPath + "/detail?id=" + t.ID, Cells: []string{t.ID, v.Text(targetKindLabel(t.Kind, buckets)), targetBackend(v, buckets), targetCapacity(v, buckets, observed)}})
 			}
 		case "plans":
 			v.Columns = []string{"Backupplan", "Rechner", "Sicherungsziel", "Zeitplan", "Ausführung"}
