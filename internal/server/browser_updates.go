@@ -51,6 +51,7 @@ type browserUpdateView struct {
 	Steps                         []browserUpdateStep
 	Code                          bool // the second factor is asked again
 	Search                        *searchView
+	Loader, LoaderReason          string // shim and GRUB; empty before the first look
 }
 
 type browserUpdateStep struct{ Text, State string }
@@ -86,6 +87,34 @@ func (h *updateHandoff) readStatus() (sysupdate.Status, bool) {
 		return sysupdate.Status{}, false
 	}
 	return st, true
+}
+
+// loader says how shim and GRUB on the EFI partition stand, and why the running
+// ones could not be renewed.
+func (h *updateHandoff) loader() (string, string) {
+	var l sysupdate.Loader
+	data, err := spool.Read(filepath.Join(h.dir, sysupdate.LoaderFile), 1<<10)
+	if err != nil || strictjson.Decode(data, &l) != nil {
+		return "", ""
+	}
+	switch l.State {
+	case sysupdate.LoaderCurrent:
+		return "Aktuell", ""
+	case sysupdate.LoaderWaiting:
+		return "Wird beim nächsten Neustart erneuert", ""
+	}
+	const old = "Nicht erneuert"
+	switch l.Reason {
+	case sysupdate.LoaderNoVariables:
+		return old, "Der Startlader wurde nicht erneuert: Die UEFI-Einstellungen dieses Rechners lassen sich nicht ändern. Der bisherige bleibt in Gebrauch."
+	case sysupdate.LoaderOtherStart:
+		return old, "Der Startlader wurde nicht erneuert: Dieser Rechner startet nicht über den eigenen Eintrag der Appliance. Der bisherige bleibt in Gebrauch. Nach einem Neustart wird es noch einmal versucht."
+	case sysupdate.LoaderNoSpace:
+		return old, "Der Startlader wurde nicht erneuert: Auf der EFI-Partition fehlt der Platz. Der bisherige bleibt in Gebrauch."
+	case sysupdate.LoaderRefused:
+		return old, "Der neue Startlader ist auf diesem Rechner nicht gestartet. Der bisherige bleibt in Gebrauch."
+	}
+	return old, "Der Startlader wurde nicht erneuert. Der bisherige bleibt in Gebrauch. Nach einem Neustart wird es noch einmal versucht."
 }
 
 // trial tells whether this start is the attempt with a new version. Everything
@@ -297,6 +326,7 @@ func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, statu
 	view.MaxBytes = h.file().room()
 	view.Search = b.searchView(v, st)
 	view.Steps = updateSteps(st, power)
+	view.Loader, view.LoaderReason = h.loader()
 	b.render(w, status, v)
 }
 

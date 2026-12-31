@@ -200,6 +200,10 @@ mkdir -p "$esp"
 cp "$root"/boot/efi/EFI/rocky/shimx64.efi "$esp/BOOTX64.EFI"
 cp "$root"/boot/efi/EFI/rocky/grubx64.efi "$esp/grubx64.efi"
 cp "$root"/boot/efi/EFI/rocky/mmx64.efi "$esp/mmx64.efi" 2>/dev/null || true
+# Dieselben Dateien im Slot: Die EFI-Partition steckt in keinem Update. Von hier
+# erneuert urbackupos-sysupdate sie auf installierten Geraeten.
+install -d -m 0755 "$root/usr/lib/urbackupos/efi"
+install -m 0644 "$root"/boot/efi/EFI/rocky/{shimx64,grubx64}.efi "$root/usr/lib/urbackupos/efi/"
 # Slot B ist beim Bau leer; sein Dateisystem bekommt es vom Aktualisierungshelfer.
 uuid_b=$(blkid -s UUID -o value "${loop}p3")
 cat > "$esp/grub.cfg" <<GRUB
@@ -341,7 +345,7 @@ chroot "$root" systemctl enable ubos-hardening-marker.service
 # Konsole nur auf Anfrage und mit Probezeit.
 # Dritte Bootmarke: Programme laufen als Dienstbenutzer unter SELinux, Units geladen.
 if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
-  chroot "$root" systemctl enable urbackupos-directories.service urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-mdns.service urbackupos-power.path urbackupos-config.path urbackupos-config-copy.path urbackupos-config-restore.path urbackupos-config-settle.service urbackupos-disks.timer urbackupos-sysupdate.path urbackupos-sysupdate-boot.service urbackupos-sysupdate-settle.service urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
+  chroot "$root" systemctl enable urbackupos-directories.service urbackupos-setup.service urbackupos-server.service urbackupos-network-restore.service urbackupos-network.path urbackupos-firewall-restore.service urbackupos-firewall.path urbackupos-host-restore.service urbackupos-host.path urbackupos-mdns.service urbackupos-power.path urbackupos-config.path urbackupos-config-copy.path urbackupos-config-restore.path urbackupos-config-settle.service urbackupos-disks.timer urbackupos-sysupdate.path urbackupos-sysupdate-boot.service urbackupos-sysupdate-settle.service urbackupos-sysupdate-loader.service urbackupos-journal.socket urbackupos-pool.path urbackupos-pool-source.path urbackupos-quota.path urbackupos-pool-open.service rustfs.service
   # Platten fragt nur der eigene Leser. smartd kaeme sonst beim ersten Start ueber
   # die Voreinstellung von Rocky dazu.
   chroot "$root" systemctl mask smartd.service

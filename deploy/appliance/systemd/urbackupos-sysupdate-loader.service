@@ -1,0 +1,28 @@
+[Unit]
+Description=UrBackupOS update: renew shim and GRUB beside the running ones
+RequiresMountsFor=/srv/ubos /boot/efi
+After=urbackupos-server.service urbackupos-sysupdate-settle.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/urbackupos/urbackupos-sysupdate loader
+TimeoutStartSec=5min
+NoNewPrivileges=true
+UMask=0022
+RuntimeDirectory=urbackupos-sysupdate
+RuntimeDirectoryMode=0700
+ProtectHome=true
+ProtectSystem=strict
+# "-": without UEFI there are no variables, and the helper says so.
+ReadWritePaths=/srv/ubos/update /srv/ubos/system /boot/efi -/sys/firmware/efi/efivars
+PrivateTmp=true
+PrivateNetwork=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+RestrictRealtime=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

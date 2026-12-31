@@ -5,6 +5,7 @@
 //	urbackupos-sysupdate handle   one request of the console
 //	urbackupos-sysupdate boot     before the server starts, on every boot
 //	urbackupos-sysupdate settle   after the server started, on every boot
+//	urbackupos-sysupdate loader   after settle: shim and GRUB on the EFI partition
 //
 // It trusts nothing from the console: it verifies the package itself, finds the
 // slot itself and takes no path, device or address. State files belong to the
@@ -13,6 +14,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -21,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"ur-backupos/internal/efiboot"
 	"ur-backupos/internal/slotdisk"
 	"ur-backupos/internal/sysupdate"
 )
@@ -40,7 +43,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: urbackupos-sysupdate handle|boot|settle")
+		fmt.Fprintln(stderr, "usage: urbackupos-sysupdate handle|boot|settle|loader")
 		return 2
 	}
 	h, err := system(stderr)
@@ -53,14 +56,22 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = h.handle(ctx)
 	case "boot":
 		// Never keeps the server from starting; jobs stay closed on doubt.
-		if err = h.boot(ctx); err != nil {
+		if err = errors.Join(h.noteLoader(), h.boot(ctx)); err != nil {
 			fmt.Fprintln(stderr, "error:", err)
 		}
 		return 0
 	case "settle":
 		err = h.settle(ctx)
+	case "loader":
+		// A known reason is on the update page. The unit does not fail for it,
+		// or such an appliance would never count as healthy.
+		var known *loaderError
+		if err = h.renewLoader(ctx); errors.As(err, &known) {
+			fmt.Fprintln(stderr, "boot loader not renewed:", known.reason+":", err)
+			return 0
+		}
 	default:
-		fmt.Fprintln(stderr, "usage: urbackupos-sysupdate handle|boot|settle")
+		fmt.Fprintln(stderr, "usage: urbackupos-sysupdate handle|boot|settle|loader")
 		return 2
 	}
 	if err != nil {
@@ -80,6 +91,10 @@ func system(log io.Writer) (*helper, error) {
 		spool: sysupdate.Directory, requests: sysupdate.Spool, own: "/srv/ubos/system/update", share: "/usr/share/urbackupos", plans: "/srv/ubos/server/plans",
 		bootID: strings.TrimSpace(string(id)), now: func() time.Time { return time.Now().UTC() }, log: log,
 		disk: disk, run: command, state: asServer, health: sysupdate.Console{Config: "/srv/ubos/server/server.json"},
+		boots: loaderPaths{
+			source: "/usr/lib/urbackupos/efi", esp: "/boot/efi", vars: efiboot.Vars{Dir: efiboot.Directory},
+			partUUID: func() (string, error) { return espUUID("/boot/efi") },
+		},
 	}
 	return h, h.connect()
 }

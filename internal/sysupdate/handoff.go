@@ -16,6 +16,7 @@ const (
 	PackageFile = "package.ubos"
 	RequestFile = "request.json"
 	StatusFile  = "status.json"
+	LoaderFile  = "loader.json"
 )
 
 // Actions of the console.
@@ -35,6 +36,29 @@ const (
 	Returned = "returned"  // the old version runs again
 	Failed   = "failed"
 )
+
+// States of the boot loader on the EFI partition.
+const (
+	LoaderCurrent = "current" // the running loader is the one of this version
+	LoaderWaiting = "waiting" // the next restart tries the new one
+	LoaderOld     = "old"     // Reason says why it was not renewed
+)
+
+// Reasons for an old boot loader.
+const (
+	LoaderNoVariables = "no-variables" // no UEFI, or its variables are out of reach
+	LoaderOtherStart  = "other-start"  // not started through an entry of this appliance
+	LoaderNoSpace     = "no-space"
+	LoaderRefused     = "refused" // tried once, the old one started again
+	LoaderInternal    = "internal"
+)
+
+// Loader is written by the helper only.
+type Loader struct {
+	State  string    `json:"state"`
+	Reason string    `json:"reason,omitempty"`
+	At     time.Time `json:"at"`
+}
 
 // MaxAge bounds how old a request may be when the helper reads it.
 const MaxAge = time.Minute

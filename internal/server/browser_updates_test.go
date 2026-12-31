@@ -305,3 +305,43 @@ func TestUpdateStartAsksForTheSecondFactor(t *testing.T) {
 		t.Fatal("code used twice", code)
 	}
 }
+
+func TestLoaderOnTheUpdatesPage(t *testing.T) {
+	f, l := updateFixture(t)
+	admin := catalogBrowserLogin(t, f, "admin")
+	page := func() string {
+		t.Helper()
+		r, _ := http.NewRequest("GET", f.URL+"/admin/system/updates", nil)
+		r.Header.Set("Accept-Language", "de")
+		for _, c := range admin.cookies {
+			r.AddCookie(c)
+		}
+		res, err := admin.client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return string(body)
+	}
+	if strings.Contains(page(), "Startlader") {
+		t.Fatal("claims to know the boot loader")
+	}
+	for _, c := range []struct{ state, reason, want string }{
+		{sysupdate.LoaderCurrent, "", "<dd>Aktuell</dd>"},
+		{sysupdate.LoaderWaiting, "", "Wird beim nächsten Neustart erneuert"},
+		{sysupdate.LoaderOld, sysupdate.LoaderNoVariables, "UEFI-Einstellungen"},
+		{sysupdate.LoaderOld, sysupdate.LoaderOtherStart, "nicht über den eigenen Eintrag"},
+		{sysupdate.LoaderOld, sysupdate.LoaderNoSpace, "fehlt der Platz"},
+		{sysupdate.LoaderOld, sysupdate.LoaderRefused, "nicht gestartet"},
+		{sysupdate.LoaderOld, "something", "noch einmal versucht"},
+	} {
+		data, _ := json.Marshal(sysupdate.Loader{State: c.state, Reason: c.reason, At: time.Now().UTC()})
+		if err := os.WriteFile(filepath.Join(l.dir, sysupdate.LoaderFile), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := page(); !strings.Contains(got, c.want) || strings.Contains(got, "Nicht erneuert") != (c.state == sysupdate.LoaderOld) {
+			t.Fatal(c, got)
+		}
+	}
+}

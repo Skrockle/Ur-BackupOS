@@ -61,6 +61,7 @@ type helper struct {
 	machine *slotswitch.Machine
 	loader  slotswitch.Boot
 	system  sysupdate.System
+	boots   loaderPaths
 }
 
 // prepared is the root-owned record of a completely written and checked slot.

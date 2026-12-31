@@ -6,7 +6,7 @@
 - Betroffen: REQ-OPS-001, REQ-OPS-002, REQ-OPS-004, REQ-SELF-001; SEC-018, SEC-019, SEC-023.
 - Vorhanden: [Zustandsmaschine, GRUB-Adapter und Verdrahtung mit dem Zustand](2026-12-05-ab-update-rollback.md), TUF-Prüfung für den Entwicklungskanal (`internal/updates`), Image mit zwei Slots.
 - Dazugekommen: [Updatepaket](2026-12-27-update-package.md), [Helfer, Gesundheitsprüfung und Abgleich](2026-12-27-update-helper.md), [Seite](2026-12-27-update-page.md), Freigabe-Workflow.
-- Nicht Teil davon: Updates der Agenten auf den Rechnern, Updates von shim, GRUB und der EFI-Partition.
+- Nicht Teil davon: Updates der Agenten auf den Rechnern. shim und GRUB erneuert der Helfer seit dem 31. Dezember 2026 [neben den laufenden](2026-12-31-efi-loader-update.md).
 
 ## Updatequelle und Schlüssel
 
@@ -174,7 +174,7 @@ Der Restempfänger (`internal/restreceiver`) hat dieselbe feste Bindung und brau
 5. **Datenerhalt:** Zustand wird vor dem Wechsel gesichert und geprüft. Repositorys und Belege bleiben unverändert; ein Enginewechsel ist ein eigener Schritt.
 6. **Wiederherstellung:** Rettungsbündel und Restore hängen nicht am Slot. Sind beide Slots defekt, hilft eine Neuinstallation der Slots bei erhaltenem Dienstebereich; dieser Weg ist noch zu bauen.
 7. **Verworfen:** `dnf` im laufenden System (kein sauberer Rückfall), blockweises Kopieren des Images (gleiche UUID in beiden Slots, GRUB findet den falschen), Prüfung nur im Server.
-8. **Restrisiken:** Fehler in shim oder GRUB lassen sich so nicht beheben. Bei unlesbarer `grubenv` startet immer Slot A, auch wenn B bestätigt ist: Der Helfer erkennt das am Start und hält Aufträge gesperrt. Wer den Freigabeschlüssel hat, kontrolliert alle Geräte.
+8. **Restrisiken:** Fehler in shim oder GRUB behebt erst der [eigene Schritt nach dem Update](2026-12-31-efi-loader-update.md), und nur auf Rechnern, deren UEFI-Einträge sich ändern lassen. Bei unlesbarer `grubenv` startet immer Slot A, auch wenn B bestätigt ist: Der Helfer erkennt das am Start und hält Aufträge gesperrt. Wer den Freigabeschlüssel hat, kontrolliert alle Geräte.
 
 ## Umsetzung in kleinen Schritten
 

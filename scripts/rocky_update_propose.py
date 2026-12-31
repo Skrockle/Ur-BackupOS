@@ -31,7 +31,7 @@ Beim Prüfen hochgeladen: neue Pakete liegen einzeln und unverändert im öffent
 
 **Nicht geprüft:** Update von der vorigen Version, Pool, Backup und Wiederherstellung, echte Hardware. Die CI läuft auf diesem Branch nur, wenn jemand sie anstößt.
 
-Nichts davon geht von selbst an Geräte: Nach dem Merge braucht es wie immer eine neue Version. shim und GRUB auf der EFI-Partition erneuert ein Update noch nicht, nur ein frisches Image.
+Nichts davon geht von selbst an Geräte: Nach dem Merge braucht es wie immer eine neue Version. Bringt sie ein neues shim oder GRUB mit, probiert das Gerät es nach dem Update beim nächsten Neustart aus; geht das nicht, bleibt das alte und die Updateseite sagt es.
 """
 
 

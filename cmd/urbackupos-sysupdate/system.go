@@ -140,11 +140,18 @@ func replace(path string, data []byte) error {
 		return err
 	}
 	defer os.Remove(f.Name())
+	defer f.Close()
 	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
+	if err = errors.Join(err, f.Sync()); err != nil {
 		return err
 	}
 	if err = os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	// FAT keeps the size in the directory entry. A rename makes a new entry with
+	// size 0, and only another sync of the file fills it in: without it a power
+	// cut leaves an empty file on the EFI partition.
+	if err = f.Sync(); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(path))

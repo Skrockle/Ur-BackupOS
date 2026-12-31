@@ -31,7 +31,7 @@ Der Vergleich nutzt die feste Adresse der Unterversion statt „10“. So kann e
 
 Beim Bau der Suche fiel auf: Die bisherige Auswahl hielt `56.el10_3.rocky` für neuer als `56.el10_3.1.rocky`. Dadurch fehlt im heutigen Satz ein **wichtiges GRUB-Update** vom 23. Dezember (RLSA-2026:119878, CVE-2026-136524, CVE-2026-136678, CVE-2026-138620). Die Auswahl vergleicht jetzt nach den Regeln von RPM, mit Epoch, `~` und `^`; 441 Paare stimmen mit dem echten `rpm` überein. Der erste Lauf schlägt das Update vor.
 
-GRUB liegt zweimal vor: Werkzeuge im Slot, der Startlader auf der EFI-Partition. Ein Update erneuert nur den Slot. Den Startlader erneuert bisher nur ein frisches Image. Das steht auch in jedem Vorschlag.
+GRUB liegt zweimal vor: Werkzeuge im Slot, der Startlader auf der EFI-Partition. Ein Update schreibt den Slot. Den Startlader erneuert danach der Helfer, siehe [shim und GRUB erneuern](2026-12-31-efi-loader-update.md).
 
 ## Boottest
 
