@@ -37,7 +37,7 @@ qemu, 31. Dezember, Kopie von 0.9.2 ohne Pool, Watchdog iTCO mit `reset`:
 | --- | --- |
 | Dateisystem eingefroren, eine Aufgabe schreibt, Grenze 300 s | Abbruch nach 307 s Blockade, danach Neustart ohne Eingriff |
 | Alle vier Kerne durch Echtzeitschleifen belegt | nach 143 s wieder oben |
-| Dasselbe mit den kleinen Zeitanteilen, die der Kernel normal zurückhält | kein Zurücksetzen, systemd läuft weiter |
+| Dasselbe mit den kleinen Zeitanteilen, die der Kernel normal zurückhält (Slot mit 0.9.1, zwei Kerne) | kein Zurücksetzen, systemd läuft weiter |
 | VM 200 s pausiert und fortgesetzt | kein Neustart |
 
 Offen, vor einer Freigabe nötig:
