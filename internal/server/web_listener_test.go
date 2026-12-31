@@ -3,7 +3,9 @@ package server
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -12,15 +14,21 @@ import (
 	"time"
 )
 
+// freeLoopback returns an address nobody listens on. Its port lies below the
+// range the system hands out for port 0: a later listener of the same test, or
+// of one that runs beside it, would otherwise get it now and then.
 func freeLoopback(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	for range 100 {
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000)))
+		if err != nil {
+			continue
+		}
+		defer l.Close()
+		return l.Addr().String()
 	}
-	addr := l.Addr().String()
-	l.Close()
-	return addr
+	t.Fatal("no free port")
+	return ""
 }
 
 func TestWebListenerSeparatesConsoleFromMTLS(t *testing.T) {
