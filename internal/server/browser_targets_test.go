@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"ur-backupos/internal/poolusage"
+	"ur-backupos/internal/secrets"
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/testsupport"
 )
 
@@ -114,5 +117,64 @@ func TestParseQuota(t *testing.T) {
 		if _, ok := parseQuota(in[0], in[1]); ok {
 			t.Fatalf("%v accepted", in)
 		}
+	}
+}
+
+// On the appliance the helper measures. Until its first round the page names the
+// limit of the setup as chosen, and a change counts from the moment it is read back.
+func TestLimitOfANewTarget(t *testing.T) {
+	spoolDir := filepath.Join(testsupport.TempDir(t), "quota")
+	if err := os.Mkdir(spoolDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h, err := newQuotaHandoff(spoolDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime := testsupport.TempDir(t)
+	o := &computerSetupOwner{cfg: Config{AgentPlans: &AgentPlans{RuntimeDirectory: runtime}}}
+	if err = secrets.InitializeIdentity(filepath.Join(runtime, "pc")); err != nil {
+		t.Fatal(err)
+	}
+	recipient, err := os.ReadFile(filepath.Join(runtime, "pc/recipient.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := computerRequest(t, filepath.Join(runtime, "request"), filepath.Join(runtime, "pc/recipient.txt"), strings.TrimSpace(string(recipient)))
+	if err = o.save(ComputerSetup{Format: 1, Name: "annas-pc", Platform: "linux", Request: request, SourcePath: "/home/anna", RetentionDays: 14, QuotaBytes: 20_000_000_000, Hour: 2, Zone: "Europe/Berlin"}); err != nil {
+		t.Fatal(err)
+	}
+	b := &browserUI{quota: h, computers: o, bucketUsageFile: filepath.Join(runtime, "usage.json")}
+	v := browserView{CanManage: true, Language: "de"}
+	form := func() *browserQuotaForm {
+		observed, at := b.observedBuckets()
+		return b.quotaForm(v, "pool-annas-pc", []string{"ubos-s-annas-pc"}, observed, at)
+	}
+	expect := func(chosen bool, current string) {
+		t.Helper()
+		if f := form(); f.Chosen != chosen || f.Current != current {
+			t.Fatalf("%v %q", f.Chosen, f.Current)
+		}
+	}
+	expect(true, "20,0 GB")
+	write := func(quota uint64, at time.Time) {
+		size := uint64(1_500_000_000)
+		if err := spool.Write(b.bucketUsageFile, poolusage.Status{At: at, Buckets: []poolusage.Bucket{{Name: "ubos-s-annas-pc", SizeBytes: &size, QuotaBytes: &quota}}}, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC()
+	write(20_000_000_000, now.Add(-time.Minute))
+	expect(false, "20,0 GB")
+	if err = spool.Write(filepath.Join(spoolDir, "status.json"), quotaStatus{State: "done", Bucket: "ubos-s-annas-pc", QuotaBytes: 30_000_000_000, At: now}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	expect(false, "30,0 GB")
+	write(0, now.Add(time.Second))
+	expect(false, "Kein Limit")
+	write(20_000_000_000, now.Add(-3*time.Hour)) // too old to say anything
+	expect(false, "30,0 GB")
+	if f := b.quotaForm(v, "pool-other", []string{"ubos-s-other"}, nil, time.Time{}); f.Chosen || f.Current != "Unbekannt" {
+		t.Fatalf("%+v", f)
 	}
 }

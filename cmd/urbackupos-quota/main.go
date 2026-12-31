@@ -1,7 +1,9 @@
 // urbackupos-quota is the narrow privileged helper that sets or clears the
-// hard quota of one RustFS bucket on request of the console.
+// hard quota of one RustFS bucket on request of the console, and reads what the
+// buckets of the computers hold.
 //
 //	urbackupos-quota handle request.json status.json endpoint ca-file key-file
+//	urbackupos-quota usage status.json endpoint ca-file key-file (changes nothing)
 //
 // The request is written by the unprivileged server into a private spool
 // directory. This helper reads it without following symlinks, accepts only a
@@ -21,8 +23,10 @@ import (
 	"path/filepath"
 	"time"
 
+	"ur-backupos/internal/poolusage"
 	"ur-backupos/internal/restic"
 	"ur-backupos/internal/rustfsiam"
+	"ur-backupos/internal/spool"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -51,6 +55,7 @@ type engine interface {
 	SetBucketQuota(context.Context, string, uint64) error
 	ClearBucketQuota(context.Context, string) error
 	BucketQuota(context.Context, string) (uint64, error)
+	SourceBuckets(context.Context) ([]poolusage.Bucket, error)
 }
 
 func main() {
@@ -111,9 +116,34 @@ func writeStatus(path string, s status) error {
 	return nil
 }
 
+// usage writes one round of measurements. After a failure the last one stays
+// until it is too old.
+func usage(statusPath string, connect func() (engine, error), stderr io.Writer) int {
+	e, err := connect()
+	if err != nil {
+		fmt.Fprintln(stderr, "error: engine key or endpoint unusable")
+		return 1
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	buckets, err := e.SourceBuckets(ctx)
+	if err != nil {
+		fmt.Fprintln(stderr, "error:", err)
+		return 1
+	}
+	if err = spool.Write(statusPath, poolusage.Status{At: time.Now().UTC(), Buckets: buckets}, 0o644); err != nil {
+		fmt.Fprintln(stderr, "error: status not written")
+		return 1
+	}
+	return 0
+}
+
 func run(args []string, connect func(endpoint, ca, key string) (engine, error), stderr io.Writer) int {
+	if len(args) == 5 && args[0] == "usage" && filepath.IsAbs(args[1]) && filepath.IsAbs(args[3]) && filepath.IsAbs(args[4]) {
+		return usage(args[1], func() (engine, error) { return connect(args[2], args[3], args[4]) }, stderr)
+	}
 	if len(args) != 6 || args[0] != "handle" || !filepath.IsAbs(args[1]) || !filepath.IsAbs(args[2]) || !filepath.IsAbs(args[4]) || !filepath.IsAbs(args[5]) {
-		fmt.Fprintln(stderr, "usage: urbackupos-quota handle request.json status.json endpoint ca-file key-file")
+		fmt.Fprintln(stderr, "usage: urbackupos-quota handle request.json status.json endpoint ca-file key-file | usage status.json endpoint ca-file key-file")
 		return 2
 	}
 	statusPath := args[2]

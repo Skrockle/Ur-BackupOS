@@ -151,6 +151,9 @@ type Config struct {
 	// DiskHealthFile is the status of the root helper urbackupos-disks: what the
 	// disks report about themselves (SMART). The server only reads it.
 	DiskHealthFile string `json:"disk_health_file,omitempty"`
+	// BucketUsageFile is what the root helper urbackupos-quota measured: size
+	// and limit per bucket. The server only reads it.
+	BucketUsageFile string `json:"bucket_usage_file,omitempty"`
 	// JournalSocket enables the system journal page: the socket of the reader
 	// urbackupos-journal, which alone may read the journal.
 	JournalSocket string `json:"journal_socket,omitempty"`
@@ -492,7 +495,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		if cfg.DiskHealthFile != "" && !filepath.IsAbs(cfg.DiskHealthFile) {
 			return nil, errors.New("disk health file must be an absolute path")
 		}
-		browser.diskHealthFile = cfg.DiskHealthFile
+		if cfg.BucketUsageFile != "" && !filepath.IsAbs(cfg.BucketUsageFile) {
+			return nil, errors.New("bucket usage file must be absolute")
+		}
+		browser.diskHealthFile, browser.bucketUsageFile = cfg.DiskHealthFile, cfg.BucketUsageFile
 		if cfg.PoolSpoolDir != "" {
 			if browser.poolSpool, err = newPoolHandoff(cfg.PoolSpoolDir, cfg.PoolMountRoot); err != nil {
 				return nil, err

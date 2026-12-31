@@ -7,8 +7,8 @@ import (
 	"slices"
 	"time"
 
+	"ur-backupos/internal/poolusage"
 	"ur-backupos/internal/privatefs"
-	"ur-backupos/internal/restic"
 	"ur-backupos/internal/strictjson"
 )
 
@@ -115,17 +115,7 @@ func validRecovery(r *storageRecovery, observed time.Time) bool {
 }
 
 // storageBucket is one bucket as the engine reported it.
-type storageBucket struct {
-	Name       string  `json:"name"`
-	SizeBytes  *uint64 `json:"size_bytes,omitempty"`
-	Objects    *uint64 `json:"objects,omitempty"`
-	QuotaBytes *uint64 `json:"quota_bytes,omitempty"`
-	LockMode   string  `json:"lock_mode,omitempty"`
-	LockDays   *int    `json:"lock_days,omitempty"`
-	Versioning string  `json:"versioning,omitempty"`
-}
-
-const maxStorageBuckets = 64
+type storageBucket = poolusage.Bucket
 
 // storageSet is one erasure set: its member slots and, only when confirmed
 // live by the engine, its parity count.
@@ -236,19 +226,11 @@ func validStoragePool(obs storageObservation) bool {
 			return false
 		}
 	}
-	if len(p.BucketDetails) > maxStorageBuckets {
+	if !poolusage.Valid(p.BucketDetails) {
 		return false
 	}
 	if p.Recovery != nil && !validRecovery(p.Recovery, obs.ObservedAt) {
 		return false
-	}
-	names := map[string]bool{}
-	for _, b := range p.BucketDetails {
-		if !restic.S3BucketValid(b.Name) || names[b.Name] || (b.LockMode != "" && b.LockMode != "COMPLIANCE" && b.LockMode != "GOVERNANCE") ||
-			(b.LockDays != nil && (*b.LockDays < 1 || *b.LockDays > 36500)) || (b.Versioning != "" && b.Versioning != "Enabled" && b.Versioning != "Suspended") {
-			return false
-		}
-		names[b.Name] = true
 	}
 	known := map[int]bool{}
 	for _, d := range obs.Devices {

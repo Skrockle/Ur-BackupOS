@@ -1,0 +1,11 @@
+[Unit]
+Description=UrBackupOS bucket usage reader every 30 minutes
+
+[Timer]
+OnBootSec=2min
+# By the clock: a run without a pool does not count as one for OnUnitActiveSec.
+OnCalendar=*:0/30
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

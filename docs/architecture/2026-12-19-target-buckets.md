@@ -28,3 +28,21 @@ Ein erreichtes Limit lässt neue Sicherungen fehlschlagen. Vorhandene Daten blei
 - Spool: `/var/lib/urbackupos-quota`, Modus 0700, Eigentümer Server-Benutzer; Serverkonfiguration `"quota_spool_dir": "/var/lib/urbackupos-quota"`.
 - Wartungsschlüssel: `/var/lib/ubos-keys/rustfs-maintenance.key`, root, 0600, zwei Zeilen (Zugangsschlüssel, Geheimnis). Pfade, Endpunkt und CA bei Bedarf per Drop-in ändern.
 - `systemctl enable --now urbackupos-quota.path`
+
+## Messung auf der Appliance (Nachtrag 31. Dezember)
+
+- Anlass: Die Speicherbeobachtung mit `rustfs-usage.py` gab es nur im Labor. Auf der Appliance standen Limit und Belegung jedes Ziels deshalb dauerhaft auf „Unbekannt“ und „Nicht gemessen“.
+- Entscheidung: `urbackupos-quota usage` liest Größe, Objektzahl, Limit, Object Lock und Versionierung der Buckets der Rechner und schreibt `/run/urbackupos-usage/status.json`. `urbackupos-usage.service` läuft zwei Minuten nach dem Start, jede halbe Stunde und direkt nach jedem erfolgreichen Lauf des Speicher- und des Limithelfers (`OnSuccess=`). Der Server liest die Datei nur (`bucket_usage_file`). Eine eingetragene Speicherbeobachtung geht vor.
+- Anzeige: Ohne Messwert steht das Limit aus der Einrichtung als „Gewählt“, nicht als „Aktuell“. Ein gesetztes Limit gilt ab der Bestätigung des Helfers, auch wenn die Messung älter ist. Nach zwei Stunden ohne neue Messung gelten die Werte als unbekannt.
+- Größe und Objektzahl stammen aus dem letzten Durchlauf von RustFS und können kurz nach einem Backup noch zu klein sein.
+
+Sicherheitsbewertung:
+
+1. Schutzgüter: Wartungsschlüssel, Sicherungspunkte. Der Schlüssel bleibt beim Root-Helfer; die Datei enthält nur Bucketnamen und Zahlen.
+2. Vertrauensgrenzen: Kein neuer Zugang. Der Helfer nimmt keine Anfrage entgegen und spricht nur mit 127.0.0.1 über die gepinnte CA.
+3. Fehler: Ein fehlgeschlagener Lauf ändert die letzte Messung nicht; sie veraltet. Ungültige Angaben verwirft der ganze Lauf.
+4. Rechte: Die Unit hat keine Capabilities und schreibt nur ihr Laufzeitverzeichnis. Der Wartungsschlüssel selbst könnte mehr als lesen; ein eigenes Lesekonto ist verworfen, weil es ein weiteres dauerhaftes Geheimnis wäre.
+5. Datenerhalt und Wiederherstellung: Es wird nur gelesen. Sicherungen hängen nicht von der Messung ab.
+6. Alternativen: `rustfs-usage.py` ins Image, verworfen wegen der Sprachregel und der dort abgeschalteten TLS-Prüfung.
+
+Nachweis: `TestSourceBucketsOfTheRealEngine` mit der gepinnten RustFS-Datei (`UBOS_RUSTFS_ENGINE`, nur auf Wunsch): neuer Bucket sofort mit Limit, Sperre und Versionierung lesbar. `TestLimitOfANewTarget`, `TestUsageIsWrittenAndAFailureKeepsTheLastRound`. Offen: die Units auf einem Gerät in qemu.

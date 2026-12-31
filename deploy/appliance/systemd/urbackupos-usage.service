@@ -1,0 +1,38 @@
+[Unit]
+Description=UrBackupOS bucket usage reader (size and limit per computer, read only)
+RequiresMountsFor=/srv/ubos
+After=rustfs.service
+# Without a pool there is nothing to measure.
+ConditionPathExists=/srv/ubos/rustfs/maintenance.key
+
+[Service]
+Type=oneshot
+# Arguments: status, engine endpoint, engine CA, maintenance key file (root only).
+ExecStart=/usr/libexec/urbackupos/urbackupos-quota usage /run/urbackupos-usage/status.json https://127.0.0.1:9120 /srv/ubos/rustfs-ca.pem /srv/ubos/rustfs/maintenance.key
+TimeoutStartSec=3min
+RuntimeDirectory=urbackupos-usage
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+# State, vault key, disk keys and data slots are none of this helper's business.
+InaccessiblePaths=-/mnt -/srv/ubos/server -/srv/ubos/keys -/srv/ubos/rescue -/srv/ubos/pool
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+# The storage engine listens on loopback only.
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1

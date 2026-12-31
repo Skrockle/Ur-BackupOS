@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"ur-backupos/internal/poolusage"
 	"ur-backupos/internal/restic"
 	"ur-backupos/internal/strictjson"
 )
@@ -46,6 +47,7 @@ type quotaStatus struct {
 type browserQuotaForm struct {
 	TargetID, Bucket, Current, Value, Unit, Status string
 	Free                                           string // in the pool; empty is unknown
+	Chosen                                         bool   // Current is what the setup asked for, not a measurement
 	Failed                                         bool
 }
 
@@ -85,11 +87,18 @@ func (h *quotaHandoff) writeRequest(q quotaRequest) error {
 }
 
 // observedBuckets reads the engine's bucket facts from the current storage
-// observation. A missing, stale or unreadable observation yields nothing.
+// observation or, on the appliance, from its helper. A missing, stale or unreadable observation yields nothing.
 func (b *browserUI) observedBuckets() (map[string]storageBucket, time.Time) {
 	out := map[string]storageBucket{}
 	if b.storageObservationFile == "" {
-		return out, time.Time{}
+		status, err := poolusage.Read(b.bucketUsageFile, time.Now())
+		if err != nil {
+			return out, time.Time{}
+		}
+		for _, bucket := range status.Buckets {
+			out[bucket.Name] = bucket
+		}
+		return out, status.At
 	}
 	obs, err := readStorageObservation(b.storageObservationFile)
 	if err != nil || obs.Pool == nil || time.Since(obs.ObservedAt) > storageObservationLifetime {
@@ -177,21 +186,31 @@ func targetBucketFacts(v browserView, buckets []string, observed map[string]stor
 }
 
 // quotaForm builds the limit panel for a target with exactly one bucket.
-func (b *browserUI) quotaForm(v browserView, target string, buckets []string, observed map[string]storageBucket) *browserQuotaForm {
+func (b *browserUI) quotaForm(v browserView, target string, buckets []string, observed map[string]storageBucket, at time.Time) *browserQuotaForm {
 	if b.quota == nil || !v.CanManage || b.recovery || len(buckets) != 1 {
 		return nil
 	}
 	f := &browserQuotaForm{TargetID: target, Bucket: buckets[0], Unit: "TB", Current: v.Text("Unbekannt")}
-	if bucket, ok := observed[buckets[0]]; ok && bucket.QuotaBytes != nil {
-		f.Current = v.Text("Kein Limit")
-		if *bucket.QuotaBytes > 0 {
-			f.Current = v.size(float64(*bucket.QuotaBytes))
+	limit := func(bytes uint64) string {
+		if bytes == 0 {
+			return v.Text("Kein Limit")
 		}
+		return v.size(float64(bytes))
+	}
+	if bucket, ok := observed[buckets[0]]; ok && bucket.QuotaBytes != nil {
+		f.Current = limit(*bucket.QuotaBytes)
+	} else if chosen, ok := b.computers.chosenQuota(target); ok {
+		// Nothing is measured yet: the limit of the setup, named as such.
+		f.Chosen, f.Current = true, limit(chosen)
 	}
 	if st, ok := b.quota.readStatus(); ok && st.Bucket == buckets[0] {
 		switch st.State {
 		case "done":
 			f.Status = v.Text("Übernommen") + " · " + v.Date(st.At)
+			// The helper read this value back after the last measurement.
+			if st.At.After(at) {
+				f.Chosen, f.Current = false, limit(st.QuotaBytes)
+			}
 		case "failed":
 			f.Status, f.Failed = v.Text("Fehlgeschlagen")+" · "+v.Date(st.At), true
 		}

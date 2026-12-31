@@ -7,6 +7,7 @@ import (
 
 	"ur-backupos/internal/configbackup"
 	"ur-backupos/internal/diskhealth"
+	"ur-backupos/internal/poolusage"
 	"ur-backupos/internal/server"
 	"ur-backupos/internal/strictjson"
 	"ur-backupos/internal/sysupdate"
@@ -29,6 +30,8 @@ func applianceSettings() server.Config {
 		DiskHealthFile: diskhealth.StatusFile,
 		// Bucket limits through the root helper urbackupos-quota.
 		QuotaSpoolDir: "/var/lib/urbackupos-quota",
+		// Size and limit per bucket, measured by the same helper.
+		BucketUsageFile: poolusage.StatusFile,
 		// Networks for console and agents through the root helper urbackupos-firewall.
 		FirewallSpoolDir: "/var/lib/urbackupos-firewall",
 		// Address of the appliance through the root helper urbackupos-network.

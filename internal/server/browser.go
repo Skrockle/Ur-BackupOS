@@ -48,6 +48,7 @@ type browserUI struct {
 	diskObserver           storageprov.Runner
 	poolHealth             *poolHealthWatch
 	diskHealthFile         string
+	bucketUsageFile        string
 	notify                 *notifier
 	codes                  chan struct{}                                               // recovery codes on their way
 	ledgerUse              func(context.Context, time.Time) ([]state.LedgerUse, error) // tests only

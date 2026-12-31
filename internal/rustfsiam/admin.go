@@ -56,7 +56,10 @@ func NewAdmin(endpoint, caPath string, access, secret []byte, httpClient *http.C
 }
 
 func (a *Admin) do(ctx context.Context, method, op string, query []s3sign.Pair, payload []byte) (int, []byte, error) {
-	path := adminPrefix + "/" + op
+	return a.request(ctx, method, adminPrefix+"/"+op, query, payload)
+}
+
+func (a *Admin) request(ctx context.Context, method, path string, query []s3sign.Pair, payload []byte) (int, []byte, error) {
 	signed := s3sign.Sign(method, a.host, path, query, nil, payload, a.access, a.secret, time.Now().UTC())
 	target := a.endpoint + path
 	if signed.CanonicalQuery != "" {

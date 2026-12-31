@@ -2,6 +2,8 @@
 Description=UrBackupOS bucket quota helper (applies one validated request)
 RequiresMountsFor=/srv/ubos
 After=rustfs.service
+# The new limit appears at once, not with the next round.
+OnSuccess=urbackupos-usage.service
 
 [Service]
 Type=oneshot

@@ -38,7 +38,7 @@ type Service struct {
 // Services is the whole list: nothing else in the journal can be asked for.
 var Services = []Service{
 	{Key: "server", units: []string{"urbackupos-server.service", "urbackupos-setup.service"}},
-	{Key: "storage", units: []string{"rustfs.service", "urbackupos-pool.service", "urbackupos-pool-open.service", "urbackupos-pool-source.service", "urbackupos-quota.service"}},
+	{Key: "storage", units: []string{"rustfs.service", "urbackupos-pool.service", "urbackupos-pool-open.service", "urbackupos-pool-source.service", "urbackupos-quota.service", "urbackupos-usage.service"}},
 	{Key: "system", units: []string{"urbackupos-firewall.service", "urbackupos-firewall-restore.service", "urbackupos-firewall-reset.service", "urbackupos-config.service", "urbackupos-config-copy.service", "urbackupos-config-restore.service", "urbackupos-config-settle.service", "urbackupos-host.service", "urbackupos-host-restore.service", "urbackupos-power.service", "urbackupos-disks.service", "urbackupos-console@tty1.service", "urbackupos-console@ttyS0.service", "urbackupos-time-sources.service", "chronyd.service"}},
 	{Key: "network", units: []string{"NetworkManager.service", "urbackupos-network.service", "urbackupos-network-restore.service", "urbackupos-network-reset.service"}},
 	{Key: "kernel", kernel: true},

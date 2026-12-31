@@ -213,6 +213,17 @@ func (o *computerSetupOwner) read(name string) (ComputerSetup, error) {
 	return c, nil
 }
 
+// chosenQuota is the limit a computer was set up with. It says nothing about a
+// later change.
+func (o *computerSetupOwner) chosenQuota(target string) (uint64, bool) {
+	name, ok := strings.CutPrefix(target, "pool-")
+	if o == nil || !ok {
+		return 0, false
+	}
+	c, err := o.read(name)
+	return c.QuotaBytes, err == nil && c.repository() == target
+}
+
 // save publishes the record once; a name is never reused for other values.
 func (o *computerSetupOwner) save(c ComputerSetup) error {
 	failed := errors.New("computer setup not saved")

@@ -394,7 +394,7 @@ func (b *browserUI) workspaceRoute(w http.ResponseWriter, r *http.Request, c sta
 					if len(buckets) > 0 {
 						detail.Description = "Sicherungsziel im RustFS-Pool der Appliance."
 						detail.Facts = append(detail.Facts, targetBucketFacts(*v, buckets, observed, at)...)
-						if detail.Quota = b.quotaForm(*v, t.ID, buckets, observed); detail.Quota != nil {
+						if detail.Quota = b.quotaForm(*v, t.ID, buckets, observed, at); detail.Quota != nil {
 							detail.Quota.Free = b.poolFree(r.Context(), *v, time.Now())
 						}
 					}

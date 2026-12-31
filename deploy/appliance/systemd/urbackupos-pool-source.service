@@ -2,6 +2,8 @@
 Description=UrBackupOS pool source helper (bucket, quota, policy and user of one source)
 RequiresMountsFor=/srv/ubos
 After=rustfs.service
+# The new limit appears at once, not with the next round.
+OnSuccess=urbackupos-usage.service
 
 [Service]
 Type=oneshot
