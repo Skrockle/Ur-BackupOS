@@ -45,4 +45,8 @@ Sicherheitsbewertung:
 5. Datenerhalt und Wiederherstellung: Es wird nur gelesen. Sicherungen hängen nicht von der Messung ab.
 6. Alternativen: `rustfs-usage.py` ins Image, verworfen wegen der Sprachregel und der dort abgeschalteten TLS-Prüfung.
 
-Nachweis: `TestSourceBucketsOfTheRealEngine` mit der gepinnten RustFS-Datei (`UBOS_RUSTFS_ENGINE`, nur auf Wunsch): neuer Bucket sofort mit Limit, Sperre und Versionierung lesbar. `TestLimitOfANewTarget`, `TestUsageIsWrittenAndAFailureKeepsTheLastRound`. Offen: die Units auf einem Gerät in qemu.
+Nachweis: `TestSourceBucketsOfTheRealEngine` mit der gepinnten RustFS-Datei (`UBOS_RUSTFS_ENGINE`, nur auf Wunsch): neuer Bucket sofort mit Limit, Sperre und Versionierung lesbar. `TestLimitOfANewTarget`, `TestUsageIsWrittenAndAFailureKeepsTheLastRound`. Auf einem Gerät in qemu nach dem Update von 0.9.2 (Stand 396c8fc mit Testschlüssel, 31. Dezember):
+
+- Nach einer Limitänderung stehen Limit und Belegung nach wenigen Sekunden auf der Zielseite.
+- Nach dem Anbinden eines weiteren Rechners ist das Limit sofort gemessen. Größe und Objektzahl bleiben „Unbekannt“ bis zur nächsten Messung nach dem ersten Backup, höchstens eine halbe Stunde.
+- Nach einem Neustart steht dort „Nicht gemessen“, bis die Messung läuft. Im Versuch waren es rund 80 Sekunden, danach stimmten die Werte beider Ziele.
