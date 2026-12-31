@@ -103,6 +103,9 @@ func TestAgentPackageDownload(t *testing.T) {
 		t.Fatal("download without programs", code)
 	}
 	writeAgentPrograms(t, filepath.Join(root, "programs"))
+	if err := os.WriteFile(filepath.Join(root, "ca.pem"), []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	code, body := catalogBrowserCall(t, f, admin, "GET", agentPackagePath, nil)
 	if code != 200 {
 		t.Fatal("download", code)

@@ -13,25 +13,68 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// browserComputersView is the page that sets up a computer: the computers
-// known so far and one form for the next.
+// browserComputersView is the one page that connects a computer: those on the
+// way with their next step, the connected ones, and one form for the next.
 type browserComputersView struct {
-	Rows   []browserComputerRow
-	Fields []browserField
-	Known  []string // registered computers without an agent
-	NoPool bool
+	Commands []browserCommand
+	Pairs    []browserPairing
+	Rows     []browserComputerRow
+	Fields   []browserField
+	Known    []string // registered computers without an agent
+	NoPool   bool
+	// CanPair is false without an own web listener or without the programs.
+	CanPair, Import bool
+	RequestError    string
 	// The package with the programs for a computer, empty without one.
 	Package, PackageSum, PackageSize string
-	Connect, Outdated                bool // a computer waits for its setup file or has an older agent
+	Outdated                         bool // a computer has an older agent
 }
 
-const agentPackagePath = "/admin/agents/setup/program"
+// Pace is the live refresh in seconds: short while something happens here.
+func (v browserComputersView) Pace() string {
+	for _, p := range v.Pairs {
+		if p.Busy {
+			return "3"
+		}
+	}
+	if len(v.Rows) > 0 {
+		return "10"
+	}
+	return ""
+}
+
+// Said is what a screen reader hears when it changes.
+func (v browserComputersView) Said() string {
+	var out []string
+	for _, p := range v.Pairs {
+		out = append(out, p.Name+": "+p.Text)
+	}
+	return strings.Join(out, ", ")
+}
+
+type browserCommand struct{ Name, Until, Text string }
+
+// browserPairing is a computer that is not connected yet, or just now.
+type browserPairing struct {
+	Name, Path, State, Text, Reason, Fingerprint, Address string
+	Steps                                                 []browserPairStep
+	Again, Resume, Rescue, File, Done                     bool // the one next button
+	Used, Busy                                            bool
+}
+
+type browserPairStep struct{ State, Text string }
+
+const (
+	connectPath      = "/admin/agents/setup"
+	invitePath       = "/admin/agents/connect"
+	agentPackagePath = connectPath + "/program"
+)
 
 // The commands name the files of the package; they are run by the user who
 // owns the files to back up.
 const (
 	agentUnpack  = "sudo tar -xf " + agentPackageName + " -C /usr/libexec/urbackupos --strip-components=1\n"
-	agentPrepare = "sudo mkdir -p /usr/libexec/urbackupos\n" + agentUnpack + "sudo install -d -m 0700 -o \"$USER\" /var/lib/urbackupos-agent\n/usr/libexec/urbackupos/urbackupos-agent prepare"
+	agentPrepare = "sudo mkdir -p /usr/libexec/urbackupos\n" + agentUnpack + "sudo install -d -m 0700 -o \"$USER\" /var/lib/urbackupos-agent\n/usr/libexec/urbackupos/urbackupos-agent prepare > \"$HOSTNAME-anfrage.txt\""
 	agentConnect = "/usr/libexec/urbackupos/urbackupos-agent install *-setup.json\nsudo cp /usr/libexec/urbackupos/urbackupos-agent@.service /etc/systemd/system/\nsudo systemctl enable --now \"urbackupos-agent@$USER\""
 	agentUpdate  = agentUnpack + "sudo systemctl restart \"urbackupos-agent@$USER\""
 )
@@ -46,13 +89,12 @@ type browserComputerRow struct {
 	Limit                                        string // target whose reached limit can be raised
 }
 
-func computerFields() []browserField {
+func computerFields(zone string) []browserField {
 	return []browserField{
 		{Name: "name", Label: "Name des Rechners", Hint: "Kleinbuchstaben, Ziffern und Bindestrich, zum Beispiel buero-pc."},
-		{Name: "request", Label: "Anfrage des Rechners", Multiline: true, Hint: "Ausgabe von „urbackupos-agent prepare“ auf dem Rechner."},
 		{Name: "path", Label: "Zu sicherndes Verzeichnis", Value: "/home"},
 		{Name: "time", Label: "Uhrzeit", Value: "02:00", Hint: "24-Stunden-Format HH:MM."},
-		{Name: "zone", Label: "Zeitzone", Value: "Europe/Berlin"},
+		{Name: "zone", Label: "Zeitzone", Value: zone},
 		{Name: "retention", Label: "Löschschutz in Tagen", Value: "14"},
 		{Name: "quota", Label: "Speicherlimit"},
 		{Name: "unit", Label: "Einheit", Value: "GB", Options: []browserOption{{"GB", "GB"}, {"TB", "TB"}}},
@@ -61,7 +103,7 @@ func computerFields() []browserField {
 
 var computerFieldErrors = map[string]string{
 	"name":      "Kleinbuchstaben, Ziffern und Bindestrich verwenden.",
-	"request":   "Die Anfrage ist unvollständig oder beschädigt. Den ganzen Block einfügen.",
+	"request":   "Das ist keine vollständige Anfragedatei.",
 	"path":      "Einen vollständigen Pfad unterhalb von / eingeben.",
 	"retention": "Eine Zahl von 1 bis 365 eingeben.",
 	"quota":     "Ein Limit zwischen 1 GB und 1 PB eingeben.",
@@ -69,42 +111,79 @@ var computerFieldErrors = map[string]string{
 	"zone":      "Eine gültige IANA-Zeitzone eingeben.",
 }
 
-func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
-	if !b.agentConnectable(v) || b.computers == nil {
-		fail(http.StatusForbidden, "Rechner einrichten benötigt Administratorrechte und einen Speicherpool dieser Appliance.")
+// connectPage is the only way to connect a computer. The invitation for a
+// foreign certificate is the collapsed part for experts on the same page.
+func (b *browserUI) connectPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
+	if !b.agentConnectable(v) {
+		fail(http.StatusForbidden, "Rechner anbinden benötigt Administratorrechte im Normalbetrieb.")
 		return
 	}
+	action, setup := strings.CutPrefix(r.URL.Path, connectPath)
 	if r.URL.Path == agentPackagePath {
 		if r.Method != http.MethodGet || r.URL.RawQuery != "" {
 			w.Header().Set("Allow", "GET")
 			fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
 			return
 		}
+		if b.agentPackage == nil {
+			fail(http.StatusNotFound, "Diese Appliance enthält das Programm für Rechner nicht.")
+			return
+		}
 		b.agentPackageDownload(w, fail)
 		return
 	}
-	action := strings.TrimPrefix(r.URL.Path, "/admin/agents/setup")
-	if action != "" && r.Method != http.MethodPost {
+	if setup && !contains([]string{"", "/again", "/resume", "/rescue", "/file"}, action) {
+		fail(http.StatusNotFound, "Objekt nicht gefunden oder nicht für Ihren Bereich freigegeben.")
+		return
+	}
+	if action != "" && setup && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		fail(http.StatusMethodNotAllowed, "Diese Methode ist nicht verfügbar.")
 		return
 	}
-	view := &browserComputersView{Fields: computerFields(), NoPool: b.noPool()}
-	v.Title = "Rechner einrichten"
+	if !setup && r.Method == http.MethodGet {
+		http.Redirect(w, r, connectPath, http.StatusSeeOther)
+		return
+	}
+	if setup && r.Method == http.MethodPost && b.computers == nil {
+		fail(http.StatusForbidden, "Rechner anbinden benötigt einen Speicherpool dieser Appliance.")
+		return
+	}
+	v.Title = "Rechner anbinden"
 	v.Section = "agents"
-	v.Agents = &browserAgentsView{Computers: view}
+	v.Agents = &browserAgentsView{}
 	status := http.StatusOK
-	if r.Method == http.MethodPost {
+	var view *browserComputersView
+	if b.computers != nil {
+		view = &browserComputersView{Fields: computerFields(b.zone().String()), NoPool: b.noPool()}
+		if sum, size, err := b.agentPackage.facts(); err == nil {
+			view.Package, view.PackageSum, view.PackageSize = agentPackagePath, sum, v.FileSize(uint64(size))
+		}
+		view.CanPair = b.pairs != nil && view.Package != ""
+		view.Import = !view.CanPair
+		v.Agents.Computers = view
+	}
+	if setup && r.Method == http.MethodPost {
 		var data []byte
 		var err error
 		id := r.PostForm.Get("id")
 		switch action {
 		case "":
 			status, v.Error = b.beginComputer(r, c, view)
+		case "/again":
+			if b.pairs == nil {
+				err = errComputerUnknown
+			} else {
+				err = b.pairs.again(r.Context(), c, id)
+			}
 		case "/resume":
-			err = b.computers.resume(c, id)
+			if err = b.computers.resume(c, id); err == nil && b.pairs != nil {
+				b.pairs.renew(c, id)
+			}
 		case "/rescue":
-			data, err = b.computers.rescue(r.Context(), c, id)
+			if data, err = b.computers.rescue(r.Context(), c, id); err == nil && b.pairs != nil {
+				b.pairs.renew(c, id)
+			}
 			id += "-rescue.age"
 		case "/file":
 			data, err = b.computers.setupFile(r.Context(), c, id, time.Now())
@@ -121,25 +200,66 @@ func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state
 			return
 		}
 		if v.Error == "" {
-			http.Redirect(w, r, "/admin/agents/setup", http.StatusSeeOther)
+			http.Redirect(w, r, connectPath, http.StatusSeeOther)
 			return
 		}
 	}
-	all, err := b.computers.status()
-	snapshot, snapshotErr := b.store.Snapshot(r.Context())
-	schedules, scheduleErr := b.store.Schedules(r.Context())
-	identities, identityErr := b.store.ListIdentities(r.Context(), c)
-	pools, poolErr := b.store.JobPools(r.Context())
-	if errors.Join(err, snapshotErr, scheduleErr, identityErr, poolErr) != nil {
+	snapshot, err := b.store.Snapshot(r.Context())
+	if err != nil {
 		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
 		return
 	}
+	if !setup {
+		status, v.Error = b.expertInvite(r, v, snapshot)
+	}
+	if err = errors.Join(b.expertAgents(r, c, v, snapshot), b.fillComputers(r, c, v, snapshot)); err != nil {
+		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return
+	}
+	b.render(w, status, v)
+}
+
+// fillComputers lists the computers: on the way above, connected below.
+func (b *browserUI) fillComputers(r *http.Request, c state.VaultCaller, v browserView, snapshot state.Snapshot) error {
+	view := v.Agents.Computers
+	if view == nil {
+		return nil
+	}
+	all, err := b.computers.status()
+	schedules, scheduleErr := b.store.Schedules(r.Context())
+	identities, identityErr := b.store.ListIdentities(r.Context(), c)
+	pools, poolErr := b.store.JobPools(r.Context())
+	if err = errors.Join(err, scheduleErr, identityErr, poolErr); err != nil {
+		return err
+	}
 	facts := b.planRunFacts(r.Context(), c, snapshot.Jobs, schedules, pools)
+	planned := map[string]pairing{}
+	if b.pairs != nil {
+		records, commands := b.pairs.list(c.Fingerprint)
+		for _, p := range records {
+			planned[p.Setup.Name] = p
+			if !slices.ContainsFunc(all, func(s ComputerStatus) bool { return s.Setup.Name == p.Setup.Name }) {
+				view.Pairs = append(view.Pairs, plannedPairing(v, p, commands[p.Setup.Name] != "", time.Now()))
+				if text := commands[p.Setup.Name]; text != "" {
+					view.Commands = append(view.Commands, browserCommand{p.Setup.Name, v.Date(p.until()), text})
+				}
+			}
+		}
+	}
 	for _, s := range all {
 		row := computerRow(v, s, facts)
-		view.Rows = append(view.Rows, row)
-		view.Connect, view.Outdated = view.Connect || row.Setup, view.Outdated || row.Outdated
+		p, paired := planned[s.Setup.Name]
+		connected := facts.Agents[s.Setup.source()]
+		if !connected || paired {
+			view.Pairs = append(view.Pairs, startedPairing(v, s, row, p, paired, connected))
+		}
+		if connected {
+			view.Rows = append(view.Rows, row)
+			view.Outdated = view.Outdated || row.Outdated
+		}
 	}
+	slices.SortFunc(view.Pairs, func(a, b browserPairing) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(view.Commands, func(a, b browserCommand) int { return strings.Compare(a.Name, b.Name) })
 	for _, s := range snapshot.Sources {
 		taken := s.Kind != "linux" || slices.ContainsFunc(all, func(c ComputerStatus) bool { return c.Setup.Name == s.ID })
 		for _, m := range identities {
@@ -149,10 +269,56 @@ func (b *browserUI) computerPage(w http.ResponseWriter, r *http.Request, c state
 			view.Known = append(view.Known, s.ID)
 		}
 	}
-	if sum, size, err := b.agentPackage.facts(); err == nil {
-		view.Package, view.PackageSum, view.PackageSize = agentPackagePath, sum, v.FileSize(uint64(size))
+	return nil
+}
+
+func pairSteps(first string, now int, state string) []browserPairStep {
+	steps := []browserPairStep{{Text: first}, {Text: "Speicher anlegen"}, {Text: "Rettungsbündel herunterladen"}, {Text: "Verbinden"}}
+	for i := range steps {
+		if i < now {
+			steps[i].State = "done"
+		} else if i == now {
+			steps[i].State = state
+		}
 	}
-	b.render(w, status, v)
+	return steps
+}
+
+const pairCommandStep = "Befehl auf dem Rechner ausführen"
+
+// plannedPairing waits for its computer; nothing was created for it yet.
+func plannedPairing(v browserView, p pairing, visible bool, now time.Time) browserPairing {
+	out := browserPairing{Name: p.Setup.Name, Path: p.Setup.SourcePath, State: "queued", Text: v.Text("Wartet auf den Rechner"), Steps: pairSteps(pairCommandStep, 0, "now"), Again: !visible, Busy: true}
+	if !now.Before(p.until()) {
+		out.State, out.Text, out.Steps, out.Again, out.Busy = "failed", v.Text("Befehl abgelaufen"), pairSteps(pairCommandStep, 0, "failed"), true, false
+	}
+	return out
+}
+
+func startedPairing(v browserView, s ComputerStatus, row browserComputerRow, p pairing, paired, connected bool) browserPairing {
+	first := "Anfrage übernehmen"
+	if paired {
+		first = pairCommandStep
+	}
+	out := browserPairing{Name: row.Name, Path: row.Path, State: row.State, Text: row.Text, Reason: row.Reason, Fingerprint: row.Fingerprint, Address: p.Address, Used: p.Refused, Resume: row.Resume, Busy: true}
+	switch {
+	case connected:
+		out.State, out.Text, out.Done, out.Busy = "succeeded", v.Text("Verbunden"), true, false
+		out.Steps = pairSteps(first, 4, "")
+	case row.Resume || s.Failed:
+		out.Steps, out.Busy = pairSteps(first, 1, "failed"), false
+	case s.Running:
+		out.Steps = pairSteps(first, 1, "now")
+	case !s.Rescued:
+		out.Steps, out.Rescue = pairSteps(first, 2, "now"), true
+	default:
+		out.State, out.Text = "running", v.Text("Rechner verbindet sich")
+		out.Steps, out.File = pairSteps(first, 3, "now"), !paired
+		if out.File {
+			out.State, out.Text = "queued", v.Text("Einrichtungsdatei auf den Rechner kopieren")
+		}
+	}
+	return out
 }
 
 func (b *browserUI) beginComputer(r *http.Request, c state.VaultCaller, view *browserComputersView) (int, string) {
@@ -165,7 +331,7 @@ func (b *browserUI) beginComputer(r *http.Request, c state.VaultCaller, view *br
 	if view.NoPool {
 		return http.StatusConflict, "Zuerst einen Speicherpool anlegen."
 	}
-	setup := ComputerSetup{Format: 1, Name: values["name"], Platform: "linux", Request: values["request"], SourcePath: values["path"], Zone: values["zone"], Hour: -1}
+	setup := ComputerSetup{Format: 1, Name: values["name"], Platform: "linux", Request: strings.TrimSpace(r.PostForm.Get("request")), SourcePath: values["path"], Zone: values["zone"], Hour: -1}
 	setup.RetentionDays, _ = strconv.Atoi(values["retention"])
 	setup.QuotaBytes, _ = parseQuota(values["quota"], values["unit"])
 	if h, m, ok := strings.Cut(values["time"], ":"); ok && len(h) == 2 && len(m) == 2 {
@@ -175,18 +341,31 @@ func (b *browserUI) beginComputer(r *http.Request, c state.VaultCaller, view *br
 			setup.Hour, setup.Minute = int(hour), int(minute)
 		}
 	}
+	view.Import = view.Import || setup.Request != "" || r.PostForm.Get("way") == "file"
 	mark := func(name, message string) {
+		if name == "request" {
+			view.RequestError = message
+		}
 		for i := range view.Fields {
 			if view.Fields[i].Name == name {
 				view.Fields[i].Error = message
 			}
 		}
 	}
-	if field := setup.invalidField(); field != "" {
+	field := setup.invalidChoice()
+	if view.Import {
+		field = setup.invalidField()
+	}
+	if field != "" {
 		mark(field, computerFieldErrors[field])
 		return http.StatusUnprocessableEntity, "Eingaben prüfen. Die Konfiguration wurde nicht gespeichert."
 	}
-	err := b.computers.begin(r.Context(), c, setup)
+	var err error
+	if view.Import {
+		err = b.computers.begin(r.Context(), c, setup)
+	} else {
+		err = b.pairs.create(r.Context(), c, setup)
+	}
 	if errors.Is(err, errComputerExists) {
 		mark("name", "Dieser Name ist schon vergeben.")
 	}
@@ -211,6 +390,8 @@ func computerError(err error) (int, string) {
 		return http.StatusConflict, "Dieser Rechner ist bereits angebunden."
 	case errors.Is(err, errAgentEndpoint):
 		return http.StatusServiceUnavailable, "Rechner würden das Zertifikat dieses Servers ablehnen. Zuerst Adresse und Zertifikat der Appliance prüfen."
+	case errors.Is(err, errPairPackage):
+		return http.StatusNotFound, "Diese Appliance enthält das Programm für Rechner nicht."
 	case errors.Is(err, errComputerUnknown):
 		return http.StatusNotFound, "Objekt nicht gefunden oder nicht für Ihren Bereich freigegeben."
 	}

@@ -39,7 +39,7 @@ func (v browserView) Nav() []browserNavArea {
 			{"sources", true, v.Text("Rechner"), "/admin/sources"},
 			{"plans", true, v.Text("Backuppläne"), "/admin/plans"},
 			{"pools", v.CanManage, v.Text("Jobpools"), "/admin/pools"},
-			{"agents", v.CanConnect, v.Text("Agent anbinden"), "/admin/agents/connect"}}},
+			{"agents", v.CanConnect, v.Text("Rechner anbinden"), connectPath}}},
 		{"storage", v.Text("Speicher"), storage, []page{
 			{"storage", v.CanStorage, v.Text("Speicher"), "/admin/storage"},
 			{"storage-pool", v.CanStorage, v.Text("Pool"), "/admin/storage/pool"},

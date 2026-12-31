@@ -80,6 +80,14 @@ func (b *browserUI) openActivities(ctx context.Context, v browserView, now time.
 	if v.CanManage && !b.recovery {
 		b.systemActivities(v, now, run, wait)
 	}
+	if v.CanConnect && b.computers != nil {
+		if s, ok := b.computers.running(); ok {
+			run(browserActivity{Title: v.Text("Rechner anbinden"), Object: s.Setup.Name, Href: connectPath, Step: computerRow(v, s, planRunFacts{}).Text}, s.Began)
+		}
+		for name, step := range b.pairs.waiting() {
+			wait(browserActivity{Title: v.Text("Rechner anbinden"), Object: name, Href: connectPath, Step: v.Text(step)}, time.Time{})
+		}
+	}
 	jobs, err := b.store.OpenJobs(ctx)
 	if err != nil {
 		return nil, nil, err

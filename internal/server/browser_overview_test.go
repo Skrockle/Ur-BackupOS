@@ -145,7 +145,7 @@ func TestOverviewNamesOnlyWhatIsMissingOrStandsStill(t *testing.T) {
 		t.Fatalf("notice without a gap: %+v", got)
 	}
 	v.Summary.PlanCount, v.Summary.AgentCount = 0, 0
-	if got := missing(); len(got) != 2 || got[0].Label != "Agenten" || got[0].Detail != "noch keine" || got[0].Href != "/admin/agents/connect" || got[1].Href != "/admin/plans" {
+	if got := missing(); len(got) != 2 || got[0].Label != "Agenten" || got[0].Detail != "noch keine" || got[0].Href != connectPath || got[1].Href != "/admin/plans" {
 		t.Fatalf("missing setup: %+v", got)
 	}
 	b.plans = &agentPlanOwner{phase: PlansActive, services: &planServices{records: []planRecord{{}}, blocked: []BlockedPlan{{ID: "p", Reason: PlanDamaged}}}}

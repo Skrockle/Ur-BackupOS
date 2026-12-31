@@ -474,7 +474,7 @@ func (b *browserUI) setupSteps(ctx context.Context, v browserView) []browserSetu
 	add("Quellen", count(v.Summary.SourceCount, v.Text("registriert")), "/admin/sources", v.Summary.SourceCount > 0)
 	add("Sicherungsziele", count(v.Summary.TargetCount, v.Text("registriert")), "/admin/targets", v.Summary.TargetCount > 0)
 	if v.Summary.AgentsKnown {
-		add("Agenten", count(v.Summary.AgentCount, v.Text("verbunden")), "/admin/agents/connect", v.Summary.AgentCount > 0)
+		add("Agenten", count(v.Summary.AgentCount, v.Text("verbunden")), connectPath, v.Summary.AgentCount > 0)
 	}
 	add("Backuppläne", count(v.Summary.PlanCount, v.Text("angelegt")), "/admin/plans", v.Summary.PlanCount > 0)
 	return steps
@@ -515,7 +515,7 @@ func (b *browserUI) openPoints(v browserView) []browserOpenPoint {
 	}
 	for _, row := range plans.Rows {
 		if row.State == "failed" {
-			open = append(open, browserOpenPoint{"failed", v.Text("Backupplan") + " " + row.ID + ": " + v.Text("angehalten"), row.Text, "/admin/agents/connect"})
+			open = append(open, browserOpenPoint{"failed", v.Text("Backupplan") + " " + row.ID + ": " + v.Text("angehalten"), row.Text, connectPath})
 		}
 	}
 	return open

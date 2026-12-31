@@ -110,7 +110,7 @@ func (b *browserUI) restoreMissing(v browserView, data machineData) []browserSet
 	}
 	setup := ""
 	if v.CanConnect {
-		setup = "/admin/agents/connect"
+		setup = connectPath
 	}
 	if b.recovery {
 		add("Betriebsart", false, "", "Recoverybetrieb · ausschließlich lesend", "")

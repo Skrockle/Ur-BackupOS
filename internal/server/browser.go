@@ -39,6 +39,7 @@ type browserUI struct {
 	plans                  *agentPlanOwner
 	agentPackage           *agentPackage // programs for a computer
 	computers              *computerSetupOwner
+	pairs                  *pairOwner      // nil without an own web listener
 	localPlans             map[string]bool // plans of a server profile, without agent
 	remotePlans            map[string]bool // plans of the separate agent profile
 	poolCA                 string
@@ -184,7 +185,7 @@ func browserForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool
 		return false
 	}
 	limit := int64(4096)
-	if r.URL.Path == "/admin/agents/connect" || r.URL.Path == "/admin/agents/setup" || r.URL.Path == configReleasePath || strings.HasPrefix(r.URL.Path, "/admin/users/") {
+	if r.URL.Path == invitePath || r.URL.Path == connectPath || r.URL.Path == configReleasePath || strings.HasPrefix(r.URL.Path, "/admin/users/") {
 		limit = 20 << 10
 	}
 	if contains([]string{"/admin/restores/new", "/admin/restores/preview", "/admin/restores/create", "/admin/restores/catalog/load", "/admin/restores/catalog/browse"}, r.URL.Path) {
@@ -446,7 +447,11 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		if !known {
 			fields = browserAllowedFields(r.URL.Path)
 		}
-		if !browserForm(w, r, fields...) {
+		read := browserForm
+		if r.URL.Path == connectPath && strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+			read = browserFileForm
+		}
+		if !read(w, r, fields...) {
 			fail(400, "Ungültiges Verwaltungsformular.")
 			return
 		}
@@ -546,12 +551,8 @@ func (b *browserUI) serveMode(w http.ResponseWriter, r *http.Request, c state.Va
 		b.runNowPage(w, r, v, fail)
 		return
 	}
-	if contains([]string{"/admin/agents/setup", "/admin/agents/setup/resume", "/admin/agents/setup/rescue", "/admin/agents/setup/file", agentPackagePath}, r.URL.Path) {
-		b.computerPage(w, r, c, v, fail)
-		return
-	}
-	if r.URL.Path == "/admin/agents/connect" {
-		b.agentConnectPage(w, r, c, v, fail)
+	if r.URL.Path == connectPath || r.URL.Path == invitePath || strings.HasPrefix(r.URL.Path, connectPath+"/") {
+		b.connectPage(w, r, c, v, fail)
 		return
 	}
 	if r.URL.Path == "/admin/system" {

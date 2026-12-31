@@ -23,7 +23,7 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 	admin := browserView{Language: "de", Section: "storage", Pool: &browserPoolView{}, CanManage: true, CanStorage: true, CanConnect: true, CanAudit: true, CanRestore: true}
 	want := strings.Join([]string{
 		"overview=/admin/overview /admin/overview /admin/activity /admin/jobs",
-		"machines=/admin/sources /admin/sources /admin/plans /admin/pools /admin/agents/connect",
+		"machines=/admin/sources /admin/sources /admin/plans /admin/pools /admin/agents/setup",
 		"storage=/admin/storagetrue /admin/storage /admin/storage/poolpage /admin/targets",
 		"restore=/admin/restores/new",
 		"system=/admin/system /admin/system /admin/system/network /admin/setup/firewall /admin/system/host /admin/system/services /admin/system/power /admin/system/certificates /admin/system/updates /admin/system/config /admin/system/notify /admin/system/journal /admin/system/diagnostics /admin/energy /admin/identities /admin/vault /admin/audit",

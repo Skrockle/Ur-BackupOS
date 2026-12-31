@@ -5,6 +5,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -192,6 +193,34 @@ func (u fileUpload) store(part *multipart.Part, form *multipart.Reader, room int
 		return errUploadStore
 	}
 	return tick()
+}
+
+// browserFileForm reads a small form with one text file into the same place as
+// browserForm. The caller checks session and form protection as for any form.
+func browserFileForm(w http.ResponseWriter, r *http.Request, allowed ...string) bool {
+	if len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("X-CSRF-Token")) != 0 || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+	form, err := r.MultipartReader()
+	if err != nil {
+		return false
+	}
+	r.PostForm = url.Values{}
+	for {
+		part, err := form.NextPart()
+		if err == io.EOF {
+			return true
+		}
+		if err != nil || !contains(allowed, part.FormName()) || r.PostForm.Has(part.FormName()) {
+			return false
+		}
+		data, err := io.ReadAll(part)
+		if err != nil {
+			return false
+		}
+		r.PostForm.Set(part.FormName(), string(data))
+	}
 }
 
 var partEnding = regexp.MustCompile(`\.ubos\.([0-9]{2})$`)

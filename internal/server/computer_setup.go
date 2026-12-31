@@ -70,11 +70,20 @@ const (
 
 // invalidField names the first field that cannot be used, "" if none.
 func (c ComputerSetup) invalidField() string {
-	if !identifiers.Valid(c.Name) || !identifiers.Valid(restoreDestinationID(c.policy())) {
-		return "name"
+	if field := c.invalidChoice(); field != "" {
+		return field
 	}
 	if _, err := agentsetup.DecodeRequest(c.Request); err != nil {
 		return "request"
+	}
+	return ""
+}
+
+// invalidChoice checks everything but the request, which a computer that is
+// paired by a command sends later.
+func (c ComputerSetup) invalidChoice() string {
+	if !identifiers.Valid(c.Name) || !identifiers.Valid(restoreDestinationID(c.policy())) {
+		return "name"
 	}
 	if !strings.HasPrefix(c.SourcePath, "/") || filepath.ToSlash(filepath.Clean(c.SourcePath)) != c.SourcePath || c.SourcePath == "/" || len(c.SourcePath) > 4096 || strings.ContainsFunc(c.SourcePath, func(r rune) bool { return r < 32 || r == 127 }) {
 		return "path"
@@ -116,6 +125,7 @@ type ComputerStatus struct {
 	Running, Failed bool
 	Rescued         bool // the rescue bundle was downloaded
 	Reason          string
+	Began           time.Time // of a running step chain
 }
 
 var (
@@ -170,7 +180,7 @@ func newComputerSetupOwner(cfg Config, store *state.Store, plans *agentPlanOwner
 		}
 		return native.CreateObjectRepository(ctx, store, c.engine(), runtime, c.VaultIdentity, b)
 	}
-	plans.busy = func() bool { o.mu.Lock(); defer o.mu.Unlock(); return o.active != "" }
+	plans.busy = o.busy
 	return o
 }
 
@@ -245,6 +255,42 @@ func (o *computerSetupOwner) begin(ctx context.Context, caller state.VaultCaller
 	if c.invalidField() != "" {
 		return errors.New("computer setup rejected")
 	}
+	if err := o.free(ctx, caller, c); err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.active != "" {
+		return errComputerBusy
+	}
+	// Not status: it takes the lock itself.
+	if known, err := o.saved(); err != nil {
+		return err
+	} else if len(known) >= maxAgentPlans {
+		return errComputerLimit
+	}
+	if err := o.save(c); err != nil {
+		return err
+	}
+	o.startLocked(caller, c)
+	return nil
+}
+
+// running is the one setup at work now.
+func (o *computerSetupOwner) running() (ComputerStatus, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.last[o.active], o.active != ""
+}
+
+func (o *computerSetupOwner) busy() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.active != ""
+}
+
+// free reports whether nothing else uses the names of this setup.
+func (o *computerSetupOwner) free(ctx context.Context, caller state.VaultCaller, c ComputerSetup) error {
 	snapshot, err := o.store.Snapshot(ctx)
 	if err != nil {
 		return errors.New("stored plans unavailable")
@@ -274,21 +320,6 @@ func (o *computerSetupOwner) begin(ctx context.Context, caller state.VaultCaller
 			return errComputerExists
 		}
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.active != "" {
-		return errComputerBusy
-	}
-	// Not status: it takes the lock itself.
-	if known, err := o.saved(); err != nil {
-		return err
-	} else if len(known) >= maxAgentPlans {
-		return errComputerLimit
-	}
-	if err := o.save(c); err != nil {
-		return err
-	}
-	o.startLocked(caller, c)
 	return nil
 }
 
@@ -318,7 +349,7 @@ func (o *computerSetupOwner) startLocked(caller state.VaultCaller, c ComputerSet
 		return
 	}
 	o.active = c.Name
-	o.last[c.Name] = ComputerStatus{Setup: c, Step: ComputerRegister, Running: true}
+	o.last[c.Name] = ComputerStatus{Setup: c, Step: ComputerRegister, Running: true, Began: time.Now()}
 	o.work.Add(1)
 	go func() {
 		defer o.work.Done()

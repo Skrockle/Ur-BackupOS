@@ -92,6 +92,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) > 0 && args[0] == "install" {
 		return runInstall(ctx, args[1:], out)
 	}
+	if len(args) > 0 && args[0] == "pair" {
+		return runPair(ctx, args[1:], out)
+	}
 	flags := flag.NewFlagSet("agent", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	path := flags.String("config", "", "owner-only agent configuration")

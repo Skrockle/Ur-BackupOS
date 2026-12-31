@@ -97,9 +97,12 @@ main>*+*,main>[data-live]>*+*{margin-top:var(--space-section)}
 main>.page-tools+*,main>.page-meta+*,main>[data-live]>.page-tools+*,main>[data-live]>.page-meta+*{margin-top:var(--space-lg)}
 .panel{min-width:0}
 .panel>h2,.panel>.h-info{margin-bottom:14px}
-details.panel>summary,.panel details>summary{display:flex;align-items:center;min-height:44px;width:fit-content;cursor:pointer;font-weight:600}
-details.panel>summary::before,.panel>details:not(.form-facts)>summary::before{content:"";width:8px;height:8px;margin:0 12px 0 3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
-details.panel[open]>summary::before,.panel>details[open]:not(.form-facts)>summary::before{transform:rotate(45deg)}
+details.panel>summary,.expert>summary,.panel details>summary{display:flex;align-items:center;min-height:44px;width:fit-content;cursor:pointer;font-weight:600}
+details.panel>summary::before,.expert>summary::before,.form-more>summary::before,.panel>details:not(.form-facts)>summary::before{content:"";width:8px;height:8px;margin:0 12px 0 3px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+details.panel[open]>summary::before,.expert[open]>summary::before,.form-more[open]>summary::before,.panel>details[open]:not(.form-facts)>summary::before{transform:rotate(45deg)}
+.expert,.form-more{margin-top:var(--space-lg)}
+.expert>summary{margin-bottom:var(--space-md)}
+.expert>.panel+[data-live]>.panel{margin-top:var(--space-section)}
 .panel>*+h2,.panel>*+section{margin-top:var(--space-section)}
 .section-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;min-height:44px;margin-bottom:12px}
 .h-info{display:flex;align-items:center}

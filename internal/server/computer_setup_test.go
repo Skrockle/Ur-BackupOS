@@ -299,11 +299,10 @@ func TestComputerInvitationBindsTheKeyOfTheRequest(t *testing.T) {
 	}
 }
 
-// The rescue bundle comes first and opens only with the recovery key; the
-// setup file carries exactly the stored plan and connects this computer.
-func TestComputerFilesInTheirOrder(t *testing.T) {
-	f := newComputerFixture(t)
-	ctx, admin := context.Background(), state.LocalVaultCaller()
+// serverCertificate gives the appliance an address and a certificate that
+// computers accept.
+func (f *computerFixture) serverCertificate(t *testing.T) []byte {
+	t.Helper()
 	base := filepath.Dir(f.cfg.StateDir)
 	if err := pki.InitializeServerCA(filepath.Join(base, "server-ca"), time.Now()); err != nil {
 		t.Fatal(err)
@@ -317,6 +316,16 @@ func TestComputerFilesInTheirOrder(t *testing.T) {
 	if err := errors.Join(os.WriteFile(f.cfg.CertificateFile, cert, 0o600), os.WriteFile(f.cfg.KeyFile, key, 0o600)); err != nil {
 		t.Fatal(err)
 	}
+	return cert
+}
+
+// The rescue bundle comes first and opens only with the recovery key; the
+// setup file carries exactly the stored plan and connects this computer.
+func TestComputerFilesInTheirOrder(t *testing.T) {
+	f := newComputerFixture(t)
+	ctx, admin := context.Background(), state.LocalVaultCaller()
+	base := filepath.Dir(f.cfg.StateDir)
+	cert := f.serverCertificate(t)
 	o := f.owner()
 	if err := o.begin(ctx, admin, f.setup); err != nil {
 		t.Fatal(err)

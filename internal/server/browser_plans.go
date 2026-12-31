@@ -133,11 +133,8 @@ func (b *browserUI) planRunHref(v browserView, r PlanRun) string {
 			return "/admin/storage"
 		}
 	case GapNotSetUp, GapAgent, GapBlocked:
-		if v.CanConnect && b.computers != nil && r.Gap != GapAgent {
-			return "/admin/agents/setup"
-		}
 		if v.CanConnect {
-			return "/admin/agents/connect"
+			return connectPath
 		}
 	}
 	return ""

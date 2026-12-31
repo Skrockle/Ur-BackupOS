@@ -88,7 +88,7 @@ func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
 		v.Set("csrf", c.csrf)
 		return catalogBrowserCall(t, f, c, "POST", "/admin/agents/connect", v)
 	}
-	if code, body := catalogBrowserCall(t, f, admin, "GET", "/admin/agents/connect", nil); code != 200 || !strings.Contains(body, "Invite agent") {
+	if code, body := catalogBrowserCall(t, f, admin, "GET", connectPath, nil); code != 200 || !strings.Contains(body, "Invite an external certificate") || !strings.Contains(body, `<details class="more expert" open>`) {
 		t.Fatal("page", code)
 	}
 	fresh := issue(t, &f.ca, 90, x509.ExtKeyUsageClientAuth, false)
@@ -111,7 +111,7 @@ func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "agent-hidden") || !strings.Contains(body, "/api/v1/identities/enroll") {
 		t.Fatal("invite", code)
 	}
-	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/agents/connect", nil); !strings.Contains(body, "Connected agents") || !strings.Contains(body, "agent-hidden") {
+	if _, body := catalogBrowserCall(t, f, admin, "GET", connectPath, nil); !strings.Contains(body, "Connected agents") || !strings.Contains(body, "agent-hidden") {
 		t.Fatal("agent list")
 	}
 	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/sources", nil); !strings.Contains(body, "Invitation pending") || !strings.Contains(body, "Connected") {
@@ -130,7 +130,7 @@ func TestAgentConnectPageInvitesOnlyVerifiedCertificates(t *testing.T) {
 	}
 	// Other roles may not use the page.
 	op := catalogBrowserLogin(t, f, "operator")
-	if code, _ := catalogBrowserCall(t, f, op, "GET", "/admin/agents/connect", nil); code != 403 {
+	if code, _ := catalogBrowserCall(t, f, op, "GET", connectPath, nil); code != 403 {
 		t.Fatal("operator", code)
 	}
 }

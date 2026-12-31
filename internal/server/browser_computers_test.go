@@ -99,7 +99,7 @@ func TestComputerPageStartsAndContinuesASetup(t *testing.T) {
 	if code, _ := call("POST", "/admin/agents/setup/resume", url.Values{"id": {"unknown"}}); code != 404 {
 		t.Fatal("unknown setup", code)
 	}
-	for _, action := range []string{"resume", "rescue", "file"} {
+	for _, action := range []string{"again", "resume", "rescue", "file"} {
 		if code, _ := call("GET", "/admin/agents/setup/"+action, nil); code != 405 {
 			t.Fatal("action by GET", action, code)
 		}
@@ -120,14 +120,22 @@ func TestComputerPageStartsAndContinuesASetup(t *testing.T) {
 
 func TestComputerPageNeedsPlansAndAdministrator(t *testing.T) {
 	f := liveBrowserFixture(t)
-	for _, name := range []string{"admin", "operator"} {
-		s := catalogBrowserLogin(t, f, name)
-		if code, _ := catalogBrowserCall(t, f, s, "GET", "/admin/agents/setup", nil); code != 403 {
-			t.Fatal(name, code)
-		}
+	if code, _ := catalogBrowserCall(t, f, catalogBrowserLogin(t, f, "operator"), "GET", connectPath, nil); code != 403 {
+		t.Fatal("operator", code)
 	}
 	admin := catalogBrowserLogin(t, f, "admin")
-	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/agents/connect", nil); strings.Contains(body, "/admin/agents/setup") || strings.Contains(body, "<td>active</td>") || !strings.Contains(body, "Active") {
+	for _, path := range []string{connectPath, connectPath + "/again", connectPath + "/file"} {
+		if code, _ := catalogBrowserCall(t, f, admin, "POST", path, url.Values{"csrf": {admin.csrf}}); code != 403 {
+			t.Fatal("setup without a pool of this appliance", path, code)
+		}
+	}
+	if code, _ := catalogBrowserCall(t, f, admin, "GET", agentPackagePath, nil); code != 404 {
+		t.Fatal("programs without a package", code)
+	}
+	if code, _ := catalogBrowserCall(t, f, admin, "GET", invitePath, nil); code != 303 {
+		t.Fatal("second page to connect a computer", code)
+	}
+	if _, body := catalogBrowserCall(t, f, admin, "GET", connectPath, nil); strings.Contains(body, `name="path"`) || strings.Contains(body, "<td>active</td>") || !strings.Contains(body, "Active") {
 		t.Fatal("agent list")
 	}
 	if _, body := catalogBrowserCall(t, f, admin, "GET", "/admin/identities", nil); strings.Contains(body, "<td>active</td>") {

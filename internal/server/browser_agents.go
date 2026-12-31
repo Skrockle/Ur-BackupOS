@@ -11,8 +11,8 @@ import (
 	"ur-backupos/internal/state"
 )
 
-// browserAgentsView is the form (and, after success, the one-time token) of
-// the agent connection page.
+// browserAgentsView is the page that connects computers; its own fields are the
+// part for experts with the form and, after success, the one-time token.
 type browserAgentsView struct {
 	Sources, Targets  []string
 	Source, Target    string
@@ -23,8 +23,8 @@ type browserAgentsView struct {
 	policies          []state.Policy
 	Agents            []browserAgent
 	Plans             *browserPlansView
-	Computers         *browserComputersView // the page that sets one up
-	CanSetup          bool
+	Computers         *browserComputersView // nil without a pool of this appliance
+	Open              bool                  // the part for experts
 }
 
 type browserAgent struct{ ID, Source, Target, State string }
@@ -36,52 +36,50 @@ func (b *browserUI) agentConnectable(v browserView) bool {
 	return v.CanManage && b.managed && !b.recovery && b.roots != nil
 }
 
-// agentConnectPage turns a registered source, a registered target and the
-// public certificate of the agent into a pending agent identity and shows the
+// expertInvite turns a registered source, a registered target and the public
+// certificate of the agent into a pending agent identity and shows the
 // single-use token once. Private keys never reach the console; the certificate
 // is verified against the client CA exactly as the local command does.
-func (b *browserUI) agentConnectPage(w http.ResponseWriter, r *http.Request, c state.VaultCaller, v browserView, fail func(int, string)) {
-	if !b.agentConnectable(v) {
-		fail(http.StatusForbidden, "Agenten anbinden benötigt Administratorrechte im Normalbetrieb.")
-		return
+func (b *browserUI) expertInvite(r *http.Request, v browserView, snapshot state.Snapshot) (int, string) {
+	view := v.Agents
+	view.Open = true
+	view.fill(snapshot)
+	view.Source, view.Target = r.PostForm.Get("source"), r.PostForm.Get("target")
+	view.Certificate = strings.TrimSpace(r.PostForm.Get("certificate"))
+	status, problem := b.inviteAgent(r, v, view)
+	if problem == "" {
+		view.Certificate = ""
 	}
-	snapshot, err := b.store.Snapshot(r.Context())
-	if err != nil {
-		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
-		return
-	}
-	view := &browserAgentsView{}
+	return status, problem
+}
+
+func (view *browserAgentsView) fill(snapshot state.Snapshot) {
+	view.Sources, view.Targets, view.policies = nil, nil, snapshot.Policies
 	for _, s := range snapshot.Sources {
 		view.Sources = append(view.Sources, s.ID)
 	}
-	view.policies = snapshot.Policies
 	for _, t := range snapshot.Targets {
 		view.Targets = append(view.Targets, t.ID)
 	}
-	v.Title = "Agent anbinden"
-	v.Section = "agents"
-	v.Agents = view
-	status := http.StatusOK
-	if r.Method == http.MethodPost {
-		view.Source, view.Target = r.PostForm.Get("source"), r.PostForm.Get("target")
-		view.Certificate = strings.TrimSpace(r.PostForm.Get("certificate"))
-		status, v.Error = b.inviteAgent(r, v, view)
-		if v.Error == "" {
-			view.Certificate = ""
+}
+
+func (b *browserUI) expertAgents(r *http.Request, c state.VaultCaller, v browserView, snapshot state.Snapshot) error {
+	view := v.Agents
+	view.fill(snapshot)
+	view.Open = view.Open || view.Computers == nil
+	ids, err := b.store.ListIdentities(r.Context(), c)
+	if err != nil {
+		return err
+	}
+	for _, m := range ids {
+		if m.Role == access.Agent {
+			view.Agents = append(view.Agents, browserAgent{ID: m.ID, Source: strings.Join(m.SourceIDs, ", "), Target: strings.Join(m.RepositoryIDs, ", "), State: v.Status(m.State)})
 		}
 	}
-	if ids, err := b.store.ListIdentities(r.Context(), c); err == nil {
-		for _, m := range ids {
-			if m.Role == access.Agent {
-				view.Agents = append(view.Agents, browserAgent{ID: m.ID, Source: strings.Join(m.SourceIDs, ", "), Target: strings.Join(m.RepositoryIDs, ", "), State: v.Status(m.State)})
-			}
-		}
-	}
-	view.CanSetup = b.computers != nil
 	if b.plans != nil {
 		view.Plans = plansView(v, b.plans.status())
 	}
-	b.render(w, status, v)
+	return nil
 }
 
 func (b *browserUI) inviteAgent(r *http.Request, v browserView, view *browserAgentsView) (int, string) {

@@ -77,10 +77,10 @@ func browserAllowedFields(path string) []string {
 		return []string{"csrf", "mode", "address", "gateway", "dns"}
 	case "/admin/system/network/confirm", "/admin/system/network/revert":
 		return []string{"csrf", "digest"}
-	case "/admin/agents/connect":
+	case invitePath:
 		return []string{"csrf", "source", "target", "certificate"}
-	case "/admin/agents/setup":
-		return []string{"csrf", "name", "request", "path", "retention", "quota", "unit", "time", "zone"}
+	case connectPath:
+		return []string{"csrf", "name", "request", "way", "path", "retention", "quota", "unit", "time", "zone"}
 	case "/admin/setup/firewall/confirm":
 		return []string{"csrf"}
 	case "/admin/targets/quota":

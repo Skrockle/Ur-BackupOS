@@ -386,7 +386,8 @@ func (b *browserUI) machineList(w http.ResponseWriter, r *http.Request, c state.
 	from, to := v.paginate(len(items), func(page int) string { return link("page", strconv.Itoa(page)) })
 	view.Rows = items[from:to]
 	v.Title, v.Machines = "Rechner", view
-	if v.CanManage && !b.recovery {
+	// With a pool of this appliance there is one way; see the part for experts.
+	if v.CanManage && !b.recovery && !(v.CanConnect && b.computers != nil) {
 		v.CreatePath, v.CreateLabel = "/admin/sources/new", configurationTitle("sources")
 	}
 	b.render(w, 200, *v)

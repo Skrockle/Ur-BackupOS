@@ -927,6 +927,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			browser.poolCA = cfg.AgentPlans.Setup.CACertPath
 			browser.computers = newComputerSetupOwner(cfg, persistent, plans, issuer, roots)
 			browser.agentPackage = &agentPackage{directory: cfg.AgentPlans.ProgramDirectory}
+			if cfg.WebListen != "" {
+				browser.pairs = newPairOwner(browser.computers, browser.agentPackage, cfg.WebListen)
+				browser.pairs.trial = updates.trial
+			}
 		}
 		if plans != nil {
 			browser.targetBuckets = map[string][]string{}
@@ -940,15 +944,25 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 		// The console has its own small budget: password checks (argon2id)
 		// must never take the agents' and API's request slots.
 		webInflight := make(chan struct{}, 4)
+		pairInflight := make(chan struct{}, 4) // computers never take the console's
 		webHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+			slots := webInflight
+			pair := strings.HasPrefix(r.URL.Path, "/pair/") && browser.pairs != nil
+			if pair {
+				slots = pairInflight
+			}
 			select {
-			case webInflight <- struct{}{}:
-				defer func() { <-webInflight }()
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
 			default:
 				http.Error(w, "server busy", http.StatusServiceUnavailable)
+				return
+			}
+			if pair {
+				browser.pairs.serve(w, r)
 				return
 			}
 			if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/admin/") {
@@ -962,8 +976,10 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 			browser.serveMode(w, r, testCaller, testGate)
 		})
 		fallback := cert
-		webTLS := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			if acmeManager != nil {
+		webTLS := &tls.Config{MinVersion: tls.VersionTLS13, GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			// A call by address sends no name. A public certificate never fits
+			// it, and a computer that is being connected trusts the server CA.
+			if acmeManager != nil && hello.ServerName != "" {
 				if current := acmeManager.Current(); current != nil {
 					return current, nil
 				}

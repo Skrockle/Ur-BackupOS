@@ -82,6 +82,22 @@ const searches = root => root.querySelectorAll('.search').forEach(form => {
 });
 searches(document);
 
+// Without script the text can still be selected and copied by hand.
+const copies = root => root.querySelectorAll('[data-copy]').forEach(button => {
+  button.hidden = false;
+  button.addEventListener('click', async () => {
+    const field = document.getElementById(button.dataset.copy);
+    try { await navigator.clipboard.writeText(field.value); }
+    catch { field.select(); if (!document.execCommand('copy')) return; button.focus(); }
+    const label = button.textContent;
+    if (label === button.dataset.copied) return;
+    button.textContent = button.dataset.copied;
+    document.querySelector('[data-live-say]')?.replaceChildren(button.dataset.copied);
+    setTimeout(() => { button.textContent = label; }, 4000);
+  });
+});
+copies(document);
+
 document.querySelectorAll('[data-preferences]').forEach(controls => { controls.hidden = false; });
 // One shared unsaved-input guard for every configuration form. Domain writes
 // still occur only through the server-owned form/session/CSRF transaction.
@@ -251,6 +267,7 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
     const focus = old.contains(document.activeElement) ? name(document.activeElement) : '';
     old.replaceWith(document.adoptNode(next));
     searches(next);
+    copies(next);
     nights(next);
     next.querySelectorAll('details').forEach((details, index) => { if (index in open) details.open = open[index]; });
     next.querySelectorAll('.table-wrap').forEach((wrap, index) => { wrap.scrollLeft = scrolled[index] || 0; });
