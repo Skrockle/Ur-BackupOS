@@ -70,6 +70,12 @@ var allowed = map[string]string{
 	"systemctl":  "/usr/bin/systemctl",
 }
 
+// awaitEngine is the last step on the appliance; measured were up to 14
+// seconds after the start.
+var awaitEngine = func(ctx context.Context) error {
+	return storageprov.AwaitEngine(ctx, "https://127.0.0.1:9120", "/srv/ubos/rustfs-ca.pem", 2*time.Minute, time.Second)
+}
+
 type runner struct{}
 
 func (runner) Run(ctx context.Context, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -184,11 +190,15 @@ func run(args []string, r storageprov.Runner, stderr io.Writer) int {
 		now.Step, now.Disk, now.Disks = step, done, total
 		_ = writeStatus(statusPath, now)
 	}
+	var ready func(context.Context) error
+	if poolFile != "" { // the appliance, where the engine is known
+		ready = awaitEngine
+	}
 	var res storageprov.ResetResult
 	if create {
-		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut, Progress: progress})
+		res, err = storageprov.Create(context.Background(), r, storageprov.CreateRequest{Targets: req.Targets, Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut, Progress: progress, Ready: ready})
 	} else {
-		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut, Progress: progress})
+		res, err = storageprov.Reset(context.Background(), r, storageprov.ResetRequest{Digest: req.Digest, Service: args[3], MountRoot: args[4], KeyDir: args[5], Crypttab: "/etc/crypttab", Fstab: "/etc/fstab", PoolFile: poolFile, Recipient: recipient, BundleOut: bundleOut, Progress: progress, Ready: ready})
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)

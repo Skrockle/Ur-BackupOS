@@ -2,6 +2,7 @@ package storageprov
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -168,5 +169,33 @@ func TestProgressNamesEveryStepInOrderAndTheOneThatFailed(t *testing.T) {
 	req.Digest, req.Progress = strings.Repeat("a", 64), record(&got)
 	if _, err := Create(context.Background(), f, req); err == nil || strings.Join(got, ",") != "check" {
 		t.Fatal(err, got)
+	}
+}
+
+// The pool is not called ready before its storage answers.
+func TestPoolWaitsForTheAnswerOfTheStorage(t *testing.T) {
+	silent := errors.New("no answer")
+	for _, answer := range []error{nil, silent} {
+		var got []string
+		tell := func(step string, _, _ int) { got = append(got, step) }
+		ready := func(context.Context) error {
+			if got[len(got)-1] != StepReady {
+				t.Fatal("asked during another step", got)
+			}
+			return answer
+		}
+		f := newBlankFake("/mnt/pool")
+		req := createRequest(t, f)
+		req.Progress, req.Ready = tell, ready
+		if _, err := Create(context.Background(), f, req); err != answer || got[len(got)-1] != StepReady {
+			t.Fatal(err, got)
+		}
+		got = nil
+		f = newPoolFake("/mnt/pool")
+		reset := resetRequest(t, f)
+		reset.Progress, reset.Ready = tell, ready
+		if _, err := Reset(context.Background(), f, reset); err != answer || got[len(got)-1] != StepReady {
+			t.Fatal(err, got)
+		}
 	}
 }
