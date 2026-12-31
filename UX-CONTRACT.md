@@ -123,7 +123,7 @@ Die optionale Form-FactsLabel-Disclosure zeigt Punkt-/Katalogdetails auf ausdrü
 
 ## Update workflow contract
 
-Quelle: [Seite „Updates“](docs/architecture/2026-12-27-update-page.md). Nur Administratoren. Datei hochladen → Prüfung → Vorbereiten → Jetzt starten mit neuem Code der App. Jeder Schritt ist nur möglich, wenn der letzte Stand des Helfers ihn erlaubt; sonst 409. Ohne Datei oder bei zu großer Datei bleibt das Formular stehen, die Meldung steht am Feld und das Feld bekommt den Fokus. Nach dem Hochladen folgt ein 303, damit Neuladen nichts erneut schickt. Aktualisieren geschieht von Hand. Während der Probe einer neuen Version steht auf jeder Seite ein Hinweis, Änderungen werden mit 409 abgelehnt. Ein Rückfall oder eine Ablehnung nennt den Grund in einem Satz.
+Quelle: [Seite „Updates“](docs/architecture/2026-12-27-update-page.md). Nur Administratoren. Datei hochladen → Prüfung → Vorbereiten → Jetzt starten mit neuem Code der App. Jeder Schritt ist nur möglich, wenn der letzte Stand des Helfers ihn erlaubt; sonst 409. Ohne Datei oder bei zu großer Datei bleibt das Formular stehen, die Meldung steht am Feld und das Feld bekommt den Fokus. Nach dem Hochladen folgt ein 303, damit Neuladen nichts erneut schickt. Die Seite hält sich selbst aktuell; ohne JavaScript bleibt „Aktualisieren“. Während der Probe einer neuen Version steht auf jeder Seite ein Hinweis, Änderungen werden mit 409 abgelehnt. Ein Rückfall oder eine Ablehnung nennt den Grund in einem Satz.
 
 ## Configuration backup contract
 

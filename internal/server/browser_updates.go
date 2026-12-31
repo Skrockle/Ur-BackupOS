@@ -49,7 +49,9 @@ type browserUpdateView struct {
 	Success                       bool
 	MaxBytes                      int64
 	Steps                         []browserUpdateStep
-	Code                          bool // the second factor is asked again
+	Since, Lasted                 string // of the step that is going on
+	Restart                       bool   // the console goes away for a while
+	Code                          bool   // the second factor is asked again
 	Search                        *searchView
 }
 
@@ -247,16 +249,12 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 		} else if status, v.Error = b.confirmProof(r, c, v, time.Now()); v.Error == "" {
 			status, v.Error = b.power.start(r.Context(), c, v.Principal.ID, powerUpdate)
 		}
-	case page + "/search", page + "/download", page + "/source":
+	case page + "/search", page + "/download", page + "/stop", page + "/source":
 		if b.search == nil {
 			fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
 			return
 		}
-		if status, v.Error = b.searchStep(r.Context(), c, v.Principal.ID, step, r.PostForm.Get); v.Error == "" {
-			// The page shows what is going on now, also after a reload.
-			http.Redirect(w, r, page, http.StatusSeeOther)
-			return
-		}
+		status, v.Error = b.searchStep(r.Context(), c, v.Principal.ID, step, r.PostForm.Get)
 	case page + "/cancel":
 		if status, v.Error = b.power.cancel(r.Context(), c); v.Error == "" {
 			v.Notice = "Abgebrochen. Neue Aufträge starten wieder."
@@ -265,11 +263,17 @@ func (b *browserUI) updatesPage(w http.ResponseWriter, r *http.Request, c state.
 		fail(http.StatusNotFound, "Diese Seite gibt es nicht.")
 		return
 	}
+	if r.Method == http.MethodPost && v.Error == "" && v.Notice == "" {
+		// The page shows what is going on now, also after a reload.
+		http.Redirect(w, r, page, http.StatusSeeOther)
+		return
+	}
 	b.updateView(r.Context(), w, status, v, fail)
 }
 
 func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, status int, v browserView, fail func(int, string)) {
 	h, view := b.updates, v.Update
+	v.LiveView = "/admin/system/updates"
 	power := &browserPowerView{}
 	if b.powerState(ctx, v, power) != nil {
 		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
@@ -293,11 +297,50 @@ func (b *browserUI) updateView(ctx context.Context, w http.ResponseWriter, statu
 	if st.State == sysupdate.Failed {
 		view.Reason = updateReason(st.Reason)
 	}
+	if st.State == sysupdate.Working || st.State == sysupdate.Trying {
+		view.Since, view.Lasted = v.Date(st.At), shortDuration(max(0, now.Sub(st.At)))
+	}
+	view.Restart = power.Waiting == powerUpdate && power.Sent || st.Action == sysupdate.ActionStart && view.Since != ""
 	view.Success = st.State == sysupdate.Done
 	view.MaxBytes = h.file().room()
 	view.Search = b.searchView(v, st)
 	view.Steps = updateSteps(st, power)
 	b.render(w, status, v)
+}
+
+// Say is what a screen reader hears when the state changes; it leaves out
+// everything that moves all the time.
+func (u *browserUpdateView) Say(v browserView) string {
+	for _, s := range u.Steps {
+		if s.State == "now" {
+			return v.Text(s.Text)
+		}
+	}
+	if s := u.Search; s != nil {
+		switch {
+		case s.Running == "search":
+			return v.Text("Die Suche läuft.")
+		case s.Running == "download":
+			return v.Text("Wird heruntergeladen")
+		case s.Reason != "":
+			return v.Text(s.Reason)
+		}
+	}
+	switch {
+	case u.Reason != "":
+		return v.Text(u.Reason)
+	case u.Phase == sysupdate.Checked:
+		return v.Text("Paket geprüft, Signatur gültig")
+	case u.Phase == sysupdate.Prepared:
+		return v.Text("Neue Version vorbereitet")
+	case u.Phase == sysupdate.Done:
+		return v.Text("Update erfolgreich")
+	case u.Search != nil && u.Search.Found != "":
+		return v.Text("Gefundene Version") + " " + u.Search.Found
+	case u.Search != nil && u.Search.Current:
+		return v.Text("Keine neuere Version")
+	}
+	return ""
 }
 
 // updateSteps shows how far the update is; "" is still to come.
