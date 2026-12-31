@@ -116,7 +116,19 @@ Ohne Anmeldung zeigt das Gerät seine Version nicht, und das bleibt so. `/api/v1
 - Go-Tests: Name gegen Nummer, Reihenfolge, beide Rückwege; fremder Schlüssel; gültig unterschriebener Dev-Stand auf stabilem Gerät, geprüft und vorbereitet; gefälschte Kopie des Kanals; Wahl während eines Wechsels; Verlassen nach dem Vorbereiten; älteres Schema; stabile Version nie auf Dev-Stand; Suche je Kanal; Selbstlauf mit laufendem Auftrag, Rückfall und zweitem Versuch; Veröffentlichen, Ergänzen, Aufräumen; Trennung der Workflows.
 - 31. Dezember 2026: Paket 0.9.2 mit Nummer 20000 und Testschlüssel vom unveränderten Werkzeug aus `v0.9.1` geprüft und angenommen; ein Dev-Stand wurde dort abgelehnt.
 - 31. Dezember 2026, nach dem Umbau auf einen Schlüssel: Ein stabiles Paket und ein Dev-Stand, beide mit demselben Testschlüssel unterschrieben, gegen den unveränderten Quellstand von `v0.9.1` und `v0.9.2`. Werkzeug und root-Helfer nahmen dort das stabile Paket an und lehnten den Dev-Stand beim Prüfen und Vorbereiten ab („beschädigt oder unvollständig“). Tests der betroffenen Pakete, `go vet` und Browserprobe bestanden.
-- Der volle Testlauf und die qemu-Probe darunter stammen aus der Zeit **vor** dem Umbau, noch mit zwei Schlüsseln.
+- 31. Dezember 2026, Sammelstand für 0.9.3 (`396c8fc`, enthält den Umbau): voller Testlauf bestanden. qemu mit **einem** Testschlüssel, Gerät ohne Pool und Aufträge, gebaut mit `build-image.sh`:
+
+| Schritt | Ergebnis |
+| --- | --- |
+| 0.9.2, Dev-Stand veröffentlicht und hochgeladen | Suche bietet nur 0.9.3 an; hochgeladen: „Die Datei ist kein vollständiges Updatepaket.“ |
+| 0.9.2 → 0.9.3 | kleines Paket, erfolgreich |
+| 0.9.3 im Kanal stable, Dev-Stand mit gültiger Signatur | Suche: „Keine neuere Version“; kleines und vollständiges Paket hochgeladen: „Diese Version gehört nicht zum gewählten Kanal.“ |
+| 0.9.3 → 0.9.4-dev.1, Dev-Kanal gewählt | kleines Paket, 2:09 Minuten vom Fund bis zur Bestätigung |
+| 0.9.4-dev.1 → 0.9.4-dev.2, von selbst | kleines Paket, 5:03 Minuten ab Veröffentlichung, davon 2:46 bis zur nächsten Suche |
+| 0.9.4-dev.2 → 0.9.3, Kanal stable gewählt | vollständiges Paket, 2:10 Minuten von der Wahl bis zur Bestätigung |
+
+- Kranker Stand, Schemasperre und nächste stabile Version wurden mit einem Schlüssel nicht wiederholt; der Umbau hat ihre Logik nicht geändert. Der frühere Testlauf und die qemu-Probe darunter stammen aus der Zeit **vor** dem Umbau, noch mit zwei Schlüsseln.
+- Dabei aufgefallen, nur Anzeige: Das Audit nennt einen Dev-Stand `0.9.4.dev.1` statt `0.9.4-dev.1`.
 - 31. Dezember 2026: Bedienung auf der Seite „Updates“ mit Go-Tests (auch mit falschem Code) und Browserprobe `tools/browser-update-check.cjs` mit nachgebildetem Helfer: Kanalwechsel ohne Neuladen, axe, 1440/360 Pixel, hell/dunkel, vier Paletten.
 - 31. Dezember 2026, voller Testlauf auf der Build-VM, Commit `3c48bf3`: alle Teile von `make ci-local` bestanden, 12 Minuten. `internal/server` und `internal/state` liefen mit Race-Prüfung in je zwei Teilen, weil sie am Stück das Zeitlimit überschreiten.
 - 31. Dezember 2026, qemu mit Wegwerfschlüsseln, lokaler Quelle und eigenen Laborständen (ein Gerät ohne Pool und Aufträge, SELinux erzwingend). Gebaut mit `build-image.sh`, nicht im Container des Workflows. Bei den ersten vier Schritten liefen nebenher Imagebauten:
@@ -133,5 +145,5 @@ Ohne Anmeldung zeigt das Gerät seine Version nicht, und das bleibt so. `/api/v1
 | 0.9.4-dev.4 → 0.9.4 im Kanal stable | vollständiges Paket, obwohl ein kleines für 0.9.3 dalag; 2:50 Minuten von der Suche bis zur Bestätigung |
 
 - Bei der Probe aufgefallen und danach behoben, mit Go-Test: Nach dem Verlassen des Dev-Kanals bot die Seite einen vorbereiteten oder zurückgenommenen Dev-Stand noch an, obwohl der Helfer ihn ablehnt.
-- **Offen:** Wiederholung von stable → dev → stable in qemu mit einem Schlüssel, voller Testlauf auf dem umgebauten Stand, Lauf auf dem Gitea-Runner samt Zeiten und Containerbau, Dev-Stand mit laufendem Pool und Aufträgen in qemu (bisher nur Go-Tests).
+- **Offen:** Lauf auf dem Gitea-Runner samt Zeiten und Containerbau, Dev-Stand mit laufendem Pool und Aufträgen in qemu (bisher nur Go-Tests).
 - **Migration:** 0.9.1 und 0.9.2 kennen keine Kanäle. 0.9.2 ist ohne sie erschienen, die Kanäle kommen mit 0.9.3. Ein Gerät braucht also zuerst die stabile Version 0.9.3; der erste Dev-Stand ist `0.9.4-dev.1` (Nummer 30001). Nach der Veröffentlichung von 0.9.3 wird `release.json` auf 0.9.4 mit 40000 gesetzt.
