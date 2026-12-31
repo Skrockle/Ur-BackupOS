@@ -61,31 +61,27 @@ jobs:
           echo "building $name from $(git rev-parse HEAD)"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Fetch the pinned build inputs once
+        id: inputs
         env:
           INPUTS: ${{ vars.UBOS_BUILD_INPUTS }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ vars.UBOS_BUILD_INPUTS }}
         # Every build checks the files against the pins in its commit again.
         run: |
           set -euo pipefail
-          case "$INPUTS" in ''|*[!A-Za-z0-9._-]*|.*) echo 'UBOS_BUILD_INPUTS names no release'; exit 1;; esac
-          kept="$HOME/.cache/ubos-appliance-dev/inputs-$INPUTS"
-          if [ ! -d "$kept" ]; then
-            rm -rf --one-file-system "$kept.part"
-            bash scripts/image/fetch-inputs.sh "$SOURCE" "$kept.part"
-            mv -T "$kept.part" "$kept"
-          fi
+          kept=$(bash scripts/image/dev-inputs.sh "$HOME/.cache/ubos-appliance-dev" "$INPUTS" "$SOURCE")
+          echo "kept=$kept" >> "$GITHUB_OUTPUT"
       - name: Build the slot archive in a container without network
         env:
-          INPUTS: ${{ vars.UBOS_BUILD_INPUTS }}
+          KEPT: ${{ steps.inputs.outputs.kept }}
           RUN: ${{ github.run_id }}
         run: |
           set -euo pipefail
           store="$HOME/.cache/ubos-appliance-dev"
           rm -rf "$RUNNER_TEMP/payload"
           python3 -I scripts/appliance_payload.py build --repo "$PWD" --out "$RUNNER_TEMP/payload" \
-            --restic "$store/inputs-$INPUTS/restic" --rustfs "$store/inputs-$INPUTS/rustfs"
+            --restic "$KEPT/restic" --rustfs "$KEPT/rustfs"
           mkdir -p "$store/run-$RUN/slot"
-          bash scripts/image/container-build.sh "$store/inputs-$INPUTS" "$RUNNER_TEMP/payload" \
+          bash scripts/image/container-build.sh "$KEPT" "$RUNNER_TEMP/payload" \
             "$RUNNER_TEMP/sysrelease" "$store/run-$RUN/slot/full" "$RUNNER_TEMP/release.json"
       - name: Leave out what the last version already has
         id: slot

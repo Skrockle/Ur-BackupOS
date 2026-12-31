@@ -66,6 +66,7 @@ Den Dev-Hauptschlüssel (`root-key.age`) behält nur Justus.
 - Eigener Workflow `appliance-dev.yml`, nur von Hand oder über die API für einen Branch. Bauen, unterschreiben und veröffentlichen bleiben getrennte Jobs; nur der zweite sieht den Dev-Schlüssel. Den Freigabeschlüssel nennt er nicht, und `appliance-release.yml` nennt den Dev-Schlüssel nicht.
 - Die Jobs laufen auf demselben Rechner unter demselben Benutzer. Sie übergeben ihre Dateien auf dessen Platte, gebunden durch SHA-256. Der Umweg über Artefakte schützte dort nichts und kostete zweimal Hoch- und Herunterladen.
 - Bauteile und das letzte vollständige Paket bleiben auf dem Runner. Jeder Bau prüft die Bauteile erneut gegen die Angaben im Commit, das Paket gegen seine Signatur.
+- Das Verzeichnis der Bauteile hängt an der Lockdatei. Ein neuer Paketsatz wird neu geholt, der alte vorher gelöscht (`scripts/image/dev-inputs.sh`). Ohne Lockdatei unter dem erwarteten Namen bricht der Lauf ab.
 - Das kleine Paket erscheint zuerst. Das vollständige kommt danach in dieselbe Veröffentlichung, seine Liste zuletzt.
 - Ein Dev-Stand darf auf stable oder dev aufbauen, eine stabile Version nie auf einem Dev-Stand. Das prüfen Werkzeug und signierte Beschreibung.
 - Fünf Dev-Stände bleiben, ältere löscht der Workflow samt Tag. Gelöscht wird nur, was Vorabversion ist und genau so heißt.
