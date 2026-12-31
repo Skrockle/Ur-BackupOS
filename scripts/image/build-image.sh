@@ -43,7 +43,7 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
 fi
 
 # Der Satz muss exakt der Lockdatei entsprechen (Namen, Groesse, SHA-256, nichts dazu).
-lock=$(dirname -- "$0")/../../deploy/appliance/bundle-lock-rocky-10.3.json
+lock=$(dirname -- "$0")/../../deploy/appliance/bundle-lock-rocky.json
 python3 -I - "$lock" "$rpms" <<'CHECK'
 import hashlib, json, os, sys
 want = {"%s-%s.%s.rpm" % (p["name"], p["version"], p["arch"]): p

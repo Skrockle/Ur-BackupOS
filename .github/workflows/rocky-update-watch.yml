@@ -1,0 +1,119 @@
+name: Rocky-Update-Watcher
+
+# Looks for newer Rocky packages once a day. If there are any, it uploads the new
+# packages unchanged to the release "rocky-packages", builds the image, starts it
+# in a VM and proposes the new lock file as a pull request. It never merges and
+# never publishes a version. docs/architecture/2026-12-31-rocky-update-watch.md
+on:
+  schedule:
+    # Away from Full CI (03:17), the runner diagnose (Monday 04:43) and the
+    # engine watcher (05:43); at most 100 minutes, so done before Full CI.
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only look and check the signatures; no upload, build, branch or pull request'
+        default: 'false'
+      again:
+        description: 'Build and test again although this state was already proposed'
+        default: 'false'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: rocky-update-watch
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  watch:
+    name: Detect, build and propose Rocky updates
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    env:
+      API: ${{ github.api_url }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test the watcher itself
+        run: python3 -W ignore -m unittest discover -s scripts -p 'test_rocky_*.py'
+      - name: Compare the lock file with the signed Rocky metadata
+        run: |
+          set -euo pipefail
+          rm -rf --one-file-system "$RUNNER_TEMP/rocky"
+          python3 scripts/rocky_update_watch.py --out "$RUNNER_TEMP/rocky" --download
+          state=$(cat "$RUNNER_TEMP/rocky/state")
+          [ "$state" = current ] || cat "$RUNNER_TEMP/rocky/body.md"
+          echo "STATE=$state" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: ${{ env.STATE == 'update' }}
+        with:
+          go-version-file: .go-version
+          cache: false
+      - name: Check the signature of every package
+        if: ${{ env.STATE == 'update' }}
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/rocky/check" ./cmd/urbackupos-check
+          bash scripts/image/check-signatures.sh "$RUNNER_TEMP/rocky/rpms" "$RUNNER_TEMP/rocky/lock.json" "$RUNNER_TEMP/rocky/key" "$RUNNER_TEMP/rocky/check"
+      - name: Commit the new state unless it was already proposed
+        if: ${{ env.STATE == 'update' && inputs.dry_run != 'true' }}
+        env:
+          TOKEN: ${{ github.token }}
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+          AGAIN: ${{ inputs.again }}
+        run: |
+          set -euo pipefail
+          cp deploy/appliance/bundle-lock-rocky.json "$RUNNER_TEMP/rocky/lock-before.json"
+          again=(); [ "$AGAIN" != true ] || again=(--again)
+          python3 scripts/rocky_update_propose.py prepare --found "$RUNNER_TEMP/rocky" --api "$API" --repo "$REPO" "${again[@]}"
+          echo "NEXT=$(cat "$RUNNER_TEMP/rocky/next")" >> "$GITHUB_ENV"
+      - name: Upload the new packages, unchanged
+        if: ${{ env.NEXT == 'build' }}
+        env:
+          UBOS_PUBLISH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/rocky_packages_publish.py --api "$API" --repo "$REPO" --rpms "$RUNNER_TEMP/rocky/rpms" \
+            --lock "$RUNNER_TEMP/rocky/lock.json" --covered-by "$RUNNER_TEMP/rocky/lock-before.json" \
+            --key-file "$RUNNER_TEMP/rocky/key" --check "$RUNNER_TEMP/rocky/check"
+      - name: Build the image and start it in a VM
+        if: ${{ env.NEXT == 'build' }}
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ vars.UBOS_BUILD_INPUTS }}
+        # A failure still becomes a pull request, as a draft that names the step.
+        run: |
+          set -uo pipefail
+          rm -rf --one-file-system "$RUNNER_TEMP/rocky/rpms" "$RUNNER_TEMP/candidate"
+          bash tools/go-cache-limit.sh 10
+          result=failed
+          if bash tools/require-space.sh 15 "$RUNNER_TEMP" "$(docker info --format '{{.DockerRootDir}}')"; then
+            bash scripts/image/candidate-test.sh "$SOURCE" "$RUNNER_TEMP/candidate" && result=passed
+          else
+            mkdir -p "$RUNNER_TEMP/candidate"
+            echo '**Nicht gebaut:** Auf dem Runner war zu wenig Platz.' > "$RUNNER_TEMP/candidate/summary.md"
+          fi
+          cat "$RUNNER_TEMP/candidate/summary.md"
+          echo "RESULT=$result" >> "$GITHUB_ENV"
+      - name: Propose it
+        if: ${{ env.NEXT == 'build' && env.RESULT != '' }}
+        env:
+          TOKEN: ${{ github.token }}
+          AUTOMATION_TOKEN: ${{ secrets.AUTOMATION_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/rocky_update_propose.py publish --found "$RUNNER_TEMP/rocky" --api "$API" --repo "$REPO" \
+            --summary "$RUNNER_TEMP/candidate/summary.md" --test "$RESULT" --run-url "$RUN_URL"
+      - name: Fail the run when the test failed
+        if: ${{ env.RESULT == 'failed' }}
+        run: exit 1
+      - name: Remove the files of this run
+        if: always()
+        run: rm -rf --one-file-system "$RUNNER_TEMP/rocky" "$RUNNER_TEMP/candidate"

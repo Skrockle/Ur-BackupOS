@@ -1,4 +1,6 @@
 {
-  "key_sha256": "be8c4f070b696e64d8ce40e59a95a57e8b5c776f0015c2fd64e14b896622bdb4",
-  "key_url": "https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-10"
+  "release": "10.3",
+  "baseurl": "https://dl.rockylinux.org/pub/rocky/{release}/BaseOS/x86_64/os",
+  "key_url": "https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-10",
+  "key_sha256": "be8c4f070b696e64d8ce40e59a95a57e8b5c776f0015c2fd64e14b896622bdb4"
 }

@@ -1,6 +1,6 @@
 # AP19: Testimage-Bau und UEFI-Bootnachweis (#72, Kriterium 3, USB-Profil)
 
-5. Dezember 2026. `scripts/image/build-image.sh <rpm-dir> <image.raw>` baut aus dem gesperrten Rocky-10.3-Satz (`deploy/appliance/bundle-lock-rocky-10.3.json`, 188 RPMs) ein GPT-Image: EFI 512 MiB, Slot A und B je 4 GiB (XFS), Dienste (Rest, XFS). Das Skript läuft nur als root auf einem Laborhost, in einem privaten Mount-Namespace, und löscht beim Aufräumen nie über Mountgrenzen.
+5. Dezember 2026. `scripts/image/build-image.sh <rpm-dir> <image.raw>` baut aus dem gesperrten Rocky-10.3-Satz (`deploy/appliance/bundle-lock-rocky.json`, 188 RPMs) ein GPT-Image: EFI 512 MiB, Slot A und B je 4 GiB (XFS), Dienste (Rest, XFS). Das Skript läuft nur als root auf einem Laborhost, in einem privaten Mount-Namespace, und löscht beim Aufräumen nie über Mountgrenzen.
 
 Seit dem 31. Dezember 2026 sind es 171 RPMs, installiert mit `--nodeps` und genauer Prüfung der offenen Anforderungen ([Kleinerer Paketsatz](2026-12-31-image-package-set.md)).
 

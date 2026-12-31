@@ -7,6 +7,7 @@ Bundle-Eintraege als JSON aus. Die RPM-Paketsignatur selbst prueft danach
 `urbackupos-check appliance-bundle-signatures`.
 """
 import argparse
+import functools
 import gzip
 import hashlib
 import json
@@ -66,16 +67,21 @@ def verify_repomd(workdir, key_file, key_sha256, repomd, signature):
         raise FetchError("repomd.xml signature is not valid for the pinned key")
 
 
-def parse_repomd(path):
+def parse_repomd(path, kind="primary"):
     ns = {"r": "http://linux.duke.edu/metadata/repo"}
     for data in ET.parse(path).getroot().findall("r:data", ns):
-        if data.get("type") == "primary":
+        if data.get("type") == kind:
             loc = data.find("r:location", ns).get("href")
             digest = data.find("r:checksum", ns)
             if digest.get("type") != "sha256":
-                raise FetchError("primary checksum type must be sha256")
+                raise FetchError(f"{kind} checksum type must be sha256")
             return loc, digest.text.strip()
-    raise FetchError("repomd.xml has no primary metadata")
+    raise FetchError(f"repomd.xml has no {kind} metadata")
+
+
+def repomd_revision(path):
+    """Bei Rocky die Unterversion, zum Beispiel 10.3; sie ist mit unterschrieben."""
+    return (ET.parse(path).getroot().findtext("{http://linux.duke.edu/metadata/repo}revision") or "").strip()
 
 
 def parse_primary(path, wanted):
@@ -94,12 +100,12 @@ def parse_primary(path, wanted):
             digest = pkg.find("c:checksum", ns)
             if digest.get("type") != "sha256":
                 raise FetchError("package checksum type must be sha256")
-            entry = {"name": name, "version": version, "arch": arch,
+            entry = {"name": name, "version": version, "arch": arch, "epoch": int(ver.get("epoch") or 0),
                      "sha256": digest.text.strip(),
                      "bytes": int(pkg.find("c:size", ns).get("package")),
                      "href": pkg.find("c:location", ns).get("href")}
             old = found.get(name)
-            if old is None or _vkey(version) > _vkey(old["version"]):
+            if old is None or newer(entry, old):
                 found[name] = entry
     missing = set(wanted) - set(found)
     if missing:
@@ -135,7 +141,7 @@ def parse_primary_graph(path):
 
             files = [e.text for e in fmt.findall(COMMON_NS + "file")] if fmt is not None else []
             packages.append({
-                "name": pkg.find(COMMON_NS + "name").text, "arch": arch,
+                "name": pkg.find(COMMON_NS + "name").text, "arch": arch, "epoch": int(ver.get("epoch") or 0),
                 "version": f"{ver.get('ver')}-{ver.get('rel')}",
                 "sha256": digest.text.strip(),
                 "bytes": int(pkg.find(COMMON_NS + "size").get("package")),
@@ -158,7 +164,7 @@ def resolve_closure(packages, roots, omit=()):
     latest = {}
     for pkg in packages:
         old = latest.get(pkg["name"])
-        if old is None or _vkey(pkg["version"]) > _vkey(old["version"]):
+        if old is None or newer(pkg, old):
             latest[pkg["name"]] = pkg
     providers = {}
     for pkg in latest.values():
@@ -240,8 +246,43 @@ def resolve_closure(packages, roots, omit=()):
     return {n: latest[n] for n in sorted(chosen)}
 
 
-def _vkey(version):
-    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", version) if p]
+def _segments_cmp(a, b):
+    """Vergleicht Version oder Release wie rpmvercmp, einschliesslich ~ und ^."""
+    pattern = re.compile(r"~|\^|[0-9]+|[A-Za-z]+")
+    left, right = pattern.findall(a), pattern.findall(b)
+    for x, y in zip(left + [""] * len(right), right + [""] * len(left)):
+        if x == y:
+            if not x:
+                break
+            continue
+        for mark, sign in (("~", -1), ("^", None)):
+            if mark in (x, y):
+                if sign is None:  # ^ ist neuer als das Ende, aber aelter als jeder weitere Teil
+                    sign = 1 if "" in (x, y) else -1
+                return sign if x == mark else -sign
+        if not x or not y:
+            return 1 if x else -1
+        if x.isdigit() != y.isdigit():
+            return 1 if x.isdigit() else -1
+        if x.isdigit():
+            if int(x) != int(y):
+                return 1 if int(x) > int(y) else -1
+            continue
+        return 1 if x > y else -1
+    return 0
+
+
+def version_cmp(a, b):
+    """Vergleicht "<version>-<release>"; positiv, wenn a neuer ist."""
+    (av, _, ar), (bv, _, br) = a.rpartition("-"), b.rpartition("-")
+    return _segments_cmp(av, bv) or _segments_cmp(ar, br)
+
+
+version_key = functools.cmp_to_key(version_cmp)
+
+
+def newer(a, b):
+    return ((a.get("epoch", 0), version_key(a["version"])) > (b.get("epoch", 0), version_key(b["version"])))
 
 
 def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False, omit=()):
@@ -267,34 +308,48 @@ def fetch(baseurl, key_file, key_sha256, names, outdir, closure=False, omit=()):
         raise
 
 
+def signed_metadata(baseurl, key_file, key_sha256, work, kinds=("primary",)):
+    """Holt repomd.xml und die genannten Teile; gibt Unterversion und Pfade zurueck."""
+    repomd = os.path.join(work, "repomd.xml")
+    sig = repomd + ".asc"
+    download(baseurl + "/repodata/repomd.xml", repomd, MAX_META)
+    download(baseurl + "/repodata/repomd.xml.asc", sig, MAX_META)
+    verify_repomd(work, key_file, key_sha256, repomd, sig)
+    paths = {}
+    for kind in kinds:
+        href, digest = parse_repomd(repomd, kind)
+        paths[kind] = os.path.join(work, kind + ".xml.gz")
+        download(baseurl + "/" + href, paths[kind], MAX_META)
+        if sha256_file(paths[kind]) != digest:
+            raise FetchError(f"{kind} metadata digest does not match repomd")
+    return repomd_revision(repomd), paths
+
+
+def lock_entries(entries):
+    return [{k: entries[name][k] for k in ("name", "version", "arch", "sha256", "bytes")} for name in sorted(entries)]
+
+
+def download_packages(baseurl, entries, outdir):
+    for name in sorted(entries):
+        e = entries[name]
+        target = os.path.join(outdir, f"{name}-{e['version']}.{e['arch']}.rpm")
+        tmp = target + ".part"
+        download(baseurl + "/" + e["href"], tmp, MAX_RPM)
+        if os.path.getsize(tmp) != e["bytes"] or sha256_file(tmp) != e["sha256"]:
+            os.remove(tmp)
+            raise FetchError(f"package {name} does not match signed metadata")
+        os.rename(tmp, target)
+
+
 def _fetch(baseurl, key_file, key_sha256, names, outdir, closure=False, omit=()):
     with tempfile.TemporaryDirectory() as work:
-        repomd = os.path.join(work, "repomd.xml")
-        sig = repomd + ".asc"
-        download(baseurl + "/repodata/repomd.xml", repomd, MAX_META)
-        download(baseurl + "/repodata/repomd.xml.asc", sig, MAX_META)
-        verify_repomd(work, key_file, key_sha256, repomd, sig)
-        href, digest = parse_repomd(repomd)
-        primary = os.path.join(work, "primary.xml.gz")
-        download(baseurl + "/" + href, primary, MAX_META)
-        if sha256_file(primary) != digest:
-            raise FetchError("primary metadata digest does not match repomd")
+        _, paths = signed_metadata(baseurl, key_file, key_sha256, work)
         if closure:
-            entries = resolve_closure(parse_primary_graph(primary), set(names), omit)
+            entries = resolve_closure(parse_primary_graph(paths["primary"]), set(names), omit)
         else:
-            entries = parse_primary(primary, set(names))
-        result = []
-        for name in sorted(entries):
-            e = entries[name]
-            target = os.path.join(outdir, f"{name}-{e['version']}.{e['arch']}.rpm")
-            tmp = target + ".part"
-            download(baseurl + "/" + e["href"], tmp, MAX_RPM)
-            if os.path.getsize(tmp) != e["bytes"] or sha256_file(tmp) != e["sha256"]:
-                os.remove(tmp)
-                raise FetchError(f"package {name} does not match signed metadata")
-            os.rename(tmp, target)
-            result.append({k: e[k] for k in ("name", "version", "arch", "sha256", "bytes")})
-        return result
+            entries = parse_primary(paths["primary"], set(names))
+        download_packages(baseurl, entries, outdir)
+        return lock_entries(entries)
 
 
 def main(argv=None):
