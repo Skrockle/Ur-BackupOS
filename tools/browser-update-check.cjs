@@ -78,6 +78,11 @@ async function main() {
     await page.getByLabel('Adresse').fill('https://example.org/halb');
     await expect(page.locator('main .transfer')).toContainText(/[1-9][0-9] %/, { timeout: 20000 });
     await page.screenshot({ path: path.join(output, 'download-1440-light.png'), fullPage: true });
+    const other = await context.newPage();
+    await other.goto(fixture.url + '/admin/activity');
+    await expect(other.locator('main .activities').first()).toContainText(/Update herunterladen 1\.0\.2.*[0-9]+ %/);
+    await other.screenshot({ path: path.join(output, 'activity-download-1440.png'), fullPage: true });
+    await other.close();
     await expect(page.locator('main [aria-current=step]')).toContainText('Paket und Signatur prüfen', { timeout: 30000 });
     await expect(button('Vorbereiten')).toBeVisible({ timeout: 20000 });
     assert(await page.evaluate(() => window.sameDocument), 'the page was reloaded');
@@ -93,7 +98,7 @@ async function main() {
     await context.clearCookies();
     problems.length = 0;
     await context.setOffline(false);
-    await page.waitForURL('**/admin/login', { timeout: 20000 });
+    await page.waitForURL('**/admin/login*', { timeout: 20000 });
     problems.length = 0;
     assert.deepEqual(problems, [], 'browser console');
     console.log('update: channel, search, automatic download, stop, go on, check, prepare, restart, sign in again; eight colour sets');

@@ -121,7 +121,7 @@ func TestFirstStartInTheBrowser(t *testing.T) {
 	setup(first, "Herr Admin", "ein eigenes passwort", "ein eigenes passwort", 422, "Kleinbuchstaben")
 	setup(first, "justus", "zu kurz", "zu kurz", 422, "12 bis 256")
 	setup(first, "justus", "ein eigenes passwort", "ein anderes passwort", 422, `value="justus"`)
-	setup(first, "justus", "ein eigenes passwort", "ein eigenes passwort", 303, "/admin/factor")
+	setup(first, "justus", "ein eigenes passwort", "ein eigenes passwort", 303, "/admin/overview")
 	if body := setup(second, "admin", "ein eigenes passwort", "ein eigenes passwort", 409, "Bereits eingerichtet"); strings.Contains(body, "justus") {
 		t.Fatal("names the administrator")
 	}
@@ -146,7 +146,7 @@ func TestFirstStartInTheBrowser(t *testing.T) {
 	if err = os.Rename(file+"-away", file); err != nil {
 		t.Fatal(err)
 	}
-	expect(first, "POST", setupKeyDone, url.Values{"noted": {"yes"}}, 303, "/admin/factor")
+	expect(first, "POST", setupKeyDone, url.Values{"noted": {"yes"}}, 303, "/admin/overview")
 	for _, name := range []string{file, marker} {
 		if _, err = os.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("still there", name, err)

@@ -338,3 +338,70 @@ func TestPeekIsNoActivity(t *testing.T) {
 		t.Fatal("peek accepts a write")
 	}
 }
+
+func TestAccountSessionsFollowTheirOwnLimit(t *testing.T) {
+	now := time.Now()
+	s, err := NewSessions("https://localhost:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.EnableAccounts()
+	s.SetAccountIdle(30 * time.Minute)
+	open := func(at time.Time) http.Cookie {
+		t.Helper()
+		r, _ := sessionRequest(at, http.MethodPost)
+		r.TLS.PeerCertificates, r.TLS.VerifiedChains = nil, nil
+		cookie, _, err := s.issue(r, "account", at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cookie
+	}
+	check := func(c http.Cookie, at time.Time, activity bool) error {
+		r, _ := sessionRequest(at, http.MethodGet)
+		r.TLS.PeerCertificates, r.TLS.VerifiedChains = nil, nil
+		r.AddCookie(&c)
+		return s.examineLocked(r, "account", at, false, activity)
+	}
+	c := open(now)
+	at := now
+	for range 20 { // far beyond the bound of a certificate session
+		if at = at.Add(29 * time.Minute); check(c, at, true) != nil {
+			t.Fatal("active session ended", at.Sub(now))
+		}
+	}
+	if check(c, at.Add(29*time.Minute), false) != nil || check(c, at.Add(30*time.Minute), true) == nil {
+		t.Fatal("idle bound")
+	}
+	// Off: only the server ends it.
+	c = open(now)
+	s.SetAccountIdle(0)
+	if check(c, now.Add(90*24*time.Hour), true) != nil {
+		t.Fatal("ended without a limit")
+	}
+	s.SetAccountIdle(5 * time.Minute)
+	if check(c, now.Add(90*24*time.Hour+6*time.Minute), true) == nil {
+		t.Fatal("new limit does not reach an open session")
+	}
+	// Forgotten browsers never lock their user out: the one that rested
+	// longest makes room.
+	s.SetAccountIdle(0)
+	var all []http.Cookie
+	for i := range maxSessionsPerCredential + 1 {
+		all = append(all, open(now.Add(time.Duration(i)*time.Second)))
+	}
+	if check(all[0], now.Add(time.Minute), true) == nil || check(all[1], now.Add(time.Minute), true) != nil || check(all[len(all)-1], now.Add(time.Minute), true) != nil {
+		t.Fatal("wrong session made room")
+	}
+	// A certificate keeps its fixed bounds.
+	r, credential := sessionRequest(now, http.MethodPost)
+	cert, _, err := s.issue(r, credential, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ = sessionRequest(now, http.MethodGet)
+	r.AddCookie(&cert)
+	if s.check(r, credential, now.Add(sessionIdle), false) == nil {
+		t.Fatal("certificate session without its idle bound")
+	}
+}

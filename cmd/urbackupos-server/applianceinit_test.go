@@ -103,6 +103,7 @@ func TestApplianceInitProducesWorkingConfiguration(t *testing.T) {
 	cfg.ConfigDir, cfg.ConfigSpoolDir, cfg.ConfigKeyDir = cfg.PoolSpoolDir, cfg.PoolSpoolDir, cfg.PoolSpoolDir
 	cfg.NotifyDir = filepath.Join(dir, "notify")
 	cfg.UpdateSourceDir = filepath.Join(dir, "update-source")
+	cfg.SessionDir = filepath.Join(dir, "session")
 	// The vault has its own key, apart from the key of the intermediate CA.
 	vaultKey, err := secrets.ReadRecipient(filepath.Join(dir, "vault-key/recipient.txt"))
 	if err != nil {

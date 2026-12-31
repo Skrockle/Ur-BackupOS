@@ -127,6 +127,8 @@ func auditSubject(v browserView, e state.VaultEvent) string {
 		return v.Text("Dienst neu starten: Uhrzeit")
 	case "service-cancel":
 		return v.Text("Dienst neu starten: abgebrochen")
+	case "session-limit":
+		return v.Text("Automatisches Abmelden geändert")
 	case "update-source":
 		return v.Text("Update: Quelle und Suche geändert")
 	case "update-download":

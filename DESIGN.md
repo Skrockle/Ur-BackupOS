@@ -126,7 +126,7 @@ Default/hover/focus-visible/active liegen in gemeinsamen CSS-Regeln. Ausgewählt
 
 ### Buttons and actions
 
-Primary in Akzentfarbe; Secondary Grundfläche mit Rand; irreversibler Widerruf rot auf eigener Vorschauseite mit sicherem Abbrechen zuerst. Mindestens 44px Höhe. Keine Icon-only-Aktionen. Identitätswiderruf verlangt exakte ID-Bestätigung. Registrierung von Quelle/Ziel/Plan bestätigt ausschließlich öffentliche Metadaten und Audit atomar; keine Backend- oder Hostaktion. Formulare zeigen Feldfehler mit Hinweisen und erhalten alle Werte.
+Primary in Akzentfarbe; Secondary Grundfläche mit Rand; irreversibler Widerruf rot auf eigener Vorschauseite mit sicherem Abbrechen zuerst. Mindestens 44px Höhe. Keine Icon-only-Aktionen außer in der Kopfleiste unter 1280 px; dort mit Namen für Vorleseprogramme und Tooltip. Identitätswiderruf verlangt exakte ID-Bestätigung. Registrierung von Quelle/Ziel/Plan bestätigt ausschließlich öffentliche Metadaten und Audit atomar; keine Backend- oder Hostaktion. Formulare zeigen Feldfehler mit Hinweisen und erhalten alle Werte.
 
 ### Navigation and data display
 
@@ -134,8 +134,8 @@ Gemeinsames Template für alle Seiten, eindeutiger Dokumenttitel. `browser_nav.g
 
 | Bereich | Seiten |
 | --- | --- |
-| Übersicht | Übersicht |
-| Rechner | Rechner, Backuppläne, Jobpools, Aufträge, Agent anbinden |
+| Übersicht | Übersicht, Vorgänge, Aufträge |
+| Rechner | Rechner, Backuppläne, Jobpools, Agent anbinden |
 | Speicher | Speicher, Pool, Sicherungsziele |
 | Wiederherstellen | Rechner und Stand, Dateien, Ziel, Vorschau |
 | System | Systemleistung, Firewall, Energie, Identitäten, Schlüssel-Metadaten, Sicherheitsnachweise |
@@ -152,6 +152,8 @@ Darunter stehen Handlungsbedarf, dann aktive und geplante Aufträge. Die Einrich
 **Wiederherstellen** (`browser_restores.go`, `restore.html`, `catalog.html`): Der Punkt steht immer in der Navigation, bis 900px kurz „Restore“. Die Kopffläche nennt Rechner und Stand und zeigt dessen Nächte; nur eine Nacht mit wiederherstellbarem Stand ist ein Link. Darunter links die Dateien, rechts das Ziel, auf schmalen Geräten untereinander. Neuester Stand und ein einziges Ziel sind vorbelegt. Fehlt eine Voraussetzung, zeigt die Seite statt des Formulars die Liste dessen, was vorhanden ist und was fehlt.
 
 **Speicher** (`browser_storage.go`, `storage.html`, `pool.html`): Die Kopffläche nennt freie und nutzbare Kapazität, darunter steht jede Platte als Säule mit Zustand und Belegung; fehlende Platten sind schraffiert, umrandet und beschriftet. Eine Säule führt zur Zeile in der Tabelle darunter. „Schutz“ und die Summen für Lesen und Schreiben erscheinen nur, wenn alle nötigen Werte bestätigt oder gemessen sind. Ohne gemeldete Kapazität gilt die nutzbare Größe mal dem freien Anteil der vorhandenen Platten. „Belegung nach Rechner“ nennt nur Rechner mit eigenen Buckets, der Rest steht unter „Übrige“. Über der Tabelle steht der Plattenzustand des Pools als Satz mit Form und Farbe: gefülltes Quadrat für vollständig, leeres Quadrat für eine fehlende Platte, Dreieck für keine Reserve oder gestoppt. Ein unbekannter Zustand ist neutral. Darunter stehen die fehlenden Plätze. Seriennummer, Wachstum und Dauer der Prüfung fehlen, solange die Beobachtung sie nicht liefert. „Zustand der Platten“ (`browser_disks.go`) ist eine eigene Tabelle mit dem, was jede Platte selbst meldet, samt Systemplatte. „Ausfall erwartet“ trägt das rote Dreieck, „Auffällig“ das umrandete Quadrat in Warnfarbe, eine Platte ohne Werte das leere. Nicht gemeldete Werte sind ein Strich. Die Pool-Seite wählt Platten über Felder mit Kontrollkästchen; nicht verwendbare Platten haben keines.
+
+**Vorgänge** (`browser_activity.go`, `activity.html`): Läuft, Wartet, Zuletzt beendet. Die Kopfleiste zeigt die Zahl der laufenden Vorgänge, hell hinterlegt, solange etwas läuft. Prozent und Schritte nur, wenn der Vorgang sie meldet, sonst Beginn und Dauer. Unter 1280 px stehen die Knöpfe der Kopfleiste als Symbole.
 
 **Suche** (`browser_search.go`, `search.html`): Strg+K oder das Feld in der Kopfleiste öffnet einen Dialog mit Rechnern und Seiten, die der Benutzer öffnen darf. Der Server legt die Liste in die Seite, gefiltert wird im Browser; Eingaben werden weder gesendet noch gespeichert. Höchstens zwölf Treffer, Pfeiltasten wählen, Enter öffnet, Escape schließt. Bis 1080px bleibt vom Feld nur das Symbol. Ohne JavaScript fehlt der Knopf, die Navigation bleibt vollständig.
 

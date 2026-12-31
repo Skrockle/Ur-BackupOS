@@ -88,8 +88,12 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, setupPath, 303)
 		return
 	}
-	if r.URL.Path == "/admin/login" {
+	if r.URL.Path == loginPath {
 		b.accountLogin(w, r, v, fail)
+		return
+	}
+	if r.URL.Path == loginCodePath {
+		b.accountCode(w, r, v, fail)
 		return
 	}
 	if r.URL.Path == forgotPath || r.URL.Path == forgotNewPath {
@@ -99,20 +103,22 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	credential, ok := b.sessions.SessionCredential(r)
 	if !ok {
-		http.Redirect(w, r, "/admin/login", 303)
+		toLogin(w, r)
 		return
 	}
+	// The session decides how long it lasts; its credential follows.
+	_ = b.store.KeepConsoleCredential(r.Context(), credential, now)
 	principal, err := b.store.AuthenticateIdentity(r.Context(), credential, now)
 	if err != nil {
 		// Revoked, expired or replaced: the cookie no longer opens anything.
 		_ = b.store.NoteIdentityDenial(r.Context(), state.Denied{Fingerprint: credential, Reason: state.DeniedSession}, now)
-		http.Redirect(w, r, "/admin/login", 303)
+		toLogin(w, r)
 		return
 	}
 	c := state.VaultCaller{Principal: principal, Fingerprint: credential}
 	onetime, factor, err := b.store.ConsoleSecurity(r.Context(), credential)
 	if err != nil {
-		http.Redirect(w, r, "/admin/login", 303)
+		toLogin(w, r)
 		return
 	}
 	// What must happen before anything else opens: an own password, then the
@@ -138,47 +144,6 @@ func (b *browserUI) serveAccounts(w http.ResponseWriter, r *http.Request) {
 	default:
 		b.serveMode(w, r, c, nil)
 	}
-}
-
-func (b *browserUI) accountLogin(w http.ResponseWriter, r *http.Request, v browserView, fail func(int, string)) {
-	v.Title = "Verwaltung öffnen"
-	v.Login, v.PasswordLogin, v.AccountLogin = true, true, true
-	v.ForgotOffer = b.forgotOffered(r)
-	if r.URL.RawQuery != "" {
-		fail(400, "Anmeldeparameter sind nicht erlaubt.")
-		return
-	}
-	if r.Method == "GET" {
-		b.render(w, 200, v)
-		return
-	}
-	if !browserForm(w, r, "username", "password", "code") {
-		fail(400, "Ungültiges Anmeldeformular.")
-		return
-	}
-	// Login has no session token yet: a foreign page must not be able to
-	// spend the account's failure budget, so the origin must be our own.
-	if !b.sessions.SameOrigin(r) {
-		fail(403, "Formularschutz ungültig. Seite neu öffnen.")
-		return
-	}
-	session, err := b.store.ConsoleLogin(r.Context(), r.PostForm.Get("username"), r.PostForm.Get("password"), r.PostForm.Get("code"), time.Now())
-	if err != nil {
-		// One message for unknown account, wrong password, wrong code and
-		// lockout: the response must not tell which one it was.
-		fail(401, "Anmeldung abgelehnt. Angaben prüfen oder nach mehreren Fehlversuchen fünf Minuten warten.")
-		return
-	}
-	c := state.VaultCaller{Principal: session.Principal, Fingerprint: session.Credential}
-	if status, message := b.openSession(w, r, c); status != 0 {
-		fail(status, message)
-		return
-	}
-	target := "/admin/overview"
-	if session.Onetime {
-		target = startPassword
-	}
-	http.Redirect(w, r, target, 303)
 }
 
 // accountFactor offers, enrolls and removes the second factor of the own
@@ -248,9 +213,7 @@ func (b *browserUI) accountFactor(w http.ResponseWriter, r *http.Request, c stat
 	}
 	b.endSession(w, r, c)
 	v.CSRF, v.Accounts = "", false
-	v.Title = "Verwaltung öffnen"
-	v.Login, v.PasswordLogin, v.AccountLogin = true, true, true
-	b.render(w, 200, v)
+	b.loginForm(w, 200, v)
 }
 
 func (b *browserUI) factorForm(w http.ResponseWriter, status int, v browserView, uri string) {

@@ -22,8 +22,8 @@ func navSummary(v browserView) string {
 func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 	admin := browserView{Language: "de", Section: "storage", Pool: &browserPoolView{}, CanManage: true, CanStorage: true, CanConnect: true, CanAudit: true, CanRestore: true}
 	want := strings.Join([]string{
-		"overview=/admin/overview",
-		"machines=/admin/sources /admin/sources /admin/plans /admin/pools /admin/jobs /admin/agents/connect",
+		"overview=/admin/overview /admin/overview /admin/activity /admin/jobs",
+		"machines=/admin/sources /admin/sources /admin/plans /admin/pools /admin/agents/connect",
 		"storage=/admin/storagetrue /admin/storage /admin/storage/poolpage /admin/targets",
 		"restore=/admin/restores/new",
 		"system=/admin/system /admin/system /admin/system/network /admin/setup/firewall /admin/system/host /admin/system/services /admin/system/power /admin/system/certificates /admin/system/updates /admin/system/config /admin/system/notify /admin/system/journal /admin/system/diagnostics /admin/energy /admin/identities /admin/vault /admin/audit",
@@ -33,8 +33,8 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 	}
 	operator := browserView{Language: "de", Section: "vault"}
 	want = strings.Join([]string{
-		"overview=/admin/overview",
-		"machines=/admin/sources /admin/sources /admin/plans /admin/jobs",
+		"overview=/admin/overview /admin/overview /admin/activity /admin/jobs",
+		"machines=/admin/sources /admin/sources /admin/plans",
 		"storage=/admin/targets",
 		"restore=/admin/restores/new",
 		"system=/admin/vaultpage",
@@ -42,7 +42,7 @@ func TestBrowserNavShowsOnlyPermittedPagesAndMarksBothLevels(t *testing.T) {
 	if got := navSummary(operator); got != want {
 		t.Fatalf("restricted navigation:\n%s\nwant:\n%s", got, want)
 	}
-	for section, want := range map[string]string{"overview": "overview", "sources": "machines", "plans": "machines", "pools": "machines", "jobs": "machines", "agents": "machines", "storage": "storage", "targets": "storage", "restores": "restore", "system": "system", "network": "system", "firewall": "system", "host": "system", "services": "system", "power": "system", "certificates": "system", "journal": "system", "diagnostics": "system", "energy": "system", "identities": "system", "vault": "system", "audit": "system"} {
+	for section, want := range map[string]string{"overview": "overview", "sources": "machines", "plans": "machines", "pools": "machines", "jobs": "overview", "activity": "overview", "agents": "machines", "storage": "storage", "targets": "storage", "restores": "restore", "system": "system", "network": "system", "firewall": "system", "host": "system", "services": "system", "power": "system", "certificates": "system", "journal": "system", "diagnostics": "system", "energy": "system", "identities": "system", "vault": "system", "audit": "system"} {
 		admin.Section, admin.Pool = section, nil
 		current := ""
 		for _, area := range admin.Nav() {

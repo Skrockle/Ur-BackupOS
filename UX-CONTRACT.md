@@ -135,6 +135,14 @@ Zurückspielen nach [eigener Entscheidung](docs/architecture/2026-12-27-config-r
 
 Quelle: [Benachrichtigungen](docs/architecture/2026-12-27-notifications.md). Nur Administratoren. Passwort und Webhook-Adresse erscheinen nach dem Speichern nie wieder. Ein leeres Passwortfeld behält das gespeicherte, solange Server, Port und Benutzer gleich bleiben. Nach einem Fehler bleiben die übrigen Eingaben stehen. „Testnachricht gesendet“ bedeutet: Die Gegenseite hat die Nachricht angenommen. Kommt etwas nicht an, nennt die Seite die Ursache, und die Übersicht führt einen offenen Punkt.
 
+## Anmelden und Abmelden
+
+Quelle: [Anmeldung und Abmelden](docs/architecture/2026-12-31-login-steps-and-idle.md). Erst Benutzername und Passwort, der Code nur bei Konten mit zweitem Faktor auf eigener Seite. Vor dem Code keine Navigation und keine Rechte. Automatisches Abmelden stellt der Administrator unter Benutzer ein. Danach nennt die Anmeldung das Ende der Sitzung und führt zur vorherigen Seite zurück.
+
+## Vorgänge
+
+Quelle: [Vorgänge](docs/architecture/2026-12-31-activity-page.md). Jede Rolle sieht nur, was sie auch auf der Seite des Vorgangs sieht; das gilt auch für die Zahl in der Kopfleiste. Jeder Eintrag führt zu dieser Seite. Kein geschätzter Fortschritt. Ist der Zustand nicht lesbar, fehlt die Zahl.
+
 ## Services contract
 
 Quelle: [Dienste](docs/architecture/2026-12-27-services-page.md). Nur Administratoren. Neustart nur für Verwaltung, Speicher und Uhrzeit. Bei Verwaltung und Speicher enden laufende Aufträge vorher; bis dahin lässt sich abbrechen. Es gibt immer nur einen offenen Neustart, egal ob Dienst, Update oder ganzes Gerät; die anderen Seiten verweisen darauf. Erfolg gilt erst, wenn der Dienst danach läuft.

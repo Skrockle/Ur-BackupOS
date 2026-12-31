@@ -62,7 +62,7 @@ document.querySelectorAll('.display-settings').forEach(panel => {
   });
 });
 
-document.querySelectorAll('.search').forEach(form => {
+const searches = root => root.querySelectorAll('.search').forEach(form => {
   const input = form.querySelector('input');
   let composing = false;
   input.addEventListener('compositionstart', () => { composing = true; });
@@ -80,6 +80,7 @@ document.querySelectorAll('.search').forEach(form => {
     });
   }
 });
+searches(document);
 
 document.querySelectorAll('[data-preferences]').forEach(controls => { controls.hidden = false; });
 // One shared unsaved-input guard for every configuration form. Domain writes
@@ -128,12 +129,11 @@ document.querySelectorAll('textarea[data-autogrow]').forEach(field => {
 
 // Nights: one stop for the Tab key, arrow keys move between the cells, and the
 // line below names the cell under the pointer or the focus.
-document.querySelectorAll('[data-nights]').forEach(grid => {
-  const text = document.querySelector('[data-night-text]');
+const nights = root => root.querySelectorAll('[data-nights]').forEach(grid => {
   const rows = () => [...grid.querySelectorAll('.nights-row')].map(row => [...row.querySelectorAll('.night')].filter(cell => cell.offsetParent)).filter(row => row.length);
   const stop = cell => { grid.querySelectorAll('.night').forEach(other => { other.tabIndex = other === cell ? 0 : -1; }); };
   const start = () => { const first = rows()[0]; if (first) stop(first[first.length - 1]); };
-  const show = event => { const cell = event.target.closest('.night'); if (cell) text.textContent = cell.getAttribute('aria-label'); };
+  const show = event => { const cell = event.target.closest('.night'); if (cell) document.querySelector('[data-night-text]').textContent = cell.getAttribute('aria-label'); };
   grid.addEventListener('mouseover', show);
   grid.addEventListener('focusin', event => { show(event); const cell = event.target.closest('.night'); if (cell) stop(cell); });
   grid.addEventListener('keydown', event => {
@@ -146,10 +146,11 @@ document.querySelectorAll('[data-nights]').forEach(grid => {
     event.preventDefault();
     if (next) next.focus();
   });
-  window.matchMedia('(max-width:1080px)').addEventListener('change', start);
-  window.matchMedia('(max-width:759.98px)').addEventListener('change', start);
+  grid.firstStop = start;
   start();
 });
+nights(document);
+['(max-width:1080px)', '(max-width:759.98px)'].forEach(width => window.matchMedia(width).addEventListener('change', () => document.querySelectorAll('[data-nights]').forEach(grid => grid.firstStop())));
 
 // Search over the computers and pages the server listed for this viewer.
 // Nothing typed here is sent or stored.
@@ -241,7 +242,7 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
   const changed = field => field.type === 'file' ? field.files.length > 0 : field.type === 'checkbox' || field.type === 'radio' ? field.checked !== field.defaultChecked : field.tagName === 'SELECT' ? [...field.options].some(option => option.selected !== option.defaultSelected) : field.value !== field.defaultValue;
   const inUse = part => {
     const selection = document.getSelection();
-    return part.contains(document.activeElement) && document.activeElement.matches(fields) || [...part.querySelectorAll(fields)].some(changed) || !!selection && !selection.isCollapsed && selection.containsNode(part, true);
+    return !!part.querySelector('[data-busy]') || part.contains(document.activeElement) && document.activeElement.matches(fields) || [...part.querySelectorAll(fields)].some(changed) || !!selection && !selection.isCollapsed && selection.containsNode(part, true);
   };
   const name = element => element.tagName + '|' + (element.id || element.getAttribute('href') || element.textContent.trim());
   const swap = (old, next) => {
@@ -249,6 +250,8 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
     const scrolled = [...old.querySelectorAll('.table-wrap')].map(wrap => wrap.scrollLeft);
     const focus = old.contains(document.activeElement) ? name(document.activeElement) : '';
     old.replaceWith(document.adoptNode(next));
+    searches(next);
+    nights(next);
     next.querySelectorAll('details').forEach((details, index) => { if (index in open) details.open = open[index]; });
     next.querySelectorAll('.table-wrap').forEach((wrap, index) => { wrap.scrollLeft = scrolled[index] || 0; });
     if (focus) [...next.querySelectorAll('a,button,summary,[tabindex]')].find(element => name(element) === focus)?.focus({ preventScroll: true });
@@ -265,7 +268,9 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
       swap(old, next);
       news = true;
     });
-    delay = news || answer.querySelector('[data-live-busy]') ? first : Math.min(delay * 1.5, slow);
+    // data-live-busy names the seconds if the usual pace makes no sense.
+    const paces = [...answer.querySelectorAll('[data-live-busy]')].map(part => Number(part.dataset.liveBusy) * 1000 || first);
+    delay = paces.length ? Math.min(...paces) : news ? first : Math.min(delay * 1.5, slow);
   };
   const ask = async () => {
     if (asking) return;
@@ -273,9 +278,10 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
     try {
       const answer = await fetch(liveView, { headers: { 'X-Ubos-Live': '1' }, redirect: 'manual', cache: 'no-store' });
       if (answer.type === 'opaqueredirect' || answer.status === 401) {
-        // After an update or a restart nobody has a session any more.
-        if ((missed > 1 || document.querySelector('[data-live-restart]')) && ![...document.querySelectorAll(fields)].some(changed)) location.assign('/admin/login');
-        else { away.hidden = true; ended.hidden = false; }
+        // Signed out by time, or after a restart: the page leads to the
+        // sign-in and back. What somebody typed stays until they leave.
+        if (![...document.querySelectorAll(fields)].some(changed)) location.assign(liveView);
+        else { away.hidden = true; ended.hidden = false; ended.querySelector('a').href = liveView; }
         return;
       }
       if (answer.status >= 500) throw new Error('no answer');

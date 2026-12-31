@@ -23,6 +23,7 @@ type browserUsersView struct {
 	Sources, Targets  []browserUserScope
 	Password, ForUser string
 	Mail              *browserOwnMailView
+	Session           *browserSessionView
 }
 
 type browserUserRow struct {
@@ -42,6 +43,8 @@ func userFields(path string) ([]string, bool) {
 		return []string{"csrf", "id", "role", "source", "target", "code"}, true
 	case "/admin/users/reset", "/admin/users/disable", "/admin/users/enable", "/admin/users/remove":
 		return []string{"csrf", "id", "code"}, true
+	case sessionPath:
+		return []string{"csrf", "minutes", "own"}, true
 	case ownMailPath, ownMailRemove:
 		return []string{"csrf", "address", "code"}, true
 	case ownMailConfirm:
@@ -85,6 +88,22 @@ func (b *browserUI) usersPage(w http.ResponseWriter, r *http.Request, c state.Va
 	inventory, err := b.store.Snapshot(r.Context())
 	if err != nil {
 		fail(http.StatusServiceUnavailable, "Zustand konnte nicht geladen werden. Seite erneut öffnen.")
+		return
+	}
+	if b.limit != nil {
+		view.Session = newBrowserSessionView(b.limit.minutes())
+	}
+	if r.URL.Path == sessionPath && r.Method == http.MethodPost && b.limit != nil {
+		status, message := b.changeSessionLimit(r, c, view)
+		if status == 0 {
+			http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+			return
+		}
+		v.Error, view.List = message, true
+		for _, a := range accounts {
+			view.Rows = append(view.Rows, userRow(v, a))
+		}
+		b.render(w, status, v)
 		return
 	}
 	action, status := strings.TrimPrefix(r.URL.Path, "/admin/users/"), http.StatusOK

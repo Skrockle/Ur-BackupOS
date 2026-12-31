@@ -78,8 +78,18 @@ func newAccountBrowser(t *testing.T, f *browserFixture, origin string) *accountB
 
 func (a *accountBrowser) do(method, path string, form url.Values) (int, string) {
 	a.t.Helper()
+	if path == loginPath && form.Get("code") != "" {
+		status, body := a.do(method, path, url.Values{"username": form["username"], "password": form["password"]})
+		if status != 303 || !strings.HasPrefix(body, loginCodePath) {
+			return status, body
+		}
+		return a.do(method, loginCodePath, url.Values{"code": form["code"]})
+	}
+	if path == loginPath {
+		form.Del("code")
+	}
 	u, _ := url.Parse(a.origin)
-	if form != nil && path != "/admin/login" {
+	if form != nil && path != loginPath && path != loginCodePath {
 		for _, c := range a.client.Jar.Cookies(u) {
 			if c.Name == csrfCookieName {
 				form.Set("csrf", c.Value)
