@@ -142,6 +142,9 @@ type Config struct {
 	// of the server, created on demand. It needs AgentPlans, whose vault key
 	// seals the credentials.
 	NotifyDir string `json:"notify_dir,omitempty"`
+	// SessionDir keeps after which time the console signs out by itself: a
+	// private directory of this service. Needs ConsoleAccounts.
+	SessionDir string `json:"session_dir,omitempty"`
 	// HostSpoolDir enables name, time zone and time servers: the private 0700
 	// directory shared with the root helper urbackupos-host.
 	HostSpoolDir string `json:"host_spool_dir,omitempty"`
@@ -473,6 +476,14 @@ func newServer(cfg Config, receiver *restreceiver.Receiver, bindings []restgatew
 				browser.sessions.EnableAlias(func(host string) bool { return ownName(host, web.Port()) })
 			}
 			browser.accounts = true
+			if !recoveryAdmin {
+				if cfg.SessionDir != "" {
+					if browser.limit, err = newSessionLimit(cfg.SessionDir); err != nil {
+						return nil, err
+					}
+				}
+				browser.sessions.SetAccountIdle(time.Duration(browser.limit.minutes()) * time.Minute)
+			}
 			if browser.recoveryKey, err = newRecoveryKeyOffer(cfg.RecoveryKeyFile, cfg.RecoveryKeyMarker); err != nil {
 				return nil, err
 			}

@@ -496,3 +496,4 @@ main{padding-top:22px}
 .activities meter{width:min(100%,16rem);margin-right:8px}
 .activity-time>span,.activity-time>small{display:block;white-space:nowrap}
 @media(max-width:759.98px){.activities>li{grid-template-columns:minmax(0,1fr) auto}.activity-time{grid-area:2/1/auto/-1;color:var(--color-muted);font-size:14px}.activity-time>*{display:inline!important;margin-right:10px}}
+.session-limit:has(option[value=own]:not(:checked)) .session-own{display:none}

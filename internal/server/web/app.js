@@ -275,9 +275,10 @@ if (liveView && document.querySelector('[data-live]:not(h1)')) {
     try {
       const answer = await fetch(liveView, { headers: { 'X-Ubos-Live': '1' }, redirect: 'manual', cache: 'no-store' });
       if (answer.type === 'opaqueredirect' || answer.status === 401) {
-        // After an update or a restart nobody has a session any more.
-        if ((missed > 1 || document.querySelector('[data-live-restart]')) && ![...document.querySelectorAll(fields)].some(changed)) location.assign('/admin/login');
-        else { away.hidden = true; ended.hidden = false; }
+        // Signed out by time, or after a restart: the page leads to the
+        // sign-in and back. What somebody typed stays until they leave.
+        if (![...document.querySelectorAll(fields)].some(changed)) location.assign(liveView);
+        else { away.hidden = true; ended.hidden = false; ended.querySelector('a').href = liveView; }
         return;
       }
       if (answer.status >= 500) throw new Error('no answer');

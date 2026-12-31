@@ -1518,5 +1518,17 @@
   "Kopie der Konfiguration": "Copy of the configuration",
   "Netzwerk ändern": "Change network",
   "Wartet auf den Neustart des Dienstes": "Waits for the restart of the service",
-  "Update": "Update"
+  "Update": "Update",
+  "Code eingeben": "Enter the code",
+  "Bitte neu anmelden.": "Please sign in again.",
+  "Zurück": "Back",
+  "Code abgelehnt. Neuen Code aus der App eingeben oder nach mehreren Fehlversuchen fünf Minuten warten.": "Code rejected. Enter a new code from the app, or wait five minutes after several failed attempts.",
+  "Automatisch abmelden": "Sign out automatically",
+  "Automatisches Abmelden geändert": "Automatic sign-out changed",
+  "Gilt für alle Konten, auch für offene Sitzungen. Gezählt wird ab dem letzten Klick auf der Oberfläche.": "Applies to all accounts, including open sessions. The time counts from the last click in the console.",
+  "Nach Inaktivität": "After inactivity",
+  "Minuten": "Minutes",
+  "Eigene Zahl": "Other number",
+  "Aus": "Off",
+  "Eine ganze Zahl von 1 bis 1440 Minuten eingeben.": "Enter a whole number from 1 to 1440 minutes."
 }

@@ -78,7 +78,7 @@ async function main() {
     await context.clearCookies();
     problems.length = 0;
     await context.setOffline(false);
-    await page.waitForURL('**/admin/login', { timeout: 20000 });
+    await page.waitForURL('**/admin/login*', { timeout: 20000 });
     problems.length = 0;
     assert.deepEqual(problems, [], 'browser console');
     console.log('update: search, automatic download, stop, go on, check, prepare, restart, sign in again; eight colour sets');

@@ -16,6 +16,10 @@ import (
 const sessionCookie = "__Host-urbackupos-session"
 const maxSessions = 128
 const maxSessionsPerCredential = 4
+
+// accountCookie keeps the cookie of an account longer than any session: when
+// it ends is up to the server, which forgets every session at a restart.
+const accountCookie = 400 * 24 * time.Hour
 const sessionLifetime = 30 * time.Minute
 const sessionIdle = 5 * time.Minute
 
@@ -25,6 +29,8 @@ type browserSession struct {
 	credential            string
 	csrf                  [sha256.Size]byte
 	issued, last, expires time.Time
+	// account is a session of a console account: SetAccountIdle rules it.
+	account bool
 }
 
 // Sessions is the bounded browser contract, not an independent authenticator.
@@ -44,6 +50,18 @@ type Sessions struct {
 	// without a client certificate: the session cookie is then the bearer of
 	// the console credential, which every request re-authenticates freshly.
 	accounts bool
+	// limited is set once SetAccountIdle rules the sessions of the accounts;
+	// until then, and always for certificates, the fixed bounds hold.
+	limited     bool
+	accountIdle time.Duration
+}
+
+// SetAccountIdle ends the sessions of console accounts after this time without
+// activity, also those that are open; zero never ends them by time.
+func (s *Sessions) SetAccountIdle(idle time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.limited, s.accountIdle = true, max(0, idle)
 }
 
 // EnableAccounts allows console account sessions on the separate web
@@ -70,7 +88,7 @@ func (s *Sessions) SessionCredential(r *http.Request) (string, bool) {
 		return "", false
 	}
 	v, ok := s.sessions[id]
-	if !ok || v.expired(now) {
+	if !ok || s.over(v, now) {
 		return "", false
 	}
 	return v.credential, true
@@ -183,6 +201,46 @@ func (v browserSession) expired(now time.Time) bool {
 	return elapsed < 0 || wallElapsed < 0 || elapsed >= sessionLifetime || wallElapsed >= sessionLifetime || idle >= sessionIdle || wallIdle >= sessionIdle || !now.Before(v.expires) || !now.UTC().Before(v.expires.UTC())
 }
 
+// over applies the bounds of the session's own kind.
+func (s *Sessions) over(v browserSession, now time.Time) bool {
+	if !v.account || !s.limited {
+		return v.expired(now)
+	}
+	if now.Sub(v.issued) < 0 || now.UTC().Sub(v.issued.UTC()) < 0 {
+		return true
+	}
+	return s.accountIdle > 0 && (now.Sub(v.last) >= s.accountIdle || now.UTC().Sub(v.last.UTC()) >= s.accountIdle)
+}
+
+// makeRoom ends the session of an account that rested longest, if there are
+// too many: without a time limit forgotten browsers would lock their user out.
+func (s *Sessions) makeRoom(credential string) {
+	for {
+		owned, all := 0, 0
+		var own, any [sha256.Size]byte
+		for id, v := range s.sessions {
+			all++
+			if v.account && (any == [sha256.Size]byte{} || v.last.Before(s.sessions[any].last)) {
+				any = id
+			}
+			if v.credential != credential {
+				continue
+			}
+			if owned++; own == [sha256.Size]byte{} || v.last.Before(s.sessions[own].last) {
+				own = id
+			}
+		}
+		switch {
+		case owned >= maxSessionsPerCredential:
+			delete(s.sessions, own)
+		case all >= maxSessions && any != [sha256.Size]byte{}:
+			delete(s.sessions, any)
+		default:
+			return
+		}
+	}
+}
+
 // Issue always uses the server process clock, preserving its monotonic reading.
 func (s *Sessions) Issue(r *http.Request, credential string) (http.Cookie, string, error) {
 	s.mu.Lock()
@@ -201,9 +259,13 @@ func (s *Sessions) issueLocked(r *http.Request, credential string, now time.Time
 		return http.Cookie{}, "", errSession
 	}
 	for id, v := range s.sessions {
-		if v.expired(now) {
+		if s.over(v, now) {
 			delete(s.sessions, id)
 		}
+	}
+	account := s.accounts && s.limited && len(r.TLS.PeerCertificates) == 0
+	if account {
+		s.makeRoom(credential)
 	}
 	if len(s.sessions) >= maxSessions {
 		return http.Cookie{}, "", errors.New("browser session capacity reached")
@@ -219,7 +281,9 @@ func (s *Sessions) issueLocked(r *http.Request, credential string, now time.Time
 	}
 	raw, csrf := token(), token()
 	expires := now.Add(sessionLifetime)
-	if len(r.TLS.PeerCertificates) == 0 {
+	if account {
+		expires = now.Add(accountCookie)
+	} else if len(r.TLS.PeerCertificates) == 0 {
 		// Lab password session: bounded by the normal lifetime only.
 	} else if end := r.TLS.PeerCertificates[0].NotAfter; end.Before(expires) {
 		// Parsed certificate dates lack a monotonic reading. Preserve the
@@ -230,7 +294,7 @@ func (s *Sessions) issueLocked(r *http.Request, credential string, now time.Time
 	if age < 1 {
 		return http.Cookie{}, "", errSession
 	}
-	s.sessions[sha256.Sum256([]byte(raw))] = browserSession{credential: credential, csrf: sha256.Sum256([]byte(csrf)), issued: now, last: now, expires: expires}
+	s.sessions[sha256.Sum256([]byte(raw))] = browserSession{credential: credential, csrf: sha256.Sum256([]byte(csrf)), issued: now, last: now, expires: expires, account: account}
 	return http.Cookie{Name: sessionCookie, Value: raw, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: expires.UTC(), MaxAge: age}, csrf, nil
 }
 
@@ -293,7 +357,7 @@ func (s *Sessions) examineLocked(r *http.Request, credential string, now time.Ti
 	if !ok || v.credential != credential {
 		return errSession
 	}
-	if v.expired(now) {
+	if s.over(v, now) {
 		delete(s.sessions, id)
 		return errSession
 	}
