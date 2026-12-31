@@ -63,5 +63,7 @@
 - `internal/server/computer_pair_test.go`: vom Befehl bis „verbunden“ mit Neustarts dazwischen, Frist, zweiter Rechner, Rechteentzug, belegter Name, Limit, Warten, abgewiesene Aufrufe, Seite und Datei-Import.
 - `cmd/urbackupos-agent/pair_test.go`: Warten und Verbinden, Stromausfall vor dem letzten Schritt, jede Ablehnung mit Grund, falsches Verzeichnis, falsche CA, schon angebunden.
 - `tools/browser-connect-check.cjs` mit `TestBrowserConnectLiveFixture`: ganzer Ablauf ohne Neuladen, abgelaufener Befehl, Kopieren, 360 bis 1440 px, hell und dunkel, vier Farben.
-- Offen: qemu mit einem zweiten Linux-Rechner von „Befehl erzeugen“ bis zum ersten Backup.
+- qemu am 31. Dezember (Image aus 178701e, frisches Gerät mit acht Platten, zweiter Linux-Rechner mit SELinux): vom Befehl bis zum ersten abgeschlossenen Backup gut eine Minute, danach Restore abgeschlossen. Derselbe Befehl erneut: „already connected“. Fremde CA: `curl` bricht ab, nichts installiert. Abbruch des Agenten und hartes Ausschalten der Appliance während „Speicher anlegen“: „Fortsetzen“ auf der Seite, der erneut gestartete Befehl wartet und verbindet mit denselben Schlüsseln. Dritter Rechner mit benutztem Code: abgewiesen, Hinweis auf der Seite.
+- Dabei gefunden und behoben: Ein abgebrochenes `pair` endete ohne Fehler, der Befehl schaltete dann den Dienst ohne Konfiguration ein. Die Korrektur ist durch einen Test belegt, nicht erneut in qemu.
+- Beobachtet: Die Übernahme des neuen Plans startet den Server neu und beendet dabei die Anmeldung. Die Seite führt zur Anmeldung und zurück; der Agent wartet weiter.
 - Grenzen: Linux auf x86-64 mit systemd, `curl` und `sudo`. Als root gesicherte Rechner bleiben ausgeschlossen wie bisher.

@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -217,5 +218,23 @@ func TestPairCommandLine(t *testing.T) {
 	}
 	if after, _ := os.ReadFile(a.paths.config()); !bytes.Equal(before, after) {
 		t.Fatal("connected computer changed")
+	}
+}
+
+// main takes a cancelled context for a clean stop of the service. The command
+// of the console would then start a service that has no configuration.
+func TestInterruptedPairingIsNoSuccess(t *testing.T) {
+	a := newPairAppliance(t, pairStep{state: agentsetup.PairWorking})
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: a.server.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(pairCode, "secret-code")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	time.AfterFunc(300*time.Millisecond, cancel)
+	err := run(ctx, []string{"pair", "--dir", a.paths.base, "--programs", a.programs, "--ca", ca, a.server.URL}, &bytes.Buffer{})
+	if err == nil || errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "same command again") {
+		t.Fatal(err)
 	}
 }

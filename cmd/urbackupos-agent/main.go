@@ -90,10 +90,18 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return runPrepare(args[1:], out)
 	}
 	if len(args) > 0 && args[0] == "install" {
-		return runInstall(ctx, args[1:], out)
+		if err := runInstall(ctx, args[1:], out); !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return errors.New("interrupted; run the same command again")
 	}
 	if len(args) > 0 && args[0] == "pair" {
-		return runPair(ctx, args[1:], out)
+		// The command that installs the agent starts the service next, so an
+		// interrupted pairing must not look like success.
+		if err := runPair(ctx, args[1:], out); !errors.Is(err, context.Canceled) {
+			return err
+		}
+		return errors.New("interrupted; run the same command again")
 	}
 	flags := flag.NewFlagSet("agent", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
