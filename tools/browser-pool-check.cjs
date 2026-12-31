@@ -41,6 +41,9 @@ async function main() {
     await page.waitForURL('**/admin/overview');
     await page.goto(fixture.url + '/admin/storage/pool');
     for (let i = 0; i < 8; i++) await page.getByRole('checkbox', { name: 'FREE000' + i }).check();
+    // The figures are dimmed while the server still counts.
+    await expect(page.locator('#layout-summary')).toContainText('8 von 8');
+    await expect(page.locator('[data-figures][aria-busy]')).toHaveCount(0);
     await look('choose', [1440, 360]);
     await page.getByRole('button', { name: 'Plan erstellen' }).click();
     await page.getByLabel(/Zur Bestätigung eintippen/).fill((await page.locator('label[for=create-confirm] code').textContent()).trim());
