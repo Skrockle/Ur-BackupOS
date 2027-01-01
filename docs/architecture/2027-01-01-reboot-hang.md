@@ -49,6 +49,11 @@ qemu 11.0.5, Q35, OVMF, `qxl-vga`, VNC, Kopie von 0.9.2 ohne Pool. Der Host wird
 - Ohne angehaltenen Grafikfaden ließ sich der Hänger nicht auslösen: 10 erzwungene Neustarts mit Dauerausgabe liefen durch. Was den Host auf Unraid zum Stillstand brachte, ist offen.
 - `TestImageRestartCannotHang` prüft Bauskript, Sperre und Wächter.
 
-Offen: vollständig gebautes Image, ein echtes Update über die Weboberfläche mit QXL und die Test-VM auf Unraid.
+- Gebautes Laborimage aus #223, #226 und diesem Stand, Testschlüssel, nur in qemu:
+  - Update von 0.9.2 mit dem kleinen Paket über die Weboberfläche mit QXL: erfolgreich.
+  - Neustart über das Konsolenmenü: viermal mit QXL (34 s, 45 s mit angehaltenem Grafikfaden, 34 s, frisch aufgesetzt 27 s), zweimal mit VGA (27 s).
+  - Ausschalten über ACPI mit beiden Karten: aus nach 1 s.
+
+Offen: die Test-VM auf Unraid und echte Hardware.
 
 Rückfall: vorheriger Slot. Backupformate, Schema und Schnittstellen sind nicht betroffen.
