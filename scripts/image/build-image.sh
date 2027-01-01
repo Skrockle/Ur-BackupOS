@@ -126,6 +126,10 @@ if [ -n "${UBOS_IMAGE_PAYLOAD:-}" ]; then
   fi
   install -m 0644 "$repo/deploy/appliance/sysusers.d/urbackupos.conf" "$root/usr/lib/sysusers.d/urbackupos.conf"
   install -m 0644 "$repo/deploy/appliance/tmpfiles.d/urbackupos.conf" "$root/usr/lib/tmpfiles.d/urbackupos.conf"
+  # Schutz vor einem Neustart, der im Kernel haengen bleibt. Beides liegt im Slot
+  # und kommt mit jedem Update; grub.cfg ersetzt ein Update nicht.
+  install -m 0644 "$repo/deploy/appliance/modprobe.d/urbackupos.conf" "$root/usr/lib/modprobe.d/urbackupos.conf"
+  install -m 0755 "$repo/deploy/appliance/system-shutdown/urbackupos-reboot-guard" "$root/usr/lib/systemd/system-shutdown/urbackupos-reboot-guard"
   for unit in "$repo"/deploy/appliance/systemd/urbackupos-* "$repo"/deploy/appliance/systemd/rustfs.service; do
     install -m 0644 "$unit" "$root/usr/lib/systemd/system/$(basename "$unit")"
   done

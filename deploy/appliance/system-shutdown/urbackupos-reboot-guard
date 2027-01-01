@@ -1,0 +1,9 @@
+#!/bin/sh
+# systemd ruft das nach dem Aushaengen aller Dateisysteme auf, kurz vor dem
+# Neustart. Bleibt ein Treiber beim Beenden 2 Minuten haengen, bricht der Kernel ab
+# und startet nach panic=10 neu. Der Hardware-Watchdog hilft hier nicht: Der Kernel
+# haelt ihn an, bevor er die Treiber beendet. Beim Ausschalten bleibt alles wie es ist.
+[ "$1" = reboot ] || exit 0
+echo 120 > /proc/sys/kernel/hung_task_timeout_secs
+echo 10 > /proc/sys/kernel/hung_task_check_interval_secs
+echo 1 > /proc/sys/kernel/hung_task_panic
