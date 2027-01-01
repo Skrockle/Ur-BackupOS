@@ -3,7 +3,7 @@
 ## Kontext und Status
 
 - 31. Dezember 2026. Status: vorgeschlagen, nicht freigegeben. Arbeitspakete #33 und #54.
-- Auslöser: Die Test-VM blieb nach dem Start stehen, Netz und Konsole waren tot. Das Speicherabbild zeigt Aufgaben, die über 1200 s im Kernel blockiert waren. Die Ursache ist offen. Der Zustand endete erst durch hartes Zurücksetzen von Hand.
+- Auslöser: Die Test-VM blieb nach dem Start stehen, Netz und Konsole waren tot. Das Speicherabbild zeigt Aufgaben, die über 1200 s im Kernel blockiert waren. Der Hänger sitzt im Neustart und hat einen eigenen [Vorschlag](https://git.gozdzik.online/Justus/Ur-BackupOS/src/branch/claude/reboot-hang/docs/architecture/2027-01-01-reboot-hang.md). Hier geht es um Blockaden im laufenden Betrieb. Der Zustand endete erst durch hartes Zurücksetzen von Hand.
 - Bisher: `panic=10` startet nach einem Kernelabbruch neu. Ein Hänger ohne Abbruch löst nichts aus. Der Watchdog der VM ist vorhanden (iTCO), systemd nutzt ihn im Betrieb aber nicht.
 
 ## Optionen und Entscheidung
@@ -27,7 +27,7 @@ Kernelmeldungen gehen schon heute auf Bildschirm und serielle Konsole. In Unraid
 5. Datenerhalt: Der Neustart wirkt wie ein Stromausfall. Eine laufende Sicherung bricht ab und gilt nicht als erfolgreich. Bestätigte Sicherungen liegen vorher auf der Platte.
 6. Wiederherstellung: Hängt ein neuer Slot in der Probezeit, führt der Neustart zurück auf den alten.
 7. Gegenmaßnahmen: lange Grenze, keine Auslösung durch Last allein, kein Zurücksetzen durch eine pausierte VM.
-8. Restrisiken: Ein langer Plattenaussetzer unterbricht Sicherungen, die sich sonst erholt hätten. Eine Neustartschleife ist möglich. Stehen Zeitgeber und alle Kerne still, hilft nur der Hardware-Watchdog.
+8. Restrisiken: Ein hängender Neustart wird vom Watchdog nicht abgebrochen, das ist in qemu geprüft. Ein langer Plattenaussetzer unterbricht Sicherungen, die sich sonst erholt hätten. Eine Neustartschleife ist möglich. Stehen Zeitgeber und alle Kerne still, hilft nur der Hardware-Watchdog.
 
 ## Nachweis und Freigabe
 
