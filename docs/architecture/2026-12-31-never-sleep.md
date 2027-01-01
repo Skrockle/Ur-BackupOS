@@ -32,5 +32,5 @@ Ausschalten und Neustarten bleiben unverändert, auch über die Einschalttaste. 
 - `TestImageNeverSleeps` prüft das Bauskript und schlägt mit dem Stand von 0.9.2 fehl.
 - Die Startmarke des Images nennt den Zustand der Schlafziele (`sleep=masked`).
 - qemu, 31. Dezember: Die Befehle aus dem Bauskript auf eine Kopie von 0.9.2 angewandt. Schlaftaste ohne Wirkung, `systemctl suspend` und `suspend.target` werden verweigert, logind meldet `CanSuspend` und `CanHibernate` mit „no“. Das ACPI-Signal zum Ausschalten beendet die VM nach 3 s.
-- Offen: ein vollständig gebautes Image mit dieser Änderung.
+- Gebautes Laborimage mit #223 und #228: Die Startmarke meldet `sleep=masked`, Ausschalten über ACPI nach 1 s, auch nach gedrückter Schlaftaste.
 - Rückfall: vorheriger Slot. Backupformate, Schema und Schnittstellen sind nicht betroffen.
